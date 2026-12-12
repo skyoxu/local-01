@@ -28,6 +28,7 @@
   <script src="/interview-related.js" defer></script>
   <script src="/interview.js" defer></script>
   <script src="/workspace-request.js" defer></script>
+  <script src="/project-materials.js" defer></script>
   <script src="/project-chat-guide.js" defer></script>
   <script src="/project-chat-composer.js" defer></script>
   <script src="/project-chat-children.js" defer></script>
@@ -52,25 +53,33 @@
       <div id="project-navigation" aria-labelledby="project-heading">
         <div class="sidebar-heading">
           <h2 id="project-heading">项目</h2>
-          <button id="rescan" class="quiet" type="button">重新扫描</button>
+          <button id="rescan" hidden class="quiet" type="button">重新扫描</button>
         </div>
-        <button id="new-project" class="primary fill" type="button">新建项目</button>
-        <form id="project-form" hidden>
-          <label for="project-name">项目名</label>
-          <input id="project-name" name="project-name" required maxlength="255">
-          <fieldset>
-            <legend>公开领域研究</legend>
-            <label><input id="project-start-research" name="project-research" type="radio" value="start"> 开始研究</label>
-            <label><input id="project-skip-research" name="project-research" type="radio" value="skip"> 跳过研究</label>
-          </fieldset>
-          <div class="button-row">
-            <button class="primary" type="submit">创建</button>
-            <button id="cancel-project" class="quiet" type="button">取消</button>
-          </div>
-        </form>
+        <button id="new-project" class="primary fill" type="button" aria-haspopup="dialog">新建项目</button>
+        <dialog id="new-project-dialog" class="project-dialog" aria-labelledby="new-project-title">
+          <form id="project-form">
+            <h3 id="new-project-title">新建项目</h3>
+            <div class="project-name-field">
+              <label for="project-name">项目名</label>
+              <input id="project-name" name="project-name" placeholder="输入项目名称" required maxlength="255" autofocus>
+            </div>
+            <fieldset id="project-research-options">
+              <legend>公开领域研究 <span class="secondary">（可稍后选择）</span></legend>
+              <div class="research-options">
+                <label><input id="project-start-research" name="project-research" type="radio" value="start"><span>开始研究</span></label>
+                <label><input id="project-skip-research" name="project-research" type="radio" value="skip"><span>跳过研究</span></label>
+              </div>
+            </fieldset>
+            <p id="project-form-error" class="notice error" role="alert" hidden></p>
+            <div class="button-row">
+              <button id="cancel-project" class="quiet" type="button">取消</button>
+              <button id="create-project" class="primary" type="submit">创建</button>
+            </div>
+          </form>
+        </dialog>
         <ul id="projects" class="project-list" aria-label="本地项目"></ul>
         <p id="list-note" class="secondary" role="status"></p>
-        <dialog id="remove-project-dialog" aria-labelledby="remove-project-title"
+        <dialog class="project-dialog" id="remove-project-dialog" aria-labelledby="remove-project-title"
                 aria-describedby="remove-project-note">
           <form id="remove-project-form">
             <h3 id="remove-project-title">删除项目</h3>
@@ -105,21 +114,22 @@
       <section id="project-chat" class="project-chat" data-slot="card" aria-labelledby="project-chat-heading" hidden>
         <div class="project-chat-header">
           <h3 id="project-chat-heading">项目主对话</h3>
-          <details class="project-chat-history">
-            <summary>其它对话</summary>
+          <button id="project-chat-branch-parent" type="button" class="quiet" hidden>返回上级对话</button>
+          <div class="project-chat-history">
             <div class="project-chat-threads">
               <label for="project-chat-threads">选择对话</label>
               <select id="project-chat-threads"></select>
               <button id="project-chat-new" type="button" class="quiet">新建其它对话</button>
               <button id="project-chat-more-threads" type="button" class="quiet" hidden>更早的对话</button>
             </div>
-          </details>
+          </div>
           <button id="project-chat-children-toggle" class="quiet" type="button"
                   aria-controls="project-chat-children" aria-expanded="false" hidden>子会话</button>
         </div>
         <div class="button-row">
           <button id="project-chat-more" type="button" class="quiet" hidden>较早消息</button>
         </div>
+        <p id="project-chat-branch-note" role="status" class="secondary" hidden></p>
         <p id="project-chat-empty" class="secondary">这条对话还没有消息。</p>
         <div id="project-chat-timeline" class="project-chat-timeline" aria-label="创作消息" role="log" tabindex="0"></div>
         <aside id="project-chat-guide" class="project-chat-guide" aria-label="对话中的下一步" hidden>
@@ -149,6 +159,7 @@
                 <div id="project-chat-mode-options" class="project-chat-mode-options" role="group"
                      aria-label="聊天选项" hidden>
                   <button id="project-chat-mode-upload" type="button">上传 TXT</button>
+                  <button id="project-chat-mode-material" type="button" aria-haspopup="dialog">网页与下载</button>
                   <button id="project-chat-mode-design" type="button" aria-pressed="false">交给设计流程</button>
                   <button id="project-chat-mode-research" type="button" aria-pressed="false">公开研究</button>
                 </div>
@@ -509,6 +520,7 @@
           <textarea id="project-chat-child-text" rows="2" placeholder="输入子会话消息" required></textarea>
           <div class="project-chat-child-actions">
             <button id="project-chat-child-upload" class="quiet" type="button" title="上传 TXT" aria-label="上传子会话 TXT">＋</button>
+            <button id="project-chat-child-material" class="quiet" type="button" aria-haspopup="dialog">网页与下载</button>
             <p id="project-chat-child-note" class="secondary" role="status" hidden></p>
             <button id="project-chat-child-retry" type="button" class="quiet" hidden>重试原回复</button>
             <button id="project-chat-child-send" type="submit" class="primary" disabled>发送</button>
@@ -517,5 +529,26 @@
       </div>
     </aside>
   </div>
+  <dialog id="material-dialog" aria-labelledby="material-title">
+    <header><h2 id="material-title">网页与下载</h2>
+      <button id="material-close" class="quiet" type="button" aria-label="关闭网页与下载">×</button></header>
+    <p id="material-project" class="secondary"></p>
+    <label for="material-url">公开 HTTPS 链接</label>
+    <input id="material-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://…" maxlength="2048">
+    <p class="secondary">阅读只显示网页正文。下载请用 TXT、MD、PDF、PNG、JPG、GIF 或 WebP 直链，单份最多 10 MiB。重名自动另存。</p>
+    <div class="material-actions">
+      <button id="material-read" type="button" class="quiet">阅读网页</button>
+      <button id="material-save" type="button" class="primary">下载到项目</button>
+    </div>
+    <p id="material-result" role="status" hidden></p>
+    <pre id="material-preview" tabindex="0" hidden></pre>
+    <div id="material-conflict" hidden>
+      <p id="material-original"></p>
+      <div class="material-actions">
+        <button id="material-keep" type="button" class="primary">保留两份</button>
+        <button id="material-replace" type="button" class="quiet">覆盖原文件…</button>
+      </div>
+    </div>
+  </dialog>
 </body>
 </html>

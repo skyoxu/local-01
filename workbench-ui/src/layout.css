@@ -1,0 +1,77 @@
+*{box-sizing:border-box}
+:root{font:12px/1.6 "Segoe UI","Microsoft YaHei UI",sans-serif;color-scheme:light;--bg:#fff;--rail:#f8f9fa;--ink:#202124;--low:#686d75;--sub:#f2f3f5;--hover:#e9ebee;--line:#e6e7ea;--ring:#5079d5;--shadow:0 5px 24px #11192612,0 1px 4px #1119260c}
+:root[data-theme=dark]{color-scheme:dark;--bg:#202122;--rail:#191a1b;--ink:#f2f4f5;--low:#aaafb6;--sub:#303234;--hover:#373a3d;--line:#404347}
+body{margin:0;color:var(--ink);background:var(--bg);overflow:hidden}
+#root,.work,.fullscreen{height:100dvh;width:100%}
+button,input,textarea{font:inherit;color:inherit;background:transparent;border:none;outline:none}
+button,[role=menuitem],.line,.brand,header,.folder,.listitem,.heading,.query,footer,.chips,.tabs,.actions,.filename{display:flex;align-items:center;gap:7px}
+button,[role=menuitem]{cursor:pointer;text-align:left;padding:6px 9px;border-radius:8px;justify-content:center;min-height:31px}
+button:not(:disabled):hover,[role=menuitem][data-highlighted],button[data-state=open],button[aria-pressed=true],.selected,.listitem:hover,.folder:hover{background:var(--hover)}
+button:disabled{opacity:.35;cursor:default}
+button:focus-visible,[role=separator]:focus-visible,form input:focus-visible{outline:2px solid var(--ring);outline-offset:-2px}
+svg{display:block;flex:none;width:16px;height:16px;stroke-width:1.75}
+small,kbd,h3,.heading,footer,.hint,.query svg{color:var(--low);font:inherit;font-size:11px}
+.grow{flex:1}
+.sr{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+aside,.pane{display:flex;flex-direction:column;height:100%;min-width:0;background:var(--bg);container-type:inline-size}
+aside{background:var(--rail);padding:0 9px 10px;gap:2px}
+.brand{min-height:53px;font-weight:650;font-size:16px;padding-left:9px;letter-spacing:-.3px}
+.brand>svg{width:22px;height:22px;stroke-width:2.3}
+.brand button,kbd,aside>.trigger svg,.folder button svg+span+svg{margin-left:auto;color:var(--low)}
+.brand button,header button,.heading button,.folder button:last-child,.listitem .trigger,.actions button,.line button{padding:6px 7px}
+aside>button,.folder button:first-child,.listitem button:first-child{justify-content:flex-start;min-height:33px;gap:10px;font-size:12.5px}
+aside.mini{padding:0 7px 9px}
+.mini .brand{padding:0}
+.mini button{justify-content:center;padding:6px;margin:auto 0}
+.mini>.trigger{padding:5px}
+.navscroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
+section{margin-top:14px}
+.heading button{gap:3px}
+.heading svg,.folder button:first-child svg:last-child,.tabs svg,header .trigger svg{height:13px;width:13px}
+.rot{transform:rotate(90deg)}
+.listitem,.folder{border-radius:8px;gap:0}
+.listitem button:first-child,.folder button:first-child{flex:1;min-width:0}
+.listitem span,.folder span,header .trigger span,[cmdk-item] strong,[cmdk-item] small,.tasks small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.listitem .trigger,.folder button:last-child,.folder button:first-child svg:last-child{opacity:0}
+:is(.folder,.listitem):is(:hover,:focus-within,.selected) :is(.trigger,button:last-child,button:first-child svg:last-child),.listitem .trigger[data-state=open]{opacity:1}
+.nested{margin-left:17px;padding-left:6px;border-left:1px solid var(--line)}
+.avatar{background:#d9e6fd;color:#25426e;width:26px;height:26px;border-radius:50%;display:grid;place-content:center;font-weight:600}
+aside>.trigger{border-top:1px solid var(--line);padding:10px 6px 4px;border-radius:0}
+.split{width:1px;background:var(--line);position:relative;z-index:2}
+.split:hover,.split:focus-visible,.split[aria-valuenow]:active{background:var(--ring);box-shadow:0 0 0 1px var(--ring)}
+header{height:52px;flex:none;padding:0 14px;gap:4px}
+header .trigger{font-weight:600;min-width:0;font-size:14px}
+header>button:not(.trigger){color:var(--low);flex:none}
+header>button[aria-pressed=true]{color:var(--ink)}
+.fullscreen{position:fixed;inset:0;z-index:3;background:var(--bg)}
+.pop,.modal{background:var(--bg);border-radius:16px;box-shadow:var(--shadow);border:1px solid var(--line);padding:6px;z-index:20;outline:0}
+.pop{min-width:164px;border-radius:13px;max-height:var(--radix-dropdown-menu-content-available-height);overflow:auto}
+[role=menuitem]{justify-content:flex-start;outline:none;gap:10px;min-height:34px}
+.overlay{position:fixed;inset:0;background:#0e162255;z-index:9}
+.modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(380px,94vw);max-height:90dvh;overflow:auto;padding:20px;z-index:10}
+.close{position:absolute;right:12px;top:12px}
+h2{font-size:17px;line-height:1.45;margin:0 0 18px}
+form input{width:100%;border:1px solid var(--line);padding:10px;border-radius:10px}
+form footer{justify-content:flex-end;margin-top:15px;font-size:12px}
+.solid,.solid:not(:disabled):hover,.send,.send:not(:disabled):hover{background:var(--ink);color:var(--bg);border-radius:20px;padding:6px 14px}
+.drawer{left:0;top:0;transform:none;width:min(285px,87vw);height:100dvh;max-height:none;border:none;border-radius:0;padding:0}
+.drawer>.close{display:none}
+.finder{padding:0;width:min(580px,94vw);border-radius:20px}
+.query{padding:15px 45px 14px 18px;gap:12px}
+.query svg{width:19px;height:19px}
+.query input{width:100%;font-size:14px}
+.chips{padding:1px 15px 10px;border-bottom:1px solid var(--line);gap:2px;overflow:auto}
+.chips button{border-radius:20px;white-space:nowrap;padding:4px 10px;min-height:26px}
+[cmdk-list]{height:min(43dvh,355px);overflow:auto;padding:6px 9px;scroll-padding:12px}
+[cmdk-empty],[cmdk-group-heading]{padding:10px;color:var(--low)}
+[cmdk-item]{padding:8px 10px;display:flex;align-items:center;gap:12px;cursor:pointer;border-radius:10px}
+[cmdk-item]>div{flex:1;min-width:0}
+[cmdk-item] strong{font-size:13px;font-weight:500}
+[cmdk-item]>span{font-size:11px;color:var(--low)}
+[cmdk-item] svg:last-child{opacity:0}
+[cmdk-item][data-selected=true]{background:var(--sub)}
+[cmdk-item][data-selected=true] svg:last-child{opacity:1}
+mark{background:#ffdb785e;color:inherit}
+.finder footer{border-top:1px solid var(--line);padding:10px 20px;justify-content:flex-end}
+@container(max-width:490px){main header>button:not(.trigger) span{display:none}header{padding:0 8px}}
+@media(max-width:849px){.maximize{display:none}.listitem .trigger,.folder button:last-child{opacity:1}}

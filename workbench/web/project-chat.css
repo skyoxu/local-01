@@ -130,7 +130,6 @@
   border-radius: 14px;
   background: var(--paper);
 }
-.project-chat-composer:focus-within { border-color: var(--accent); }
 .project-chat-input-label {
   position: absolute;
   width: 1px;
@@ -174,6 +173,9 @@
   resize: vertical;
 }
 #project-chat-text:focus-visible { outline-offset: -2px; }
+:is(#project-chat-text, #project-chat-child-text)[data-pointer-focus]:focus {
+  outline: none;
+}
 .project-chat-composer-bar {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -307,3 +309,52 @@
 }
 .project-chat-action > .source-card { padding: 6px 0; }
 #executor-controls { margin-block: 6px; }
+
+.chat-reply-actions { display: flex; align-items: center; gap: 5px; margin-top: 2px; }
+.chat-reply-actions button {
+  display: grid; place-items: center; width: 28px; height: 28px;
+  background: transparent; color: var(--muted); border: 0; padding: 0; border-radius: 7px;
+}
+.chat-reply-actions svg {
+  width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.project-chat-message time {
+  display: block; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; margin-left: 3px;
+}
+.chat-reply-actions button:hover { background: #e0eee4; color: var(--accent); }
+#project-chat-heading { overflow-wrap: anywhere; }
+#project-chat-branch-note { padding: 4px 6px; border-left: 2px solid var(--accent); }
+
+#material-dialog {
+  width: min(490px, calc(100vw - 32px));
+  max-height: 85dvh;
+  padding: 18px;
+  border: 1px solid #dce0df;
+  border-radius: 16px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 16px 55px #10182724;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#material-dialog::backdrop { background: #13192050; }
+#material-dialog header, .material-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+#material-dialog header { justify-content: space-between; }
+#material-dialog h2 { font-size: 16px; margin: 0; }
+#material-close { font-size: 18px; line-height: 1; }
+#material-url { display: block; width: 100%; padding: 9px; margin-top: 6px; }
+#material-dialog p { margin: 9px 0 14px; line-height: 1.55; }
+#material-result, #material-preview {
+  padding: 10px;
+  border-radius: 8px;
+  background: #f2f5f4;
+  color: #1f3432;
+}
+#material-preview { max-height: 36dvh; overflow: auto; white-space: pre-wrap; font: inherit; line-height: 1.65; }
+#project-chat-child-material { white-space: nowrap; }

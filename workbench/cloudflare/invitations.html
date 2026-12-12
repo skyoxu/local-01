@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>邀请管理 · Local 01</title>
+<style nonce="__NONCE__">
+*{box-sizing:border-box}body{margin:0;background:#f6f7f9;color:#192932;font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+main{width:min(740px,92%);margin:5vh auto}header,.bar,.row,form{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.bar,.row{justify-content:space-between}header{border-bottom:1px solid #dae1e5;padding-bottom:14px;letter-spacing:.5px}
+strong{font-weight:650}header strong{font-size:16px}h1{letter-spacing:-.8px;margin:26px 0 4px;font-size:26px}
+p{margin:5px 0;color:#52636f}section{padding:20px 22px;background:white;border-radius:14px;border:1px solid #dce2e7;margin:18px 0}
+label,h2{font-size:15px;font-weight:600;margin:0}form{margin:10px 0}input,button{font:inherit;border-radius:8px;padding:8px 14px}
+input{flex:1;min-width:160px;border:1px solid #bdcbd1}button{cursor:pointer;background:white;color:#294052;border:1px solid #d0dadf;font-weight:500}
+button:hover{background:#f2f6f7}button.primary{background:#116954;color:white;border-color:#116954}button.primary:hover{background:#095741}
+button:disabled{opacity:.6;cursor:wait}button.remove{border:0;color:#a53434;padding:5px 8px}button.small{padding:5px 10px;font-size:13px}
+.tag{background:#e7f5ed;color:#176149;padding:3px 9px;font-size:12px;border-radius:6px}.warn{background:#fff2db;color:#804611}
+#notice{font-size:13px;padding:8px 0 0}#notice.error{color:#a53434}.row{margin-top:12px;padding-top:14px;border-top:1px solid #edf0f2}
+.email{overflow-wrap:anywhere;flex:1;min-width:150px}small,footer{color:#596a76;font-size:12px}#link{overflow-wrap:anywhere}
+dialog{border:1px solid #d4dde0;border-radius:15px;width:min(400px,92%);padding:22px;color:inherit}
+dialog::backdrop{background:#0d21344d}dialog p{overflow-wrap:anywhere;margin:14px 0 20px}
+button.danger{background:#a63131;color:white}.end{justify-content:flex-end}footer{margin-bottom:30px}
+</style></head>
+<body><main>
+<header><strong>Local 01</strong><span class="tag">仅限本机</span></header>
+<h1>邀请管理</h1>
+<p>受邀者共用全部项目和本机模型额度，可编辑、移除项目和导出资料。请只邀请可信任的人。</p>
+<section><label for="email">邀请邮箱</label>
+<form id="invite"><input id="email" name="email" type="email" maxlength="254" placeholder="name@example.com" autocomplete="off" required>
+<button class="primary">添加邀请</button></form>
+<small>添加后，请把下方链接发给对方。对方打开链接后，用受邀邮箱接收登录验证码。</small>
+<div id="notice" role="status" aria-live="polite">正在读取名单…</div></section>
+<section><div class="bar"><h2>访问名单 <small id="count"></small></h2><div><button class="small" id="refresh">刷新</button>
+<button class="small" id="sync">同步名单</button></div></div><div id="people"></div></section>
+<section><div class="bar"><div class="email"><h2>工作台链接</h2><p id="link"></p></div><button id="copy">复制链接</button></div>
+<div class="row"><small id="binding"></small><button class="small" id="setup">绑定 Cloudflare</button></div></section>
+<footer>管理页面闲置 30 分钟后失效。重新双击「邀请管理.pyw」即可打开。修改名单不会开启共享或延长开放时间。</footer>
+</main>
+<dialog id="confirm"><h2>移除访问权限？</h2><p id="question"></p><div class="bar end"><button id="cancel">取消</button><button id="remove" class="danger">确认移除</button></div></dialog>
+<script nonce="__NONCE__">
+"use strict";
+const el=id=>document.getElementById(id);
+const info={
+  app_denied:"读取应用被拒绝。请核对凭据是否过期，再重新绑定。",policy_denied:"策略权限不足。请核对凭据后同步。",
+  credential:"本机已保存。请先绑定有效的 Cloudflare 令牌，再点击同步名单。",
+  setup:"缺少应用配置，请检查本机 policy.json。", setup_open:"请在本机绑定窗口完成验证，再刷新名单。",
+  conflict:"应用、策略或名单不一致，已停止同步。请核对专用策略。",
+  cloud:"未能确认云端更新。请稍后同步名单。", storage:"Windows 凭据保存失败。",
+  busy:"名单正在使用或无法写入，请刷新后重试。", invalid:"邮箱已存在、格式不正确或名单已变化，请刷新核对。",
+  synced:"已核对本机与 Cloudflare 名单。共享开启时，受邀者可用邮箱验证码登录。"
+};
+let pending=null;
+function say(text,error=false){el("notice").textContent=text;el("notice").classList.toggle("error",error);}
+function row(email,state,id){
+  const box=document.createElement("div"), name=document.createElement("span"), tag=document.createElement("span");
+  name.className="email";name.textContent=email;box.className="row";
+  tag.className=["owner","active"].includes(state)?"tag":"tag warn";
+  tag.textContent={owner:"所有者",active:"已同步",pending:"待同步 · 未开放",removing:"已在本机停用 · 待同步"}[state];
+  box.append(name,tag);
+  if(id && state!=="removing"){
+    const b=document.createElement("button");b.className="remove";b.textContent="移除";
+    b.onclick=()=>{pending={action:"remove",email,id};el("question").textContent=email+" 将无法继续访问。已发出的任务不会取消，已下载的资料无法收回。";el("confirm").showModal();};
+    box.append(b);
+  }
+  el("people").append(box);
+}
+async function run(data){
+  document.querySelectorAll("button").forEach(b=>b.disabled=true);
+  say("正在处理…");
+  try{
+    const response=await fetch("/manage",{method:"POST",headers:{"Content-Type":"application/json","X-Invite-Session":sessionStorage.getItem("invite")||""},body:JSON.stringify(data)});
+    if(!response.ok)throw Error();
+    const r=await response.json();
+    if(r.owner){
+      el("people").replaceChildren();row(r.owner,"owner");
+      Object.entries(r.guests).forEach(([email,v])=>row(email,v.state,v.id));
+      el("count").textContent="· "+(Object.keys(r.guests).length+1);
+      el("binding").textContent=r.ready?"Cloudflare 凭据已保存":"首次使用需绑定 Cloudflare";
+      el("setup").textContent=r.ready?"更换令牌":"绑定 Cloudflare";
+      el("link").textContent="https://"+r.host+"/";
+      if(data.action==="add")el("email").value="";
+    }
+    say(info[r.note]||(!r.ready?"尚未绑定，新增邮箱会保留为待同步。":""),
+        !!r.note&&!["synced","setup_open"].includes(r.note));
+  }catch{say("本机连接已失效。请重新双击「邀请管理.pyw」，核对名单后再操作。",true);}
+  finally{document.querySelectorAll("button").forEach(b=>b.disabled=false);}
+}
+el("invite").onsubmit=e=>{e.preventDefault();run({action:"add",email:el("email").value});};
+el("cancel").onclick=()=>el("confirm").close();
+el("remove").onclick=()=>{el("confirm").close();run(pending);};
+el("refresh").onclick=()=>run({action:"list"});
+el("sync").onclick=()=>run({action:"sync"});
+el("setup").onclick=()=>run({action:"setup"});
+el("copy").onclick=async()=>{try{await navigator.clipboard.writeText(el("link").textContent);el("copy").textContent="已复制";setTimeout(()=>el("copy").textContent="复制链接",1600);}catch{say("请选中工作台链接并复制。",true);}};
+run({action:"list"});
+</script></body></html>

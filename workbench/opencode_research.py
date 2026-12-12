@@ -6,6 +6,7 @@ from time import monotonic
 
 from .gds_research import RESEARCH_UNAVAILABLE, is_public_https
 from .native import NativeOutcome
+from .request_policy import research_topic
 
 
 LOGIN_REQUIRED = "opencode_research_login_required"
@@ -104,6 +105,8 @@ def _search_request(api, stop, native_http_error, *args, **kwargs):
 
 
 def collect_public_sources(api, workflow, stop, native_http_error, *, intent_path=None):
+    if not research_topic(workflow.initial_prompt):
+        raise NativeOutcome("unavailable", "restricted_request")
     deadline = monotonic() + 12
     while monotonic() < deadline and not stop.is_set():
         providers = _search_request(api, stop, native_http_error, "GET", "/api/websearch/provider")

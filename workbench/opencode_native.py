@@ -59,7 +59,7 @@ class OpenCodeAPI:
         credential = b64encode(f"opencode:{password}".encode("ascii")).decode("ascii")
         self.headers = {"Authorization": f"Basic {credential}"}
 
-    def request(self, method, route, payload=None, *, auth=True, timeout=2):
+    def request(self, method, route, payload=None, *, auth=True, timeout=2, max_bytes=1024 * 1024):
         headers = self.headers.copy() if auth else {}
         body = None
         if payload is not None:
@@ -72,8 +72,8 @@ class OpenCodeAPI:
                     raise NativeHTTPError(response.status)
                 if response.status == 204:
                     return None
-                data = response.read(1024 * 1024 + 1)
-                if len(data) > 1024 * 1024:
+                data = response.read(max_bytes + 1)
+                if len(data) > max_bytes:
                     raise ValueError("OpenCode response exceeded its size bound.")
         value = json.loads(data)
         return value.get("data", value) if isinstance(value, dict) else value
@@ -89,7 +89,8 @@ def _environment(directory, password, selected, credential_home):
     environment = {key: os.environ[key] for key in _SYSTEM_ENV if key in os.environ}
     environment.update({
         "USERPROFILE": str(directory), "OPENCODE_PASSWORD": password,
-        "OPENCODE_DISABLE_EXTERNAL_SKILLS": "1",
+        "OPENCODE_DISABLE_EXTERNAL_SKILLS": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1",
+        "GIT_TERMINAL_PROMPT": "0", "GIT_ALLOW_PROTOCOL": "",
     })
     for variable in _XDG:
         path = directory / variable.lower()

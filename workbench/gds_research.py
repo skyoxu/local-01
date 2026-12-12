@@ -5,6 +5,7 @@ import re
 from urllib.parse import urlsplit
 
 from .native import NativeOutcome
+from .request_policy import source_allowed
 
 
 RESEARCH_UNAVAILABLE = "gds_research_search_unavailable"
@@ -41,6 +42,8 @@ def is_public_https(value):
     try:
         parts = urlsplit(value)
         if parts.scheme != "https" or not parts.hostname or parts.username is not None or parts.password is not None:
+            return False
+        if not source_allowed(value):
             return False
         host = parts.hostname.rstrip(".")
         try:

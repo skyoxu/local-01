@@ -134,3 +134,63 @@ test("current review evidence gates workflow completion and historic H1 cannot c
   assert.equal(progress(5).sign, undefined);
   assert.equal(progress(5).export, undefined);
 });
+
+test("new project dialog keeps failures editable and opens research only after a successful close", async () => {
+  const context = vm.createContext({});
+  vm.runInContext(readFileSync(path.join(__dirname, "../web/project-list.js"), "utf8"), context);
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element(id));
+    return elements.get(id);
+  };
+  const dialog = get("new-project-dialog");
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  const name = get("project-name");
+  name.focus = () => { name.focused = true; };
+  const selection = { value: "" };
+  const form = get("project-form");
+  form.elements = { namedItem: key => key === "project-research" && selection };
+  form.reset = () => { name.value = selection.value = ""; };
+  let requests = 0, research = 0;
+  context.bindProjectCreation({ getElementById: get }, async (title, choice, report) => {
+    requests++;
+    assert.equal(choice, selection.value);
+    if (title === "bad?") return report(new Error("invalid name"));
+    return title === "Old" ? "exists" : "created";
+  }, () => {
+    assert.equal(dialog.open, false);
+    research++;
+  });
+  const open = () => get("new-project").trigger("click");
+  open();
+  assert.ok(dialog.open && name.focused);
+  name.value = "Canceled";
+  get("cancel-project").trigger("click");
+  assert.equal(dialog.open, false);
+  assert.equal(requests, 0);
+  open();
+  assert.equal(name.value, "");
+  name.value = "bad?";
+  selection.value = "start";
+  await form.trigger("submit");
+  assert.ok(dialog.open && !name.disabled);
+  assert.equal(get("project-form-error").textContent, "invalid name");
+  assert.equal(name.value, "bad?");
+  assert.equal(selection.value, "start");
+  name.value = "New";
+  const pending = form.trigger("submit");
+  assert.equal(get("create-project").disabled, true);
+  form.trigger("submit");
+  await pending;
+  assert.equal(requests, 2);
+  assert.equal(research, 1);
+  for (const [title, choice] of [["Old", "start"], ["Skip", "skip"], ["Later", ""]]) {
+    open();
+    name.value = title;
+    selection.value = choice;
+    await form.trigger("submit");
+    assert.equal(dialog.open, false);
+    assert.equal(research, 1);
+  }
+});

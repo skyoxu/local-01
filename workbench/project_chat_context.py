@@ -28,14 +28,17 @@ def creator_inputs(connection, scope, turn):
                         WHERE reference.workspace_id=message.workspace_id AND reference.project_id=message.project_id
                         AND reference.operation_id=message.operation_id)
     """ if _has_references(connection) else ""
+    inherited = """OR message.sequence IN (SELECT turn_sequence FROM project_chat_inherited
+                    WHERE workspace_id=message.workspace_id AND project_id=message.project_id AND thread_id=?)
+                 """ if connection.execute("SELECT 1 FROM sqlite_schema WHERE name='project_chat_inherited'").fetchone() else ""
     prior = connection.execute(
         f"""SELECT source.id, substr(source.text, 1, 1536) AS text FROM project_chat_turn AS message
            JOIN intake_source AS source ON source.id=message.source_id AND source.operation_id=message.operation_id
-           WHERE message.workspace_id=? AND message.project_id=? AND message.thread_id=?
+           WHERE message.workspace_id=? AND message.project_id=? AND (message.thread_id=? {inherited})
            AND message.sequence<? {main_turns} {context_turns}
            AND source.kind='chat' AND source.disposition='conversation'
            ORDER BY message.sequence DESC LIMIT 6""",
-        (*scope, turn["thread_id"], turn["sequence"]),
+        (*scope, turn["thread_id"], *((turn["thread_id"],) if inherited else ()), turn["sequence"]),
     ).fetchall()
     return [{"source_id": row["id"], "text": row["text"]} for row in reversed(prior)]
 

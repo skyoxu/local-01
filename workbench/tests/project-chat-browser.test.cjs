@@ -10,13 +10,13 @@ const { Element } = require("./handoff-browser-fixture.cjs");
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function browser() {
+function browser(storage = new Map(), workspace = "workspace") {
   const elements = new Map();
   const calls = [];
-  const storage = new Map();
   const timers = new Map();
   let sequence = 0;
   const opened = [];
+  let approve = false;
   const focused = [];
   const scrolled = [];
   const location = { hash: "" };
@@ -26,6 +26,8 @@ function browser() {
 
   function makeElement(tag) {
     const node = new Element(tag);
+    node.showModal = () => { node.open = true; };
+    node.close = () => { node.open = false; };
     node.focus = () => focused.push(node);
     node.contains = target => target === node || node.children.includes(target);
     node.scrollIntoView = () => scrolled.push(node);
@@ -44,11 +46,11 @@ function browser() {
   }
 
   const context = vm.createContext({
-    document: { getElementById: get, createElement: makeElement,
+    document: { getElementById: get, createElement: makeElement, createElementNS: (_, tag) => makeElement(tag),
       addEventListener: (type, listener) => documentEvents.set(type, listener),
-      defaultView: { location, addEventListener: (type, listener) => windowEvents.set(type, listener) } },
+      defaultView: { location, confirm: () => approve, addEventListener: (type, listener) => windowEvents.set(type, listener) } },
     api: (route, body) => new Promise((resolve, reject) => calls.push({ route, body, resolve, reject })),
-    current: () => project, revision: item => item.revision, workspace: () => "workspace",
+    current: () => project, revision: item => item.revision, workspace: () => workspace,
     openTask: (...args) => opened.push(args),
     Option: class { constructor(text, value) { Object.assign(this, { text, value }); } },
     TextEncoder, btoa: value => Buffer.from(value, "binary").toString("base64"),
@@ -62,7 +64,7 @@ function browser() {
     clearTimeout: timer => timers.delete(timer),
   });
   for (const script of ["mechanics.js", "gds.js", "execution-cursors.js", "execution-controls.js", "execution-session-history.js",
-    "project-chat-guide.js", "project-chat-composer.js", "project-chat-children.js", "project-chat.js"]) {
+    "project-materials.js", "project-chat-guide.js", "project-chat-composer.js", "project-chat-children.js", "project-chat.js"]) {
     vm.runInContext(readFileSync(path.join(__dirname, "../web", script), "utf8"), context);
   }
   const panels = vm.runInContext("bindProjectChatPanels(document, current, revision)", context);
@@ -87,7 +89,7 @@ function browser() {
   };
   return {
     chat, calls, opened, response, poll, focused, scrolled, get: suffix => get("project-chat" + suffix),
-    element: get,
+    element: get, approve() { approve = true; },
     clickOutside() { documentEvents.get("pointerdown")({ target: get("outside") }); },
     change(details) { project = { ...project, ...details }; },
     select(id, name) { project = { id, name, revision: 4 }; panels.update(); chat.update(); },
@@ -586,7 +588,8 @@ test("a completed task opens its own verified report and citations inside the co
     artifacts: [{ workspace_id: "workspace", project_id: "a", task_id: task.task_id, name: "domain-research.md",
       base_revision: 4, markdown: "<b>literal research report</b>" }] });
   assert.equal(panel.children[1].children[1].textContent, "<b>literal research report</b>");
-  assert.equal(panel.children[1].children[2].href, url);
+  assert.equal(panel.children[1].children[2].textContent, url);
+  assert.equal(panel.children[1].children[2].href, undefined);
   const draft = page.get("-child-text");
   assert.equal(draft.disabled, false);
   assert.notEqual(draft.readOnly, true);
@@ -599,7 +602,8 @@ test("a completed task opens its own verified report and citations inside the co
   assert.equal(page.get("-children").hidden, false);
   assert.equal(draft.value, "Return to this saved report");
   assert.equal(page.get("-children-list").children.length, 1);
-  assert.equal(panel.children[1].children[2].href, url);
+  assert.equal(panel.children[1].children[2].textContent, url);
+  assert.equal(panel.children[1].children[2].href, undefined);
   assert.equal(page.calls.length, 0);
   const file = page.get("-child-attachment-file");
   file.files = [{ name: "notes.txt", size: 4, arrayBuffer: async () => Buffer.from("tide") }];
@@ -824,4 +828,299 @@ test("the main chat prioritizes an original research task from before the chat w
   assert.match(next.textContent, /已保存/);
   await next.trigger("click");
   assert.deepEqual(page.opened, [["workspace", taskId, "gds-domain-research", true]]);
+});
+
+// AD-3 and AD-4: branch receipts, drafts and child context are bound to one conversation.
+test("fork the selected answer, restore a branch and leave the parent draft intact", async () => {
+  const page = browser();
+  const first = turn("completed", { operation_id: "one", text: "Amber", reply: "Answer A",
+    task: { executor: "opencode", status: "completed", session_id: "native-a", updated_utc: "2026-01-02T03:04:05Z" } });
+  const parent = { thread_id: "thread-a", turns: [first] };
+  const branch = { parent_thread_id: "thread-a", anchor_operation: "one", title: "Amber" };
+  const child = { thread_id: "thread-b", main_thread_id: "thread-a", branch,
+    threads: [{ thread_id: "thread-a", title: "A" }, { ...branch, thread_id: "thread-b" }],
+    turns: [{ ...first, thread_id: "thread-b", inherited: true, task: { status: "completed", executor: "opencode" } }] };
+  page.chat.update();
+  await page.response(parent);
+  page.get("-text").value = "parent draft";
+  const buttons = page.get("-timeline").children[1].children[2].children;
+  assert.deepEqual(buttons.slice(0, 2).map(node => node["aria-label"]), ["复制", "从此处分支"]);
+  assert.equal(buttons[0].title, "复制");
+  assert.match(buttons[1].title, /^从此处分支/);
+  assert.ok(buttons.slice(0, 2).every(node => node.children[0].tagName === "svg"));
+  assert.equal(buttons[2].dateTime, "2026-01-02T03:04:05.000Z");
+  buttons[1].trigger("click");
+  buttons[1].trigger("click");
+  assert.equal(page.calls.length, 1);
+  assert.equal(page.calls[0].route, "/api/projects/chat/fork");
+  assert.equal(page.calls[0].body.anchor_operation, "one");
+  await page.response({ ...branch, thread_id: "thread-b", operation_id: "stable-operation" });
+  assert.equal(page.calls[0].body.thread_id, "thread-b");
+  await page.response(child);
+  assert.equal(page.get("-threads").value, "thread-b");
+  assert.equal(page.get("-threads").children[1].text, "└ 分支 · Amber");
+  assert.equal(page.get("-branch-parent").hidden, false);
+  assert.equal(page.get("-text").value, "");
+  page.get("-branch-parent").trigger("click");
+  await page.response(parent);
+  assert.equal(page.get("-text").value, "parent draft");
+  page.get("-threads").value = "thread-b";
+  page.get("-threads").trigger("change");
+  await page.response(child);
+  page.get("-text").value = "new direction";
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls[0].body.previous_operation, "one");
+  assert.equal(page.calls[0].body.main, true);
+  assert.equal(page.calls[0].body.thread_id, "thread-b");
+});
+
+test("a late fork receipt never changes the next project", async () => {
+  const page = browser();
+  page.chat.update();
+  await page.response({ thread_id: "thread-a", turns: [turn("completed", { reply: "Answer",
+    task: { status: "completed", executor: "opencode" } })] });
+  page.get("-timeline").children[1].children[2].children[1].trigger("click");
+  page.select("b", "Other");
+  await page.response({ thread_id: "new", parent_thread_id: "thread-a",
+    anchor_operation: "stable-operation", operation_id: "stable-operation" });
+  await page.response({ thread_id: "thread-other" });
+  assert.equal(page.calls.length, 0);
+  assert.equal(page.get("-threads").value, "thread-other");
+  assert.equal(page.get("-branch-parent").hidden, true);
+});
+
+test("an explicit URL command opens the reader without sending a chat or clearing the draft", async () => {
+  const page = browser();
+  page.chat.update();
+  await page.response();
+  const draft = "阅读 https://example.org/article";
+  page.get("-text").value = draft;
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls.length, 0);
+  assert.equal(page.element("material-dialog").open, true);
+  assert.equal(page.element("material-url").value, "https://example.org/article");
+  page.element("material-read").trigger("click");
+  assert.equal(page.calls[0].route, "/api/projects/materials");
+  assert.equal(page.calls[0].body.action, "read");
+  await page.response({ text: "Plain <b>content</b>" });
+  assert.equal(page.element("material-preview").textContent, "Plain <b>content</b>");
+  page.element("material-close").trigger("click");
+  assert.equal(page.get("-text").value, draft);
+});
+
+test("download keeps both copies until the user explicitly confirms replacement", async () => {
+  const page = browser();
+  page.chat.update();
+  await page.response();
+  page.get("-mode-toggle").trigger("click");
+  page.get("-mode-material").trigger("click");
+  const item = name => page.element("material-" + name);
+  assert.equal(item("dialog").open, true);
+  item("url").value = "https://example.org/guide.pdf";
+  item("save").trigger("click");
+  assert.equal(page.calls[0].body.action, "save");
+  assert.equal(page.calls[0].body.project_id, "a");
+  const confirmation = { original: "guide.pdf", copy: "guide (1).pdf" };
+  await page.response({ file: confirmation.copy, confirmation });
+  assert.equal(item("conflict").hidden, false);
+  item("replace").trigger("click");
+  assert.equal(page.calls.length, 0);
+  page.approve();
+  item("replace").trigger("click");
+  assert.equal(page.calls[0].body.action, "replace");
+  assert.equal(page.calls[0].body.confirmation, confirmation);
+  await page.response({ file: confirmation.original, previous: "guide (previous 1).pdf" });
+  assert.match(item("result").textContent, /previous 1/);
+  assert.equal(item("conflict").hidden, true);
+});
+
+test("late results from the child material button never cross project boundaries", async () => {
+  const page = browser();
+  page.chat.update();
+  await page.response();
+  page.get("-child-material").trigger("click");
+  page.element("material-url").value = "https://example.org/data.txt";
+  page.element("material-save").trigger("click");
+  page.select("b", "Other");
+  await page.response({ file: "data.txt" });
+  assert.equal(page.element("material-dialog").open, false);
+  assert.doesNotMatch(page.get("-note").textContent || "", /data.txt/);
+});
+
+test("pointer focus styling ends on blur for both composers without affecting keyboard focus", () => {
+  const page = browser();
+  for (const suffix of ["-text", "-child-text"]) {
+    const field = page.get(suffix);
+    assert.equal(field.dataset.pointerFocus, undefined);
+    field.trigger("pointerdown");
+    assert.equal(field.dataset.pointerFocus, "");
+    field.trigger("blur");
+    assert.equal(field.dataset.pointerFocus, undefined);
+  }
+});
+
+function editDraft(page, text, target = "-text") {
+  page.get(target).value = text;
+  page.get(target).trigger("input");
+}
+
+test("drafts survive project changes and reloads in their own workspace and mode", async () => {
+  const storage = new Map();
+  const page = browser(storage);
+  page.chat.update();
+  await page.response();
+  page.get("-mode-toggle").trigger("click");
+  page.get("-mode-design").trigger("click");
+  editDraft(page, "Design only");
+  page.get("-mode-exit").trigger("click");
+  editDraft(page, "  Keep spacing\nand lines  ");
+  page.select("b", "Clock");
+  await page.response();
+  assert.equal(page.get("-text").value, "");
+  editDraft(page, "B only");
+  page.select("a", "Harbor");
+  await page.response();
+  assert.equal(page.get("-text").value, "  Keep spacing\nand lines  ");
+  page.get("-mode-toggle").trigger("click");
+  page.get("-mode-design").trigger("click");
+  const reload = browser(storage);
+  reload.chat.update();
+  await reload.response();
+  assert.equal(reload.get("-mode-name").textContent, "设计流程");
+  assert.equal(reload.get("-text").value, "Design only");
+  assert.equal(reload.calls.length, 0);
+  reload.get("-mode-exit").trigger("click");
+  assert.equal(reload.get("-text").value, "  Keep spacing\nand lines  ");
+  reload.select("b", "Clock");
+  await reload.response();
+  assert.equal(reload.get("-text").value, "B only");
+  const other = browser(storage, "elsewhere");
+  other.chat.update();
+  await other.response({ workspace_id: "elsewhere" });
+  assert.equal(other.get("-text").value, "");
+});
+
+test("two child tabs restore their own edits and do not replace the main draft", async () => {
+  const storage = new Map();
+  const page = browser(storage);
+  const history = { thread_id: "thread-a", turns: [
+    turn("completed", { kind: "research", operation_id: "research", sequence: 1 }),
+    turn("completed", { kind: "design", operation_id: "design", sequence: 2 }),
+  ] };
+  page.chat.update();
+  await page.response(history);
+  editDraft(page, "Main");
+  page.get("-children-toggle").trigger("click");
+  editDraft(page, "Design", "-child-text");
+  page.get("-children-list").children[1].trigger("click");
+  editDraft(page, "Research", "-child-text");
+  page.select("b", "Clock");
+  await page.response();
+  assert.equal(page.get("-child-text").value, "");
+  const reload = browser(storage);
+  reload.chat.update();
+  await reload.response(history);
+  assert.equal(reload.get("-children").hidden, false);
+  assert.equal(reload.get("-child-text").value, "Research");
+  reload.get("-children-list").children[0].trigger("click");
+  assert.equal(reload.get("-child-text").value, "Design");
+  assert.equal(reload.get("-text").value, "Main");
+  assert.equal(reload.calls.length, 0);
+});
+
+test("an unsent new conversation survives reload without consuming its parent draft", async () => {
+  const storage = new Map();
+  const page = browser(storage);
+  const history = { thread_id: "thread-a" };
+  page.chat.update();
+  await page.response(history);
+  editDraft(page, "Parent");
+  page.get("-new").trigger("click");
+  await page.response(history);
+  assert.equal(page.get("-text").value, "");
+  editDraft(page, "Next");
+  const reload = browser(storage);
+  reload.chat.update();
+  await reload.response(history);
+  assert.equal(reload.get("-text").value, "Next");
+  reload.get("-form").trigger("submit");
+  assert.equal(reload.calls[0].body.thread_id, null);
+  await reload.response({ turn: turn("completed", { text: "Next", thread_id: "thread-next" }) });
+  assert.equal(reload.get("-text").value, "");
+  const back = browser(storage);
+  back.chat.update();
+  await back.response(history);
+  assert.equal(back.get("-text").value, "Parent");
+  back.get("-new").trigger("click");
+  await back.response(history);
+  assert.equal(back.get("-text").value, "");
+});
+
+test("a reload checks an outstanding send once and removes only the acknowledged draft", async () => {
+  const storage = new Map();
+  const history = { thread_id: "thread-a" };
+  const page = browser(storage);
+  page.chat.update();
+  await page.response(history);
+  editDraft(page, "Message");
+  page.get("-form").trigger("submit");
+  const reload = browser(storage);
+  reload.chat.update();
+  assert.equal(reload.calls[0].route, "/api/projects/chat/history");
+  const sent = turn("completed", { text: "Message" });
+  await reload.response({ turn: sent });
+  await reload.response({ ...history, turns: [sent] });
+  assert.equal(reload.calls.length, 0);
+  assert.equal(reload.get("-text").value, "");
+  const back = browser(storage);
+  back.chat.update();
+  await back.response({ ...history, turns: [sent] });
+  assert.equal(back.get("-text").value, "");
+  editDraft(back, "Delete me");
+  editDraft(back, "");
+  const cleared = browser(storage);
+  cleared.chat.update();
+  await cleared.response(history);
+  assert.equal(cleared.get("-text").value, "");
+});
+
+test("reconciling a child receipt after reload keeps the newer unsent edit", async () => {
+  const storage = new Map();
+  const page = browser(storage);
+  const task = { ...turn("completed").task, task_id: "c".repeat(32) };
+  const child = turn("completed", { kind: "design", operation_id: "design", task });
+  page.chat.update();
+  await page.response({ thread_id: "thread-a", turns: [child] });
+  page.get("-children-toggle").trigger("click");
+  editDraft(page, "Original", "-child-text");
+  page.get("-child-form").trigger("submit");
+  assert.equal(page.calls[0].body.child_task_id, task.task_id);
+  editDraft(page, "Next question", "-child-text");
+  const reload = browser(storage);
+  reload.chat.update();
+  const item = turn("completed", { kind: "child_chat", thread_id: "child:" + task.task_id, text: "Original" });
+  await reload.response({ thread_id: "thread-a", turns: [{ ...child, discussion: [item] }] });
+  assert.equal(reload.get("-child-text").value, "Next question");
+  assert.equal(reload.get("-child-send").textContent, "发送");
+  assert.equal(reload.calls.length, 0);
+});
+
+test("a rejected send retains its text and TXT attachment without automatically retrying", async () => {
+  const storage = new Map();
+  const page = browser(storage);
+  page.chat.update();
+  await page.response();
+  editDraft(page, "Keep this message");
+  const file = page.get("-attachment-file");
+  file.files = [{ name: "draft.txt", size: 4, arrayBuffer: async () => Buffer.from("tide") }];
+  await file.trigger("change");
+  page.get("-form").trigger("submit");
+  page.calls.shift().reject({ status: 409, code: "conflict", message: "Conflict" });
+  await tick();
+  const reload = browser(storage);
+  reload.chat.update();
+  await reload.response();
+  assert.equal(reload.get("-attachment-name").textContent, "TXT · draft.txt");
+  assert.equal(reload.get("-text").value, "Keep this message");
+  assert.equal(reload.calls.length, 0);
 });

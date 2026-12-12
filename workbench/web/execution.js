@@ -86,6 +86,7 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
     executor_start_failed: "OpenCode 服务启动失败。", executor_connection_failed: "无法连接验证后的 OpenCode 服务。",
     executor_auth_unverified: "无法确认 OpenCode 服务鉴权。", executor_version_unverified: "无法确认 OpenCode 版本。",
     executor_contract_unverified: "无法确认 OpenCode 的接口响应。", executor_unavailable: "此执行器暂不可用。",
+    restricted_request: "此操作超出工作台权限，未提交给模型。",
     executor_scope_unverified: "无法确认执行器的任务权限范围。", session_mismatch: "原生会话与任务归属不匹配。",
     stop_requested: "已登记停止请求，正在等待原执行器停止。",
     stopped_outcome_unknown: "原请求可能已发送，结果待核对。",

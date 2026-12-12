@@ -1,0 +1,127 @@
+"""Read-only project navigation and non-destructive display preferences (ADR-0031, ADR-0035)."""
+
+from .paths import ProjectError
+
+ROUTE = "/api/projects/navigation"
+
+
+def _tables(connection):
+    return {row[0] for row in connection.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+
+
+def _conversations(connection, scope, tables):
+    if "project_chat_thread" not in tables:
+        return []
+    rows = connection.execute(
+        """SELECT t.thread_id, t.sequence, substr(s.text,1,72) AS title
+           FROM project_chat_thread t LEFT JOIN project_chat_turn u ON u.sequence=(
+             SELECT min(sequence) FROM project_chat_turn WHERE workspace_id=t.workspace_id
+             AND project_id=t.project_id AND thread_id=t.thread_id)
+           LEFT JOIN intake_source s ON s.id=u.source_id
+           WHERE t.workspace_id=? AND t.project_id=? ORDER BY t.sequence""", scope)
+    threads = {row["thread_id"]: dict(row) for row in rows}
+    if "project_chat_branch" in tables:
+        for row in connection.execute(
+            "SELECT thread_id,title,parent_thread_id FROM project_chat_branch WHERE workspace_id=? AND project_id=?", scope
+        ):
+            if row["thread_id"] in threads:
+                threads[row["thread_id"]].update(row)
+    # A task may continue after a reply. Use its immutable completion event, not its current state.
+    # A fork's inherited turns belong to the original. They never advance the fork's clock.
+    if threads and "executor_event" in tables:
+        replacements = {}
+        if "executor_history_gap" in tables:
+            replacements = dict(connection.execute(
+                """SELECT replacement_id,operation_id FROM executor_history_gap
+                   WHERE workspace_id=? AND project_id=? AND replacement_id IS NOT NULL""", scope))
+        owners = dict(connection.execute(
+            """SELECT operation_id,thread_id FROM project_chat_turn
+               WHERE workspace_id=? AND project_id=? AND reply IS NOT NULL""", scope))
+        events = connection.execute(
+            """SELECT json_extract(task,'$.operation_id'),json_extract(task,'$.updated_utc')
+               FROM executor_event WHERE workspace_id=? AND project_id=?
+               AND json_extract(task,'$.status')='completed' ORDER BY cursor DESC""", scope)
+        for operation, stamp in events:
+            thread = threads.get(owners.get(replacements.get(operation, operation)))
+            if thread and stamp:
+                thread.setdefault("last_reply", stamp)
+    return list(threads.values())
+
+
+def read(connection, scope):
+    tables = _tables(connection)
+    result = {"project_id": scope[1], "hidden": [], "threads": []}
+    if "executor_task" in tables and "project_chat_turn" in tables:
+        result["pending"] = bool(connection.execute(
+            """SELECT 1 FROM executor_task t JOIN project_chat_turn u
+               USING (workspace_id,project_id,task_id,operation_id)
+               WHERE t.workspace_id=? AND t.project_id=? AND u.reply IS NULL
+               AND t.status IN ('queued','starting','session_ready','running','stopping') LIMIT 1""", scope
+        ).fetchone())
+    prefs = {}
+    if "navigation_item" in tables:
+        prefs = {row["item"]: row for row in connection.execute(
+            "SELECT * FROM navigation_item WHERE workspace_id=? AND project_id=?", scope)}
+    if "" in prefs:
+        result.update(title=prefs[""]["title"], pinned=bool(prefs[""]["pinned"]))
+    for thread in _conversations(connection, scope, tables):
+        key = thread["thread_id"]
+        if key in prefs:
+            pref = prefs[key]
+            if pref["hidden"]:
+                result["hidden"].append(key)
+                continue
+            thread.update(title=pref["title"] or thread["title"], pinned=bool(pref["pinned"]))
+        if "parent_thread_id" not in thread:
+            result.setdefault("main_thread_id", key)
+        result["threads"].append(thread)
+    return result
+
+
+def attach(index, projects):
+    for project in projects:
+        # A transient SQLite journal can make a committed project look recoverable.
+        # Confirm it via a read-only observation without initializing a bare directory.
+        if project["status"] not in {"ready", "recoverable"} or not project.get("directory_id"):
+            continue
+        try:
+            with index.project_observation(project["name"]) as (db, _, path, identity):
+                if index._directory_id(path) == project["directory_id"] and not index._removed_from_workbench(path):
+                    project["navigation"] = read(db, (index.workspace_id, identity))
+        except ProjectError as error:
+            if error.code != "project_uninitialized":
+                project["navigation_error"] = True
+
+
+def change(index, body):
+    required = {"name", "project_id", "root_id", "thread_id", "action", "value"}
+    if set(body) != required or not all(isinstance(body[key], str) and body[key]
+                                        for key in ("name", "project_id", "root_id", "action")):
+        raise ProjectError("invalid_request", "Choose a visible project and an action.")
+    item, action, value = body["thread_id"], body["action"], body["value"]
+    if item is not None and (not isinstance(item, str) or not item):
+        raise ProjectError("invalid_request", "Choose a conversation.")
+    if action == "rename" and isinstance(value, str) and 0 < len(value.strip()) <= 100 and value.isprintable():
+        field, value = "title", value.strip()
+    elif action == "pin" and isinstance(value, bool):
+        field = "pinned"
+    elif action == "hide" and item and value is True:
+        field = "hidden"
+    else:
+        raise ProjectError("invalid_request", "Invalid display name or action.")
+    scope = (index.workspace_id, body["project_id"])
+    with index.project_transaction(body["name"], scope[1], include_path=True) as (db, _, path):
+        if index._removed_from_workbench(path):
+            raise ProjectError("project_removed", "The project is no longer listed.")
+        if item and ("project_chat_thread" not in _tables(db) or not db.execute(
+            "SELECT 1 FROM project_chat_thread WHERE workspace_id=? AND project_id=? AND thread_id=?", (*scope, item)
+        ).fetchone()):
+            raise ProjectError("unknown_chat_thread", "No matching conversation.")
+        db.execute("""CREATE TABLE IF NOT EXISTS navigation_item (
+                   workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, item TEXT NOT NULL,
+                   title TEXT, pinned INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0,
+                   PRIMARY KEY (workspace_id,project_id,item))""")
+        db.execute(f"""INSERT INTO navigation_item(workspace_id,project_id,item,{field}) VALUES (?,?,?,?)
+                       ON CONFLICT(workspace_id,project_id,item) DO UPDATE SET {field}=excluded.{field}""",
+                   (*scope, item or "", value))
+        return read(db, scope)

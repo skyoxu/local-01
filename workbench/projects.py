@@ -95,7 +95,7 @@ class ProjectIndex:
                         except ProjectError as error:
                             summary = {
                                 "name": child.name, "status": "unavailable", "design_source": None,
-                                "actions": ["rescan"], "error": {"code": error.code, "message": str(error)},
+                                "actions": ["rescan"], "error": {"code": error.code, "message": "Project data unavailable." if visible_only else str(error)},
                             }
                         if directory_id is not None:
                             summary["directory_id"] = directory_id
@@ -277,7 +277,7 @@ class ProjectIndex:
 
     @staticmethod
     def _summary(project: Path) -> dict:
-        source = next((name for name in _GDD_FILES if plain_file(project / name)), None)
+        source = next((name for name in _GDD_FILES if plain_file(project / name, single_link=True)), None)
         state = ProjectIndex._committed_state(project / DATABASE)
         if state is True:
             status = "ready"

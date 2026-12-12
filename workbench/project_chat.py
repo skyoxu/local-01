@@ -4,7 +4,7 @@ import json
 from uuid import uuid4
 
 from . import execution_choice, execution_history, execution_results, execution_runs, project_chat_activity, project_chat_attachment, project_chat_context, project_chat_recovery, project_options, session_replacement
-from . import project_child_chat
+from . import project_child_chat, project_chat_branch as branches
 from .design_flow import DESIGN_FLOW_ROLE
 from .design_projection import delegation_history
 from .execution_intent import CHAT_ROLE as ROLE
@@ -27,6 +27,7 @@ MAX_REPLY = 12_000
 def _initialize(connection):
     initialize_execution(connection)
     initialize_intake(connection)
+    branches.initialize(connection)
     project_chat_context.initialize(connection)
     project_chat_context.initialize_references(connection)
     project_chat_attachment.initialize(connection)
@@ -59,11 +60,19 @@ def _exists(connection):
 
 
 def _main_thread(connection, scope):
-    row = connection.execute(
-        "SELECT thread_id FROM project_chat_thread WHERE workspace_id=? AND project_id=? ORDER BY sequence LIMIT 1",
-        scope,
-    ).fetchone()
-    return row["thread_id"] if row else None
+    # ADR-0031. A hidden thread remains readable by its receipts, never the default destination.
+    tables = {r[0] for r in connection.execute(
+        "SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('navigation_item','project_chat_branch')")}
+    hidden = set()
+    if "navigation_item" in tables:
+        hidden.update(r[0] for r in connection.execute(
+            "SELECT item FROM navigation_item WHERE workspace_id=? AND project_id=? AND hidden=1", scope))
+    if hidden and "project_chat_branch" in tables:
+        hidden.update(r[0] for r in connection.execute(
+            "SELECT thread_id FROM project_chat_branch WHERE workspace_id=? AND project_id=?", scope))
+    rows = connection.execute(
+        "SELECT thread_id FROM project_chat_thread WHERE workspace_id=? AND project_id=? ORDER BY sequence", scope)
+    return next((row[0] for row in rows if row[0] not in hidden), None)
 
 
 def _read_thread(connection, scope, thread_id):
@@ -213,7 +222,7 @@ def _register(store, connection, project, submission, thread_id, previous, kind,
     if earlier is not None:
         expected = tuple(earlier[key] for key in ("expected_thread", "previous_operation", "base_revision", "text", "kind"))
         if (expected != (thread_id, previous, submission.base_revision, submission.content.text, kind)
-                or main and earlier["thread_id"] != _main_thread(connection, store.scope)
+                or main and not branches.allowed(connection, store.scope, earlier["thread_id"])
                 or reference != project_chat_context.requested_reference(connection, store.scope, operation)
                 or not project_chat_attachment.matches(connection, store.scope, operation, attachment)):
             raise ProjectError("operation_conflict", "This operation ID already belongs to another chat message.")
@@ -226,7 +235,7 @@ def _register(store, connection, project, submission, thread_id, previous, kind,
         raise ProjectError("operation_conflict", "This operation ID already belongs to another execution request.")
     if submission.base_revision != project["revision"]:
         raise ProjectError("invalid_revision", "Refresh the project before sending a message.")
-    if main and thread_id != _main_thread(connection, store.scope):
+    if main and not branches.allowed(connection, store.scope, thread_id):
         raise ProjectError("session_mismatch", "Refresh the project's main conversation before sending.")
     role = DESIGN_FLOW_ROLE if kind == "design" else ROLE
     intent = ExecutionIntent(operation, submission.content.text, submission.base_revision, None, role=role)
@@ -249,7 +258,7 @@ def _register(store, connection, project, submission, thread_id, previous, kind,
     turn = _turn(connection, store.scope, operation)
     if attachment is not None:
         project_chat_attachment.save(connection, store.scope, operation, attachment)
-    if actual_thread == _main_thread(connection, store.scope) and (kind == "chat" or reference):
+    if (kind == "chat" or reference) and branches.allowed(connection, store.scope, actual_thread):
         project_chat_context.save_reference(connection, store.scope, actual_thread, operation, reference, intent.prompt)
     if kind == "design":
         project_chat_context.save(connection, project, store.scope, turn)
@@ -269,7 +278,10 @@ def _register_task(store, connection, project, thread_id, previous, intent):
         )
         return thread_id, task_id
     native_task_id = _read_thread(connection, store.scope, thread_id)["task_id"]
+    saved_branch = branches.branch(connection, store.scope, thread_id)
     latest = _latest(connection, store.scope, thread_id)
+    if latest is None and saved_branch:
+        latest = {"operation_id": saved_branch["anchor_operation"]}
     if latest is None or latest["operation_id"] != previous:
         raise ProjectError("session_mismatch", "Refresh the conversation before continuing it.")
     previous_turn = _turn(connection, store.scope, previous)
@@ -280,7 +292,11 @@ def _register_task(store, connection, project, thread_id, previous, intent):
     if standalone:
         return thread_id, _new_task(store, connection, project, intent)
     if native_task_id is None:
-        native_task_id = _new_task(store, connection, project, intent)
+        if saved_branch:
+            native_task_id = store._insert_task(connection, intent, "opencode", project, reserved_id=thread_id)
+            store._update(connection, native_task_id, session_id=saved_branch["session_id"])
+        else:
+            native_task_id = _new_task(store, connection, project, intent)
         connection.execute(
             "UPDATE project_chat_thread SET task_id=? WHERE workspace_id=? AND project_id=? AND thread_id=?",
             (native_task_id, *store.scope, thread_id),
@@ -343,25 +359,31 @@ def history(store, body, previews):
             if thread is not None:
                 raise ProjectError("unknown_chat_thread", "This conversation does not belong to the selected project.")
             return result
+        branches.initialize(connection)
         threads = connection.execute(
-            """SELECT thread.sequence, thread.thread_id, substr(source.text, 1, 72) AS title
+            """SELECT thread.sequence, thread.thread_id, COALESCE(b.title, substr(source.text, 1, 72)) AS title,
+                      b.parent_thread_id, b.anchor_operation
                FROM project_chat_thread AS thread
-               JOIN project_chat_turn AS turn ON turn.sequence=(
+               LEFT JOIN project_chat_branch b USING (workspace_id,project_id,thread_id)
+               LEFT JOIN project_chat_turn AS turn ON turn.sequence=(
                    SELECT first.sequence FROM project_chat_turn AS first
                    WHERE first.workspace_id=thread.workspace_id AND first.project_id=thread.project_id
                    AND first.thread_id=thread.thread_id ORDER BY first.sequence LIMIT 1)
-               JOIN intake_source AS source ON source.id=turn.source_id
+               LEFT JOIN intake_source AS source ON source.id=turn.source_id
                WHERE thread.workspace_id=? AND thread.project_id=? AND (? IS NULL OR thread.sequence<?)
                ORDER BY thread.sequence DESC LIMIT ?""",
             (*store.scope, threads_before, threads_before, PAGE_SIZE + 1),
         ).fetchall()
-        result["threads"] = [dict(row) for row in threads[:PAGE_SIZE]]
+        result["threads"] = [{k: v for k, v in dict(row).items() if v is not None} for row in threads[:PAGE_SIZE]]
         result["threads_before"] = threads[PAGE_SIZE - 1]["sequence"] if len(threads) > PAGE_SIZE else None
         if thread is None and threads_before is None:
             thread = main_thread
         if thread is None:
             return result
         saved = _read_thread(connection, store.scope, thread)
+        branch = branches.branch(connection, store.scope, thread)
+        if branch:
+            result["branch"] = {k: branch[k] for k in ("parent_thread_id", "anchor_operation", "title")}
         if before is None and project_chat_context.has_turn_kind(connection):
             skills = connection.execute(
                 """SELECT turn.operation_id, turn.kind, turn.sequence, substr(source.text, 1, 96) AS title
@@ -381,11 +403,14 @@ def history(store, body, previews):
         turns = connection.execute(
             """SELECT turn.*, source.text, source.created_utc
                FROM project_chat_turn AS turn JOIN intake_source AS source ON source.id=turn.source_id
-               WHERE turn.workspace_id=? AND turn.project_id=? AND turn.thread_id=?
+               WHERE turn.workspace_id=? AND turn.project_id=? AND (turn.thread_id=? OR turn.sequence IN (
+                   SELECT turn_sequence FROM project_chat_inherited
+                   WHERE workspace_id=? AND project_id=? AND thread_id=?))
                AND (? IS NULL OR turn.sequence<?) ORDER BY turn.sequence DESC LIMIT ?""",
-            (*store.scope, thread, before, before, PAGE_SIZE + 1),
+            (*store.scope, thread, *store.scope, thread, before, before, PAGE_SIZE + 1),
         ).fetchall()
         result.update(thread_id=thread, turns=[_receipt(store, connection, row, previews)
+                                              if row["thread_id"] == thread else branches.inherited_turn(store, connection, thread, row)
                                               for row in reversed(turns[:PAGE_SIZE])],
                       before=turns[PAGE_SIZE - 1]["sequence"] if len(turns) > PAGE_SIZE else None)
         return result

@@ -4,6 +4,56 @@ const projectStatusLabels = {
   ready: "已就绪", recoverable: "可恢复", needs_initialization: "待初始化", unavailable: "无法读取",
 };
 
+function bindProjectCreation(document, create, openResearch) {
+  const get = id => document.getElementById(id);
+  const dialog = get("new-project-dialog");
+  const form = get("project-form");
+  const name = get("project-name");
+  const cancel = get("cancel-project");
+  const submit = get("create-project");
+  const error = get("project-form-error");
+  const fields = [name, get("project-research-options"), cancel, submit];
+  const report = problem => {
+    error.textContent = problem.message;
+    error.hidden = false;
+  };
+
+  get("new-project").addEventListener("click", () => {
+    form.reset();
+    error.hidden = true;
+    dialog.showModal();
+    name.focus();
+  });
+  cancel.addEventListener("click", () => dialog.close());
+  dialog.addEventListener("cancel", event => {
+    if (submit.disabled) event.preventDefault();
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const research = form.elements.namedItem("project-research").value;
+    error.hidden = true;
+    for (const field of fields) field.disabled = true;
+    submit.textContent = "创建中…";
+    let status;
+    try {
+      status = await create(name.value, research, report);
+    } catch (problem) {
+      report(problem);
+    } finally {
+      for (const field of fields) field.disabled = false;
+      submit.textContent = "创建";
+    }
+    if (!status) {
+      if (error.hidden) report(new Error("项目列表尚未就绪，请稍后再试。"));
+      name.focus();
+      return;
+    }
+    dialog.close();
+    if (research === "start" && ["created", "initialized", "recovered"].includes(status)) await openResearch();
+  });
+}
+
 function bindProjectList(document, openProject, removeProject) {
   const list = document.getElementById("projects");
   const dialog = document.getElementById("remove-project-dialog");
@@ -29,7 +79,7 @@ function bindProjectList(document, openProject, removeProject) {
       document.getElementById("new-project").focus();
     } catch (error) {
       const stale = ["root_changed", "project_changed", "unknown_project"].includes(error.code);
-      errorMessage.textContent = stale ? "项目列表已变化，请取消并重新扫描。"
+      errorMessage.textContent = stale ? "项目列表已变化，请取消并刷新页面。"
         : "尚未确认移除。请检查本机连接后重试。";
       errorMessage.hidden = false;
     } finally {
@@ -46,7 +96,8 @@ function bindProjectList(document, openProject, removeProject) {
       button.dataset.project = project.name;
       button.setAttribute("aria-current", String(project.name === activeName));
       const name = document.createElement("span");
-      name.textContent = project.name;
+      const display = project.navigation?.title || project.name;
+      name.textContent = display;
       const status = document.createElement("small");
       status.textContent = projectStatusLabels[project.status] || "";
       button.append(name, status);
@@ -57,10 +108,10 @@ function bindProjectList(document, openProject, removeProject) {
         remove.type = "button";
         remove.className = "quiet project-remove";
         remove.textContent = "删除";
-        remove.setAttribute("aria-label", "删除项目 " + project.name);
+        remove.setAttribute("aria-label", "删除项目 " + display);
         remove.addEventListener("click", () => {
           removal = { row, request: { name: project.name, root_id: rootId, directory_id: project.directory_id } };
-          note.textContent = "将「" + project.name + "」从项目列表移除？目录和文件会保留。";
+          note.textContent = "将「" + display + "」从项目列表移除？目录和文件会保留。";
           errorMessage.hidden = true;
           dialog.showModal();
         });

@@ -28,6 +28,14 @@ let activeName = "";
 let activeProject = null;
 let rootBinding = "";
 let scanVersion = 0;
+let listedProjects = [];
+let navigationTimer;
+const projectNavigation = project => project?.id && listedProjects.find(row => row.navigation?.project_id === project.id)?.navigation;
+const projectLabel = project => projectNavigation(project)?.title || project?.name;
+function refreshNavigation(delay = 250) {
+  clearTimeout(navigationTimer);
+  navigationTimer = setTimeout(() => scan().catch(showError), delay);
+}
 let selection = 0;
 let projectSelection = 0;
 let pendingIntake = null;
@@ -44,7 +52,8 @@ const interview = bindInterview(document, api, selectedProject, () => selection)
 const handoffReview = bindHandoffReview(document, api, selectedProject, () => selection,
   () => connectedWorkspace, execution.observedRevision);
 const chat = bindProjectChat(document, api, selectedProject, execution.observedRevision,
-  () => connectedWorkspace, (...args) => panels.reveal("tasks") && execution.openTask(...args));
+  () => connectedWorkspace, (...args) => panels.reveal("tasks") && execution.openTask(...args),
+  projectNavigation, refreshNavigation);
 
 function showError(error) {
   const message = byId("app-error");
@@ -85,7 +94,7 @@ function renderProject(project) {
   byId("project-view").hidden = project?.status !== "ready";
   panels.update();
   byId("project-summary").hidden = !project;
-  byId("active-title").textContent = project?.name || "选择一个项目";
+  byId("active-title").textContent = projectLabel(project) || "选择一个项目";
   byId("active-note").textContent = project ? projectStatusLabels[project.status] || "" : "新建项目，或打开已有项目继续。";
   byId("initialize").hidden = project?.status !== "needs_initialization";
   byId("source-name").textContent = project?.design_source || "暂无 GDD 来源";
@@ -100,7 +109,7 @@ function renderProject(project) {
   previewStatus.textContent = preview?.status === "too_large"
     ? "本地文件大于 1 MiB，请直接查看原文件。"
     : "无法读取本地 GDD 文件，请检查文件和权限。";
-  byId("summary-project").textContent = project?.name || "";
+  byId("summary-project").textContent = projectLabel(project) || "";
   byId("summary-revision").textContent = Number.isInteger(project?.revision)
     ? "v" + execution.observedRevision(project) : "待初始化";
 
@@ -280,24 +289,67 @@ async function scan() {
   if ((rootBinding && data.root_id !== rootBinding)
       || (activeName && !data.projects.some(project => project.name === activeName))) clearActiveProject();
   rootBinding = data.root_id;
-  projectList.render(data.projects, activeName, rootBinding);
+  listedProjects = data.projects;
+  if (listedProjects.some(row => row.navigation?.pending)) refreshNavigation(3500);
+  projectList.render(listedProjects, activeName, rootBinding);
+  const current = selectedProject();
+  if (current) {
+    byId("active-title").textContent = byId("summary-project").textContent = projectLabel(current);
+    chat.syncNavigation?.();
+  }
   byId("list-note").textContent = data.projects.length ? "" : "暂无项目";
   return data.projects;
 }
 
+// ADR-0031, ADR-0035. Studio uses the paired controller and cannot supply a filesystem path.
+function studioNavigation() {
+  const root = rootBinding;
+  const available = row => root === rootBinding && listedProjects.some(item =>
+    item.name === row.name && item.directory_id === row.directory_id &&
+    item.navigation?.project_id === row.navigation?.project_id);
+  const stale = "项目列表已变化，请刷新页面。";
+  return {
+    projects: listedProjects, active: selectedProject()?.id, selectedName: selectedProject()?.name,
+    thread: chat.selectedThread(),
+    async open(row, thread) {
+      if (!available(row)) throw new Error(stale);
+      if (row.error) throw new Error(row.error.message);
+      const id = row.navigation?.project_id;
+      if (!id || selectedProject()?.id !== id) {
+        if (!await selectProject(row.name, false, id ?? null)) return;
+      }
+      const project = selectedProject();
+      if (thread === undefined || !project || (id && project.id !== id) || project.name !== row.name) return;
+      if (!chat.navigate(thread)) throw new Error("请先核对当前发送的回执，再切换对话。");
+    },
+    async edit(row, thread, action, value) {
+      if (!available(row) || !row.navigation) throw new Error(stale);
+      const projectId = row.navigation.project_id;
+      if (action === "hide" && selectedProject()?.id === projectId && chat.selectedThread() === thread &&
+          !chat.canNavigate()) throw new Error("请先核对当前发送的回执。");
+      const receipt = await api("/api/projects/navigation", {
+        name: row.name, root_id: root, project_id: projectId, thread_id: thread, action, value,
+      });
+      if (receipt.project_id !== projectId || root !== rootBinding) throw new Error(stale);
+      await scan();
+    },
+  };
+}
+
 async function removeProject(request) {
   showError();
+  const display = listedProjects.find(row => row.directory_id === request.directory_id)?.navigation?.title || request.name;
   await api("/api/projects/remove", request);
   if (request.root_id !== rootBinding) return;
   if (activeName === request.name) clearActiveProject();
   try {
-    if (await scan()) byId("list-note").textContent = "已移除「" + request.name + "」";
+    if (await scan()) byId("list-note").textContent = "已移除「" + display + "」";
   } catch (error) {
     showError(error);
   }
 }
 
-async function selectProject(name, create = false, expectedId = null, researchAction = "") {
+async function selectProject(name, create = false, expectedId = null, researchAction = "", report = showError) {
   if (!rootBinding) return;
   const request = ++selection;
   chat.update();
@@ -327,9 +379,7 @@ async function selectProject(name, create = false, expectedId = null, researchAc
     await scan();
     if (request !== selection) return;
     byId("list-note").textContent = result.status === "exists" ? "已打开同名项目" : "";
-    if (researchAction === "start" && ["created", "initialized", "recovered"].includes(result.status)) {
-      await options.openResearch();
-    }
+    return result.status;
   } catch (error) {
     if (request === selection) {
       if (["root_changed", "project_changed", "project_removed"].includes(error.code)) clearActiveProject();
@@ -340,14 +390,13 @@ async function selectProject(name, create = false, expectedId = null, researchAc
       interview.update();
       handoffReview.update();
       updateIntakeControls();
-      const messages = { root_changed: "项目目录已改变。请重新扫描并选择项目。",
+      const messages = { invalid_name: "请输入有效的 Windows 项目名，避免使用保留名称、特殊符号或末尾空格和句点。",
+        root_changed: "项目目录已改变。请刷新页面并选择项目。",
         project_removed: "该项目已从列表移除，原文件仍在磁盘上。" };
       const message = messages[error.code] || error.message;
-      showError(new Error(message));
+      report(new Error(message));
     }
-    return;
   }
-  return true;
 }
 
 let loginCheck = 0;
@@ -395,19 +444,8 @@ byId("rescan").addEventListener("click", async () => {
   showError();
   try { await scan(); } catch (error) { showError(error); }
 });
-byId("new-project").addEventListener("click", () => {
-  byId("project-form").hidden = false;
-  byId("project-name").focus();
-});
-byId("cancel-project").addEventListener("click", () => { byId("project-form").hidden = true; });
-byId("project-form").addEventListener("submit", async event => {
-  event.preventDefault();
-  const researchAction = event.target.elements.namedItem("project-research").value;
-  if (await selectProject(byId("project-name").value, true, null, researchAction)) {
-    event.target.reset();
-    event.target.hidden = true;
-  }
-});
+bindProjectCreation(document, (name, research, report) => selectProject(name, true, null, research, report),
+  () => options.openResearch());
 byId("initialize").addEventListener("click", () => selectProject(activeName, true));
 textSourceForm.addEventListener("submit", event => {
   event.preventDefault();

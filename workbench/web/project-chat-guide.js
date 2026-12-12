@@ -8,6 +8,7 @@ const projectChatStatuses = {
 };
 
 const projectChatDiagnostics = {
+  restricted_request: "安全限制已拦截此请求，未提交给模型。请只输入设计内容或公开研究主题。",
   executor_not_installed: "本机 OpenCode 安装未通过工作台校验。",
   no_model_available: "OpenCode 当前没有可用模型。",
   executor_scope_unverified: "OpenCode 的权限范围尚未通过校验，原消息已保留。",
@@ -200,7 +201,7 @@ function projectChatNextAction(state, project, revision) {
     return { key: "activity", task, label: verb + kind,
       reason: canAnswerGDSCheckpoint(task) ? "在右侧子会话回复当前步骤。" : "在右侧子会话查看任务状态。" };
   }
-  const savedResearch = project.option_state?.research_task;
+  const savedResearch = state.branch ? null : project.option_state?.research_task;
   if (savedResearch?.current && savedResearch.status !== "completed" && savedResearch.task_id) return {
     key: "saved-research", taskId: savedResearch.task_id, label: "查看已保存的公开研究",
     reason: "这个项目已有公开研究。可以从主对话打开原任务，继续之前的主题和步骤。",
@@ -210,8 +211,7 @@ function projectChatNextAction(state, project, revision) {
   if (hasDraft) return { key: "checks", label: "查看 GDD 核验",
     reason: "当前修订已有 GDD。先查看原稿核验结果，再处理需要修改的地方。" };
   const researchDone = state.turns.some(turn => turn.kind === "research" && turn.activity?.status === "completed" &&
-    turn.activity?.option_current !== false) || (project.option_state?.research_task?.current &&
-      project.option_state.research_task.status === "completed");
+    turn.activity?.option_current !== false) || (savedResearch?.current && savedResearch.status === "completed");
   if (state.research?.choice === "enabled" && !researchDone) return {
     key: "research", mode: "research", label: "填写公开研究主题", reason: "项目已开启研究。填写可公开检索的主题后发送。",
   };
@@ -387,11 +387,9 @@ function bindProjectChatActivities(document, api, active, getScope, refresh) {
         }
         for (const url of verified?.citations || []) {
           if (typeof url !== "string" || !/^https:\/\//.test(url)) continue;
-          const link = document.createElement("a");
-          link.href = link.textContent = url;
-          link.target = "_blank";
-          link.rel = "noopener noreferrer";
-          rows.push(link);
+          const citation = document.createElement("p");
+          citation.textContent = url;
+          rows.push(citation);
         }
         result.replaceChildren(...rows);
         renderedReport = target.operation_id;

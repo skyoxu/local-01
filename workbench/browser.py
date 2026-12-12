@@ -12,6 +12,10 @@ from threading import Lock
 from time import monotonic
 
 
+from . import browser_scope
+from .paths import ProjectError
+
+
 TICKET_ROUTE = "/api/browser/ticket"
 TICKET_STATUS_ROUTE = "/api/browser/ticket/status"
 CONNECT_ROUTE = "/browser/connect"
@@ -22,6 +26,7 @@ _WEB_ROOT = Path(__file__).resolve().parent / "web"
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/workspace.css": ("workspace.css", "text/css; charset=utf-8"),
+    "/project-materials.js": ("project-materials.js", "text/javascript; charset=utf-8"),
     "/project-chat.js": ("project-chat.js", "text/javascript; charset=utf-8"),
     "/project-chat-composer.js": ("project-chat-composer.js", "text/javascript; charset=utf-8"),
     "/project-chat-children.js": ("project-chat-children.js", "text/javascript; charset=utf-8"),
@@ -173,4 +178,9 @@ location.replace("/");
 
 def send_asset(handler) -> None:
     name, media_type = ASSETS[handler.path]
-    handler._send(HTTPStatus.OK, (_WEB_ROOT / name).read_bytes(), media_type, PAGE_POLICY)
+    try:
+        payload = browser_scope.asset(_WEB_ROOT, name)
+    except (ProjectError, OSError):
+        handler._error(HTTPStatus.FORBIDDEN, "browser_scope", "Asset unavailable.")
+        return
+    handler._send(HTTPStatus.OK, payload, media_type, PAGE_POLICY)

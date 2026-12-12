@@ -36,7 +36,7 @@ function projectChildEntries(state) {
   return ordered;
 }
 
-function bindProjectChildChat(document, api, current, active, scope, activity, refresh, redraw, open, openTask, revision) {
+function bindProjectChildChat(document, api, current, active, scope, activity, refresh, redraw, open, openTask, revision, materials) {
   const get = id => document.getElementById("project-chat-" + id);
   const panel = get("children");
   const tabs = get("children-list");
@@ -161,6 +161,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
         const diagnostic = projectChatDiagnostics[item.task.diagnostic] || item.task.diagnostic;
         const body = item.reply || item.preview;
         const row = message("助手", body || [status, diagnostic].filter(Boolean).join(" · "), body ? "assistant" : "status");
+        if (item.reply && item.task.status === "completed") appendReplyTime(document, row, item);
         if (item === last && !item.reply) {
           addProjectChatGPTActions(document, api, row, item.task, scope(state), () =>
             active(state) && projectChatSkillTurn(state)?.discussion?.at(-1)?.operation_id === item.operation_id,
@@ -194,6 +195,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       saved !== undefined ? "新消息用于讨论，重试会发送原回复。" : "";
     note.textContent = entry?.note || guidance || "";
     note.hidden = !note.textContent;
+    state.saveDraft(state);
   }
 
   function accepted(state, entry) {
@@ -306,6 +308,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     const turn = state && projectChatSkillTurn(state);
     if (!turn || !active(state) || (isRetry ? retry.disabled : send.disabled)) return;
     const entry = thread(state, turn);
+    if (!isRetry && !entry.attachment && materials.command(input.value)) return;
     const target = projectChildCheckpoint(turn);
     const saved = savedReply(entry, target);
     if (!isRetry && (entry.attachment || entry.request || blocked(entry, target) || saved !== undefined)) {
@@ -337,6 +340,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       const operationId = sessionStorage.getItem(storageKey) || crypto.randomUUID();
       sessionStorage.setItem(storageKey, operationId);
       entry.pending = { storageKey, operationId, key: target.key, prompt, draftEdit };
+      state.saveDraft(state);
       const task = target.task;
       const fields = ["workspace_id", "task_id", "role", "executor", "directory", "session_id"];
       const receipt = await api("/api/projects/execution/resume", {

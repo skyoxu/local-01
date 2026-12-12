@@ -46,3 +46,18 @@ test("raw responses preserve success bytes while error JSON keeps authenticated 
   await assert.rejects(failure("/api/projects/handoff/export", {}, { raw: true }), error =>
     error.message === "Review changed" && error.code === "review_changed" && error.status === 409 && error.details === details);
 });
+
+test("browser requests cannot send the paired session to another origin or follow redirects", async () => {
+  const api = workbenchFetch(async (_url, options) => {
+    assert.equal(options.redirect, "error");
+    assert.equal(options.mode, "same-origin");
+    return { ok: true, json: async () => ({}) };
+  });
+  for (const route of ["https://example.invalid/api/projects", "//example.invalid", "/api/../other", "/api/files?path=x"]) {
+    await assert.rejects(api(route), /仅允许/);
+  }
+  await api("/api/projects");
+  const denied = workbenchFetch(async () => ({ ok: false, status: 403,
+    json: async () => ({ error: { code: "restricted_request" } }) }));
+  await assert.rejects(denied("/api/projects/chat/send", {}), e => e.status === 403 && e.message.includes("未发送给模型"));
+});

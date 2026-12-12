@@ -61,16 +61,12 @@ def _owner(task, run, name):
 def _write_result(directory, name, data):
     with NamedTemporaryFile(dir=directory, prefix=".executor-", suffix=".tmp", delete=False) as output:
         temporary = Path(output.name)
-        try:
-            output.write(data)
-            output.flush()
-            os.fsync(output.fileno())
-            output.close()
-            # On Windows rename cannot overwrite an existing result, even after a racing change.
-            os.rename(temporary, directory / name)
-        finally:
-            output.close()
-            temporary.unlink(missing_ok=True)
+        output.write(data)
+        output.flush()
+        os.fsync(output.fileno())
+    # Windows rename never overwrites a racing result. Keep failed staging
+    # evidence private for local inspection; no web-triggered unlink.
+    os.rename(temporary, directory / name)
 
 
 def stage(work, directory, value):

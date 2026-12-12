@@ -12,7 +12,7 @@ from uuid import uuid4
 from . import design_portfolio, execution_answers, execution_choice, execution_history, execution_results, execution_runs
 from . import gds_execution_state as gds_state
 from .opencode_research_login import CHAT_ROUTE as OPENCODE_CHAT_LOGIN_ROUTE, ROUTE as OPENCODE_RESEARCH_LOGIN_ROUTE
-from . import mechanics_state, pillars_state, project_chat, project_chat_context, project_options, rule_checks, session_replacement
+from . import mechanics_state, pillars_state, project_chat, project_chat_branch, project_chat_context, project_options, rule_checks, session_replacement
 from .design_flow import DESIGN_FLOW_ROLE, DESIGN_FLOW_ROUTE, DesignFlowTurn
 from .execution_intent import INTERVIEW_ROLE, ExecutionIntent, _OWNER, _ROLE, _check_request, _json, _operation
 from . import interview_recovery, interview_rounds, interviews
@@ -36,7 +36,7 @@ EXECUTION_ROUTES = {RUN_ROUTE, EVENTS_ROUTE, RESUME_ROUTE, PARENT_RESULT_ROUTE, 
                     design_portfolio.PORTFOLIO_ROUTE, rule_checks.CHECK_ROUTE, rule_checks.CHECK_VIEW_ROUTE,
                     rule_checks.CHECK_ORIGINAL_ROUTE, interviews.NEXT_ROUTE, interviews.RECOVERY_ROUTE,
                     execution_runs.CONTROL_ROUTE, session_replacement.REPLACE_ROUTE, execution_answers.ROUTE,
-                    project_chat.SEND_ROUTE, project_chat.HISTORY_ROUTE, OPENCODE_CHAT_LOGIN_ROUTE, OPENCODE_RESEARCH_LOGIN_ROUTE}
+                    project_chat.SEND_ROUTE, project_chat.HISTORY_ROUTE, project_chat_branch.ROUTE, OPENCODE_CHAT_LOGIN_ROUTE, OPENCODE_RESEARCH_LOGIN_ROUTE}
 _ACTIVE = set(execution_runs.ACTIVE)
 _CARDS = ("workspace_id", "project_id", "task_id", "role", "base_revision", "executor", "directory",
           "session_id", "status", "diagnostic", "operation_id", "updated_utc")
@@ -133,8 +133,8 @@ class ExecutionStore:
         )
         execution_runs.register(connection, self.scope, task_id, intent)
 
-    def _insert_task(self, connection, intent, executor, project):
-        task_id = uuid4().hex
+    def _insert_task(self, connection, intent, executor, project, *, reserved_id=None):
+        task_id = reserved_id or uuid4().hex
         directory = self.private_root / "tasks" / task_id
         connection.execute(
             """INSERT INTO executor_task

@@ -13,6 +13,7 @@ import socket
 from threading import Thread
 from uuid import uuid4
 
+from . import browser_scope, materials, request_policy
 from .browser import (
     ASSETS, CONNECT_ROUTE, IDENTITY_ROUTE, TICKET_ROUTE, TICKET_STATUS_ROUTE,
     BrowserSessions, send_asset, send_browser_session,
@@ -34,6 +35,7 @@ from .interviews import ROUTE as INTERVIEW_ROUTE, request as interview_request
 from .narrative_options import SOURCE_ROUTE as OPTION_SOURCE_ROUTE, read_source as read_option_source
 from .paths import ProjectError
 from .project_options import HISTORY_ROUTE as OPTION_HISTORY_ROUTE, OPTIONS_ROUTE, history_request, request as project_options_request
+from . import navigation
 from .projects import ProjectIndex
 
 
@@ -44,8 +46,8 @@ _MAX_BODY = 16 * 1024
 _HANDOFF_ACTION_MAX_BODY = 64 * 1024
 _BROWSER_ROUTES = {
     ("GET", IDENTITY_ROUTE), ("GET", OPENCODE_LOGIN_ROUTE), ("GET", PROJECTS_ROUTE), ("GET", CATALOG_ROUTE),
-    ("POST", PROJECTS_ROUTE), ("POST", OPEN_ROUTE), ("POST", REMOVE_PROJECT_ROUTE),
-    ("POST", INTAKE_ROUTE), ("POST", EXECUTOR_ROUTE),
+    ("POST", PROJECTS_ROUTE), ("POST", OPEN_ROUTE), ("POST", REMOVE_PROJECT_ROUTE), ("POST", navigation.ROUTE),
+    ("POST", INTAKE_ROUTE), ("POST", EXECUTOR_ROUTE), ("POST", materials.ROUTE),
     ("POST", OPENCODE_LOGIN_ROUTE), ("POST", OPTIONS_ROUTE), ("POST", OPTION_SOURCE_ROUTE), ("POST", OPTION_HISTORY_ROUTE), ("POST", INTERVIEW_ROUTE),
     ("POST", HANDOFF_REVIEW_ROUTE), ("POST", handoff_actions.RETURN_ROUTE), ("POST", handoff_actions.DEFER_ROUTE),
     ("POST", handoff_prepare.PREPARE_ROUTE), ("POST", handoff_prepare.PREPARED_ROUTE),
@@ -122,12 +124,16 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             return
 
         try:
+            if self.browser_token is not None:
+                browser_scope.require_workspace(self.server.workspace.path)
             result = self._route()
         except ProjectError as error:
             status = {
                 "unknown_project": HTTPStatus.NOT_FOUND,
                 "project_removed": HTTPStatus.NOT_FOUND,
                 "project_io": HTTPStatus.SERVICE_UNAVAILABLE,
+                "browser_scope": HTTPStatus.FORBIDDEN,
+                "restricted_request": HTTPStatus.FORBIDDEN,
                 "unsafe_path": HTTPStatus.FORBIDDEN,
                 "operation_conflict": HTTPStatus.CONFLICT,
                 "review_changed": HTTPStatus.CONFLICT,
@@ -157,12 +163,12 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             message = str(error)
             if error.path is not None:
                 message = message.removesuffix(f" Path: {error.path}")
-            self._error(status, error.code, message, error.path, details=error.details)
+            self._error(status, error.code, message, None if self.browser_token else error.path, details=error.details)
             return
         if isinstance(result, handoff_export.Download):
             self._send(HTTPStatus.OK, result.payload, handoff_package.MEDIA_TYPE, headers=result.headers())
         elif result is not None:
-            self._reply(HTTPStatus.OK, result)
+            self._reply(HTTPStatus.OK, browser_scope.present(result) if self.browser_token else result)
 
     def _authenticate(self, origins: list[str]) -> bool:
         authorizations = self.headers.get_all("Authorization") or []
@@ -212,6 +218,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 result = {"projects": index.scan(visible_only=self.browser_token is not None)}
                 if self.browser_token is not None:
                     result["root_id"] = self._root_binding(index)
+                    navigation.attach(index, result["projects"])
                 return result
         elif self.command == "POST":
             if self.path == TICKET_ROUTE:
@@ -263,12 +270,19 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 if set(body) != set(fields) or any(not isinstance(body[field], str) for field in fields):
                     raise ProjectError("invalid_request", "Send the selected project and its executor.")
                 return self.server.project_index().set_executor(body["name"], body["project_id"], body["executor"])
+            if self.path == materials.ROUTE:
+                return materials.request(self.server.project_index(), self._json_object(_MAX_BODY), self.browser_token)
             if self.path == INTAKE_ROUTE:
                 body = self._json_object(MAX_INTAKE_BODY)
                 submission = IntakeSubmission.from_payload(body)
                 return self.server.project_index().submit_intake(
                     body["name"], body["project_id"], submission, include_design_inputs=self.browser_token is not None,
                 )
+            if self.path == navigation.ROUTE:
+                body = self._json_object(_MAX_BODY, object_pairs_hook=_object)
+                index = self.server.project_index()
+                self._check_root_binding(index, body.get("root_id"))
+                return navigation.change(index, body)
             if self.path == REMOVE_PROJECT_ROUTE:
                 body = self._json_object(_MAX_BODY, object_pairs_hook=_object)
                 fields = {"name", "root_id", "directory_id"}
@@ -334,6 +348,10 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             raise ProjectError("invalid_request", "Send a valid UTF-8 JSON object within the request size limit.") from error
         if not isinstance(body, dict):
             raise ProjectError("invalid_request", "Send a UTF-8 JSON object.")
+        if self.browser_token is not None:
+            if self.path != materials.ROUTE:
+                request_policy.check_request(body)
+            browser_scope.bind_resume(body, self.server.workspace.record.parent)
         return body
 
     def _error(self, status: HTTPStatus, code: str, message: str, path=None, *, details=None) -> None:

@@ -188,7 +188,10 @@ def project_root_for(workspace: Path) -> Path:
         raise ProjectError("invalid_config", "Specify a relative projects_root.", config)
     for path_part in relative.parts:
         validate_name(path_part)
-    return ProjectIndex(workspace / relative).canonical_workspace()
+    root = ProjectIndex(workspace / relative).canonical_workspace()
+    if not root.is_relative_to(workspace) or root == workspace:
+        raise ProjectError("unsafe_path", "The project directory must stay inside this workspace.")
+    return root
 
 
 def find_instance(workspace: os.PathLike[str] | str) -> Instance | None:

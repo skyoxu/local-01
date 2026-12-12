@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Lock
 
 from . import execution_answers, execution_results, execution_runs, interview_recovery, interview_rounds, interviews, rule_checks
-from . import project_chat, project_chat_context, session_replacement
+from . import project_chat, project_chat_branch, project_chat_context, request_policy, session_replacement
 from .codex_native import run_codex
 from .design_flow import DESIGN_FLOW_ROLE, DESIGN_FLOW_ROUTE
 from .design_portfolio import PORTFOLIO_ROUTE
@@ -35,6 +35,7 @@ class ExecutionRuntime:
         self.running = {}
         self.running_lock = Lock()
         self.recovery_lock = Lock()
+        self.fork_lock = Lock()
         self.login = LoginWindow(workspace)
         self.answers = execution_answers.AnswerPreviews()
         self.gds = GDSRegistry()
@@ -72,6 +73,9 @@ class ExecutionRuntime:
             raise ProjectError("service_stopping", "The service is stopping. Reopen it before submitting work.")
         if route in (OPENCODE_CHAT_LOGIN_ROUTE, OPENCODE_RESEARCH_LOGIN_ROUTE):
             return self.login.launch(store, body, chat=route == OPENCODE_CHAT_LOGIN_ROUTE)
+        if route == project_chat_branch.ROUTE:
+            with self.fork_lock:
+                return project_chat_branch.create(store, body, self.stop)
         if route == project_chat.SEND_ROUTE:
             receipt, registered = project_chat.send(store, body)
             if registered:
@@ -182,6 +186,7 @@ class ExecutionRuntime:
             if work.task["status"] != "starting":
                 return
             self._configure(work)
+            request_policy.check_dispatch(work)
             adapter = self.adapters.get(work.task["executor"])
             if adapter is None:
                 raise NativeOutcome("unavailable", "executor_unavailable")
