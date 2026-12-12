@@ -1,0 +1,44 @@
+[[entry]]
+id = 1
+type = "story"
+title = "从中文 GDD 提取有出处的规则"
+description = "从中文 GDD 提取有出处的规则，使创作者通过本地工作台核对相应设计状态或交付依据。"
+verify = "用 A2Z safe_dial M1 和中文跨段规则在实际入口提取，核对段落、偏移、短引文和同机制归组。只改标题保留有效记录，改上限只使关联证据待复查。"
+covers = ["E03-REQ-01", "E03-REQ-02", "E03-REQ-03", "E03-REQ-04"]
+okrs = ["OKR-1", "OKR-3"]
+invariants = ["INV-1", "INV-5"]
+context = ["_bmad-output/initiative-local-01/arch-spine-local-01/arch-spine-local-01.md", "_bmad-output/initiative-local-01/acceptance-contract.md"]
+after = ["2.2"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "核对 SPINE 支柱与视觉"
+description = "核对 SPINE 支柱与视觉，使创作者通过本地工作台核对相应设计状态或交付依据。"
+verify = "验证 SPINE 六个审查方向、预知代价与翻牌后揭示的有意张力、人工处置历史以及同修订的 GDD 或 UX 视觉证据。"
+covers = ["E03-REQ-05", "E03-REQ-06", "E03-REQ-07"]
+okrs = ["OKR-3"]
+invariants = ["INV-1", "INV-5"]
+context = ["_bmad-output/initiative-local-01/arch-spine-local-01/arch-spine-local-01.md", "_bmad-output/initiative-local-01/acceptance-contract.md"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "运行并展开 G1 至 G4 核验"
+description = "运行并展开 G1 至 G4 核验，使创作者通过本地工作台核对相应设计状态或交付依据。"
+verify = "核对 G1 断链、G2 共享值冲突、G3 满包兜底遮挡、G4 上限 10 已有 9 奖励 3 后实际到账 1。同步核对适用性及过期证据不进入通过数。"
+covers = ["E03-REQ-08", "E03-REQ-09", "E03-REQ-10", "E03-REQ-11", "E03-REQ-12", "E03-REQ-13"]
+okrs = ["OKR-1", "OKR-3"]
+invariants = ["INV-1", "INV-5"]
+context = ["_bmad-output/initiative-local-01/arch-spine-local-01/arch-spine-local-01.md", "_bmad-output/initiative-local-01/acceptance-contract.md"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true

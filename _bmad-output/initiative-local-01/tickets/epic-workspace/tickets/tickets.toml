@@ -1,0 +1,44 @@
+[[entry]]
+id = 1
+type = "story"
+title = "建立和扫描项目"
+description = "建立和扫描项目并验证相应的正常与失败路径。"
+verify = "§1、§4 导入与切换。空根只读；雾港和钟楼独立；已有 GDD 可恢复；空目录先显式初始化；同名提示。验证 Windows 路径、重解析点、只读错误和重新扫描。"
+covers = ["E01-REQ-01","E01-REQ-02","E01-REQ-03","E01-REQ-04","E01-REQ-05"]
+okrs = ["OKR-1","OKR-2"]
+invariants = ["INV-1","INV-6","INV-8"]
+context = ["_bmad-output/initiative-local-01/arch-spine-local-01/arch-spine-local-01.md","_bmad-output/initiative-local-01/acceptance-contract.md"]
+after = []
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "从 Windows 双击打开工作台"
+description = "从 Windows 双击打开工作台并验证相应的正常与失败路径。"
+verify = "§1、§4 启动。首端口被占有时打开实际端口；两次双击同一实例；CLI 从仓库外仍找到指定项目。浏览器显示左栏、对话、正文与差异、公共表单，并复用 OpenBot MIT 交互元素。"
+covers = ["E01-REQ-06","E01-REQ-07","E01-REQ-08","E01-REQ-09"]
+okrs = ["OKR-1","OKR-2"]
+invariants = ["INV-1","INV-6","INV-8"]
+context = ["_bmad-output/initiative-local-01/arch-spine-local-01/arch-spine-local-01.md","_bmad-output/initiative-local-01/acceptance-contract.md"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "提交聊天或导入中文文本"
+description = "提交聊天或导入中文文本并验证相应的正常与失败路径。"
+verify = "§1、§4 导入。扩展名不区分大小写；无效样本 .md、图像和改名后二进制；已有完整 GDD 可进入校验；保存冲突不覆盖。"
+covers = ["E01-REQ-10","E01-REQ-11","E01-REQ-12","E01-REQ-13"]
+okrs = ["OKR-1","OKR-2"]
+invariants = ["INV-1","INV-6","INV-8"]
+context = ["_bmad-output/initiative-local-01/arch-spine-local-01/arch-spine-local-01.md","_bmad-output/initiative-local-01/acceptance-contract.md"]
+after = [2]
+hitl = false
+risk = "medium"
+refine = true

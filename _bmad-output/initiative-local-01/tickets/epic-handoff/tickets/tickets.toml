@@ -1,0 +1,29 @@
+[[entry]]
+id = 1
+type = "story"
+title = "呈现可签认的实际组合"
+description = "呈现可签认的实际组合，使创作者通过本地工作台核对相应设计状态或交付依据。"
+verify = "浏览器或 CLI 重开时保持待审差异；核对完整组合、当前证据、异常阻断、退回理由及可延期事项。"
+covers = ["E05-REQ-01", "E05-REQ-02", "E05-REQ-03", "E05-REQ-04"]
+okrs = ["OKR-1", "OKR-3"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-8", "INV-9"]
+context = ["_bmad-output/initiative-local-01/arch-spine-local-01/arch-spine-local-01.md", "_bmad-output/initiative-local-01/acceptance-contract.md"]
+after = ["3.3", "4.3"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "创作者签认并独立导出"
+description = "创作者签认并独立导出，使创作者通过本地工作台核对相应设计状态或交付依据。"
+verify = "开发测试复核旧修订与重复确认守卫、稳定包和独立接收方读出及缺失诊断。真实 H1 由创作者在所见组合上决定，Local 02 自行承担 ADR 与 H2。"
+covers = ["E05-REQ-05", "E05-REQ-06", "E05-REQ-07", "E05-REQ-08", "E05-REQ-09", "E05-REQ-10"]
+okrs = ["OKR-1", "OKR-2", "OKR-3"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-8", "INV-9"]
+context = ["_bmad-output/initiative-local-01/arch-spine-local-01/arch-spine-local-01.md", "_bmad-output/initiative-local-01/acceptance-contract.md"]
+after = [1]
+hitl = true
+risk = "high"
+refine = true

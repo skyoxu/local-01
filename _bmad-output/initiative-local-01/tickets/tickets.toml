@@ -1,0 +1,43 @@
+[[epic]]
+id = 1
+slug = "epic-workspace"
+title = "E01 本地工作区"
+description = "打开本地工作台并操作项目、导入原文。"
+covers = ["CAP-1","E01"]
+okrs = ["OKR-1","OKR-2"]
+
+[[epic]]
+id = 2
+slug = "epic-execution"
+title = "E02 创作执行"
+description = "使用两种真实执行器及七项 GDS 整理项目草稿。"
+covers = ["CAP-2","E02"]
+okrs = ["OKR-1","OKR-2"]
+after = [{ epic = 1, needs = "项目、素材与修订接口" }]
+
+[[epic]]
+id = 3
+slug = "epic-design-review"
+title = "E03 设计审阅"
+description = "从同一修订提取规则并验证支柱、G1–G4。"
+covers = ["CAP-3","E03"]
+okrs = ["OKR-1","OKR-3"]
+after = [{ epic = 2, needs = "可复核的执行候选" }]
+
+[[epic]]
+id = 4
+slug = "epic-recovery"
+title = "E04 可选创作与恢复"
+description = "保留项目选项、访谈及写入和会话恢复。"
+covers = ["CAP-4","E04"]
+okrs = ["OKR-1","OKR-2","OKR-3"]
+after = [{ epic = 3, needs = "项目和设计记录" }]
+
+[[epic]]
+id = 5
+slug = "epic-handoff"
+title = "E05 人审与交付"
+description = "交付所见版本签认和独立读取的快照。"
+covers = ["CAP-5","E05"]
+okrs = ["OKR-1","OKR-2","OKR-3"]
+after = [{ epic = 3, needs = "四层证据" }, { epic = 4, needs = "同工作区恢复" }]

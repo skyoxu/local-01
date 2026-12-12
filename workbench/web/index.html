@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GDD 工作台</title>
+  <link rel="stylesheet" href="/workspace.css">
+  <link rel="stylesheet" href="/project-chat.css">
+  <script src="/gds.js" defer></script>
+  <script src="/execution-session-history.js" defer></script>
+  <script src="/mechanics.js" defer></script>
+  <script src="/pillars.js" defer></script>
+  <script src="/pillar-results.js" defer></script>
+  <script src="/rule-checks.js" defer></script>
+  <script src="/handoff-review-view.js" defer></script>
+  <script src="/handoff-decisions.js" defer></script>
+  <script src="/handoff-confirmation-records.js" defer></script>
+  <script src="/handoff-confirmation.js" defer></script>
+  <script src="/handoff-export.js" defer></script>
+  <script src="/handoff-review.js" defer></script>
+  <script src="/execution-cursors.js" defer></script>
+  <script src="/execution-controls.js" defer></script>
+  <script src="/execution-history.js" defer></script>
+  <script src="/execution.js" defer></script>
+  <script src="/project-options.js" defer></script>
+  <script src="/interview-history.js" defer></script>
+  <script src="/interview-recovery.js" defer></script>
+  <script src="/interview-related.js" defer></script>
+  <script src="/interview.js" defer></script>
+  <script src="/workspace-request.js" defer></script>
+  <script src="/project-chat-guide.js" defer></script>
+  <script src="/project-chat-composer.js" defer></script>
+  <script src="/project-chat-children.js" defer></script>
+  <script src="/project-chat.js" defer></script>
+  <script src="/project-list.js" defer></script>
+  <script src="/workspace.js" defer></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-identity">
+      <button id="toggle-sidebar" class="quiet" type="button" aria-controls="project-navigation" aria-expanded="true">项目</button>
+      <h1>GDD 工作台</h1>
+    </div>
+    <div class="service" role="status">
+      <span id="connection">请用 Windows 启动器连接</span>
+      <span id="address"></span>
+    </div>
+  </header>
+  <p id="app-error" class="notice error" role="alert" hidden></p>
+  <div id="workspace" class="workspace" data-sidebar="expanded" hidden>
+    <aside id="sidebar" class="sidebar" aria-label="项目栏">
+      <div id="project-navigation" aria-labelledby="project-heading">
+        <div class="sidebar-heading">
+          <h2 id="project-heading">项目</h2>
+          <button id="rescan" class="quiet" type="button">重新扫描</button>
+        </div>
+        <button id="new-project" class="primary fill" type="button">新建项目</button>
+        <form id="project-form" hidden>
+          <label for="project-name">项目名</label>
+          <input id="project-name" name="project-name" required maxlength="255">
+          <fieldset>
+            <legend>公开领域研究</legend>
+            <label><input id="project-start-research" name="project-research" type="radio" value="start"> 开始研究</label>
+            <label><input id="project-skip-research" name="project-research" type="radio" value="skip"> 跳过研究</label>
+          </fieldset>
+          <div class="button-row">
+            <button class="primary" type="submit">创建</button>
+            <button id="cancel-project" class="quiet" type="button">取消</button>
+          </div>
+        </form>
+        <ul id="projects" class="project-list" aria-label="本地项目"></ul>
+        <p id="list-note" class="secondary" role="status"></p>
+        <dialog id="remove-project-dialog" aria-labelledby="remove-project-title"
+                aria-describedby="remove-project-note">
+          <form id="remove-project-form">
+            <h3 id="remove-project-title">删除项目</h3>
+            <p id="remove-project-note"></p>
+            <p id="remove-project-error" class="error" role="alert" hidden></p>
+            <div class="button-row">
+              <button id="cancel-remove-project" class="quiet" type="button" autofocus>取消</button>
+              <button id="confirm-remove-project" class="danger" type="submit">删除</button>
+            </div>
+          </form>
+        </dialog>
+      </div>
+      <section id="project-summary" class="project-summary" aria-labelledby="summary-heading" hidden>
+        <h3 id="summary-heading">项目流程</h3>
+        <p class="flow-hint">* 必做，未标 * 可跳过</p>
+        <ol id="project-flow" aria-label="项目流程"></ol>
+        <dl id="summary">
+          <div class="summary-project-row"><dt>项目</dt><dd id="summary-project"></dd></div>
+          <div><dt>当前修订</dt><dd id="summary-revision"></dd></div>
+          <div><dt>核验通过／适用</dt><dd id="summary-check-counts"></dd></div>
+          <div><dt>最近签认</dt><dd id="summary-last-h1" hidden></dd></div>
+        </dl>
+      </section>
+      <button id="local01-chatgpt-login" hidden class="quiet" type="button">登录 Local 01 的 ChatGPT</button>
+      <p id="local01-chatgpt-note" class="secondary" role="status" hidden></p>
+    </aside>
+    <main class="canvas" aria-labelledby="active-title">
+      <h2 id="active-title">选择一个项目</h2>
+      <p id="active-note" class="secondary">新建项目，或打开已有项目继续。</p>
+      <button id="initialize" class="primary" type="button" hidden>初始化项目</button>
+
+      <section id="project-chat" class="project-chat" data-slot="card" aria-labelledby="project-chat-heading" hidden>
+        <div class="project-chat-header">
+          <h3 id="project-chat-heading">项目主对话</h3>
+          <details class="project-chat-history">
+            <summary>其它对话</summary>
+            <div class="project-chat-threads">
+              <label for="project-chat-threads">选择对话</label>
+              <select id="project-chat-threads"></select>
+              <button id="project-chat-new" type="button" class="quiet">新建其它对话</button>
+              <button id="project-chat-more-threads" type="button" class="quiet" hidden>更早的对话</button>
+            </div>
+          </details>
+          <button id="project-chat-children-toggle" class="quiet" type="button"
+                  aria-controls="project-chat-children" aria-expanded="false" hidden>子会话</button>
+        </div>
+        <div class="button-row">
+          <button id="project-chat-more" type="button" class="quiet" hidden>较早消息</button>
+        </div>
+        <p id="project-chat-empty" class="secondary">这条对话还没有消息。</p>
+        <div id="project-chat-timeline" class="project-chat-timeline" aria-label="创作消息" role="log" tabindex="0"></div>
+        <aside id="project-chat-guide" class="project-chat-guide" aria-label="对话中的下一步" hidden>
+          <p id="project-chat-guide-text"></p>
+          <button id="project-chat-next-action" type="button" class="primary"></button>
+          <button id="project-chat-research-skip" type="button" class="quiet" hidden>跳过研究</button>
+          <p id="project-chat-guide-note" class="secondary" role="status"></p>
+        </aside>
+        <form id="project-chat-form">
+          <div class="project-chat-composer">
+            <label class="project-chat-input-label" for="project-chat-text">消息</label>
+            <div id="project-chat-reference" class="project-chat-reference" hidden>
+              <span id="project-chat-reference-title"></span>
+              <button id="project-chat-reference-clear" class="quiet" type="button" aria-label="移除子会话引用">×</button>
+            </div>
+            <div id="project-chat-attachment" class="project-chat-reference" hidden>
+              <span id="project-chat-attachment-name"></span>
+              <button id="project-chat-attachment-clear" class="quiet" type="button" aria-label="移除 TXT 附件">×</button>
+            </div>
+            <p id="project-chat-attachment-note" class="secondary" role="status" hidden></p>
+            <input id="project-chat-attachment-file" type="file" accept=".txt" aria-label="选择 TXT 附件" hidden>
+            <textarea id="project-chat-text" name="message" rows="3" placeholder="写下你的消息" required></textarea>
+            <div class="project-chat-composer-bar">
+              <div id="project-chat-mode-picker" class="project-chat-mode-picker">
+                <button id="project-chat-mode-toggle" class="quiet" type="button" aria-label="添加内容或选择技能"
+                        aria-controls="project-chat-mode-options" aria-expanded="false" disabled>＋</button>
+                <div id="project-chat-mode-options" class="project-chat-mode-options" role="group"
+                     aria-label="聊天选项" hidden>
+                  <button id="project-chat-mode-upload" type="button">上传 TXT</button>
+                  <button id="project-chat-mode-design" type="button" aria-pressed="false">交给设计流程</button>
+                  <button id="project-chat-mode-research" type="button" aria-pressed="false">公开研究</button>
+                </div>
+              </div>
+              <span id="project-chat-mode-label" hidden>
+                <span id="project-chat-mode-name" role="status"></span>
+                <button id="project-chat-mode-exit" type="button" aria-label="退出技能">×</button>
+              </span>
+              <button id="project-chat-send" type="submit" class="primary" disabled>发送</button>
+            </div>
+          </div>
+          <div class="project-chat-actions">
+            <p id="project-chat-note" class="secondary" role="status" hidden></p>
+            <a id="project-chat-recovery" href="#execution-tasks" hidden>在对话中核对原发送</a>
+            <button id="project-chat-replace" type="button" class="quiet" hidden>在此对话恢复原发送</button>
+            <button id="project-chat-check" type="button" class="quiet" hidden>核对原发送</button>
+          </div>
+        </form>
+        <details id="project-view" class="project-chat-project-actions" hidden>
+          <summary>其他项目操作</summary>
+          <details id="project-chat-action-material" class="project-chat-action">
+            <summary>素材与 GDD</summary>
+            <div data-slot="card" class="source-card">
+              <h3 id="source-heading">当前 GDD</h3>
+              <p id="source-name"></p>
+              <details id="design-preview" hidden>
+                <summary>查看本地 GDD 文件</summary>
+                <pre id="design-preview-text" class="source-text"></pre>
+              </details>
+              <p id="design-preview-status" class="secondary" hidden></p>
+            </div>
+            <section id="intake" class="intake" aria-labelledby="intake-heading" hidden>
+              <h3 id="intake-heading">添加项目素材</h3>
+              <details>
+                <summary>直接保存文字素材</summary>
+                <form id="text-source-form">
+                  <label for="text-source">素材原文（最多 1 MiB）</label>
+                  <textarea id="text-source" rows="3" required aria-describedby="intake-message"></textarea>
+                  <button class="quiet" type="submit">保存文字素材</button>
+                </form>
+              </details>
+              <form id="txt-form">
+                <div id="gdd-edit-source-row" hidden>
+                  <label for="gdd-edit-source">指定要修订的 GDD</label>
+                  <select id="gdd-edit-source">
+                    <option value="">采用已接受的上一版</option>
+                  </select>
+                </div>
+                <label for="txt-file">导入 TXT</label>
+                <div class="button-row">
+                  <input id="txt-file" type="file" accept=".txt,text/plain" required aria-describedby="intake-message">
+                  <button class="quiet" type="submit">保存 TXT</button>
+                </div>
+              </form>
+              <p id="intake-message" class="notice" role="status" hidden></p>
+            </section>
+            <div id="transcript" aria-label="项目素材" aria-live="polite" role="log"></div>
+          </details>
+          <details id="project-chat-action-interview" class="project-chat-action">
+            <summary>定向访谈</summary>
+            <section id="interview-panel" class="source-card" aria-labelledby="interview-heading" hidden>
+              <h3 id="interview-heading">定向访谈</h3>
+              <p id="interview-state" role="status">未开启</p>
+              <form id="interview-start" hidden>
+                <label for="interview-source">GDD 来源</label>
+                <select id="interview-source" required></select>
+                <fieldset id="interview-topics">
+                  <legend>访谈范围</legend>
+                  <p id="interview-relevant" role="status"></p>
+                </fieldset>
+                <label hidden>支柱名称 <input id="interview-pillar" maxlength="160" list="interview-pillar-names"></label>
+                <datalist id="interview-pillar-names"></datalist>
+                <label>机制名称（可选） <input id="interview-mechanic" maxlength="160"></label>
+                <button type="submit" id="interview-begin">开始访谈</button>
+              </form>
+              <div class="button-row">
+                <button type="button" data-interview-action="pause" hidden>暂停</button>
+                <button type="button" data-interview-action="resume" hidden>继续</button>
+                <button type="button" data-interview-action="end" hidden>结束</button>
+              </div>
+              <form id="interview-rebind" hidden>
+                <label for="interview-successor">重新核对 GDD 来源</label>
+                <select id="interview-successor" required></select>
+                <button type="submit">更新本次访谈来源</button>
+              </form>
+              <div id="interview-round" hidden>
+                <p id="interview-allowance" role="status"></p>
+                <p id="interview-diagnostic" role="status"></p>
+                <div id="interview-recovery" hidden>
+                  <p id="interview-original-attempt" role="status"></p>
+                  <button id="interview-retry-dispatch" type="button" hidden>派发已确认未发出的原任务</button>
+                  <form id="interview-close-attempt" hidden>
+                    <label for="interview-attempt-reason">结束原尝试的原因</label>
+                    <textarea id="interview-attempt-reason" required maxlength="1000" rows="2"></textarea>
+                    <button id="interview-close-attempt-button" type="submit">结束这次尝试</button>
+                  </form>
+                </div>
+                <button id="interview-next" type="button">查看下一题</button>
+                <ol id="interview-batch" hidden></ol>
+                <article id="interview-question" hidden>
+                  <h4 id="interview-decision"></h4>
+                  <p id="interview-impact"></p>
+                  <p id="interview-recommendation"></p>
+                  <ul id="interview-citations"></ul>
+                  <pre id="interview-original" hidden></pre>
+                  <form id="interview-reply">
+                    <label for="interview-answer">你的决定</label>
+                    <textarea id="interview-answer" required maxlength="2000" rows="3"></textarea>
+                    <button type="submit">保存决定</button>
+                    <button id="interview-defer" type="button">稍后决定</button>
+                  </form>
+                </article>
+                <details id="interview-unresolved" hidden>
+                  <summary id="interview-unresolved-count">待决定事项</summary>
+                  <ul id="interview-unresolved-list"></ul>
+                </details>
+              </div>
+              <details id="interview-history">
+                <summary>访谈记录</summary>
+                <ul id="interview-history-items"></ul>
+                <button id="interview-history-more" type="button" hidden>较早访谈</button>
+                <p id="interview-history-message" role="status"></p>
+                <div id="interview-history-detail"></div>
+                <pre id="interview-history-original" hidden></pre>
+              </details>
+              <p id="interview-message" role="status"></p>
+            </section>
+          </details>
+          <details id="project-chat-action-workflow" class="project-chat-action">
+            <summary>GDS 工作流</summary>
+            <div class="source-card project-chat-workflow-selection">
+              <label for="gds-workflow">工作流</label>
+              <select id="gds-workflow">
+                <option value="">一般设计任务</option>
+              </select>
+              <div id="gds-mode-row" hidden>
+                <label for="gds-mode">GDD 模式</label>
+                <select id="gds-mode">
+                  <option value="draft">生成候选草稿</option>
+                  <option value="validate">校验完整 GDD</option>
+                  <option value="interactive">分步问答</option>
+                </select>
+              </div>
+              <div id="gds-source-row" hidden>
+                <label for="gds-source">GDD 来源修订</label>
+                <select id="gds-source"></select>
+              </div>
+            </div>
+            <form id="execution-form" class="source-card" hidden>
+              <details id="gds-catalog">
+                <summary>GDS 工作流</summary>
+                <ul id="gds-catalog-entries" aria-label="GDS 工作流清单"></ul>
+                <p id="gds-catalog-note" class="secondary" role="status" hidden></p>
+              </details>
+              <label for="execution-prompt">设计任务</label>
+              <textarea id="execution-prompt" rows="3" maxlength="8192" required aria-describedby="execution-note"></textarea>
+              <button class="primary" type="submit">运行任务</button>
+              <p id="execution-note" class="notice" role="status" hidden></p>
+            </form>
+          </details>
+          <details id="project-chat-action-checks" class="project-chat-action">
+            <summary>机制、支柱与规则核验</summary>
+            <form id="mechanics-form" class="source-card" hidden>
+              <label for="mechanics-source">提取来源</label>
+              <select id="mechanics-source" required></select>
+              <label for="mechanics-focus">规则编号或主题（可选）</label>
+              <input id="mechanics-focus" maxlength="120" aria-describedby="mechanics-note">
+              <button class="primary" type="submit">提取游戏机制</button>
+              <p id="mechanics-note" class="notice" role="status" hidden></p>
+            </form>
+            <form id="pillar-form" class="source-card" hidden>
+              <label for="pillar-source">支柱评审来源</label>
+              <select id="pillar-source" required></select>
+              <button class="primary" type="submit">评审设计支柱与叙事契合度</button>
+              <p id="pillar-note" class="notice" role="status" hidden></p>
+            </form>
+            <details id="design-portfolio" class="source-card" hidden>
+              <summary>视觉与交互资料</summary>
+              <label for="portfolio-source">资料来源修订</label>
+              <select id="portfolio-source"></select>
+              <p id="portfolio-note" class="notice" role="status" hidden></p>
+              <div id="portfolio-evidence"></div>
+            </details>
+            <details id="rule-checks" class="source-card" hidden>
+              <summary>GDD 分层核验</summary>
+              <form id="rule-check-form">
+                <label for="rule-check-source">核验原稿</label>
+                <select id="rule-check-source"></select>
+                <button class="primary" type="submit">核验 GDD</button>
+              </form>
+              <p id="rule-check-note" class="notice" role="status" hidden></p>
+              <details>
+                <summary>规则表写法</summary>
+                <ul>
+                  <li>DBT 表填写参数、作用域、类型、数值和单位。类型使用权威或消费。</li>
+                  <li>RT 表填写流程、编号、类型、条件、动作、初始状态和预期分支。分支与兜底按原稿顺序运行，场景声明起始值。可用数值域条目的条件说明单一数值变量的取值范围。</li>
+                  <li>LED 表填写案例、编号、类型、操作、输入、数值和单位。用输入、初始、步骤、原稿四种类型声明计算顺序和原稿结果。表中的输入可使用 <code>DBT:参数@作用域</code>，同时填写一致的单位。</li>
+                </ul>
+                <p>某层确实不适用时，可在原稿中单列该层和理由，例如 <code>G4: 不适用：谜题不使用组合数值。</code></p>
+              </details>
+              <div id="rule-check-output"></div>
+            </details>
+          </details>
+          <details id="project-chat-action-handoff" class="project-chat-action">
+            <summary>交付审阅、H1 签认与导出</summary>
+            <details id="handoff-review" class="source-card" hidden>
+              <summary>交付审阅</summary>
+              <label for="handoff-source">GDD 原稿</label>
+              <select id="handoff-source"></select>
+              <fieldset id="handoff-evidence-selection" hidden>
+                <legend>审阅组合</legend>
+                <label for="handoff-mechanics-result">机制提取</label>
+                <select id="handoff-mechanics-result"></select>
+                <fieldset id="handoff-mechanics" hidden>
+                  <legend>机制集合</legend>
+                  <div id="handoff-mechanic-options"></div>
+                </fieldset>
+                <label for="handoff-pillars-result">支柱评审</label>
+                <select id="handoff-pillars-result"></select>
+                <label for="handoff-ux-result">视觉与交互补充（可选）</label>
+                <select id="handoff-ux-result"></select>
+              </fieldset>
+              <button id="handoff-refresh" class="quiet" type="button">刷新审阅</button>
+              <p id="handoff-review-note" class="notice" role="status" hidden></p>
+              <div id="handoff-review-output"></div>
+              <fieldset>
+                <legend>创作者 H1 签认</legend>
+                <button id="handoff-prepare" type="button" disabled>保存所见审阅</button>
+                <button id="handoff-confirm" type="button" disabled>明确签认此版本 H1</button>
+                <button id="handoff-prepared-reopen" class="quiet" type="button" hidden>核对原准备记录</button>
+                <div id="handoff-confirmation-operation-row" hidden>
+                  <label for="handoff-confirmation-operation">待核对的原签认</label>
+                  <select id="handoff-confirmation-operation"></select>
+                </div>
+                <button id="handoff-confirmation-receipt" class="quiet" type="button" hidden>只读核对原签认</button>
+                <button id="handoff-confirmation-reset" class="quiet" type="button" hidden>返回审阅并重新准备</button>
+                <pre id="handoff-confirmation-reference" class="source-text" hidden></pre>
+                <pre id="handoff-confirmation-incomplete" class="source-text" hidden></pre>
+                <p id="handoff-confirmation-status" class="notice" role="status" hidden></p>
+                <div id="handoff-confirmation-changes"></div>
+                <div id="handoff-confirmation-rejected"></div>
+              </fieldset>
+              <fieldset>
+                <legend>下载已确认交付包</legend>
+                <p id="handoff-export-latest" class="secondary"></p>
+                <label for="handoff-export-id">确认 ID（留空使用最近 H1）</label>
+                <input id="handoff-export-id" maxlength="32" spellcheck="false" autocomplete="off" disabled>
+                <button id="handoff-export" type="button" disabled>核验并下载 ZIP</button>
+                <p id="handoff-export-status" class="notice" role="status" hidden></p>
+              </fieldset>
+              <form id="handoff-return-form" hidden>
+                <fieldset>
+                  <legend>退回审阅项</legend>
+                  <label for="handoff-return-item">审阅项</label>
+                  <select id="handoff-return-item" required></select>
+                  <div id="handoff-return-excerpt" hidden></div>
+                  <label for="handoff-return-reason">退回理由</label>
+                  <textarea id="handoff-return-reason" rows="3" maxlength="4096" required></textarea>
+                  <button type="submit">记录退回</button>
+                </fieldset>
+              </form>
+              <p id="handoff-return-pending" class="source-text" hidden></p>
+              <button id="handoff-return-retry" class="quiet" type="button" hidden>核对原退回请求</button>
+              <p id="handoff-return-note" class="notice" role="status" hidden></p>
+              <form id="handoff-defer-form" hidden>
+                <fieldset>
+                  <legend>延后非核心观察</legend>
+                  <label for="handoff-defer-item">关联材料（可选）</label>
+                  <select id="handoff-defer-item"></select>
+                  <div id="handoff-defer-excerpt" hidden></div>
+                  <label for="handoff-defer-observation">非核心观察</label>
+                  <textarea id="handoff-defer-observation" rows="3" maxlength="4096" required></textarea>
+                  <label for="handoff-defer-owner">负责人</label>
+                  <input id="handoff-defer-owner" maxlength="4096" required>
+                  <label for="handoff-defer-next-verification">下一次验证</label>
+                  <textarea id="handoff-defer-next-verification" rows="2" maxlength="4096" required></textarea>
+                  <label for="handoff-defer-reason">延期理由</label>
+                  <textarea id="handoff-defer-reason" rows="2" maxlength="4096" required></textarea>
+                  <button type="submit">记录延期</button>
+                </fieldset>
+              </form>
+              <p id="handoff-defer-pending" class="source-text" hidden></p>
+              <button id="handoff-defer-retry" class="quiet" type="button" hidden>核对原延期请求</button>
+              <p id="handoff-defer-note" class="notice" role="status" hidden></p>
+            </details>
+          </details>
+          <details id="project-chat-action-tasks" class="project-chat-action">
+            <summary>任务历史与恢复</summary>
+            <form id="execution-lookup" class="source-card" hidden>
+              <label for="execution-operation">查询已登记的操作</label>
+              <input id="execution-operation" name="operation" maxlength="128" required>
+              <button class="quiet" type="submit">查找操作</button>
+              <p id="execution-receipt" role="status" hidden></p>
+            </form>
+            <ul id="execution-tasks" aria-label="项目执行任务" aria-live="polite" hidden></ul>
+            <button id="execution-older" class="quiet" type="button" aria-controls="execution-tasks" hidden>显示较早的任务</button>
+          </details>
+          <details id="project-chat-action-options" class="project-chat-action">
+            <summary>研究、叙事与执行器</summary>
+            <section id="project-options" class="source-card" aria-labelledby="project-options-heading" hidden>
+              <h3 id="project-options-heading">项目选择</h3>
+              <div class="button-row">
+                <button id="research-skip" type="button">跳过研究</button>
+                <button id="research-start" type="button">选择研究主题</button>
+              </div>
+              <div id="narrative-suggestion" hidden>
+                <strong>叙事建议</strong>
+                <p id="narrative-reason"></p>
+                <blockquote id="narrative-excerpt"></blockquote>
+                <div id="narrative-original"></div>
+                <div class="button-row">
+                  <button id="narrative-accept" type="button">采用建议</button>
+                  <button id="narrative-decline" type="button">拒绝叙事</button>
+                </div>
+              </div>
+              <button id="narrative-start" type="button">开启叙事</button>
+              <p id="option-note" class="notice" role="status" hidden></p>
+              <details id="option-history" hidden>
+                <summary>查看选择历史</summary>
+                <ul id="option-decisions"></ul>
+                <button id="option-older" class="quiet" type="button" hidden>加载更早的选择</button>
+                <p id="research-topic" hidden></p>
+              </details>
+            </section>
+            <div id="executor-controls" hidden>
+              <label for="executor-choice">项目执行器</label>
+              <select id="executor-choice">
+                <option value="opencode">OpenCode</option>
+                <option value="codex">Codex</option>
+              </select>
+              <p id="executor-note" role="status" hidden></p>
+            </div>
+          </details>
+        </details>
+      </section>
+    </main>
+    <aside id="project-chat-children" aria-labelledby="project-chat-children-heading" hidden>
+      <header class="project-chat-child-header">
+        <h3 id="project-chat-children-heading">子会话</h3>
+        <button id="project-chat-children-close" class="quiet" type="button" aria-label="收起子会话">×</button>
+      </header>
+      <div id="project-chat-children-list" role="tablist" aria-label="子会话标签页"></div>
+      <button id="project-chat-more-children" class="quiet" type="button" hidden>更多子会话</button>
+      <div id="project-chat-child-conversation" role="tabpanel" aria-label="选中的子会话">
+        <div class="project-chat-child-context">
+          <h4 id="project-chat-child-title" tabindex="-1"></h4>
+          <button id="project-chat-ask-child" class="quiet" type="button" hidden>在主对话提问</button>
+        </div>
+        <div id="project-chat-child-timeline" class="project-chat-timeline" aria-label="子会话消息" role="log" tabindex="0"></div>
+        <form id="project-chat-child-form">
+          <label class="project-chat-input-label" for="project-chat-child-text">子会话消息</label>
+          <div id="project-chat-child-attachment" class="project-chat-reference" hidden>
+            <span id="project-chat-child-attachment-name"></span>
+            <button id="project-chat-child-attachment-clear" class="quiet" type="button" aria-label="移除子会话 TXT">×</button>
+          </div>
+          <p id="project-chat-child-attachment-note" class="secondary" role="status" hidden></p>
+          <input id="project-chat-child-attachment-file" type="file" accept=".txt" aria-label="选择子会话 TXT" hidden>
+          <textarea id="project-chat-child-text" rows="2" placeholder="输入子会话消息" required></textarea>
+          <div class="project-chat-child-actions">
+            <button id="project-chat-child-upload" class="quiet" type="button" title="上传 TXT" aria-label="上传子会话 TXT">＋</button>
+            <p id="project-chat-child-note" class="secondary" role="status" hidden></p>
+            <button id="project-chat-child-retry" type="button" class="quiet" hidden>重试原回复</button>
+            <button id="project-chat-child-send" type="submit" class="primary" disabled>发送</button>
+          </div>
+        </form>
+      </div>
+    </aside>
+  </div>
+</body>
+</html>

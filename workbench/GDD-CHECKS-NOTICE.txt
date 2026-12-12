@@ -1,0 +1,6 @@
+awesome-gamedev-agent-skills
+Copyright 2026 Abhishek Barali and the awesome-gamedev-agent-skills contributors
+
+Apache License 2.0 terms are provided in GDD-CHECKS-APACHE-2.0.txt.
+Attribution from the upstream NOTICE at commit 38c4a0267b7fc7e454a53186992ba30d209f04ac.
+Local 01 adapts the game-docs checker. Referenced trademarks belong to their respective owners.

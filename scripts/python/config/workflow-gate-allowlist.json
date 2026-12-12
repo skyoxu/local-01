@@ -1,0 +1,21 @@
+{
+  "allowed_direct_scripts": [
+    "scripts/python/run_gate_bundle.py",
+    "scripts/python/ensure_gdunit_plugin.py",
+    "scripts/python/ci_pipeline.py",
+    "scripts/python/run_gdunit.py",
+    "scripts/python/check_a11y.py",
+    "scripts/python/db_schema_dump.py",
+    "scripts/python/check_sentry_secrets.py",
+    "scripts/python/run_dotnet.py",
+    "scripts/python/ci_change_scope.py",
+    "scripts/python/publish_knowledge_catalog.py",
+    "scripts/python/validate_knowledge_control_plane.py",
+    "scripts/python/run_mvg_acceptance.py",
+    "scripts/python/run_mvg_mutation_probe.py"
+  ],
+  "required_bundle_workflows": [
+    ".github/workflows/windows-quality-gate.yml",
+    ".github/workflows/ci-windows.yml"
+  ]
+}

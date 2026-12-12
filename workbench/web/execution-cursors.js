@@ -1,0 +1,114 @@
+"use strict";
+
+const executionEventsRoute = "/api/projects/execution/events";
+
+function executionScope(request) {
+  return { name: request.name, project_id: request.projectId };
+}
+
+function checkedExecutionScope(request, data) {
+  if (data.project_id !== request.projectId || typeof data.workspace_id !== "string" ||
+      (request.workspaceId && data.workspace_id !== request.workspaceId)) {
+    throw new Error("任务历史与当前工作区或项目不匹配。");
+  }
+}
+
+function checkedExecutionEntries(request, data, entries, after = null) {
+  checkedExecutionScope(request, data);
+  if (!Number.isSafeInteger(data.cursor) || data.cursor < (after ?? 0) || !Array.isArray(entries)) {
+    throw new Error("无法核对任务事件游标。");
+  }
+  const seen = new Set();
+  let prior = after;
+  for (const { cursor, task } of entries) {
+    if (!Number.isSafeInteger(cursor) || cursor <= 0 || cursor > data.cursor ||
+        seen.has(cursor) || (prior !== null && cursor <= prior) ||
+        task?.project_id !== data.project_id || task.workspace_id !== data.workspace_id) {
+      throw new Error("无法核对任务历史记录。");
+    }
+    seen.add(cursor);
+    if (after !== null) prior = cursor;
+  }
+  if (after !== null && prior !== data.cursor) throw new Error("任务历史页的末尾游标不匹配。");
+}
+
+function verifyDelegatedTask(request, result, workspaceId, taskId, workflowId) {
+  checkedExecutionScope(request, result);
+  const task = result.task;
+  if (result.workspace_id !== workspaceId || task?.workspace_id !== workspaceId ||
+      task.project_id !== request.projectId || task.task_id !== taskId ||
+      task.role !== "design-child" || task.gds?.workflow_id !== workflowId) {
+    throw new Error("设计子任务与当前对话的委派收据不匹配。");
+  }
+  return task;
+}
+
+function rememberExecutionCursor(request, firstCursor = null) {
+  const key = "local01.executionCursor." + request.workspaceId + "." + request.projectId;
+  try {
+    if (firstCursor !== null) {
+      const raw = localStorage.getItem(key);
+      const saved = Number(raw);
+      if (raw !== null && Number.isSafeInteger(saved) && saved >= 0 && saved <= firstCursor) {
+        return saved;
+      }
+      request.cursor = firstCursor;
+    }
+    localStorage.setItem(key, String(request.cursor));
+  } catch {
+    // The verified service snapshot is enough when browser storage is disabled.
+  }
+  return firstCursor;
+}
+
+function mergeExecutionTasks(request, entries) {
+  for (const { cursor, task } of entries) {
+    const previous = request.tasks.get(task.task_id);
+    if ((request.taskCursors.get(task.task_id) ?? 0) >= cursor || previous?.updated_utc > task.updated_utc ||
+        (previous?.mechanics?.disposition_count ?? 0) > (task.mechanics?.disposition_count ?? 0) ||
+        (previous?.pillars?.disposition_count ?? 0) > (task.pillars?.disposition_count ?? 0)) continue;
+    request.taskCursors.set(task.task_id, cursor);
+    request.tasks.set(task.task_id, task);
+  }
+}
+
+async function loadExecutionSnapshot(api, request, isCurrent, older = false) {
+  const path = older ? { before: request.before } : {};
+  const data = await api(executionEventsRoute, { ...executionScope(request), ...path });
+  if (!isCurrent(request)) return null;
+  checkedExecutionEntries(request, data, data.tasks);
+  if (data.before !== null && (!Number.isSafeInteger(data.before) || data.before <= 0 ||
+      data.before > data.cursor || older && data.before >= path.before)) {
+    throw new Error("无法核对较早任务的游标。");
+  }
+  if (!older) {
+    request.workspaceId = data.workspace_id;
+    request.cursor = rememberExecutionCursor(request, data.cursor);
+  }
+  request.before = data.before;
+  mergeExecutionTasks(request, data.tasks);
+  return data;
+}
+
+async function replayExecutionEvents(api, request, isCurrent) {
+  const data = await api(executionEventsRoute, { ...executionScope(request), cursor: request.cursor });
+  if (!isCurrent(request)) return null;
+  checkedExecutionEntries(request, data, data.events, request.cursor);
+  mergeExecutionTasks(request, data.events);
+  request.cursor = data.cursor;
+  rememberExecutionCursor(request);
+  return data;
+}
+
+function delegatedTaskLink(document, delegation, openTask) {
+  const { child_task_id: child, workflow_id: workflow } = delegation;
+  if (!/^[a-f0-9]{32}$/.test(child)) return null;
+  const link = document.createElement("a");
+  link.href = "#execution-task-" + child;
+  link.textContent = "查看任务";
+  link.addEventListener("click", event => {
+    event.preventDefault();
+    return openTask(child, workflow);
+  });
+  return link;
+}

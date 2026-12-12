@@ -1,0 +1,6 @@
+# GDD 文档核验的上游来源
+
+- 代码复用采用 gamedev-skills/awesome-gamedev-agent-skills 固定提交 `38c4a0267b7fc7e454a53186992ba30d209f04ac` 的 `skills/workflows/game-docs/scripts/check_docs.py`。移植 Markdown 链接取值和标题锚点规范，调整为 Unicode 码点定位、Windows 安全路径、冻结原稿及按引用读取的项目内附件清单。许可证见 [Apache-2.0](GDD-CHECKS-APACHE-2.0.txt)。[固定源代码](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/blob/38c4a0267b7fc7e454a53186992ba30d209f04ac/skills/workflows/game-docs/scripts/check_docs.py)。[随附 NOTICE](GDD-CHECKS-NOTICE.txt) 保留 [固定上游 NOTICE](https://github.com/gamedev-skills/awesome-gamedev-agent-skills/blob/38c4a0267b7fc7e454a53186992ba30d209f04ac/NOTICE) 的适用署名。
+- G2 的权威登记、重复声明与作用域核对采用 Donchitos 原始框架的方法参考。[跨稿一致性固定版本](https://github.com/Donchitos/Claude-Code-Game-Studios/blob/abc0de79d6ceb0b5d7aa693945849b3937afbe6a/.claude/skills/review-all-gdds/references/2-consistency.md)
+- G3 采用 Donchitos 的跨系统场景方法参考，使用已声明初始状态和可解析条件核对首匹配及兜底。[场景推演固定版本](https://github.com/Donchitos/Claude-Code-Game-Studios/blob/abc0de79d6ceb0b5d7aa693945849b3937afbe6a/.claude/skills/review-all-gdds/references/4-scenarios.md)
+- G4 的 A2Z MOD-06 是校准原文。解析供应恢复算式并回指 DBT-E04、SUP-R1、SU4、SU5 及原算例。[固定 MOD-06 原文](https://huggingface.co/datasets/KRAFTON/A2Z-GameSpec-Bench/blob/74343b5fa8522b4167a355bedbe8c004cb7450e2/gdds/big/siege_deck_2d.md#L1230)

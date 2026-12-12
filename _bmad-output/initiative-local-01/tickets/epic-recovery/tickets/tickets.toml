@@ -1,0 +1,44 @@
+[[entry]]
+id = 1
+type = "story"
+title = "保存项目级选择"
+description = "保存项目级选择，使创作者通过本地工作台核对相应设计状态或交付依据。"
+verify = "以两个项目和实际浏览器及 CLI 验证研究跳过、叙事拒绝或显式重开。复查迟到任务、纯换皮内容和历史选项。"
+covers = ["E04-REQ-01", "E04-REQ-02", "E04-REQ-03", "E04-REQ-04"]
+okrs = ["OKR-1", "OKR-2"]
+invariants = ["INV-1", "INV-3", "INV-4", "INV-5", "INV-8"]
+context = ["_bmad-output/initiative-local-01/arch-spine-local-01/arch-spine-local-01.md", "_bmad-output/initiative-local-01/acceptance-contract.md"]
+after = ["3.3"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "定向访谈可暂停恢复"
+description = "定向访谈可暂停恢复，使创作者通过本地工作台核对相应设计状态或交付依据。"
+verify = "实测开关默认关闭、三轮各 0 至 6、单次最多 18、继续第 2 轮 4/6，不重复已答，跨多个访谈允许项目累计超过 100。"
+covers = ["E04-REQ-05", "E04-REQ-06", "E04-REQ-07", "E04-REQ-08", "E04-REQ-09"]
+okrs = ["OKR-3"]
+invariants = ["INV-1", "INV-3", "INV-4", "INV-5", "INV-8"]
+context = ["_bmad-output/initiative-local-01/arch-spine-local-01/arch-spine-local-01.md", "_bmad-output/initiative-local-01/acceptance-contract.md"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "恢复后台任务与写入结果"
+description = "恢复后台任务与写入结果，使创作者通过本地工作台核对相应设计状态或交付依据。"
+verify = "实测关页与重启、游标回放、停与恢复、同操作重试、写回执丢失与归属未知、缺会话历史及旧修订迟到候选。"
+covers = ["E04-REQ-10", "E04-REQ-11", "E04-REQ-12", "E04-REQ-13", "E04-REQ-14", "E04-REQ-15", "E04-REQ-16"]
+okrs = ["OKR-1", "OKR-2", "OKR-3"]
+invariants = ["INV-1", "INV-3", "INV-4", "INV-5", "INV-8"]
+context = ["_bmad-output/initiative-local-01/arch-spine-local-01/arch-spine-local-01.md", "_bmad-output/initiative-local-01/acceptance-contract.md"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true

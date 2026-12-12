@@ -1,0 +1,383 @@
+name: Windows Quality Gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      delivery_profile:
+        description: 'Delivery profile (playable-ea | fast-ship | standard). Default: fast-ship.'
+        required: false
+        default: 'fast-ship'
+      task_id:
+        description: 'Task id(s) for acceptance-check (e.g. 10 / 10.3 / 1-3 / 10,12). Empty = skip.'
+        required: false
+        default: ''
+      strict_adr_status:
+        description: 'Fail if any referenced ADR is not Accepted (default: false).'
+        required: false
+        default: 'false'
+      require_perf:
+        description: 'Enable perf P95 hard gate (parses [PERF] p95_ms from headless.log) (default: false).'
+        required: false
+        default: 'false'
+      require_task_test_refs:
+        description: 'Fail if tasks_back/tasks_gameplay test_refs is empty for the resolved task id (default: false).'
+        required: false
+        default: 'false'
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  quality:
+    outputs:
+      export: ${{ steps.scope.outputs.export }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      GODOT_VERSION: '4.5.1'
+      PYTHONIOENCODING: 'utf-8'
+      PYTHONUTF8: '1'
+      DELIVERY_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.delivery_profile || 'fast-ship' }}
+      WHITELIST_WARN_DAYS: '90'
+      CI_DOTNET_STAGE_TIMEOUT_MS: '4200000'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Resolve runtime scope
+        id: scope
+        shell: pwsh
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: py -3 scripts/python/ci_change_scope.py
+
+      - name: CI regression tests
+        shell: pwsh
+        run: py -3 -m unittest discover -s scripts/ci/tests -p "test_*.py" -v
+
+      - name: Setup Godot Windows
+        if: steps.scope.outputs.runtime == 'true'
+        uses: ./.github/actions/setup-godot-windows
+
+      - name: Logs seed (ensure artifacts paths)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path logs/ci | Out-Null
+          New-Item -ItemType Directory -Force -Path logs/e2e | Out-Null
+          Set-Content -Path logs/ci/.seed -Value 'seed' -Encoding utf8
+          Set-Content -Path logs/e2e/.seed -Value 'seed' -Encoding utf8
+
+      - name: Resolve delivery/security profile
+        shell: pwsh
+        run: |
+          $delivery = "$env:DELIVERY_PROFILE".Trim()
+          if ([string]::IsNullOrWhiteSpace($delivery)) { $delivery = 'fast-ship' }
+          $security = if ($delivery -eq 'standard') { 'strict' } else { 'host-safe' }
+          $taskLinksWarnings = switch ($delivery) {
+            'playable-ea' { '300' }
+            'standard' { '100' }
+            default { '200' }
+          }
+          "DELIVERY_PROFILE=$delivery" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "SECURITY_PROFILE=$security" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "TASK_LINKS_MAX_WARNINGS=$taskLinksWarnings" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          if ($env:GITHUB_STEP_SUMMARY) {
+            "DeliveryProfile: $delivery`nSecurityProfile: $security" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+
+      - name: Hard gates bundle (Python)
+        shell: pwsh
+        run: |
+          py -3 scripts/python/run_gate_bundle.py --mode hard --delivery-profile "$env:DELIVERY_PROFILE" --task-files .taskmaster/tasks/tasks_back.json .taskmaster/tasks/tasks_gameplay.json
+
+      - name: Ensure GdUnit4 plugin
+        if: steps.scope.outputs.runtime == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $date = Get-Date -Format 'yyyy-MM-dd'
+          $ciDir = "logs/ci/$date"
+          New-Item -ItemType Directory -Force -Path $ciDir | Out-Null
+          $diag = Join-Path $ciDir 'ensure-gdunit4-diag.txt'
+          "CWD=$(Get-Location)" | Out-File -FilePath $diag -Encoding utf8
+          $pyv = (& py -3 -V 2>&1)
+          "PY3=$pyv" | Out-File -FilePath $diag -Append -Encoding utf8
+          $pyinfo = (& py -3 -c "import sys,os; print(sys.executable); print(os.getcwd())" 2>&1)
+          "PYINFO=$pyinfo" | Out-File -FilePath $diag -Append -Encoding utf8
+          if (-not (Test-Path 'scripts/python/ensure_gdunit_plugin.py')) {
+            'MISSING scripts/python/ensure_gdunit_plugin.py' | Out-File -FilePath $diag -Append -Encoding utf8
+            Get-ChildItem -Recurse scripts/python -ErrorAction SilentlyContinue | Select-Object -First 100 FullName | Out-File -FilePath $diag -Append -Encoding utf8
+            Write-Error 'ensure_gdunit_plugin.py missing'; exit 1
+          }
+          & py -3 scripts/python/ensure_gdunit_plugin.py --project Tests.Godot --version v6.0.0 *>&1 | Tee-Object -FilePath (Join-Path $ciDir 'ensure-gdunit4-stdout.txt') | Out-Null
+          if (Test-Path 'Tests.Godot/addons/gdUnit4/bin/GdUnitCmdTool.gd') {
+            'GDUNIT_PLUGIN_READY' | Out-File -FilePath $diag -Append -Encoding utf8
+          }
+          else {
+            'GDUNIT_PLUGIN_MISSING after ensure' | Out-File -FilePath $diag -Append -Encoding utf8
+            'Tree addons/gdUnit4:' | Out-File -FilePath $diag -Append -Encoding utf8
+            Get-ChildItem -Recurse 'Tests.Godot/addons/gdUnit4' -ErrorAction SilentlyContinue | Select-Object -First 200 FullName | Out-File -FilePath $diag -Append -Encoding utf8
+            'Tree Tests.Godot (first 200):' | Out-File -FilePath $diag -Append -Encoding utf8
+            Get-ChildItem -Recurse 'Tests.Godot' -ErrorAction SilentlyContinue | Select-Object -First 200 FullName, Length | Out-File -FilePath $diag -Append -Encoding utf8
+            Write-Error 'GDUNIT_PLUGIN_MISSING after ensure'; exit 1
+          }
+
+      - name: Prewarm & Build Solutions
+        if: steps.scope.outputs.runtime == 'true'
+        shell: pwsh
+        run: |
+          $env:Path = "$HOME\.dotnet;" + $env:Path
+          $env:GODOT_DOTNET_CLI = (Get-Command dotnet).Path
+          dotnet restore Game.sln
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build Game.sln -c Release -v minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $prewarm = Start-Process -FilePath "$env:GODOT_BIN" -ArgumentList "--headless", "--path", ".", "--quit" -Wait -PassThru -NoNewWindow
+          if ($prewarm.ExitCode -ne 0) {
+            Write-Warning "Godot prewarm exited with code $($prewarm.ExitCode); continue because hard runtime gates run in CI pipeline."
+          }
+
+      - name: CI pipeline (Python)
+        shell: pwsh
+        run: |
+          if ('${{ steps.scope.outputs.runtime }}' -eq 'true') {
+            py -3 scripts/python/ci_pipeline.py all --solution Game.sln --configuration Debug --godot-bin "$env:GODOT_BIN" --build-solutions
+          } else {
+            py -3 scripts/python/ci_pipeline.py all --solution Game.sln --static-only
+          }
+          exit $LASTEXITCODE
+
+      - name: Resolve Task IDs for acceptance-check
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          TASK_SPEC: ${{ inputs.task_id }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+
+          function Set-ScTaskIds([string]$value) {
+            if ([string]::IsNullOrWhiteSpace($env:GITHUB_ENV)) {
+              Write-Warning "GITHUB_ENV is empty; cannot export SC_TASK_IDS."
+              return
+            }
+
+            "SC_TASK_IDS=$value" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
+
+          try {
+            $tasksJson = ".taskmaster/tasks/tasks.json"
+            if (-not (Test-Path $tasksJson)) {
+              Write-Host "SC_ACCEPTANCE skipped: missing $tasksJson"
+              Set-ScTaskIds ""
+              exit 0
+            }
+
+            $spec = ""
+            if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+              $spec = "$env:TASK_SPEC"
+            } elseif ("${{ github.event_name }}" -eq "pull_request") {
+              $spec = "$env:PR_TITLE"
+            }
+
+            if ($spec -match 'Task\s*\[([^\]]+)\]') { $spec = $Matches[1] }
+            $spec = ([string]$spec -replace '\s', '').Trim()
+
+            if ([string]::IsNullOrWhiteSpace($spec)) {
+              if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+                Write-Host "SC_ACCEPTANCE skipped: workflow_dispatch input task_id is empty"
+                Set-ScTaskIds ""
+                exit 0
+              }
+
+              $fallback = ""
+              try {
+                $raw = & py -3 -c "import json; from pathlib import Path; p=Path('.taskmaster/tasks/tasks.json'); d=json.loads(p.read_text(encoding='utf-8')); tasks=d.get('master',{}).get('tasks',[]); t=next((x for x in tasks if str(x.get('status','')).lower()=='in-progress'), None); print((t or {}).get('id',''))" 2>$null
+                $fallback = [string]::Join('', $raw).Trim()
+              } catch {
+                $fallback = ""
+              }
+
+              if ([string]::IsNullOrWhiteSpace($fallback)) {
+                Write-Host "SC_ACCEPTANCE skipped: no task id resolved (provide workflow_dispatch input task_id or name PR like: Task [10]:<title>)"
+                Set-ScTaskIds ""
+                exit 0
+              }
+
+              Set-ScTaskIds $fallback
+              Write-Host "SC_TASK_IDS=$fallback (fallback)"
+              exit 0
+            }
+
+            $ids = New-Object System.Collections.Generic.List[string]
+            foreach ($part in $spec.Split(',')) {
+              if ($part -match '^\d+(\.\d+)?$') {
+                $ids.Add($part)
+                continue
+              }
+              if ($part -match '^(\d+)-(\d+)$') {
+                $a = [int]$Matches[1]
+                $b = [int]$Matches[2]
+                if ($b -lt $a) { $t = $a; $a = $b; $b = $t }
+                for ($i = $a; $i -le $b; $i++) { $ids.Add($i.ToString()) }
+                continue
+              }
+            }
+
+            $uniq = $ids | Select-Object -Unique
+            if (-not $uniq -or $uniq.Count -eq 0) {
+              Write-Host "SC_ACCEPTANCE skipped: invalid task id spec '$spec'"
+              Set-ScTaskIds ""
+              exit 0
+            }
+
+            Set-ScTaskIds ($uniq -join ',')
+            Write-Host "SC_TASK_IDS=$($uniq -join ',')"
+          } catch {
+            Write-Warning "SC_ACCEPTANCE resolver unexpected error: $($_.Exception.Message)"
+            Set-ScTaskIds ""
+            exit 0
+          }
+
+      - name: Acceptance check (sc)
+        if: ${{ steps.scope.outputs.runtime == 'true' && env.SC_TASK_IDS != '' }}
+        shell: pwsh
+        run: |
+          $date = (& py -3 -c "import datetime as dt; print(dt.date.today().strftime('%Y-%m-%d'))").Trim()
+          $strict = "${{ github.event_name == 'workflow_dispatch' && inputs.strict_adr_status || 'false' }}"
+          $reqPerf = "${{ github.event_name == 'workflow_dispatch' && inputs.require_perf || 'false' }}"
+          $reqRefs = "${{ github.event_name == 'workflow_dispatch' && inputs.require_task_test_refs || 'false' }}"
+
+          foreach ($id in $env:SC_TASK_IDS.Split(',')) {
+            $only = @('adr','overlay','contracts','arch','build','security','quality','rules','tests')
+            if ((Test-Path ".taskmaster/tasks/tasks_back.json") -and (Test-Path ".taskmaster/tasks/tasks_gameplay.json")) {
+              $only += 'links'
+            }
+            if ($reqPerf -eq "true") { $only += 'perf' }
+            $onlyArg = $only -join ','
+
+            $args = @("py", "-3", "scripts/sc/acceptance_check.py", "--task-id", $id, "--delivery-profile", "$env:DELIVERY_PROFILE", "--only", $onlyArg, "--require-headless-e2e")
+            if ($strict -eq "true") { $args += "--strict-adr-status" }
+            if ($reqPerf -eq "true") { $args += "--require-perf" }
+            if ($reqRefs -eq "true") { $args += "--require-task-test-refs" }
+            & $args[0] $args[1..($args.Length-1)]
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            # If multiple task ids were provided, preserve each report directory.
+            $src = "logs/ci/$date/sc-acceptance-check"
+            $safeId = $id.Replace('.', '_')
+            $dst = "logs/ci/$date/sc-acceptance-check-task-$safeId"
+            if (Test-Path $src) {
+              if (Test-Path $dst) { Remove-Item -Recurse -Force $dst }
+              Move-Item $src $dst -Force
+            }
+          }
+
+      - name: Soft gates bundle (Python)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          py -3 scripts/python/run_gate_bundle.py --mode soft --delivery-profile "$env:DELIVERY_PROFILE" --task-files .taskmaster/tasks/tasks_back.json .taskmaster/tasks/tasks_gameplay.json
+
+      - name: GdUnit4 tests (Python, soft gate)
+        if: steps.scope.outputs.runtime == 'true'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          py -3 scripts/python/run_gdunit.py --prewarm --godot-bin "$env:GODOT_BIN" --project Tests.Godot `
+            --add tests/Adapters `
+            --add tests/Security/Hard `
+            --add tests/Integration `
+            --add tests/UI `
+            --timeout-sec 480 --rd "logs/e2e/${{ github.run_id }}/gdunit-reports/quality"
+
+      - name: GdUnit4 a11y tests (Python, soft gate)
+        if: steps.scope.outputs.runtime == 'true'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          py -3 scripts/python/run_gdunit.py --prewarm --godot-bin "$env:GODOT_BIN" --project Tests.Godot --add tests/UI/A11y --timeout-sec 300 --rd "logs/e2e/${{ github.run_id }}/gdunit-reports/a11y"
+
+      - name: A11y static check (soft)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          py -3 scripts/python/check_a11y.py --out "logs/ci/${{ github.run_id }}/a11y/summary.json"
+
+      - name: Upload self-check logs (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selfcheck-logs
+          path: logs/e2e/**
+          if-no-files-found: ignore
+
+      - name: Upload GdUnit reports (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gdunit-reports
+          path: logs/e2e/**/gdunit-reports/**
+          if-no-files-found: ignore
+
+      - name: Schema dump (soft)
+        if: steps.scope.outputs.runtime == 'true'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $date = Get-Date -Format 'yyyy-MM-dd'
+          $out = "logs/ci/${{ github.run_id }}/schema-dump.json"
+          py -3 scripts/python/db_schema_dump.py --glob "$env:APPDATA\Godot\app_userdata\*\*.db" --out "$out"
+          Write-Host "SCHEMA_DUMP_OUT=$out"
+      - name: Upload complete CI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-logs
+          path: |
+            logs/ci/**
+            logs/unit/**
+          retention-days: 14
+          if-no-files-found: ignore
+
+  release-check:
+    needs: quality
+    if: needs.quality.outputs.export == 'true'
+    uses: ./.github/workflows/windows-release.yml
+    with:
+      artifact_name: windows-release-check
+
+  build-test-export:
+    name: build-test-export
+    if: always()
+    needs: [quality, release-check]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Aggregate quality and applicable export verification
+        shell: pwsh
+        run: |
+          if ("${{ needs.quality.result }}" -ne "success") {
+            Write-Error "quality job result=${{ needs.quality.result }}; mark build-test-export as failed."
+            exit 1
+          }
+          if ('${{ needs.release-check.result }}' -notin @('success', 'skipped')) {
+            throw 'Applicable release verification failed or was cancelled.'
+          }
+          Write-Host 'Quality and applicable export checks passed.'

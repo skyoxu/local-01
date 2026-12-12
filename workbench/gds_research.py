@@ -1,0 +1,182 @@
+"""Accept citations only from native cached search results (AD-4, ADR-0031)."""
+
+from ipaddress import ip_address
+import re
+from urllib.parse import urlsplit
+
+from .native import NativeOutcome
+
+
+RESEARCH_UNAVAILABLE = "gds_research_search_unavailable"
+RESEARCH_ID = "gds-domain-research"
+MAX_RESEARCH_FAILURES = 2
+FINISH_RESEARCH = {"c", "complete", "complete research"}
+MAX_RESEARCH_SECTION_BYTES = 16 * 1024
+_MAX_TURN_URLS = 512
+_URL = re.compile(r"https?://[^\s<>)\]]+", flags=re.IGNORECASE)
+_SECTION_HEADINGS = {
+    "step-01-init.md": ("Game Domain Research Scope Confirmation",),
+    "step-02-domain-analysis.md": ("Game Industry Analysis",),
+    "step-03-competitive-landscape.md": ("Competitive Landscape",),
+    "step-04-regulatory-focus.md": ("Regulatory Requirements",),
+    "step-05-technical-trends.md": ("Game Technical Trends and Innovation", "Recommendations"),
+}
+_TECHNICAL_SUBHEADINGS = (
+    ("Game Engine Landscape", "Rendering and Graphics Technology", "AI in Game Development", "Platform-Specific Technology",
+     "Online and Multiplayer Technology", "Future Outlook", "Implementation Opportunities", "Challenges and Risks"),
+    ("Technology Adoption Strategy", "Innovation Roadmap", "Risk Mitigation"),
+)
+_TECHNICAL_STEP = "step-05-technical-trends.md"
+_HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_PROGRESS_FIELD = re.compile(
+    r"^(?:stepsCompleted|'stepsCompleted'|\"stepsCompleted\"):[ \t]*"
+    r"(?:\[[0-9, \t]*\][ \t]*\n|\n(?:[ \t]*-[ \t]+\d+[ \t]*\n)+)", re.MULTILINE,
+)
+
+
+def is_public_https(value):
+    if not isinstance(value, str) or len(value) > 2048 or any(char.isspace() or char == "\\" for char in value):
+        return False
+    try:
+        parts = urlsplit(value)
+        if parts.scheme != "https" or not parts.hostname or parts.username is not None or parts.password is not None:
+            return False
+        host = parts.hostname.rstrip(".")
+        try:
+            ip = ip_address(host)
+        except ValueError:
+            _, _, suffix = host.rpartition(".")
+            return ("." in host and suffix not in ("local", "localhost", "internal", "home", "lan", "test",
+                                                   "invalid", "localdomain") and bool(suffix) and not suffix.isdigit())
+        return ip.is_global and not ip.is_multicast
+    except ValueError:
+        return False
+
+
+def collect_search_results(observed, item):
+    results = item.get("results")
+    if not isinstance(results, list):
+        return
+    for result in results:
+        if (isinstance(result, dict) and result.get("type") == "text_result"
+                and isinstance(result.get("ref_id"), str) and is_public_https(result.get("url"))
+                and len(observed) < _MAX_TURN_URLS):
+            observed.add(result["url"])
+
+
+def observed_urls(saved, current):
+    return list(dict.fromkeys(value for value in (*saved, *current) if is_public_https(value)))[:5 * _MAX_TURN_URLS]
+
+
+def validate_stage_sources(markdown, observed, *, links_required=True):
+    links = _markdown_urls((markdown,))
+    if (links_required and not links) or not links <= set(observed):
+        raise ValueError("Research draft links must come from this task's observed results.")
+
+
+def _stage_headings(step):
+    name = step.rsplit("/", 1)[-1]
+    sections = _SECTION_HEADINGS.get(name, ())
+    if name != _TECHNICAL_STEP:
+        return [(2, section) for section in sections]
+    headings = []
+    for section, children in zip(sections, _TECHNICAL_SUBHEADINGS):
+        headings.append((2, section))
+        headings.extend((3, title) for title in children)
+    return headings
+
+
+def validate_stage_draft(step, markdown, observed, *, links_required):
+    validate_stage_sources(markdown, observed, links_required=links_required)
+    expected = _stage_headings(step)
+    if not expected:
+        return
+    headings = []
+    fence = ""
+    technical = step.endswith("/" + _TECHNICAL_STEP)
+    for line in markdown.splitlines():
+        marker = _FENCE.match(line)
+        if marker:
+            token, suffix = marker.groups()
+            if not fence:
+                fence = token
+            elif token.startswith(fence) and not suffix.strip():
+                fence = ""
+            continue
+        head = _HEADING.match(line) if not fence else None
+        if head and len(head[1]) <= (3 if technical else 2):
+            headings.append((len(head[1]), head[2]))
+    first = f"{'#' * expected[0][0]} {expected[0][1]}"
+    if headings != expected or markdown.strip().partition("\n")[0].strip() != first:
+        raise ValueError("Research draft section headings do not match the pinned current step.")
+
+
+def canonical_research_progress(markdown, completed_steps):
+    progress = f"stepsCompleted: {completed_steps}\n"
+    text = markdown.replace("\r\n", "\n")
+    if not text.startswith("---\n"):
+        return f"---\n{progress}---\n\n" + text
+    front, fence, body = text.partition("\n---\n")
+    if not fence:
+        raise ValueError("Unclosed research artifact frontmatter.")
+    fields = _PROGRESS_FIELD.sub("", front.removeprefix("---").removeprefix("\n") + "\n")
+    if re.search(r"\bstepsCompleted\b", fields):
+        raise ValueError("Ambiguous research progress in artifact frontmatter.")
+    return f"---\n{progress}{fields if fields.strip() else ''}---\n" + body
+
+
+def _markdown_urls(markdown):
+    return {match.rstrip(".,;:") for body in markdown for match in _URL.findall(body)}
+
+
+def cited_context_urls(saved):
+    drafts = [section["markdown"] for section in saved.get("approved_sections", [])]
+    drafts.append(saved.get("reviewed_document", ""))
+    observed = saved.get("research_urls", ())
+    encoded = [url for url in observed if "%" in url][-48:]
+    return sorted((_markdown_urls(drafts) & set(observed)) | set(encoded))
+
+
+def research_instructions(step, first, last, *, searching, supplied_results=False, revising=False):
+    headings = "\n".join(f"{'#' * level} {label}" for level, label in _stage_headings(step))
+    shape = ("Start stage_output with these exact Markdown headings in order, using them as the only headings at those "
+             f"levels, with no title or preamble. Write body text in the creator's language.\n{headings}\n" if headings else "")
+    if revising:
+        menu = "C or Complete Research" if step == last else "C or Continue"
+        return (
+            "Revise draft_under_revision using creator_feedback while staying within the original public topic. "
+            "Use only evidence already available for this step. Do not search, change steps, or publish an artifact. "
+            f"Return awaiting_answer, the revised stage_output and a {menu} menu for fresh confirmation. " + shape
+        )
+    if step == first:
+        return ("Present this step's scope and methodology in stage_output with a C or Continue menu. "
+                "Only the creator can confirm scope. This phase cannot search or make claims from research. " + shape)
+    if step == last and not searching:
+        return ("The creator selected Complete Research. Save the exact synthesis preview as domain-research.md, "
+                "with stepsCompleted set to [1, 2, 3, 4, 5, 6] in frontmatter. Return completed with an empty "
+                "stage_output, question and choices. List every exact native HTTPS citation used in the artifact once. ")
+    menu = "C or Complete Research" if step == last else "C or Continue"
+    budget = 32768 if step == last else MAX_RESEARCH_SECTION_BYTES
+    source = ("Use supplied OpenCode public search results for this specific step. " if supplied_results else
+              "Use native cached web search for this specific step's work. ")
+    return (source + "Put actual findings with verified "
+            f"Markdown links in stage_output and return awaiting_answer with a {menu} menu. "
+            "Copy URL strings character for character from observed_urls or the native result URL field. Preserve percent "
+            "escapes such as %40, query strings and fragments. Omit a source and its claim if its exact URL is uncertain. "
+            f"Keep stage_output within {budget} UTF-8 bytes. In the last step provide the complete synthesis draft. "
+            "Keep interim citations arrays empty. "
+            "If no usable evidence is available, return blocked and explain the gap without a draft. " + shape)
+
+
+def verify_research_citations(links, artifacts, observed):
+    if not observed:
+        raise NativeOutcome("retryable", RESEARCH_UNAVAILABLE)
+    if (not isinstance(links, list) or not 1 <= len(links) <= len(observed) or any(
+        not is_public_https(link) or link not in observed for link in links
+    ) or len(links) != len(set(links))):
+        raise ValueError("Research citations must come from observed native HTTPS results.")
+    used = _markdown_urls(body for _, body in artifacts)
+    if used != set(links):
+        raise ValueError("Research report links and verified citations do not match.")
+    return links
