@@ -83,16 +83,18 @@ class CommandRoundTests(GatewayFixture, unittest.TestCase):
         self.assertEqual(failure.exception.code, "round_ended")
         self.assertIsNone(self.desktop.rounds.operator)
 
-    def test_observer_reads_published_data_and_gets_clear_denials(self):
+    def test_local_commands_keep_access_without_displacing_an_invited_operator(self):
         self.command("create", "Harbor")
         self.end()
         self.request(rounds.STATUS, **self.browser())
-        for args in [("executor", "Harbor"), ("chat", "Harbor", "Input"),
-                     ("options", "Harbor", "research", "skip"), ("run", "Harbor", "Input")]:
-            with self.subTest(command=args[0]):
-                self.command(*args, expected="observer_only")
+        subject = self.desktop.rounds.operator
+        self.assertNotIn(subject, (None, rounds.LOCAL))
+        self.command("create", "Second")
         for args in [("open", "Harbor"), ("list",), ("chat-history", "Harbor"), ("events", "Harbor", "--snapshot")]:
-            self.assertEqual(self.command(*args)["role"], "observer")
+            result = self.command(*args)
+            self.assertNotEqual(result.get("role"), "observer")
+        self.assertEqual(self.desktop.instance.request("GET", rounds.STATUS)["role"], "operator")
+        self.assertEqual(self.desktop.rounds.operator, subject)
 
     def test_native_probe_cannot_open_consent_after_release(self):
         def finish(*args):

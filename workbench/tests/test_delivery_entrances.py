@@ -127,7 +127,9 @@ class EntranceTests(OwnerFixture, unittest.TestCase):
         self.assertEqual(remote.request(delivery_owner.EXPORT, body=bundle, **tester), packet)
         self.assertEqual(post(handoff_export.ROUTE, dict(self.address, confirmation_id="a"*32), tester, 404)["error"]["code"],
                          "unknown_confirmation")
-        self.assertEqual(self.cli("delivery-status", self.store.name, "--project-id", self.store.project_id)["role"], "observer")
+        local = self.cli("delivery-status", self.store.name, "--project-id", self.store.project_id)
+        self.assertEqual(local["owner"]["current"], signed)
+        self.assertEqual(local["owner"]["signer_id"], OWNER)
         cli = self.instance.command(observe=True)
         self.assertEqual(cli.download("POST", delivery_owner.EXPORT, bundle, "application/zip")[0], packet)
         self.assertEqual(self.server.rounds.operator, passed["owner"]["signer_id"])

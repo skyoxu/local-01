@@ -164,7 +164,10 @@ def status(*, cli=False, opening=False):
     metadata = {"epoch": access.epoch} if cli else ({"storage_id": partition} if operator else {})
     if cli and opening:
         metadata["command_session"] = _decision.server.command_sessions.issue(access)
+    # The role controls editor access. Only invited logins compete for the shared slot.
     metadata["role"] = "operator" if operator else "observer"
+    if not cli and access.subject == rounds.LOCAL:
+        metadata["local"] = True
     try:
         signer = verified_owner()
     except ProjectError as error:

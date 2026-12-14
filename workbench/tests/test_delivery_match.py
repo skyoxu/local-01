@@ -249,6 +249,7 @@ class DeliveryServiceTests(DeliveryFixture, unittest.TestCase):
         stale = self.change(3, "match")
         self.assertFalse(stale["eligible"])
         self.assertEqual(stale["pins"], accepted["pins"])
+        self.server.rounds.enter(self.server.rounds.epoch, "b"*64)
         observer = self.server.rounds.enter(self.server.rounds.epoch, "f"*64)
         token = operation_access._current.set(observer)
         try:

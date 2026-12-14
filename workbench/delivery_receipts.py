@@ -9,6 +9,7 @@ from . import execution_results, execution_runs, gds_sources, operation_access, 
 from .execution_intent import ExecutionIntent, _check_request, _json, _operation
 from .execution_schema import initialize
 from .native import NativeOutcome
+from .operation_rounds import LOCAL
 from .paths import ProjectError
 from .projects import DEFAULT_EXECUTOR
 from .save_evidence import digest
@@ -24,8 +25,8 @@ def _actor():
     access = operation_access.participation()
     if not access:
         raise ProjectError("observer_only", "Preflight requires the current operator.")
-    # Observers see only the current operator's status. All mutation paths separately require that operator.
-    return digest([access.epoch, access.rounds.operator])
+    # Keep request replay and reconciliation bound to the actual participant.
+    return digest([access.epoch, access.subject])
 
 
 def _records(db, scope):
@@ -100,8 +101,13 @@ def _findings(plan, cache):
 
 
 def _same(row, view, plan):
+    # A remote arrival must not invalidate an existing local clearance or change its author.
+    access = operation_access.participation()
+    if not access:
+        raise ProjectError("observer_only", "Preflight requires a current session.")
+    authors = {LOCAL, access.rounds.operator} - {None}
     return (row["generation"] == view["generation"] and row["fingerprint"] == plan["fingerprint"]
-            and row["actor"] == _actor())
+            and any(row["actor"] == digest([access.epoch, author]) for author in authors))
 
 
 def local_failure(issues):

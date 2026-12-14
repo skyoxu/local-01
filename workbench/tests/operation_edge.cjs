@@ -25,10 +25,13 @@ async function run() {
     const guest=await invitedContext.newPage()
     await guest.route('**/*',route=>new URL(route.request().url()).origin===new URL(input.invited).origin ?
       route.continue() : route.abort())
-    const pages=[local,guest], traffic=new Map(pages.map(p=>[p,[]]))
+    const observer=await browser.newPage({extraHTTPHeaders:{'Cf-Access-Jwt-Assertion':input.second}})
+    await observer.route('**/*',route=>new URL(route.request().url()).origin===new URL(input.invited).origin ?
+      route.continue() : route.abort())
+    const pages=[local,guest,observer], traffic=new Map(pages.map(p=>[p,[]]))
     const concurrent=input.first==='concurrent'
-    const entrance=p=>p===guest?'guest':'local'
-    const url = page => page===guest?input.invited:input.bootstrap
+    const entrance=p=>p===guest?'guest':p===observer?'observer':'local'
+    const url = page => page===local?input.bootstrap:input.invited
     for(const page of pages){
       page.setDefaultTimeout(10000)
       page.on('pageerror',error=>errors.push(error.message))
@@ -42,21 +45,18 @@ async function run() {
       await page.goto(url(page))
       await page.locator('#workspace').waitFor()
       const text=await page.locator('#connection').innerText()
-      assert.match(text,/主操作人|只读观察/)
-      return text.includes('主操作人')
+      assert.equal(text,page===local?'已连接 · 本机':page===guest?'已连接 · 主操作人':'只读观察')
     }
-    let operator,observer
+    const operator=guest
     if(concurrent){
-      const roles=await Promise.all(pages.map(enter))
-      assert.equal(roles.filter(Boolean).length,1)
-      operator=pages[roles.indexOf(true)]
-      observer=pages[roles.indexOf(false)]
+      await Promise.all([local,guest].map(enter))
     }else{
-      operator=input.first==='guest'?guest:local
-      observer=operator===guest?local:guest
-      assert.ok(await enter(operator))
-      assert.equal(await enter(observer),false)
+      const order=input.first==='guest'?[guest,local]:[local,guest]
+      for(const page of order)await enter(page)
     }
+    await enter(observer)
+    await local.locator('#live-studio .ls-nav').waitFor()
+    assert.ok(await local.locator('#project-chat-text').isEnabled())
     const reads=traffic.get(observer)
     await operator.locator('#operation-end').waitFor()
     assert.match(await operator.locator('#connection').innerText(),/主操作人/)
@@ -170,7 +170,7 @@ async function run() {
       assert.equal(await inputBox.inputValue(),'Unsent fixture')
       assert.ok(await hasDraft(draftTab))
       stage='same-round competing project creation'
-      writes.push(...await Promise.all(pages.map(async p=>({
+      writes.push(...await Promise.all([guest,observer].map(async p=>({
         entrance:entrance(p), role:p===operator?'operator':'observer',
         ...await create(p,root,'Synthetic '+entrance(p))
       }))))
@@ -216,7 +216,7 @@ async function run() {
     assert.equal(staleStatus,401)
     await closed(observer)
     assert.deepEqual(errors,[])
-    console.log(JSON.stringify({browser:browser.version(),first:input.first,operators:roleCount,
+    console.log(JSON.stringify({browser:browser.version(),first:input.first,operators:roleCount,localEditor:true,
       progress_only:true,allowed_reads:[...new Set(reads)].sort(),observer_login_probes:reads.filter(x=>x.includes('login')).length,
       stale_status:staleStatus,stale_ui_closed:true,
       ...(concurrent?{poll_requests_after_close:afterClose,draft_preserved:true,fresh_login:true}:{}),seed_projects:2,child_view:true,standalone_child:true,artifact_read:true,txt_receipts:true,

@@ -57,7 +57,7 @@ def simultaneous_entry(rounds, enabled):
 
 def compare_writes(report, before, after):
     writes = report["writes"]
-    assert len(writes) == 2 and {w["entrance"] for w in writes} == {"guest", "local"}
+    assert len(writes) == 2 and {w["entrance"] for w in writes} == {"guest", "observer"}
     assert {w["role"] for w in writes} == {"operator", "observer"}
     assert len({w["name"] for w in writes}) == 2
     for w in writes:
@@ -193,7 +193,7 @@ class DualEntrance(GatewayFixture, unittest.TestCase):
         def verify_draft(index, name, **options):
             # The only authorized prior changes are the operator's private position and one exact edit.
             subject = server.rounds.operator
-            assert subject and name == "Synthetic " + ("local" if subject == operation_rounds.LOCAL else "guest")
+            assert subject not in (None, operation_rounds.LOCAL) and name == "Synthetic guest"
             assert self.clock_data(subject) == original_clock
             observed = self.snapshot()
             assert set(observed) == set(baseline) and observed["Harbor"] == baseline["Harbor"]
@@ -209,7 +209,7 @@ class DualEntrance(GatewayFixture, unittest.TestCase):
             page = self.workspace.path / "pair.html"
             page.write_text(bootstrap_form(instance.url, ticket), encoding="utf-8", newline="\n")
             data = dict(bootstrap=page.as_uri(), invited=f"http://127.0.0.1:{self.port}/",
-                        first=first_user, assertion=token)
+                        first=first_user, assertion=token, second=self.token)
             concurrent = first_user == "concurrent"
             with simultaneous_entry(server.rounds, concurrent) as arrivals, patch.object(ProjectIndex, "create", verify_draft):
                 result = subprocess.run(
@@ -217,7 +217,7 @@ class DualEntrance(GatewayFixture, unittest.TestCase):
                     timeout=80, capture_output=True, encoding="utf-8",
                 )
             if result.returncode:
-                raise AssertionError(result.stderr[-1800:].replace(token, "[fixture]"))
+                raise AssertionError(result.stderr[-1800:].replace(token, "[fixture]").replace(self.token, "[fixture]"))
             assert server.browser_sessions.used(ticket)
             assert server.rounds.operator is None
             current = self.snapshot()

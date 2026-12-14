@@ -58,7 +58,7 @@ async function run() {
       await at(".ls-folder button[title=Harbor]").waitFor();
       if (!automatic) await at(".ls-folder button[title=Harbor]").click();
       await select(sample.stage === "port" ? sample.other : sample.main);
-      assert.match(await at("#connection").innerText(), /主操作人/);
+      assert.match(await at("#connection").innerText(), /已连接 · 本机/);
     }
     async function checkQuestion() {
       await select(sample.main);

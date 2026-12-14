@@ -31,6 +31,7 @@ class ConversationStateTests(GatewayFixture, unittest.TestCase):
         self.desktop.execution.gds = ChatFixtureRegistry()
         self.instance = self.desktop.instance
         self.scope, self.threads = seed(self.instance)
+        self.desktop.rounds.enter(self.desktop.rounds.epoch, "a"*64)
         self.remote = self.browser()
         listing = json.loads(self.request(PROJECTS_ROUTE, **self.remote))
         self.root = listing["root_id"]

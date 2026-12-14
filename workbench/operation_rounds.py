@@ -36,7 +36,7 @@ class Participation:
             require_access(self.valid)
             if self.epoch != self.rounds.epoch:
                 raise ProjectError("round_ended", "This round ended. Sign in again.")
-            operator = self.rounds.operator == self.subject
+            operator = self.subject == LOCAL or self.rounds.operator == self.subject
             if write and not operator:
                 raise ProjectError("observer_only", "Read-only observer. Only the operator can make changes.")
             return operator
@@ -69,6 +69,9 @@ class OperationRounds:
                     or data["operator"] is not None and not re.fullmatch("[0-9a-f]{64}", data["operator"])):
                 raise ValueError
             self.epoch, self.operator = data["epoch"], data["operator"]
+            # A legacy desktop reservation is not a remote login. Keep the current epoch.
+            if self.operator == LOCAL:
+                self._save(self.epoch, None)
         except (OSError, TypeError, ValueError, RecursionError) as error:
             raise ProjectError("round_unavailable", "Check the workspace reservation before reopening.") from error
 
@@ -96,6 +99,6 @@ class OperationRounds:
         participant = Participation(self, epoch, subject, valid)
         with self.lock:
             participant.check()
-            if self.operator is None:
+            if subject != LOCAL and self.operator is None:
                 self._save(epoch, subject)
             return participant

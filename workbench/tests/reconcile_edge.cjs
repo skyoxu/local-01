@@ -81,7 +81,7 @@ async function run() {
     });
     await page.goto(sample.bootstrap, {waitUntil:"commit"});
     await page.locator("#live-studio .ls-nav").waitFor();
-    assert.match(await page.locator("#connection").innerText(),/主操作人/);
+    assert.match(await page.locator("#connection").innerText(),/已连接 · 本机/);
     for (const [name, project] of Object.entries(sample.projects)) {
       const before = name.endsWith("Before"), research = name.startsWith("Research");
       const cliStops = name === "ResearchAfter", cliRecovers = name === "ChatAfter";

@@ -187,7 +187,7 @@ async function connectParticipant(api, start, showError) {
   const observer = access.role === "observer";
   area.dataset.operation = access.role;
   byId("address").textContent = identity.address;
-  byId("connection").textContent = observer ? "只读观察" : "已连接 · 主操作人";
+  byId("connection").textContent = observer ? "只读观察" : access.local ? "已连接 · 本机" : "已连接 · 主操作人";
   if (observer) {
     byId("toggle-sidebar").hidden = true;
     area.hidden = false;
@@ -195,7 +195,7 @@ async function connectParticipant(api, start, showError) {
   }
   end.hidden = false;
   end.addEventListener("click", async () => {
-    if (!globalThis.confirm("结束本轮操作？所有页面都需要重新登录，下一轮由先登录的人操作。")) return;
+    if (!globalThis.confirm("结束本轮操作？所有页面都需要重新登录，下一轮由首位公网登录者操作，本机不占名额。")) return;
     end.disabled = true;
     try {
       const receipt = await api("/api/operation/end", {action: "end"});

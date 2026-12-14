@@ -23,6 +23,8 @@ class GuestBrowser(OwnerFixture, unittest.TestCase):
         self.index.set_executor(self.store.name, self.store.project_id, "opencode")
         self.assertEqual(self.run_review("second")["status"], "passed")
         before = self.get()
+        self.assertIsNone(self.server.rounds.operator)
+        self.server.rounds.enter(self.server.rounds.epoch, "b"*64)
         remote, guest = session(self, for_browser=True)
         token = remote.signed(email=guest, sub="fixture-guest")
         data = dict(url=f"http://127.0.0.1:{remote.port}/", assertion=token, name=self.store.name,
@@ -34,7 +36,7 @@ class GuestBrowser(OwnerFixture, unittest.TestCase):
             self.fail(proc.stderr[-1600:].replace(token, "[fixture]"))
         result = json.loads(proc.stdout)
         current = self.get()
-        self.assertEqual(self.server.rounds.operator, LOCAL)
+        self.assertEqual(self.server.rounds.operator, "b"*64)
         self.assertEqual(current["generation"], before["generation"])
         self.assertEqual(current["combination_id"], before["combination_id"])
         decision, prior = current["owner"]["history"]
@@ -62,6 +64,8 @@ class EvidenceBrowser(OwnerFixture, unittest.TestCase):
         from workbench.tests.test_delivery_evidence import reviewed_revision
         chosen, other = reviewed_revision(self)
         before = self.get()
+        self.assertIsNone(self.server.rounds.operator)
+        self.server.rounds.enter(self.server.rounds.epoch, "b"*64)
         remote, guest = session(self, for_browser=True)
         token = remote.signed(email=guest, sub="fixture-reader")
         data = dict(url=f"http://127.0.0.1:{remote.port}/", assertion=token, name=self.store.name,

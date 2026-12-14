@@ -52,17 +52,18 @@ class OperatorAccessTests(GatewayFixture, unittest.TestCase):
         self.cli("GET", HEALTH_ROUTE)
         self.assertIsNone(self.desktop.rounds.operator)
         self.assertEqual(json.loads(self.request(operation_rounds.STATUS, **remote))["role"], "operator")
-        self.assertEqual(self.cli("GET", operation_rounds.STATUS)["role"], "observer")
-        self.cli("POST", operation_rounds.END, {"action": "end"}, denied="observer_only")
-        self.cli("POST", PROJECTS_ROUTE, {"name": "Denied"}, denied="observer_only")
-        self.cli("POST", "/api/stop", denied="observer_only")
-        self.assertFalse((self.workspace.path / "gdd-projects").exists())
+        first = self.desktop.rounds.operator
+        self.assertNotIn(first, (None, operation_rounds.LOCAL))
+        self.assertEqual(self.cli("GET", operation_rounds.STATUS)["role"], "operator")
+        self.assertEqual(self.cli("POST", PROJECTS_ROUTE, {"name": "Local"})["status"], "created")
+        self.assertEqual(self.desktop.rounds.operator, first)
         self.request(operation_rounds.END, body={"action": "end"}, **remote)
         reply = self.request(IDENTITY_ROUTE, 401, **remote)
         self.assertEqual(json.loads(reply)["error"]["code"], "round_ended")
         self.assertEqual(self.cli("GET", operation_rounds.STATUS)["role"], "operator")
-        self.assertEqual(json.loads(self.request(operation_rounds.STATUS, **self.browser()))["role"], "observer")
-        self.assertEqual(self.desktop.rounds.operator, operation_rounds.LOCAL)
+        self.assertIsNone(self.desktop.rounds.operator)
+        self.assertEqual(json.loads(self.request(operation_rounds.STATUS, **self.browser()))["role"], "operator")
+        self.assertEqual(self.desktop.rounds.operator, first)
 
     def test_competing_entrances(self):
         remote = self.browser()
@@ -76,11 +77,9 @@ class OperatorAccessTests(GatewayFixture, unittest.TestCase):
 
         with ThreadPoolExecutor(2) as threads:
             roles = list(threads.map(enter, [False, True]))
-        self.assertCountEqual(roles, ["operator", "observer"])
-        if roles[0] == "observer":
-            self.cli("POST", PROJECTS_ROUTE, {"name": "Denied"}, denied="observer_only")
-        else:
-            self.request(PROJECTS_ROUTE, 403, {"name": "Denied"}, **remote)
+        self.assertEqual(roles, ["operator", "operator"])
+        self.assertNotIn(self.desktop.rounds.operator, (None, operation_rounds.LOCAL))
+        self.assertNotIn("local", json.loads(self.request(operation_rounds.STATUS, **remote)))
         self.assertEqual(self.desktop.project_index().scan(), [])
 
     def test_self_asserted_signer_rejected_all_entrances(self):
@@ -89,7 +88,7 @@ class OperatorAccessTests(GatewayFixture, unittest.TestCase):
         with patch.object(handoff_confirm, "_current_review") as review:
             error = json.loads(self.request(handoff_confirm.ROUTE, 400, body, **remote))
             self.assertEqual(error["error"]["code"], "invalid_request")
-            self.cli("POST", handoff_confirm.ROUTE, body, denied="observer_only")
+            self.cli("POST", handoff_confirm.ROUTE, body, denied="owner_unverified")
             self.request(operation_rounds.END, body={"action": "end"}, **remote)
             self.cli("POST", handoff_confirm.ROUTE, body, denied="owner_unverified")
             review.assert_not_called()
@@ -135,6 +134,7 @@ class OperatorAccessTests(GatewayFixture, unittest.TestCase):
         self.desktop.execution.adapters["opencode"] = adapter
         created = self.cli("POST", PROJECTS_ROUTE, {"name": "Boat"})["project"]
         scope = dict(name="Boat", project_id=created["id"])
+        self.desktop.rounds.enter(self.desktop.rounds.epoch, "a"*64)
         remote = self.browser()
         root = json.loads(self.request(PROJECTS_ROUTE, **remote))["root_id"]
         database = self.workspace.path / "gdd-projects" / "Boat" / DATABASE
@@ -182,6 +182,7 @@ class OperatorAccessTests(GatewayFixture, unittest.TestCase):
         parent, attachment = seed_standalone(self.desktop, scope, calls)
         database = index.workspace / scope["name"] / DATABASE
         before = database.read_bytes()
+        self.desktop.rounds.enter(self.desktop.rounds.epoch, "a"*64)
         remote = self.browser()
         result = json.loads(self.request(EVENTS_ROUTE, body=scope, **remote))
         activities = [item for item in result["tasks"] if "activity" in item]
@@ -209,6 +210,7 @@ class OperatorAccessTests(GatewayFixture, unittest.TestCase):
         project = self.cli("POST", PROJECTS_ROUTE, {"name": "Guard"})["project"]
         database = self.workspace.path / "gdd-projects" / "Guard" / DATABASE
         original = database.read_bytes()
+        self.desktop.rounds.enter(self.desktop.rounds.epoch, "a"*64)
         remote = self.browser()
         self.assertEqual(json.loads(self.request(operation_rounds.STATUS, **remote))["role"], "observer")
         reads = {("GET", path) for path in (PROJECTS_ROUTE, IDENTITY_ROUTE, operation_rounds.STATUS)}
@@ -232,22 +234,21 @@ class OperatorAccessTests(GatewayFixture, unittest.TestCase):
         self.assertEqual(len(rejected), len(service._BROWSER_ROUTES - reads))
         self.assertEqual(database.read_bytes(), original)
 
-    def test_local_login_command_does_not_probe_or_launch_for_observer(self):
+    def test_local_login_command_does_not_displace_remote_operator(self):
         from types import SimpleNamespace
         from workbench import execution_cli, opencode_research_login as login
 
         remote = self.browser()
         self.request(IDENTITY_ROUTE, **remote)
         with patch.object(login, "open_workspace_login") as workspace, patch.object(login, "open_login") as task:
-            for command in (login.WORKSPACE_COMMAND, login.CHAT_COMMAND, login.COMMAND):
-                with self.assertRaises(ProjectError) as failure:
-                    execution_cli.run_execution_command(self.desktop.instance, SimpleNamespace(command=command), {})
-                self.assertEqual(failure.exception.code, "observer_only")
-            workspace.assert_not_called()
-            task.assert_not_called()
-            self.request(operation_rounds.END, body={"action": "end"}, **remote)
+            first = self.desktop.rounds.operator
+            self.assertNotIn(first, (None, operation_rounds.LOCAL))
+            for path in (login.ROUTE, login.CHAT_ROUTE, login.WORKSPACE_ROUTE):
+                self.assertNotIn(("POST", path), self.gateway.routes)
             execution_cli.run_execution_command(self.desktop.instance, SimpleNamespace(command=login.WORKSPACE_COMMAND), {})
             workspace.assert_called_once()
+            task.assert_not_called()
+            self.assertEqual(self.desktop.rounds.operator, first)
             command = workspace.call_args.args[0]
             self.assertEqual((command.workspace_id, command.epoch), (self.workspace.id, self.desktop.rounds.epoch))
 
@@ -343,7 +344,10 @@ class OperatorAccessTests(GatewayFixture, unittest.TestCase):
             response = self.request(navigation.ROUTE, 401, body, **remote)
             self.assertEqual(json.loads(response)["error"]["code"], "access_expired")
         self.assertEqual(database.read_bytes(), before)
-        self.assertEqual(self.cli("GET", operation_rounds.STATUS)["role"], "observer")
+        reserved = self.desktop.rounds.operator
+        self.assertNotIn(reserved, (None, operation_rounds.LOCAL))
+        self.assertEqual(self.cli("GET", operation_rounds.STATUS)["role"], "operator")
+        self.assertEqual(self.desktop.rounds.operator, reserved)
 
 
 class PreparedDenials(ReviewRequests, unittest.TestCase):
@@ -373,14 +377,14 @@ class PreparedDenials(ReviewRequests, unittest.TestCase):
         self.assertEqual(json.loads(remote.request(operation_rounds.STATUS, **owner))["role"], "observer")
         reply = remote.request(handoff_confirm.ROUTE, 403, body, **owner)
         self.assertEqual(json.loads(reply)["error"]["code"], "observer_only")
-        for operator, expected in [(False, (403, "observer_only")), (True, (400, "delivery_preflight_required"))]:
-            if operator:
+        for release in (False, True):
+            if release:
                 remote.token = remote.signed(email=guest, sub="tester")
                 remote.request(operation_rounds.END, body={"action": "end"}, **tester)
             status, reply = self.send(handoff_confirm.ROUTE, json.dumps(body), headers=self.pair())
-            self.assertEqual((status, json.loads(reply)["error"]["code"]), expected)
+            self.assertEqual((status, json.loads(reply)["error"]["code"]), (400, "delivery_preflight_required"))
             with self.assertRaises(ProjectError) as failure:
                 self.instance.request("POST", handoff_confirm.ROUTE, body)
-            self.assertEqual(failure.exception.code, "owner_unverified" if operator else "observer_only")
+            self.assertEqual(failure.exception.code, "owner_unverified")
         self.assertEqual(database.read_bytes(), baseline)
         self.assertFalse(self.table_exists("handoff_confirmation"))

@@ -63,7 +63,7 @@ test("browser requests cannot send the paired session to another origin or follo
 });
 
 // ADR-0035. Exercise the delivered script in separate tab contexts.
-function pairedPage(role, reply) {
+function pairedPage(role, reply, local = false) {
   const nodes = new Map();
   function get(id) {
     if (!nodes.has(id)) nodes.set(id, {dataset: {}, addEventListener() {}});
@@ -76,7 +76,7 @@ function pairedPage(role, reply) {
     sessionStorage: {getItem: key => storage.get(key), removeItem: key => storage.delete(key)},
     fetch: async route => {
       if (route === "/api/browser/identity" || route === "/api/operation") {
-        return {ok: true, json: async () => ({role})};
+        return {ok: true, json: async () => ({role, local})};
       }
       calls++;
       return reply();
@@ -87,6 +87,17 @@ function pairedPage(role, reply) {
   return {api, storage, get, count: () => calls,
     start: () => context.connectParticipant(api, () => {get("workspace").hidden = false;}, assert.fail)};
 }
+
+test("local editing is distinct from the single remote operator and observer", async () => {
+  for (const [role, local, label] of [
+    ["operator", true, "已连接 · 本机"], ["operator", false, "已连接 · 主操作人"], ["observer", false, "只读观察"],
+  ]) {
+    const page = pairedPage(role, assert.fail, local);
+    await page.start();
+    assert.equal(page.get("connection").textContent, label);
+    assert.equal(page.get("workspace").dataset.operation, role);
+  }
+});
 
 test("terminal denials close both roles once, retain drafts and discard late successes", async () => {
   for (const role of ["observer", "operator"]) {

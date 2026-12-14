@@ -14,6 +14,7 @@ from workbench.paths import ProjectError
 
 
 GUEST = sha256(b"invited").hexdigest()
+SECOND = sha256(b"second").hexdigest()
 
 
 class OperationTests(unittest.TestCase):
@@ -42,7 +43,7 @@ class OperationTests(unittest.TestCase):
             return access
 
         with ThreadPoolExecutor(2) as threads:
-            users = list(threads.map(attempt, [GUEST, LOCAL]))
+            users = list(threads.map(attempt, [GUEST, SECOND]))
         self.assertEqual(sum(user.check() for user in users), 1)
         self.assertEqual(writes, [self.rounds.operator])
         observer = next(user for user in users if not user.check())
@@ -58,7 +59,7 @@ class OperationTests(unittest.TestCase):
         live = False
         self.denied("access_expired", original.end)
         restored = OperationRounds(self.ws)
-        observer = restored.enter(epoch)
+        observer = restored.enter(epoch, SECOND)
         self.assertFalse(observer.check())
         renewed = restored.enter(epoch, GUEST)
         renewed.end()
@@ -67,7 +68,35 @@ class OperationTests(unittest.TestCase):
         self.denied("round_ended", lambda: restored.enter(epoch))
         fresh = OperationRounds(self.ws)
         self.assertTrue(fresh.enter(fresh.epoch).check())
-        self.assertFalse(fresh.enter(fresh.epoch, GUEST).check())
+        self.assertIsNone(fresh.operator)
+        self.assertTrue(fresh.enter(fresh.epoch, GUEST).check())
+
+    def test_local_access_never_reserves_or_displaces_a_remote_login(self):
+        epoch = self.rounds.epoch
+        local = self.rounds.enter(epoch)
+        self.assertTrue(local.check(write=True))
+        self.assertIsNone(self.rounds.operator)
+        remote = self.rounds.enter(epoch, GUEST)
+        self.assertTrue(remote.check(write=True))
+        self.assertTrue(local.check(write=True))
+        self.assertTrue(self.rounds.enter(epoch).check(write=True))
+        self.assertFalse(self.rounds.enter(epoch, SECOND).check())
+        self.assertEqual(OperationRounds(self.ws).operator, GUEST)
+        remote.end()
+        self.denied("round_ended", local.check)
+        self.assertTrue(self.rounds.enter(self.rounds.epoch, SECOND).check())
+
+    def test_legacy_local_slot_is_released_once_without_changing_epoch(self):
+        epoch = self.rounds.epoch
+        self.rounds._save(epoch, LOCAL)
+        with patch("workbench.operation_rounds.os.replace", side_effect=OSError):
+            self.denied("round_unavailable", lambda: OperationRounds(self.ws))
+        restored = OperationRounds(self.ws)
+        self.assertIsNone(restored.operator)
+        self.assertEqual(restored.epoch, epoch)
+        with patch("workbench.operation_rounds.os.replace", side_effect=AssertionError):
+            self.assertIsNone(OperationRounds(self.ws).operator)
+        self.assertTrue(restored.enter(epoch, GUEST).check())
 
     def test_release_before_commit_and_after_commit(self):
         access = self.rounds.enter(self.rounds.epoch)

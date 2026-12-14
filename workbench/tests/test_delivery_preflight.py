@@ -228,6 +228,7 @@ class ServiceTests(ServiceFixture, unittest.TestCase):
         self.selected_tree()
         first = self.run_review("first")
         self.assertEqual(first["status"], "passed")
+        self.server.rounds.enter(self.server.rounds.epoch, "b"*64)
         with patch.object(review, "RULE", "next"):
             self.assertEqual(self.get()["preflight"]["covered"], 0)
             def revoked(work, _):
@@ -342,6 +343,8 @@ class ServiceTests(ServiceFixture, unittest.TestCase):
         from workbench.paths import ProjectError
         tree = self.selected_tree()
         report = self.run_review("sample")
+        self.server.rounds.enter(self.server.rounds.epoch, "b"*64)
+        self.assertEqual(self.get()["preflight"]["review_id"], report["review_id"])
         observer = self.server.rounds.enter(self.server.rounds.epoch, "a"*64)
         token = operation_access._current.set(observer)
         try:

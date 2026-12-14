@@ -41,10 +41,12 @@ class IdentityTests(HandoffReviewFixture, unittest.TestCase):
         self.assertEqual(failure.exception.code, "round_ended")
         self.assertEqual(self.send(rounds.STATUS, method="GET", headers=first)[0], 401)
         self.server.rounds.enter(self.server.rounds.epoch, "a"*64)
-        observer = self.status(self.pair())
-        self.assertEqual(observer["role"], "observer")
-        self.assertTrue(observer["can_confirm"])
-        self.assertNotIn("storage_id", observer)
+        desktop = self.status(self.pair())
+        self.assertEqual(desktop["role"], "operator")
+        self.assertTrue(desktop["local"])
+        self.assertTrue(desktop["can_confirm"])
+        self.assertIn("storage_id", desktop)
+        self.assertEqual(self.server.rounds.operator, "a"*64)
 
     def test_worker_context_and_missing_entrance_cannot_confirm(self):
         access = self.server.rounds.enter(self.server.rounds.epoch)

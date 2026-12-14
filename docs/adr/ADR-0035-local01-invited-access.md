@@ -204,3 +204,19 @@ enrollment is involved. No changes to the invitation list, gateway, login or lea
   Keep a single decision per combination. Never relabel the original signer or
   regenerate a snapshot from newer materials. This supersedes the fixed-owner
   language only for Local 01 H1 and delivery exports.
+
+## Single remote operator, independent local editing (2026-12-14)
+
+This amendment supersedes the E07.1 rule that the local participant reserves
+a slot. Paired desktop sessions and local commands may edit independently.
+Only the first verified invited identity reserves the remote slot. An upgrade
+clears a legacy local reservation without changing the epoch or a remote
+reservation. No invitation, pairing or identity checks change.
+
+The existing operator role indicates editor capability. A local browser
+also receives a server-derived local marker. Both editors can explicitly
+end the shared round. A disconnect does not transfer the slot.
+Private drafts remain participant-scoped. The original author of a preflight
+request remains bound to its replay. Current-round results for the exact
+combination stay visible when the remote editor joins. Existing manual
+confirmation and export checks still apply.
