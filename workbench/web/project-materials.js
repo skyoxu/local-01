@@ -69,6 +69,7 @@ function projectMaterialReceipt(document, turn) {
 // AD-8 / ADR-0035. An interactive target belongs to the conversation, independently of its inspector.
 function mainSkillTurn(state, mode = state.mode) {
   if (mode === "chat") return;
+  if (mode === "design" && state.stageScreen) return state.turns.find(t => t.operation_id === state.stageOperation && t.activity?.option_current !== false);
   const eligible = t => t.kind === mode && !t.inherited && t.activity?.option_current !== false;
   return state.turns.find(t => eligible(t) && t.operation_id === state.mainTarget?.[mode]) ||
     state.turns.findLast(eligible);
@@ -84,6 +85,7 @@ function mainTargetKey(state, turn) {
 }
 
 function focusMainTurn(state, turn, focusMode) {
+  state.stageScreen = null;
   (state.mainTarget ??= {})[turn.kind] = turn.operation_id;
   return focusMode(turn.kind);
 }

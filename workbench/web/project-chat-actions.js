@@ -45,7 +45,73 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     if (state.mode !== "design") focusMode("design");
     if (active(state)) deliver(state,text,slot);
   }
+  const routes = {brief:"gds-create-game-brief",draft:"gds-gdd",direction:"gds-ux",narrative:"gds-create-narrative"};
+  function inspect(state, id) {
+    globalThis.studioNavigation?.().setRight(true);
+    requestAnimationFrame(() => {
+      if (!active(state)) return;
+      const check = id === "mechanics";
+      const node = check ? byId("rule-checks") : id === "catalog" ? document.querySelector(".ls-artifacts") :
+        byId("flow-summary")?.querySelector('[data-action="'+id+'"]');
+      if (!node || node.closest("[hidden]")) return setNote("当前版本还没有对应材料，请先核对 GDD 选择。");
+      if (check) node.open = true;
+      node.scrollIntoView({block:"nearest"});
+      if (node.tagName === "BUTTON") {
+        node.focus({preventScroll:true});
+        setNote(node.dataset.reason || node.title);
+      }
+    });
+  }
+  function visit(state, id) {
+    if (!active(state) || !state.loaded || state.request || state.mainSending || state.forking || state.record?.dispatch) return;
+    if (!Object.hasOwn(routes,id)) return inspect(state,id);
+    if (flow.delivery?.project_id === state.project.id && flow.delivery.root_id)
+      return tell("正在核对已选的交付版本。请先在摘要中结束选材，再切换创作流程。");
+    if (state.mode === "design" && !empty(state)) return tell("已保留当前草稿。请先处理草稿或引用，再切换流程。");
+    const version = byId("guide-brief").value;
+    const source = state.guideInputs?.drafts?.find(x=>x.version_id === byId("guide-draft").value)?.source_id;
+    const match = state.turns.findLast(t => {
+      const g = t.activity?.gds;
+      if (t.inherited || t.kind !== "design" || t.activity?.option_current === false || g?.workflow_id !== routes[id]) return false;
+      if (id === "draft" && g.checkpoint.gdd_brief) return g.checkpoint.gdd_brief.version_id === version;
+      if (g.checkpoint.branch_input) return g.checkpoint.branch_input.source_id === source;
+      return true;
+    });
+    state.stageScreen = id;
+    state.stageOperation = match?.operation_id;
+    if (match) (state.mainTarget ??= {}).design = match.operation_id;
+    focusMode("design");
+    if (match) {
+      const row = Array.from(timeline.children).find(node => node.dataset.operationId === match.operation_id);
+      row?.scrollIntoView({block:"start"});
+    }
+  }
+  function wireFlow() {
+    if (!flow) return;
+    const sync = () => {
+      for (const row of flow.querySelectorAll("li[data-step]")) {
+        row.tabIndex = 0;
+        row.setAttribute("role","button");
+      }
+    };
+    const observer = new MutationObserver(sync);
+    observer.observe(flow,{childList:true});
+    api.onClose?.(()=>observer.disconnect());
+    sync();
+    const navigate = event => {
+      const row = event.target.closest("li[data-step]");
+      const state = current();
+      if (!row || !state || !active(state) || api.operation?.role === "observer") return;
+      if (event.type === "keydown" && !["Enter"," "].includes(event.key)) return;
+      event.preventDefault();
+      visit(state,row.dataset.step);
+    };
+    flow.addEventListener("click",navigate);
+    flow.addEventListener("keydown",navigate);
+  }
+  wireFlow();
   function draw(state) {
+    const stage = state.mode === "design" && state.stageScreen;
     const turn = target(state), task = turn?.activity, gds = task?.gds;
     const point = mainPoint(state,turn), interview = stageQuestion(state,turn);
     const proposal = gds?.checkpoint?.topic_proposal;
@@ -54,7 +120,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const signed = flow?.delivery?.project_id === state.project.id && flow.delivery.root_id;
     const disabled = Boolean(state.request || state.mainSending || state.record?.dispatch ||
       state.forking || state.grillBusy || state.replacing);
-    const key = JSON.stringify([state.threadId, state.mode, state.turns.at(-1)?.operation_id,
+    const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
       mainTargetKey(state,turn), waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
       guides.briefs?.map(x=>x.version_id), guides.drafts?.map(x=>[x.version_id,x.ready]), signed]);
@@ -111,6 +177,8 @@ function bindChatActions({document, api, current, active, form, input, timeline,
           }
         }
         action(interview || !buttons.children.length ? "回答问题" : "修改建议",()=>input.focus());
+        if (gds?.workflow_id === routes.draft) action("返回游戏简报",()=>visit(state,"brief"));
+        if ([routes.direction,routes.narrative].includes(gds?.workflow_id)) action("返回设计稿",()=>visit(state,"draft"));
         action("退出流程",leave);
       } else if (state.mode === "research") {
         title.textContent = point ? "请在子会话核对上次回复" : "公开研究";
@@ -124,6 +192,32 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       } else if (point) {
         title.textContent = "请在子会话核对上次回复";
         action("退出流程",leave);
+      } else if (stage) {
+        const briefs = guides.briefs || [], drafts = guides.drafts || [];
+        const ready = drafts.some(d=>d.ready);
+        title.textContent = publicDesignLabel(routes[stage]);
+        if (stage === "brief") {
+          if (briefs.length) {
+            action("查看简报",()=>inspect(state,"catalog"));
+            action("返回设计稿",()=>visit(state,"draft"),true);
+          }
+          start(briefs.length ? "另建简报" : "创建游戏简报","创建简报",null,!briefs.length);
+        } else if (stage === "draft") {
+          if (!briefs.length) {
+            title.textContent = "编写 GDD 之前需要采纳一份游戏简报";
+            action("返回游戏简报",()=>visit(state,"brief"),true);
+          } else {
+            action("返回游戏简报",()=>visit(state,"brief"));
+            start("开始编写 GDD","生成 GDD","brief");
+            if (drafts.length) action("查看设计稿",()=>inspect(state,"catalog"));
+          }
+        } else {
+          action("返回设计稿",()=>visit(state,"draft"));
+          if (!ready) title.textContent = "请先完成一份可用的 GDD";
+          else if (stage==="narrative") start("开始叙事设计","创建叙事","draft");
+          else start("开始视觉与交互设计","核对视觉与交互","draft");
+        }
+        action("退出流程",leave);
       } else {
         const briefs = guides.briefs || [], drafts = guides.drafts || [];
         if (!briefs.length) {
@@ -134,7 +228,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
           title.textContent = drafts.length ? "继续完善设计" : "简报已就绪";
           start("开始编写 GDD","生成 GDD","brief");
           if (drafts.some(item=>item.ready)) start("核对视觉与交互","核对视觉与交互","draft",false);
-          start("另建简报","创建简报",null,false);
+          action("返回游戏简报",()=>visit(state,"brief"));
         }
         action("继续讨论",leave);
       }

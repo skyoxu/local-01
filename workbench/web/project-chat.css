@@ -377,3 +377,6 @@
 #project-chat .chat-actions [role=status] { flex-basis:100%; font-size:14px; color:#9a450a; }
 #project-chat-guide.has-design-actions #project-chat-next-action[data-route="compose"] {display:none}
 #project-chat-guide.has-design-actions #project-chat-guide-text {white-space:pre-line}
+
+#project-flow li[role=button] {cursor:pointer}
+#project-flow li[role=button]:focus-visible {outline:2px solid #188764;outline-offset:1px}

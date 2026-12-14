@@ -117,7 +117,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     if (request.skill_reference && state.referenceChoice?.operation_id === request.skill_reference) state.referenceChoice = null;
     if (turn.kind === "research" || turn.kind === "design") {
       (state.mainTarget ??= {})[turn.kind] = turn.operation_id;
-      state.mainEdit = null;
+      state.mainEdit = state.stageScreen = null;
     }
     setNote();
   }
