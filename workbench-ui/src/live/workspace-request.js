@@ -122,7 +122,15 @@ function bindWorkbenchRequest(session) {
       if (input === undefined) throw failure;
       throw Object.assign(new Error("请重新登录后核对原操作回执。"), {code: "outcome_unknown"});
     }
-    const response = await fetch(route, options);
+    let response;
+    try { response = await fetch(route, options); }
+    catch (error) {
+      if (error.name !== "TypeError" || signal?.aborted) throw error;
+      checkReceipt();
+      const message = input?.operation_id ? "连接中断，操作结果待核对。请勿重复提交。" :
+        "暂时无法连接工作台，请检查网络。若持续断开，请从原入口重新登录。";
+      throw Object.assign(new Error(message), {code:"connection_interrupted", cause:error});
+    }
     checkReceipt();
     if (raw && response.ok) return response;
     let data;
