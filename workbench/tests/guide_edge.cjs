@@ -14,7 +14,7 @@ async function run() {
   const tab = name => page.getByRole("tab",{name:new RegExp(name)});
   const button = name => page.getByRole("button",{name,exact:true});
   const errors = [], calls = [], reports = {};
-  let stage = "pair", point, research;
+  let stage = "pair", point, research, researchTurn;
   page.setDefaultTimeout(11000);
   page.on("pageerror", e => errors.push(e.message));
   page.on("request", request => {
@@ -26,7 +26,7 @@ async function run() {
     const data = await response.json().catch(()=>null);
     for (const t of data?.turns || []) {
       const a = t.activity;
-      if (a?.gds?.workflow_id === "gds-domain-research") research = a;
+      if (a?.gds?.workflow_id === "gds-domain-research") { research = a; researchTurn = t.operation_id; }
       if (a?.gds?.mode === "guided" && a.status === "awaiting_answer") {
         point = {thread:t.thread_id,task:a.task_id,operation:a.operation_id,session:a.session_id,
           checkpoint:a.gds.checkpoint.id,question:a.gds.checkpoint.question,answers:(a.replies||[]).map(x=>x.operation_id),
@@ -68,8 +68,8 @@ async function run() {
     assert.match(await chat("-guide-text").innerText(),/Harbor.*失败/);
     assert.equal(await chat("-next-action").innerText(),"填写公开研究主题");
     await send("帮我设计");
-    assert.match(await chat("-guide-note").innerText(),/尚未派工/);
-    assert.equal(calls.length,1);
+    await main.getByText("Talk only 帮我设计",{exact:true}).waitFor();
+    assert.equal(calls.length,2);
     await chat("-mode-exit").click();
     await saved();
     await mode("design");
@@ -108,8 +108,42 @@ async function run() {
       await mode("design");
       assert.notEqual(await chat("-next-action").innerText(),"填写公开研究主题");
       if (name==="Harbor") {
-        await chat("-ask-child").click();
+        stage="main discussion, clear and reload";
+        const toggle=chat("-ask-child");
+        await toggle.click();
         assert.match(await chat("-reference-title").innerText(),/Tide clocks/);
+        assert.equal(await toggle.getAttribute("aria-pressed"),"true");
+        const ask=async (message,reference) => {
+          const sent=page.waitForRequest(req=>req.url().endsWith("/api/projects/chat/send"));
+          await send(message);
+          const body=(await sent).postDataJSON();
+          assert.equal(body.kind,undefined);
+          assert.equal(body.skill_reference,reference);
+          assert.equal(body.view_guard.discussion_slot,"design");
+          await main.getByText("Talk only "+message,{exact:true}).waitFor();
+          assert.equal(await chat("-reference").isVisible(),false);
+          assert.equal(await toggle.getAttribute("aria-pressed"),"false");
+          assert.equal(await chat("-mode-label").isVisible(),true);
+        };
+        assert.ok(researchTurn);
+        await ask("这个机制怎么调整？",researchTurn);
+        await toggle.click();
+        await chat("-text").fill("我想试试另一种玩法");
+        await saved();
+        await chat("-reference-clear").click();
+        await saved();
+        const count=calls.length;
+        await page.reload();
+        await chat("-mode-label").waitFor();
+        await page.waitForFunction(()=>!document.getElementById("project-chat-threads").disabled);
+        assert.equal(await chat("-text").inputValue(),"我想试试另一种玩法");
+        assert.equal(await chat("-reference").isVisible(),false);
+        assert.equal(await toggle.getAttribute("aria-pressed"),"false");
+        assert.equal(calls.length,count);
+        await ask("我想试试另一种玩法",undefined);
+        await toggle.click();
+        assert.match(await chat("-reference-title").innerText(),/Tide clocks/);
+        stage=name+" route";
       }
       await send("Create brief");
       stage=name+" question";

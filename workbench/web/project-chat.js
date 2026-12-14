@@ -338,6 +338,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     if (carry) state.drafts.delete(previous);
     else state.drafts.set(previous, input.value);
     if (!carry) input.value = state.drafts.get(mode) || "";
+    if (mode === "research") state.referenceChoice = null;
     state.mode = mode;
     if (!state.request) { state.nameError = ""; setNote(); }
   }

@@ -139,9 +139,13 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     get("-heading").textContent = branchName ? branchName.slice(0, 24) : state.isMain ? "项目主对话" : "项目历史对话";
     childChat.render(state);
     const referenced = state.referenceChoice && state.mode !== "research";
+    const toggle = get("-ask-child");
+    const selected = referenced && state.referenceChoice.operation_id === projectChatSkillTurn(state)?.operation_id;
+    toggle.setAttribute("aria-pressed", String(Boolean(selected)));
+    toggle.textContent = selected ? "退出主会话讨论" : "在主会话讨论";
     referenceLabel.hidden = !referenced;
     referenceTitle.textContent = referenced
-      ? (state.mode === "design" ? "设计参考 · " : "引用 · ") + state.referenceChoice.title : "";
+      ? "本次引用 · " + state.referenceChoice.title : "";
     selector.disabled = !state.loaded || Boolean(pending || state.forking);
     newButton.disabled = selector.disabled || !state.threadId;
     more.hidden = !state.before;
@@ -329,15 +333,17 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     if (!current() || !active(current()) || !current().isMain) return;
     const skill = projectChatSkillTurn(current());
     if (!skill?.operation_id) return;
+    if (current().referenceChoice?.operation_id === skill.operation_id) return clearReference();
     current().referenceChoice = { operation_id: skill.operation_id, title: (skill.text || skill.attachment?.filename || "").trim().replace(/\s+/g, " ").slice(0, 96) };
     focusMode(current().mode === "design" ? "design" : "chat");
   });
-  get("-reference-clear").addEventListener("click", () => {
+  get("-reference-clear").addEventListener("click", clearReference);
+  function clearReference() {
     if (!current() || !active(current())) return;
     current().referenceChoice = null;
     render(current());
     input.focus();
-  });
+  }
   function closeChildren(state) {
     // AD-8: reopening an unfinished discussion must not adopt it as a workflow answer.
     const turn = projectChatSkillTurn(state);

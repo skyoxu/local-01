@@ -176,7 +176,7 @@ function bindProjectChatPanels(document, selectedProject, observedRevision) {
 function guideIntent(state, text, attachment, explain) {
   if (state.mode !== "design") return state.mode;
   const goal = text.trim();
-  if (/^(?:下一步(?:是什么|怎么做)?|what(?:'s| is) next)[？?。!！]*$/i.test(goal)) {
+  if (!state.referenceChoice && /^(?:下一步(?:是什么|怎么做)?|what(?:'s| is) next)[？?。!！]*$/i.test(goal)) {
     explain(state.guidance);
     return;
   }
@@ -188,13 +188,20 @@ function guideIntent(state, text, attachment, explain) {
     explain("请打开要继续的子会话，在原问题下输入 c 或 continue。不会新建任务。");
     return;
   }
-  if (!/(?:简报|头脑风暴|发散|设计稿|机制|叙事|交互|视觉|游戏设计|设计文档|生成|编写|制作|创建|修改|完善|核验|验证|\b(?:brief|brainstorm|design|develop|draft|create|validate|narrative|ux|gdd|prd)\b)/i.test(goal)
-      || /^(?:(?:请|帮我|先|给我|麻烦|重新|继续|\s)*(?:设计|生成|编写|制作|创建|修改|完善|核验|验证)(?:一下|一个|个|吧)?|设计流程|做个游戏|help|(?:please\s+)?(?:design|develop|draft|create|validate)(?:\s+(?:a|an|the|it|this))?)[.。！!\s]*$/i.test(goal)
-      || /[?？]$|哪个|哪一个|哪种|怎么选|有何区别|有什么区别|(?:简报|头脑风暴)\s*还是\s*(?:简报|头脑风暴)|\b(?:which|versus|vs|(?:brief|brainstorm)\s+or\s+(?:brief|brainstorm))\b/i.test(goal)) {
-    explain("想先讨论，还是整理成简报？请输入「讨论 + 想法」或「创建简报 + 已确定内容」。尚未派工。");
+  // Free-form ideas belong to the main chat even when they mention a design artifact.
+  // Do not turn questions, incomplete commands or a bare attachment into design jobs.
+  if (!goal || (attachment && /^(?:帮我设计|设计|生成|创建|create|design)$/i.test(goal))) {
+    explain("请说明如何使用附件。尚未派工。");
     return;
   }
-  return "design";
+  if (/禁止联网|不得联网|不要联网|不许联网/.test(goal)) return explain("已保留原文，未联网。");
+  if (/[?？]$|哪个|哪一个|哪种|怎么|如何|为什么|是否|能不能|有何区别|有什么区别|[吗呢][。！!]*$|^(?:what|why|how|when|where)\b|(?:简报|头脑风暴)\s*还是\s*(?:简报|头脑风暴)|\b(?:which|versus|vs|(?:brief|brainstorm)\s+or\s+(?:brief|brainstorm))\b/i.test(goal)) return "chat";
+  const action = /(?:生成|新建|制作|创建|编写|整理|起草|撰写|写|修改|更新|完善|核验|核对|验证|评审|设计(?!稿|文档))|\b(?:design|develop|draft|create|validate|write|generate|prepare|check|update|review)\b/i;
+  const target = /简报|头脑风暴|发散|设计稿|机制|叙事|交互|视觉|游戏设计|设计文档|\b(?:brief|brainstorm|narrative|ux|gdd|prd)\b/i;
+  const direct = /^(?:请|帮我|先|给我|麻烦|重新|继续|\s)*(?:头脑风暴|创意发散|(?:设计|制作|创建|生成|编写)(?:一个|一款|一份).+|(?:please\s+)?(?:brainstorm|develop|design)\s+.+)/i;
+  const verb = action.exec(goal);
+  const object = verb && goal.slice(verb.index + verb[0].length);
+  return direct.test(goal) || (object && target.test(object)) ? "design" : "chat";
 }
 function projectChatNextAction(state, project, revision, designSource) {
   const matches = gds => !gds?.checkpoint?.branch_input && !["gds-ux","gds-create-narrative"].includes(gds?.workflow_id) ||
@@ -273,7 +280,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
       const offer = state.needsResearch ? "建议先进行公开研究。可从加号打开「公开领域研究」，也可以直接继续创作。 " : "";
       const draft = state.attachment ? "、所附文字" : "", reference = state.referenceChoice ? "、已选参考" : "";
       const intro = offer + "「" + project.name + "」的 GDD 创作将参考本次输入" + draft + reference +
-        "。发送前可调整。输入「讨论 + 想法」自由讨论，或「创建简报 + 已确定内容」。例如，失败后什么会让玩家愿意再试一次？";
+        "。发送前可调整。直接输入想法或问题即可发散讨论，输入「创建简报 + 已确定内容」启动创作。例如，失败后什么会让玩家愿意再试一次？";
       if (recommendation.key === "compose") recommendation.mode = "design";
       const prepare = briefs.length ? " 输入「生成 GDD」使用所选简报。" : " 请先从已有想法整理简报，再生成 GDD。";
       const options = project.option_state;
@@ -351,7 +358,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
   });
   return { render, busy: () => pending, question(state, text, input) {
     return answerOrientation(state, text, input, focusMode, notice) ||
-      deliveryQuestion(state, text, flow, delivery(state), active, notice, recommendation);
+      (!state.referenceChoice && deliveryQuestion(state, text, flow, delivery(state), active, notice, recommendation));
   }, intent(state, text, attachment) {
     delete state.deliveryAnswer; notice.textContent = "";
     state.designSelection = null;
@@ -375,7 +382,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
       if (!item?.ready) {
         notice.textContent = item?.brief_verified === false ? "请先在成果目录中为这份 GDD 核对并确认复用简报。" :
           !item && state.guideInputs.drafts?.length ? "请先选定一份 GDD。" :
-          "请先保存含核心循环、主要机制和目标体验的 GDD 初稿。目前可输入「讨论 + 想法」。";
+          "请先保存含核心循环、主要机制和目标体验的 GDD 初稿。目前可直接输入想法进行讨论。";
         return;
       }
       if (/叙事|narrative/i.test(text) && state.project.option_state?.choices?.narrative?.choice === "declined") {

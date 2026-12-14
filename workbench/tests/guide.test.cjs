@@ -78,7 +78,7 @@ test("An attached document keeps its intended route even for a greeting question
   assert.equal(page.calls[0].body.attachment.filename,"draft.txt");
 });
 
-test("Keywords stay ordinary until activated and ambiguous requests keep their draft", async () => {
+test("Ordinary ideas and questions stay in chat while the design workflow remains active", async () => {
   const page = browser();
   page.chat.update();
   await page.response();
@@ -88,7 +88,7 @@ test("Keywords stay ordinary until activated and ambiguous requests keep their d
   await page.response({turn:turn("completed",{kind:"chat",text:"研究和简报是什么？"})});
   choose(page, "design");
   assert.match(page.get("-guide-text").textContent, /Harbor.*本次输入.*失败/);
-  for (const text of ["帮我设计", "生成", "请帮我创建一下", "create", "简报和头脑风暴哪个合适", "做点什么", "c", "continue", "下一步？"]) {
+  for (const text of ["c", "continue", "下一步？"]) {
     write(page,text);
     page.get("-form").trigger("submit");
     assert.ok(page.get("-guide-note").textContent);
@@ -102,7 +102,8 @@ test("Keywords stay ordinary until activated and ambiguous requests keep their d
     assert.equal(page.get("-text").value,text);
     assert.match(page.get("-guide-note").textContent,/尚未派工/);
   }
-  for (const text of ["先不要生成简报，只讨论核心循环","先讨论核心循环，不要生成简报","只讨论简报结构","Don't draft the brief, just discuss it"]) {
+  for (const text of ["帮我设计","生成","请帮我创建一下","create","简报和头脑风暴哪个合适","做点什么",
+    "我的设计稿想用回合制","机制怎么调整？","如何创建简报","生成 GDD 需要什么吗","这个机制我想再修改一下","我希望简报里突出合作机制","先不要生成简报，只讨论核心循环","先讨论核心循环，不要生成简报","只讨论简报结构","Don't draft the brief, just discuss it"]) {
     write(page,text);
     page.get("-form").trigger("submit");
     assert.equal(page.calls[0].body.kind,undefined);
@@ -123,6 +124,53 @@ test("Keywords stay ordinary until activated and ambiguous requests keep their d
   page.get("-mode-exit").trigger("click");
   assert.equal(page.get("-mode-label").hidden,true);
 });
+async function referencedDesign(designFirst) {
+  const page = browser();
+  page.chat.update();
+  await page.response({thread_id:"thread-a", turns:[
+    turn("completed", {kind:"design", operation_id:"design-child", text:"Harbor design"}),
+  ]});
+  page.get("-children-toggle").trigger("click");
+  if (designFirst) choose(page, "design");
+  page.get("-ask-child").trigger("click");
+  if (!designFirst) choose(page, "design");
+  return page;
+}
+
+test("Main discussion with GDD sends ordinary input once in either activation order", async () => {
+  for (const designFirst of [true,false]) {
+    for (const text of ["我觉得应该改成回合制", "这个机制怎么调整？", "下一步？", "我希望简报里突出合作机制"]) {
+      const page = await referencedDesign(designFirst);
+      write(page,text);
+      page.get("-form").trigger("submit");
+      assert.equal(page.calls.length,1,text);
+      const {body} = page.calls[0];
+      assert.equal(body.kind,undefined);
+      assert.equal(body.text,text);
+      assert.equal(body.skill_reference,"design-child");
+      await page.response({turn:turn("completed",{sequence:2,text})});
+      assert.equal(page.get("-text").value,"");
+      assert.equal(page.get("-reference").hidden,true);
+      assert.equal(page.get("-mode-name").textContent,"开始GDD创作");
+    }
+  }
+});
+
+test("Clearing or toggling off main discussion preserves the design draft without a reference", async () => {
+  for (const control of ["-reference-clear","-ask-child"]) {
+    const page = await referencedDesign(true);
+    write(page,"创建简报");
+    page.get(control).trigger("click");
+    assert.equal(page.get("-reference").hidden,true);
+    assert.equal(page.get("-reference-title").textContent,"");
+    assert.equal(page.get("-text").value,"创建简报");
+    assert.equal(page.calls.length,0);
+    page.get("-form").trigger("submit");
+    assert.equal(page.calls[0].body.kind,"design");
+    assert.equal(page.calls[0].body.skill_reference,undefined);
+  }
+});
+
 test("Research never inherits private drafts, saved topics, or a design reference", async () => {
   const page = browser();
   page.chat.update();
