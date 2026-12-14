@@ -1,9 +1,9 @@
 "use strict";
 
 // AD-6/8/9, ADR-0031/35. Reading or rendering an interview never dispatches a question.
-function bindStageInterview(document, api, active, scope, render, refresh, redraw) {
+function bindStageInterview(document, api, active, scope, render, refresh, redraw, main = false) {
   const route = "/api/projects/interview";
-  const selected = state => stageInterview(state, projectChatSkillTurn(state));
+  const selected = state => stageInterview(state, main ? mainSkillTurn(state) : projectChatSkillTurn(state));
   const isCurrent = (state, session) => active(state) && selected(state)?.id === session.id &&
     selected(state).version === session.version;
 
@@ -57,7 +57,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
         if (entry) accepted(saved.view_revision);
         if (state.guideInputs.interviews[task]?.version <= saved.version) state.guideInputs.interviews[task] = saved;
         if (!isCurrent(state, saved)) return;
-        state.discussion = false;
+        if (!main) state.discussion = false;
         session = saved;
       }
       if (action === "next" || action === "accept") {
@@ -91,7 +91,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       if (entry && !flight.confirmInterview) entry.inFlight = false;
       state.grillBusy = null;
       if (active(state)) {
-        render(state);
+        redraw(state);
         refresh(state);
       }
     }
@@ -206,9 +206,10 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       }
       const card = row("访谈操作", status === "paused" ? "已暂停，答案和问题已保留。" :
         status === "completed" ? "本次访谈已结束，可选择一条回答修订原稿。" :
+        main && flight ? "追问正在处理，请在子会话查看进展。" :
         flight ? "追问任务 · " + (projectChatStatuses[flight.status] || flight.status) +
           (flight.diagnostic ? " · " + flight.diagnostic : "") : "回答不会自动修改文件。");
-      if (flight?.status === "paused") {
+      if (!main && flight?.status === "paused") {
         // Use the same recovery rules without sharing controls with the legacy interview.
         const panel = document.getElementById("interview-recovery").cloneNode(true);
         const controls = new Map();
@@ -231,7 +232,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       }
       action(card, "不采纳，结束访谈", "end");
     }
-    if (state.grillNote?.id === session.id) row("请核对访谈", state.grillNote.text);
+    if (state.grillNote?.id === session.id) row("请核对访谈", main ? "请在子会话核对原操作，未自动重发。" : state.grillNote.text);
   }
   return {append, answer};
 }

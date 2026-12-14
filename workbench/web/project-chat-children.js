@@ -23,6 +23,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
   const note = get("child-note");
   const thread = childDraftEntry;
   const grill = bindStageInterview(document, api, active, scope, render, refresh, redraw);
+  const mainGrill = bindStageInterview(document, api, active, scope, redraw, refresh, redraw, true);
   let shown;
   let tabsDisplay;
   let timelineDisplay;
@@ -314,9 +315,9 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     if (!direct && !isRetry && answerProgress(document, state, input, active, render, entry, turn)) return;
     delete entry.progressReply;
     const unchanged = watchChildDraft(state, entry, active, direct);
-    if (state.record && !await childDraftReady(state, entry, active, render, unchanged)) return;
+    if (state.record && !await childDraftReady(state, entry, active, direct ? () => {} : render, unchanged)) return;
     if (!isRetry && (direct || !state.discussion) && stageQuestion(state, turn)) {
-      return grill.answer(state, turn, entry, direct ? {value:entry.text} : input);
+      return (direct ? mainGrill : grill).answer(state, turn, entry, direct ? {value:entry.text} : input);
     }
     const target = !direct && state.discussion ? null : projectChildCheckpoint(turn);
     const saved = savedReply(entry, target);
@@ -395,7 +396,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
   });
   retry.addEventListener("click", () => sendReply(true));
 
-  return { render, confirm, grill, sendMain:(state, turn, field, note) =>
+  return { render, confirm, mainGrill, sendMain:(state, turn, field, note) =>
     sendMainPoint(state, turn, field, sendReply, active, redraw, note), focus() {
     if (input.disabled) title.focus();
     else input.focus();

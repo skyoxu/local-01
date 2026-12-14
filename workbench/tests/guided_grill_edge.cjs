@@ -38,10 +38,12 @@ async function run() {
   const question = text => child.getByText(text).first().waitFor();
   const createBrief = async title => {
     await send(title);
-    await question(/输入「采纳简报」/);
-    await send("采纳简报","-child");
-    await action(/^开始访谈/).waitFor();
-    assert.equal(await action(/^开始访谈/).count(),1);
+    const main = chat("-timeline");
+    await main.getByText(/输入「采纳简报」/).first().waitFor();
+    await send("采纳简报");
+    const invitation = main.getByRole("button",{name:/^开始访谈/});
+    await invitation.waitFor();
+    assert.equal(await invitation.count(),1);
   };
   const saved = async () => {
     await page.waitForFunction(()=>!Object.keys(sessionStorage).some(k=>k.startsWith("local01.unsaved.")));
@@ -70,7 +72,11 @@ async function run() {
     await mode("design");
     stage="first invitation";
     await createBrief("Create brief A");
-    await action(/^开始访谈/).click();
+    assert.equal(await chat("-children").isVisible(),false);
+    await chat("-timeline").getByRole("button",{name:/^开始访谈/}).click();
+    await chat("-timeline").getByText(/哪类玩家/).first().waitFor();
+    assert.equal(await chat("-children").isVisible(),false);
+    await at("#studio-children-toggle").click();
     await question(/哪类玩家/);
     stage="empty reply and explicit close";
     await draft("");
@@ -94,13 +100,13 @@ async function run() {
     await page.waitForFunction(id=>studioNavigation().active===id,sample.project);
     await at(".ls-summary").waitFor();
     assert.equal(await chat("-children").isVisible(),false);
-    await page.getByRole("button",{name:"GDD 创作 · Create brief A",exact:true}).click();
+    await at("#studio-children-toggle").click();
     await question(/哪类玩家/);
     assert.equal(await child.getByText(/哪类玩家/).first().innerText(),first);
     await draft("");
     assert.equal(await measure("returned"),empty);
     assert.equal(calls.length,noSends);
-    await send("Puzzle veterans","-child");
+    await send("Puzzle veterans");
     await question(/Puzzle veterans/);
     stage="second round";
     await action("下一轮追问").click();
@@ -122,6 +128,7 @@ async function run() {
     await draft("Separate discussion");
     stage="different instance";
     await createBrief("Create brief B");
+    await page.getByRole("tab",{name:/Create brief B/}).click();
     await action("跳过访谈").click();
     await action(/^重新打开访谈/).waitFor();
     await saved();

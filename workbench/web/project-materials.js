@@ -125,7 +125,8 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
     row.append(button);
   };
   link("打开子会话", () => openChild(state, turn));
-  if (point && !current) link("在主会话继续", () => focusMainTurn(state, turn, focusMode));
+  const interview = stageInterview(state, turn);
+  if ((point || interview) && !current) link("在主会话继续", () => focusMainTurn(state, turn, focusMode));
   rows.push(row);
   if (turn.activity && point && !stageQuestion(state, turn)) {
     const gds = task.gds, cp = gds.checkpoint;
@@ -139,7 +140,11 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
     if (current) details.push("输入 X 返回普通聊天，可稍后继续。");
     rows.push(message("助手", details.filter(Boolean).join("\n\n"), "assistant"));
   }
-  if (current && task.status === "completed") rows.push(message("助手", "本步骤已完成。输入 X 返回普通聊天。", "assistant"));
+  if (current && interview) childChat.mainGrill.append(state, interview, rows);
+  if (current && task.status === "completed" && !turn.delegation) {
+    const tip = stageQuestion(state, turn) ? "请直接回答，或输入 X 暂时离开访谈。" : "输入 X 返回普通聊天。";
+    rows.push(message("助手", tip, "assistant"));
+  }
 }
 
 // Move only the submitted text into the existing checkpoint transaction. Never overwrite an inspector edit.
@@ -147,7 +152,7 @@ async function sendMainPoint(state, turn, input, sendReply, active, render, note
   const point = mainPoint(state, turn);
   const text = input.value, mode = state.mode;
   const id = projectChildId(turn);
-  const entry = childDraftEntry(state, turn);
+  const entry = childDraftEntry({...state, discussion:false}, turn);
   const interview = stageQuestion(state, turn);
   if (state.mainEdit && state.mainEdit !== mainTargetKey(state, turn))
     return note("问题已更新，请核对后编辑再发送。");
@@ -166,6 +171,7 @@ async function sendMainPoint(state, turn, input, sendReply, active, render, note
   state.mainEdit = null;
   state.scrollToEnd = true;
   state.mainSending = true;
+  state.display = null;
   try {
     await sendReply(false, turn);
   } finally {

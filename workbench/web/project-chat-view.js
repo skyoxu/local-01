@@ -38,7 +38,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const sourceRows = state.turns.map(turn => [turn.operation_id, turn.text, turn.reply, turn.preview,
       controlsKey(turn.task), turn.kind, turn.material,
       controlsKey(turn.activity), turn.activity?.gds, stageInterview(state, turn), turn.original_task, turn.skill_reference, turn.attachment, turn.mention_error]);
-    const display = JSON.stringify([state.loaded, state.mode, state.mainTarget, state.threadId, sourceRows, controlsKey(state.nativeTask), state.forking, pending?.operation_id, pending?.text, pending?.attachment?.filename]);
+    const display = JSON.stringify([state.loaded, state.mode, state.mainTarget, state.threadId, state.grillBusy, state.grillNote?.id, sourceRows, controlsKey(state.nativeTask), state.forking, pending?.operation_id, pending?.text, pending?.attachment?.filename]);
     if (display !== state.display) {
       const previousTop = timeline.scrollTop;
       const previousHeight = timeline.scrollHeight;
@@ -230,7 +230,8 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     }
     const target = mainSkillTurn(state);
     const aside = /^(?:讨论|聊聊|先聊|先讨论|discuss\b)/i.test(prompt.trim());
-    if (target && !state.referenceChoice && !attachment && !aside && mainPoint(state, target))
+    const newTask = state.mode === "design" && /^(?:请|帮我|先|重新|\s)*(?:新建|创建|生成|核对|制作|create\s+|generate\s+)(?:一份|新的|新|\s)*(?:简报|设计稿|叙事|视觉|交互|brief|gdd|ux|narrative)/i.test(prompt.trim());
+    if (target && !newTask && !state.referenceChoice && !attachment && !aside && mainPoint(state, target))
       return childChat.sendMain(state, target, input, setNote);
     const busy = target && ["running","starting","session_ready","queued","stopping"].includes(visibleTask(target)?.status);
     kind = busy || target && aside ? "chat" : guide.intent(state, prompt, attachment);
