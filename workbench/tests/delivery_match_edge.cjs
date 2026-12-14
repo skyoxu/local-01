@@ -96,7 +96,7 @@ async function run(){
     assert.equal((await choose(section.getByRole("button",{name:/取消选择视觉与交互/}))).eligible,true);
     await next("cleared");
     await ask(/交付预审未完成/);
-    assert.equal(await at('#project-flow [data-step="review"]').getAttribute("data-status"),"blocked");
+    assert.equal(await at('#project-flow [data-step="review"]').getAttribute("data-status"),"waiting");
     assert.equal(await at('#flow-summary button:disabled').count(),3);
     assert.equal(await section.locator("small").filter({hasText:"no_design_excerpt"}).count(),2);
     await choose(button("返回项目目录"));

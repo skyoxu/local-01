@@ -244,7 +244,7 @@ function deliveryProgress(view) {
   const blocked = place => view.gaps.some(g => g.location === place);
   const result = {};
   if (!view.root || blocked("gdd")) return result;
-  const signed = view.owner?.current;
+  const signed = view.owner?.current, check = view.preflight;
   if (signed?.status === "confirmed" && signed.decision === "H1" && signed.combination_id === view.combination_id &&
       signed.project_id === view.project_id && signed.root_id === view.root_id && signed.snapshot_id) {
     result.review = result.sign = result.direction = "done";
@@ -258,8 +258,10 @@ function deliveryProgress(view) {
   if (view.pins.mechanics && !blocked("mechanics")) result.mechanics = "done";
   if (view.pins.narrative && !blocked("narrative")) result.narrative = "done";
   if (!blocked("ux") && view.direction?.visual && view.direction?.interaction) result.direction = "done";
-  if (canOpenPreflight(view) && !result.sign) result.review = view.preflight?.status === "passed" && view.preflight.review_id ? "done" :
-    view.preflight?.status === "running" ? "active" : "ready";
+  // ADR-0035. Missing prerequisites are waiting. Only a reported preflight issue blocks that step.
+  if (canOpenPreflight(view) && !result.sign) result.review = check?.status === "passed" && check.review_id ? "done" :
+    check?.status === "running" ? "active" : check?.status === "conflict" ||
+    (check?.status === "incomplete" && check.operation_id && check.reason !== "recheck") ? "blocked" : "ready";
   if (!result.sign && result.review === "done" && view.owner?.can_confirm && view.owner.seen) result.sign = "signable";
   return result;
 }
@@ -326,7 +328,7 @@ function bindProjectProgress(document) {
   const list = document.getElementById("project-flow"), summary = document.getElementById("flow-summary");
   let selected, state = {}, signature;
   const span = (className, textContent = "") => Object.assign(document.createElement("span"), {className, textContent});
-  const labels = { exportable: "可手动导出", signable: "可本人签认", ready: "可手动预审", done: "已完成", active: "进行中", answer: "待回复", waiting: "待进行", blocked: "未就绪" };
+  const labels = { exportable: "可手动导出", signable: "可本人签认", ready: "可手动预审", done: "已完成", active: "进行中", answer: "待回复", waiting: "未开始", blocked: "受阻，待处理" };
   list.observe = changes => {
     Object.assign(state, changes);
     if (!selected) return;
@@ -354,9 +356,8 @@ function bindProjectProgress(document) {
     if (key === signature) return;
     signature = key;
     list.replaceChildren(...steps.map(([id, title], index) => {
-      const row = document.createElement("li");
+      const row = document.createElement("li"), status = progress[id] || "waiting";
       row.dataset.step = id;
-      const status = progress[id] || (["review","sign","export"].includes(id) ? "blocked" : "waiting");
       row.dataset.status = status;
       row.append(span("flow-icon"), span("flow-number", String(index+1) + "."), span("flow-title", title));
       row.title = title + " · " + labels[status];

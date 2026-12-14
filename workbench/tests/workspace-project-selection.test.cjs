@@ -116,7 +116,7 @@ test("workflow only inserts enabled narrative and numbers applicable steps witho
   assert.equal(row("draft").dataset.status,"done");
   assert.equal(row("direction").dataset.status,"done");
   assert.equal(row("mechanics").dataset.status,"waiting");
-  assert.equal(row("review").dataset.status,"blocked");
+  assert.equal(row("review").dataset.status,"waiting");
   assert.ok(summary.children.slice(-3).every(item=>item.disabled));
   options.choices.narrative.choice = "enabled";
   list.observe({});
@@ -146,7 +146,7 @@ test("review identity is not approval, historical H1 and same-revision evidence 
   pick("A");
   list.observe({review,checks,exported:"one"});
   assert.equal(row("mechanics").dataset.status,"done");
-  for (const step of ["review","sign","export"]) assert.equal(row(step).dataset.status,"blocked");
+  for (const step of ["review","sign","export"]) assert.equal(row(step).dataset.status,"waiting");
   checks.save_evidence.jobs[0].state="stale";
   list.observe({});
   assert.equal(row("mechanics").dataset.status,"waiting");
@@ -289,7 +289,7 @@ test("only an exact current review, matching saved H1 and its export finish deli
   const check=(count,change={},exported=confirmation_id)=>{
     list.observe({review:change===null?null:{...review,...change},exported});
     for (const [i,id] of ["review","sign","export"].entries())
-      assert.equal(row(id).dataset.status,i<count?"done":"blocked",id);
+      assert.equal(row(id).dataset.status,i<count?"done":"waiting",id);
     assert.ok(summary.children.slice(-3).every(item=>item.disabled));
   };
   // AD-11: a legacy local review, without a matching historical H1, grants no preflight.
@@ -327,7 +327,7 @@ test("the selected delivery version keeps its own running and awaiting-answer st
   list.observe({tasks:[task,ux,narrative],delivery:tree("A")});
   assert.deepEqual(["mechanics","direction","narrative"].map(status),["active","answer","waiting"]);
   assert.match(row("direction")["aria-label"],/待回复/);
-  for(const k of ["review","sign","export"])assert.equal(status(k),"blocked");
+  for(const k of ["review","sign","export"])assert.equal(status(k),"waiting");
   list.observe({delivery:tree("B")});
   assert.deepEqual(["mechanics","direction","narrative"].map(status),["waiting","waiting","active"]);
   for(const change of [{project_id:"other"},{base_revision:3},{option_current:false},{status:"completed"}]){
@@ -347,4 +347,23 @@ test("the selected delivery version keeps its own running and awaiting-answer st
   assert.equal(status("mechanics"),"waiting");
   pick("A");
   assert.equal(status("mechanics"),"active");
+});
+
+test("delivery waits for prerequisites and only an unresolved preflight blocks its own step",()=>{
+  const {list,row,summary}=workflow();
+  const tree={project_id:"clock",root_id:"Av",root:{version_id:"Av",filename:"gdd.md"},gaps:[],pins:{},eligible:true};
+  const states=()=>["review","sign","export"].map(k=>row(k).dataset.status);
+  for(const [preflight,expected] of [
+    [{status:"incomplete",reason:"local"},"waiting"],
+    [{status:"ready"},"ready"],
+    [{status:"running"},"active"],
+    [{status:"conflict"},"blocked"],
+    [{status:"incomplete",operation_id:"run",reason:"interrupted"},"blocked"],
+    [{status:"incomplete",operation_id:"run",reason:"recheck"},"ready"],
+    [{status:"passed",review_id:"checked"},"done"],
+  ]){
+    list.observe({delivery:{...tree,preflight}});
+    assert.deepEqual(states(),[expected,"waiting","waiting"]);
+    assert.ok(summary.children.slice(-2).every(button=>button.disabled));
+  }
 });

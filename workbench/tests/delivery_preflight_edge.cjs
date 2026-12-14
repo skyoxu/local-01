@@ -52,6 +52,10 @@ async function run(){
     await review.getByRole("checkbox").check();
     await click("启动交付预审");
     await state("conflict");
+    const lights=()=>at("#project-flow li").evaluateAll(rows=>rows.slice(-3).map(row=>
+      getComputedStyle(row.querySelector(".flow-icon")).backgroundColor));
+    const gray="rgb(168, 175, 185)";
+    assert.deepEqual(await lights(),["rgb(207, 65, 65)",gray,gray]);
     const conflict=at('[data-finding="conflict"]');
     const original=await conflict.innerText();
     assert.match(original,/single-player offline/);
@@ -89,6 +93,7 @@ async function run(){
     if(await button("跳过预审访谈").count())await click("跳过预审访谈");
     await click("手动复审 · 复用有效证据");
     await state("passed");
+    assert.deepEqual(await lights(),["rgb(22, 134, 76)",gray,gray]);
     await ask(/已登录的用户/);
     assert.ok(await summary.getByRole("button",{name:/签认.*H1|H1.*签认/}).first().isEnabled());
     assert.ok(await summary.getByRole("button",{name:/导出交付包/}).isDisabled());

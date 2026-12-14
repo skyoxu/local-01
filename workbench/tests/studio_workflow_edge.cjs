@@ -262,9 +262,9 @@ async function run(){
     };
     const base=["brief","draft","mechanics","direction","review","sign","export"];
     const initial=await check(base);
-    assert.ok(initial.every(row=>row.status==="waiting"||row.status==="blocked"));
+    assert.ok(initial.every(row=>row.status==="waiting"));
     assert.equal(await at("#flow-summary button:disabled").count(),3);
-    assert.ok(initial.every(x=>x.lamp===(x.status==="blocked"?"rgb(207, 65, 65)":"rgb(168, 175, 185)")));
+    assert.ok(initial.every(x=>x.lamp==="rgb(168, 175, 185)"));
     const headings=at(".ls-navbody .ls-section");
     assert.deepEqual(await headings.allTextContents(),["近期会话","项目列表","项目流程"]);
     for(const el of await headings.all()){
