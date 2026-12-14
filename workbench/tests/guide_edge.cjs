@@ -83,6 +83,10 @@ async function run() {
     stage="public research";
     await mode("research");
     assert.equal(await chat("-text").inputValue(),"");
+    const beforeProgress=calls.length;
+    await send("当前什么阶段，什么进度，下一步需要做什么？");
+    await main.getByText(/已完成 0\/7 步.*游戏简报.*下一步/s).last().waitFor();
+    assert.equal(calls.length,beforeProgress);
     await send(sample.topic);
     let researchTask;
     for (let n=1;n<=6;n++) {
@@ -126,6 +130,9 @@ async function run() {
           assert.equal(await chat("-mode-label").isVisible(),true);
         };
         assert.ok(researchTurn);
+        await send("目前是什么阶段？");
+        await main.getByText(/已完成 0\/7 步.*游戏简报/s).last().waitFor();
+        assert.equal(await toggle.getAttribute("aria-pressed"),"true");
         await ask("这个机制怎么调整？",researchTurn);
         await toggle.click();
         await chat("-text").fill("我想试试另一种玩法");
@@ -162,6 +169,12 @@ async function run() {
       assert.equal(before.answers.length,1);
       assert.deepEqual(before.answerTexts,["Puzzle fans"]);
       assert.deepEqual(before.brief,{players:"Puzzle fans",loop:"",scope:"One room",pillars:"Readable feedback"});
+      stage=name+" progress at checkpoint";
+      const preStatus=calls.length;
+      await send("现在到哪一步了？","-child");
+      await child.getByText(/已完成.*游戏简报.*下一步/s).last().waitFor();
+      assert.equal(calls.length,preStatus);
+      assert.equal(point.checkpoint,before.checkpoint);
       stage=name+" discussion";
       await chat("-discussion").click();
       await send("Explore unrelated","-child");

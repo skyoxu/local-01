@@ -92,7 +92,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     const last = discussion.at(-1);
     const session = stageInterview(state, turn);
     const display = JSON.stringify([state.project.id, state.threadId, turn, session, state.grillNote, state.grillBusy, entry?.pending?.operationId,
-      entry?.request?.operation_id, panel.hidden, state.answerPage]);
+      entry?.request?.operation_id, panel.hidden, state.answerPage, entry?.progressReply]);
     if (display !== timelineDisplay) {
       const rows = [];
       if (turn?.operation_id) {
@@ -144,6 +144,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
         }
       }
       if (session && !panel.hidden) grill.append(state, session, rows);
+      showProgressReply(document, rows, entry?.progressReply);
       const distance = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
       reconcileProjectChatRows(timeline, rows);
       if (distance < 56 || state.scrolledChild !== selected || entry?.scroll) timeline.scrollTop = timeline.scrollHeight;
@@ -164,7 +165,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     const busy = ["queued", "starting", "session_ready", "running", "stopping", "paused"].includes(last?.task.status);
     const unavailable = last?.task && !busy && !cancelledUnsentChat(last.task) &&
       (last.task.status === "missing_session" || !last.task.session_id);
-    send.disabled = input.disabled || Boolean(state.record?.restricted || entry?.inFlight || entry?.attachmentReading || (discussing && (busy || unavailable)));
+    send.disabled = input.disabled || Boolean(state.record?.restricted || entry?.inFlight || entry?.attachmentReading || (discussing && (busy || unavailable) && !canAskProgress(document, state, input, entry)));
     send.textContent = entry?.request && !entry.inFlight ? "重试原消息" : "发送";
     retry.hidden = saved === undefined || Boolean(entry?.inFlight);
     retry.disabled = panel.hidden || locked || Boolean(state.record?.restricted);
@@ -310,6 +311,8 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     const turn = state && projectChatSkillTurn(state);
     if (!turn || !active(state) || (isRetry ? retry.disabled : send.disabled)) return;
     const entry = thread(state, turn);
+    if (!isRetry && answerProgress(document, state, input, active, render, entry, turn)) return;
+    delete entry.progressReply;
     const unchanged = watchChildDraft(state, entry, active);
     if (state.record && !await childDraftReady(state, entry, active, render, unchanged)) return;
     if (!isRetry && !state.discussion && stageQuestion(state, turn)) {

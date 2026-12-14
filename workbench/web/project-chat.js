@@ -33,6 +33,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     if (view && !view.loaded) (view.earlyInput ??= new Map()).set(view.mode, input.value);
     if (view?.nameError) { view.nameError = ""; setNote(); }
     drafts.save(view);
+    if (view?.progressOnly && active(view)) render(view, {keepPosition:true});
   }
   input.addEventListener("input", edited);
   bindArtifactMentions(document, api, () => view, active, render);

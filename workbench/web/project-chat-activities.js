@@ -84,6 +84,96 @@ function appendOrientations(document, state, rows, scope) {
 }
 
 
+// Read-only status questions must never become research topics or checkpoint answers.
+function asksProjectProgress(text) {
+  const query = text.trim().toLowerCase().replace(/[。？?！!]+$/u,"").replace(/\s+/g," ");
+  if (!query || query.length > 150) return false;
+  const parts = query.replace(/^(?:请问|请告诉我|麻烦问下|我想知道|告诉我)[，, ]*/,"").split(/[，,、。？！?!；;]+/);
+  return parts.every(raw => {
+    const part = raw.trim();
+    if (/^(?:what(?:'s| is) (?:next|(?:the |our )?(?:current |project )?(?:progress|status|stage))|where are we|what (?:stage are we (?:at|in)|should (?:i|we) do next))$/i.test(part)) return true;
+    const q = part.replace(/\s/g,"")
+      .replace(/^(?:那么|那|我们|我|现在|当前|目前|这个项目|本项目|项目|工作流|流程|整体|的|已经|处于|到了|在|是|查看|查询|看看|看一下)+/,"")
+      .replace(/[了呢呀啊吗吧]+$/,"");
+    return /^(?:什么|哪个|哪一|第几|哪)个?(?:阶段|步|环节|流程|进度)$/.test(q) ||
+      /^(?:进行|进展|做|完成|走|进度|进展情况)?到?了?(?:哪|哪儿|哪里|哪一步|哪步|第几步|哪个阶段|哪一阶段|什么阶段|什么程度)$/.test(q) ||
+      /^(?:进度|进展|阶段|状态|完成度)(?:查询|情况|如何|怎么样|怎样|是多少|多少|是什么|是什么样|还有多少)?$/.test(q) ||
+      /^(?:还差|还缺)什么$|^(?:还剩|还差)(?:多少|几)步$|^完成了?(?:多少|哪些步骤)$/.test(q) ||
+      /^(?:下一步|接下来|之后)(?:我|我们)?(?:应该|需要|该|要|可以)?(?:做什么|干什么|做啥|怎么做|怎么办|是什么|干嘛|如何做|怎么走|怎么继续|是什么阶段)?$/.test(q);
+  });
+}
+
+function progressText(state, view, turn) {
+  if (!view?.steps?.length) return "暂时无法核对当前项目进度。请刷新项目后再问。";
+  const {steps, source, reason, chooseDraft} = view;
+  const done = steps.filter(step => step.status === "done");
+  const pending = steps.filter(step => step.status !== "done");
+  const activeSteps = pending.filter(step => ["active","answer","blocked"].includes(step.status));
+  const current = activeSteps.length ? activeSteps : pending.slice(0,1);
+  const lines = ["「" + state.project.name + "」已完成 " + done.length + "/" + steps.length + " 步 · " + source,
+    "当前阶段 · " + (current.map(step => step.title + "（" + step.label + "）").join("、") || "全部完成")];
+  if (done.length) lines.push("已完成 · " + done.map(step => step.title).join("、"));
+  const task = turn?.activity;
+  if (task?.option_current !== false && task?.gds && task.project_id === state.project.id) {
+    const status = projectChatStatuses[task.status] || (task.status === "awaiting_answer" ? "待回复" : "");
+    if (status) lines.push("子会话 · " + publicDesignLabel(task.gds.workflow_id) + "（" + status + "）");
+  }
+  const next = pending[0];
+  const hints = {
+    brief:state.guideInputs?.briefs?.length ? "选择简报版本后继续设计。" :
+      (state.needsResearch ? "建议先做公开研究，也可直接输入「创建简报」。" : "在「开始GDD创作」中输入「创建简报」。"),
+    draft:"选择简报版本，输入「生成 GDD」。", mechanics:"查看本版 GDD 的机制提取和核对结果。",
+    narrative:"输入「创建叙事」，或继续已有叙事任务。", direction:"输入「核对视觉与交互」。",
+    review:"在摘要选择交付 GDD，核对材料后手动预审。", sign:"在摘要核对预审结果后，由你确认 H1。",
+    export:"在摘要核对已签认版本，再单独导出交付包。",
+  };
+  const action = !next ? "当前版本已完成导出。" : reason || (chooseDraft ? "先选择要继续的 GDD 版本。" :
+    next.status === "answer" ? "在右侧子会话回复「" + next.title + "」的当前问题。" :
+    next.status === "active" ? "查看「" + next.title + "」的运行进度，无需重复启动。" :
+    next.status === "blocked" ? "查看「" + next.title + "」的阻塞原因。" : hints[next.id]);
+  return [...lines,"下一步 · " + action].join("\n");
+}
+
+function showProgressReply(document, rows, reply) {
+  if (!reply) return;
+  const status = projectChatMessage(document,"项目进度 · 查询时",reply.text,"assistant");
+  status.setAttribute("role","status");
+  rows.push(projectChatMessage(document,"创作者",reply.question,"creator"),status);
+}
+
+function canAskProgress(document, state, input, entry) {
+  const owner = entry || state;
+  return Boolean(document.getElementById("project-flow")?.readProgress && state.loaded && !owner.request &&
+    !owner.inFlight && !owner.pending && !owner.attachment && !owner.attachmentReading &&
+    !(entry ? entry.versions : state.pins.get(state.mode))?.length && asksProjectProgress(input.value));
+}
+
+function answerProgress(document, state, input, active, render, entry, turn) {
+  if (!canAskProgress(document, state, input, entry)) return false;
+  const flow = document.getElementById("project-flow");
+  const owner = entry || state;
+  const reply = {question:input.value.trim()};
+  owner.progressReply = reply;
+  input.value = "";
+  if (entry) { entry.text = ""; entry.scroll = true; entry.edit++; }
+  else { state.drafts.delete(state.mode); state.scrollToEnd = true; delete state.deliveryAnswer; }
+  const update = () => {
+    if (!active(state) || owner.progressReply !== reply) return;
+    const view = flow.readProgress(state.project.id);
+    const research = state.turns.findLast(item => item.kind === "research" && item.activity?.option_current !== false);
+    const selected = turn || (state.referenceChoice && state.turns.find(item => item.operation_id === state.referenceChoice.operation_id));
+    reply.text = progressText(state, view, selected || (state.mode === "research" && research));
+    if (!entry) {
+      state.display = null;
+      document.getElementById("project-chat-guide-note").textContent = reply.text.split("\n").at(-1);
+    }
+    render(state);
+  };
+  update();
+  flow.refreshDelivery?.().then(update);
+  return true;
+}
+
 function publicDesignLabel(id) {
   const labels = {
     "gds-create-game-brief":"游戏简报", "gds-domain-research":"公开研究", "gds-gdd":"游戏设计稿",

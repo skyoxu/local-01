@@ -121,6 +121,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
         rows.push(creator);
       }
       appendOrientations(document, state, rows, api.cacheScope);
+      showProgressReply(document, rows, state.progressReply);
       reconcileProjectChatRows(timeline, rows);
       get("-empty").hidden = rows.length > 0;
       if (keepPosition) timeline.scrollTop = previousTop + timeline.scrollHeight - previousHeight;
@@ -160,7 +161,9 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     input.readOnly = api.operation?.role === "observer";
     const unavailable = state.mode === "chat" ? state.nativeTask && !canContinue(state.nativeTask)
       : state.mode === "research" && (!state.isMain || !state.research || choicePending);
-    composer.update(state.mode, state.isMain, state.loaded, Boolean(state.record?.restricted || blocked || modeBlocked || unavailable || readingAttachment),
+    state.progressOnly = modeBlocked && !(state.record?.restricted || blocked || unavailable || readingAttachment);
+    const taskLocked = modeBlocked && !canAskProgress(document, state, input);
+    composer.update(state.mode, state.isMain, state.loaded, Boolean(state.record?.restricted || blocked || taskLocked || unavailable || readingAttachment),
       Boolean(allowsAttachment && state.loaded && !pending && !readingAttachment));
     const limit = get("-send-limit");
     limit.textContent = !sendButton.disabled ? "" : !state.loaded ? "正在恢复会话，仍可编辑。" :
@@ -227,6 +230,9 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       return;
     }
     // History polling guards dispatch, but a local delivery question only reads the current tree.
+    if (answerProgress(document, state, input, active, render)) return;
+    if (state.progressOnly) return;
+    delete state.progressReply;
     if (guide.question(state, prompt, input)) return;
     if (state.busy || guide.busy()) {
       setNote("正在刷新对话，请稍后发送。");

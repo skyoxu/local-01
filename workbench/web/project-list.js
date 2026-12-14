@@ -329,6 +329,8 @@ function bindProjectProgress(document) {
   let selected, state = {}, signature;
   const span = (className, textContent = "") => Object.assign(document.createElement("span"), {className, textContent});
   const labels = { exportable: "可手动导出", signable: "可本人签认", ready: "可手动预审", done: "已完成", active: "进行中", answer: "待回复", waiting: "未开始", blocked: "受阻，待处理" };
+  let snapshot;
+  list.readProgress = id => id === selected?.id ? snapshot : undefined;
   list.observe = changes => {
     Object.assign(state, changes);
     if (!selected) return;
@@ -352,6 +354,8 @@ function bindProjectProgress(document) {
     const baseline = state.review && state.review.project_id === selected.id && state.review.comparison?.baseline;
     const receipt = state.delivery?.owner?.history?.find(r => r.status === "confirmed" && r.project_id === selected.id);
     const h1 = receipt ? "项目最近签认 · v" + receipt.revision + " · " + receipt.confirmed_utc : savedProjectConfirmation(baseline) ? "项目最近签认 · v" + baseline.project_revision + " · " + baseline.confirmed_utc : "尚无 H1";
+    snapshot = valid && !historical || delivery ? { source, reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,
+      steps:steps.map(([id,title]) => ({id,title,status:progress[id] || "waiting",label:labels[progress[id] || "waiting"]})) } : undefined;
     const key = JSON.stringify([steps, progress, source, h1, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
     if (key === signature) return;
     signature = key;
@@ -393,7 +397,7 @@ function bindProjectProgress(document) {
     }));
   };
   return (project, revision, selection) => {
-    if (project?.id !== selected?.id || state.selection !== selection) { state = {selection}; delete list.delivery; }
+    if (project?.id !== selected?.id || state.selection !== selection) { state = {selection}; snapshot = undefined; delete list.delivery; }
     selected = project;
     list.observe({ revision });
   };

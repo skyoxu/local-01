@@ -137,9 +137,57 @@ async function referencedDesign(designFirst) {
   return page;
 }
 
+test("Progress questions stay local across modes and never consume the next child reference", async () => {
+  for (const mode of ["chat","design","research"]) {
+    const page=await referencedDesign(true);
+    if (mode==="research") choose(page,"research");
+    if (mode==="chat") page.get("-mode-exit").trigger("click");
+    const flow=page.element("project-flow");
+    flow.readProgress=id=>id==="a" && {source:"Harbor GDD",steps:[
+      {id:"brief",title:"游戏简报",status:"done",label:"已完成"},
+      {id:"draft",title:"设计稿",status:"answer",label:"待回复"}]};
+    for(const question of ["当前什么阶段，什么进度，下一步需要做什么？","现在到哪一步了","目前进度如何","目前项目进展到哪了","当前到哪个阶段了","进度查询","下一步？","What should we do next?"]) {
+      write(page,question);
+      page.get("-form").trigger("submit");
+      assert.equal(page.calls.length,0,question);
+      assert.equal(page.get("-text").value,"");
+      const answer=page.get("-timeline").children.at(-1).children[1].textContent;
+      assert.match(answer,/1\/2.*Harbor GDD/);
+      assert.match(answer,/设计稿（待回复）/);
+      assert.match(answer,/下一步.*子会话/);
+      assert.equal(page.get("-reference").hidden,mode==="research");
+    }
+    flow.readProgress=()=>undefined;
+    write(page,"当前进度");
+    page.get("-form").trigger("submit");
+    assert.match(page.get("-timeline").children.at(-1).children[1].textContent,/暂时无法核对/);
+    if(mode!=="research"){
+      write(page,"玩家下一步需要做什么？");
+      page.get("-form").trigger("submit");
+      assert.equal(page.calls[0].body.skill_reference,"design-child");
+    }
+  }
+});
+
+test("A running task allows only a local progress lookup, never a second dispatch",async()=>{
+  const page=browser();
+  page.chat.update();
+  await page.response({thread_id:"thread-a",turns:[turn("running")]});
+  const flow=page.element("project-flow");
+  flow.readProgress=()=>({source:"Current GDD",steps:[{id:"draft",title:"设计稿",status:"active",label:"进行中"}]});
+  write(page,"创建简报");
+  assert.equal(page.get("-send").disabled,true);
+  write(page,"现在进度怎么样？");
+  assert.equal(page.get("-send").disabled,false);
+  page.get("-form").trigger("submit");
+  assert.match(page.get("-timeline").children.at(-1).children[1].textContent,/无需重复启动/);
+  assert.equal(page.get("-send").disabled,true);
+  assert.equal(page.calls.length,0);
+});
+
 test("Main discussion with GDD sends ordinary input once in either activation order", async () => {
   for (const designFirst of [true,false]) {
-    for (const text of ["我觉得应该改成回合制", "这个机制怎么调整？", "下一步？", "我希望简报里突出合作机制"]) {
+    for (const text of ["我觉得应该改成回合制", "这个机制怎么调整？", "玩家下一步需要做什么？", "我希望简报里突出合作机制"]) {
       const page = await referencedDesign(designFirst);
       write(page,text);
       page.get("-form").trigger("submit");

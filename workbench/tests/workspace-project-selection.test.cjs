@@ -121,6 +121,9 @@ test("workflow only inserts enabled narrative and numbers applicable steps witho
   options.choices.narrative.choice = "enabled";
   list.observe({});
   assert.deepEqual(order(),["brief","draft","mechanics","narrative","direction","review","sign","export"]);
+  assert.equal(list.readProgress("other"),undefined);
+  assert.deepEqual(Array.from(list.readProgress("clock").steps, step=>step.status),
+    list.children.map(item=>item.dataset.status));
   assert.equal(row("narrative").dataset.status,"done");
   for (const [i,item] of list.children.entries()) {
     assert.equal(item.children[0].className,"flow-icon");
@@ -132,6 +135,8 @@ test("workflow only inserts enabled narrative and numbers applicable steps witho
   assert.equal(row("narrative"),undefined);
   assert.equal(row("direction").children[1].textContent,"4.");
   select({id:"harbor",status:"ready"},0,2);
+  assert.equal(list.readProgress("clock"),undefined);
+  assert.equal(list.readProgress("harbor"),undefined);
   assert.equal(row("direction").dataset.status,"waiting");
   assert.doesNotMatch(summary.children[0].textContent,/gdd.md/);
 });
