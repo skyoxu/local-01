@@ -82,6 +82,30 @@ async function run(){
     const recent=await at(".ls-recent button").allInnerTexts();
     assert.deepEqual(recent,["Recent","Anchor"]);
     await button("新聊天").click();
+    const picker=page.getByRole("dialog",{name:"选择已有项目"});
+    const add=picker.getByRole("button",{name:"新建项目",exact:true});
+    await add.waitFor();
+    assert.equal((await picker.locator(".ls-pick button").allInnerTexts()).at(-1),"新建项目");
+    for(const cancel of ["button","escape","create"]){
+      await add.click();
+      await at("#new-project-dialog").waitFor();
+      assert.equal(await picker.count(),0);
+      assert.ok(await at("#project-name").evaluate(el=>el===document.activeElement));
+      if(cancel==="button")await at("#cancel-project").click();
+      else if(cancel==="escape")await page.keyboard.press("Escape");
+      else{
+        await at("#project-name").fill("From picker");
+        await at("#project-skip-research").check();
+        await at("#create-project").click();
+        await folder("From picker").waitFor();
+        assert.equal(await picker.count(),0);
+        await action("项目菜单 · From picker","删除");
+        await at("#confirm-remove-project").click();
+        await folder("From picker").waitFor({state:"hidden"});
+        await button("最近会话 · 新建会话").click();
+      }
+      await add.waitFor();
+    }
     await at('.ls-pick button[title=Harbor]').click();
     await thread("Anchor").waitFor();
     await folder("Harbor").click();
@@ -115,7 +139,7 @@ async function run(){
     await action("会话菜单 · 分支-Original","删除");
     await at('.ls-prompt button[type=submit]').click();
     await fork.waitFor({state:"hidden"});
-    return {font,offsets,recent,projectRemovedFilesPreserved:true,branchAnchor:"seed-A",inherited:1};
+    return {font,offsets,recent,pickerCreate:true,pickerCancel:true,projectRemovedFilesPreserved:true,branchAnchor:"seed-A",inherited:1};
   }
   async function evidence(){
     await open();

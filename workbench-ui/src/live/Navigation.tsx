@@ -2,7 +2,7 @@
 import { useEffect,useRef,useState } from 'react'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Dialog from '@radix-ui/react-dialog'
-import {Ellipsis,Folder,FolderOpen,GitFork,MessageCircle,Pencil,Pin,PinOff,SquarePen,Trash2,X} from 'lucide-react'
+import {Ellipsis,Folder,FolderOpen,FolderPlus,GitFork,MessageCircle,Pencil,Pin,PinOff,SquarePen,Trash2,X} from 'lucide-react'
 import {buttons,id} from './native.ts'
 import {current,projects,children,recent,label,title,type Project,type Thread} from './navigation.ts'
 
@@ -38,6 +38,7 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
   const [prompt,show]=useState<Prompt|null>(null)
   const [busy,wait]=useState(false),[error,report]=useState('')
   const [limit,more]=useState(8)
+  const createAfterPick=useRef(false)
   const pending=useRef<{next?:()=>void}|null>(null)
   useEffect(()=>()=>{pending.current=null},[])
   useEffect(()=>{if(activeKey)setExpanded(prev=>new Set(prev).add(activeKey))},[activeKey])
@@ -68,6 +69,16 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
     if(active)open(active,null)
     else if(rows.length)ask({kind:'pick'})
     else create()
+  }
+  function finishPicker(event:Event){
+    if(!createAfterPick.current)return
+    createAfterPick.current=false
+    event.preventDefault()
+    // Release the picker focus trap before opening the desktop form.
+    id('new-project-dialog').addEventListener('close',()=>{
+      if(!current().active&&!id('workspace').hidden)ask({kind:'pick'})
+    },{once:true})
+    create()
   }
   function toggle(target:Target){
     void run(()=>nav.edit(target.project,target.thread?.thread_id||null,'pin',!pinned(target)))
@@ -141,12 +152,18 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
     {error&&!prompt&&<p role="alert">{error}</p>}
   </div>
   const dialog=prompt&&<Dialog.Root open onOpenChange={open=>{if(!open&&!busy)ask(null)}}><Dialog.Portal>
-    <Dialog.Overlay className="ls-shade"/><Dialog.Content className="ls-prompt" aria-describedby={undefined}>
+    <Dialog.Overlay className="ls-shade"/><Dialog.Content className="ls-prompt" aria-describedby={undefined} onCloseAutoFocus={finishPicker}>
       <div className="ls-row"><Dialog.Title>{prompt.kind==='pick'?'选择已有项目':
         (prompt.kind==='rename'?'重命名':'删除')+(prompt.thread?'会话':'项目')}</Dialog.Title>
         <Dialog.Close disabled={busy} aria-label="关闭"><X/></Dialog.Close></div>
-      {prompt.kind==='pick'?<div className="ls-pick">{rows.map(p=>
-        <button key={key(p)} title={label(p)} disabled={busy} onClick={()=>open(p,null)}><Folder/><span>{label(p)}</span></button>)}</div>:
+      {prompt.kind==='pick'?<div className="ls-pick">
+        <div className="ls-pick-list">{rows.map(p=>
+          <button key={key(p)} title={label(p)} disabled={busy} onClick={()=>open(p,null)}><Folder/><span>{label(p)}</span></button>)}
+        </div>
+        <div className="ls-pick-footer">
+          <Dialog.Close disabled={busy} onClick={()=>{createAfterPick.current=true}}><FolderPlus/>新建项目</Dialog.Close>
+        </div>
+      </div>:
         <form onSubmit={event=>{
           event.preventDefault()
           const value=prompt.kind==='hide'?true:String(new FormData(event.currentTarget).get('label')).trim()

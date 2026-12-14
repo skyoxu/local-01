@@ -164,4 +164,6 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls-prompt form .ls-row{margin-top:16px;justify-content:flex-end}
 .ls-prompt form .ls-row button{margin:0;padding:7px 16px}
 .ls-prompt form .ls-row button.danger{background:#b22c31;color:white}
+.ls-pick-list{max-height:calc(84dvh - 136px);overflow-y:auto;overscroll-behavior:contain}
+.ls-pick-footer{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
 .ls-pick button{width:100%;padding:9px}
