@@ -39,6 +39,9 @@ build/
 reports/
 logs/*
 !logs/.gdignore
+# Local 01 private runtime, sharing state and legacy invitation data (ADR-0035)
+/runtime/
+/config/
 gitlog/
 godot_local/
 tmp/

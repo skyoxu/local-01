@@ -15,13 +15,13 @@ from waitress import create_server
 from ._private_state import instance_directory
 from .browser import CONNECT_ROUTE, TICKET_LIFETIME, bootstrap_form
 from .instance import DEFAULT_WORKSPACE, LOOPBACK
+from .remote_runtime import PYTHON
 from .invitation_sync import SyncError
 from .invitation_credentials import registry, client
 
 
 UI = Path(__file__).with_name("cloudflare")
 IDLE = 1800
-PYTHON = DEFAULT_WORKSPACE / "logs/local01/remote/venv/Scripts/pythonw.exe"
 
 
 class Console:

@@ -1,0 +1,64 @@
+"""Local launchers and share expiry across restarts (ADR-0035)."""
+
+from pathlib import Path
+import runpy
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from . import invitation_page, owner_access as owner, remote_runtime as runtime
+
+
+class DesktopTests(unittest.TestCase):
+    def test_root_launchers_use_one_interpreter_and_never_pass_credentials(self):
+        root = Path(__file__).resolve().parents[1]
+        python = root / "runtime/venv/Scripts/pythonw.exe"
+        self.assertEqual(invitation_page.PYTHON, python)
+        self.assertEqual(owner.CONNECTOR, root / "runtime/cloudflared/cloudflared-windows-amd64.exe")
+        for filename, module in [("邀请管理.pyw", "invitation_page"), ("Cloudflare 连接器.pyw", "owner_access")]:
+            with self.subTest(filename=filename), patch.object(runtime, "CONNECTOR", Path(__file__)), \
+                    patch.object(runtime.subprocess, "Popen") as start:
+                runpy.run_path(str(root / filename), run_name="__main__")
+                start.assert_called_once_with([str(python), "-B", "-m", "workbench." + module], cwd=root)
+
+    def test_missing_connector_does_not_start_anything(self):
+        with TemporaryDirectory() as directory, patch.object(runtime, "CONNECTOR", Path(directory) / "absent"), \
+                patch.object(runtime, "error") as error, patch.object(runtime.subprocess, "Popen") as start:
+            runtime.launch("workbench.owner_access")
+            start.assert_not_called()
+            error.assert_called_once()
+
+    def test_reopening_cannot_renew_a_live_lease(self):
+        with TemporaryDirectory() as directory, patch.object(owner.time, "time", return_value=1000) as now:
+            path = Path(directory) / "config" / "cloudflare-until.json"
+            self.assertIsNone(owner.resume_deadline(path))
+            first = owner.Lease(path=path)
+            self.assertFalse(first.active())
+            self.assertFalse(path.exists())
+            first.connected()
+            end = 1000 + 72 * 3600
+            self.assertEqual(first.end, end)
+            now.return_value = 1600
+            self.assertEqual(owner.resume_deadline(path), end)
+            self.assertEqual(owner.resume_deadline(path, end + 1), end)
+            second = owner.Lease(path=path)
+            second.connected()
+            self.assertEqual(second.end, end)
+            shorter = owner.Lease(deadline=1900, path=path)
+            shorter.connected()
+            self.assertEqual(owner.resume_deadline(path), 1900)
+            now.return_value = 1900
+            self.assertFalse(shorter.active())
+            self.assertIsNone(owner.resume_deadline(path))
+
+    def test_bad_deadline_and_write_error_fail_closed(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "deadline.json"
+            for value in ("not-json", "true", "-3", "9999999999999"):
+                path.write_text(value, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    owner.resume_deadline(path)
+            lease = owner.Lease(path=Path(directory) / "new.json")
+            with patch.object(owner, "save", side_effect=OSError), self.assertRaises(OSError):
+                lease.connected()
+            self.assertFalse(lease.active())

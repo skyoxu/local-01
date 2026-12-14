@@ -19,7 +19,9 @@ from waitress import create_server
 
 from .instance import DEFAULT_WORKSPACE, LOOPBACK, Workspace
 from .invited import PORT
-from .invitations import GuestAccess, Registry
+from .invitations import GuestAccess, Registry, save
+from .remote_runtime import CONNECTOR, DEADLINE, error
+from .paths import ProjectError
 from .shared import DesktopGateway
 
 
@@ -29,10 +31,27 @@ TOOL_HASH = "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba"
 BEIJING = dt.timezone(dt.timedelta(hours=8))
 
 
+def resume_deadline(path, requested=None):
+    """A desktop restart cannot extend an existing sharing window."""
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return requested
+    if type(previous) is not int or previous <= 0:
+        raise ValueError("Invalid share deadline.")
+    now = time.time()
+    if previous <= now:
+        return requested
+    if previous > now + HOURS * 3600:
+        raise ValueError("Share deadline outside the permitted window.")
+    return min(previous, requested) if requested is not None else previous
+
+
 class Lease:
     """Start once on a successful tunnel connection, fail closed on either clock."""
 
-    def __init__(self, deadline=None):
+    def __init__(self, deadline=None, path=None):
+        self.path = path
         self.deadline = deadline
         self.end = self.elapsed_end = None
         self.closed = False
@@ -40,10 +59,15 @@ class Lease:
     def connected(self):
         if self.end is None and not self.closed:
             now = time.time()
-            self.end = now + HOURS * 3600
+            end = now + HOURS * 3600
             if self.deadline is not None:
-                self.end = min(self.end, self.deadline)
-            self.elapsed_end = time.monotonic() + (self.end - now)
+                end = min(end, self.deadline)
+            if self.path is not None:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                end = resume_deadline(self.path, int(end))
+                save(self.path, end)
+            self.elapsed_end = time.monotonic() + (end - now)
+            self.end = end
 
     def active(self):
         return (not self.closed and self.end is not None and self.elapsed_end is not None
@@ -71,8 +95,8 @@ class OwnerWindow:
         self.root = root
         self.directory = directory
         self.tunnel_id = config["tunnel_id"]
-        self.tool = DEFAULT_WORKSPACE / "logs/local01/remote/cloudflared-windows-amd64.exe"
-        self.lease = Lease(deadline)
+        self.tool = CONNECTOR
+        self.lease = Lease(deadline, DEADLINE)
         self.connected = Event()
         self.process = self.server = None
         self.registry = Registry(directory, config)
@@ -99,6 +123,9 @@ class OwnerWindow:
 
     def start(self):
         if self.process or self.server:
+            return
+        if self.lease.deadline is not None and time.time() >= self.lease.deadline:
+            self.status.set("Sharing window expired. Close and reopen to start a new window.")
             return
         try:
             pasted = self.secret.get().strip()
@@ -144,7 +171,12 @@ class OwnerWindow:
             self.status.set("Stopped. Connection timed out.")
         else:
             if self.lease.end is None:
-                self.lease.connected()
+                try:
+                    self.lease.connected()
+                except (OSError, ValueError):
+                    self.stop()
+                    self.status.set("Stopped. Could not verify or save the sharing deadline.")
+                    return
                 end = dt.datetime.fromtimestamp(self.lease.end, BEIJING)
                 self.status.set(f"Online. Stop at {end:%Y-%m-%d %H:%M:%S} Beijing.")
                 self.check_at = time.monotonic() + 10
@@ -178,9 +210,17 @@ def main():
     if deadline is not None and not time.time() < deadline <= time.time() + 3600 * HOURS:
         parser.error("Deadline must be within the original share window.")
     directory = Path(os.environ["LOCALAPPDATA"]) / "Local01-Invited"
-    config = json.loads((directory / "gateway.json").read_text(encoding="utf-8-sig"))
-    root = tk.Tk()
-    window = OwnerWindow(root, config, directory, deadline)
+    try:
+        deadline = resume_deadline(DEADLINE, deadline)
+        config = json.loads((directory / "gateway.json").read_text(encoding="utf-8-sig"))
+        if not Workspace.select(DEFAULT_WORKSPACE).find_instance():
+            error("请先双击 GDD 工作台.pyw，等工作台就绪后再打开 Cloudflare 连接器。")
+            return
+        root = tk.Tk()
+        window = OwnerWindow(root, config, directory, deadline)
+    except (OSError, ValueError, KeyError, TypeError, tk.TclError, ProjectError):
+        error("无法启动连接器。请检查本机网关配置、共享截止时间和工作台状态。")
+        return
     try:
         root.mainloop()
     finally:

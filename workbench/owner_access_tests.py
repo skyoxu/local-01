@@ -50,12 +50,14 @@ class WindowTests(unittest.TestCase):
             self.assertFalse(lease.active())
         panel = owner.OwnerWindow.__new__(owner.OwnerWindow)
         panel.process, panel.server, panel.lease = Mock(), Mock(), lease
+        panel.gateway = Mock()
         panel.process.poll.return_value = None
         server = panel.server
         panel.stop()
         self.assertFalse(lease.active())
         panel.process.terminate.assert_called_once()
         server.close.assert_called_once()
+        panel.gateway.sharing.close.assert_called_once_with()
 
     def test_only_the_configured_connector_can_register(self):
         identifier = str(uuid4())
@@ -73,6 +75,7 @@ class WindowTests(unittest.TestCase):
     def test_masked_input_checks_tunnel_and_clears_on_mismatch(self):
         panel = owner.OwnerWindow.__new__(owner.OwnerWindow)
         panel.process = panel.server = None
+        panel.lease = owner.Lease()
         panel.root, panel.status, panel.secret = Mock(), Mock(), Mock()
         panel.tunnel_id = str(uuid4())
         panel.secret.get.return_value = base64.b64encode(json.dumps(

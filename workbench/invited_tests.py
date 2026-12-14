@@ -221,6 +221,7 @@ class InvitedTests(GatewayFixture, unittest.TestCase):
         self.assertFalse(path.exists())
 
     def test_dispatch_login_h1_and_every_other_browser_operation_are_disabled(self):
+        from .operation_access import delivery_actions
         headers = self.browser()
         allowed = {("GET", IDENTITY_ROUTE), ("GET", PROJECTS_ROUTE), ("POST", PROJECTS_ROUTE), ("POST", OPEN_ROUTE)}
         self.assertFalse(self.desktop.execution.adapters)
@@ -230,7 +231,10 @@ class InvitedTests(GatewayFixture, unittest.TestCase):
                 self.request(path, 404, body, **headers)
                 with self.assertRaises(ProjectError) as error:
                     self.desktop.instance.request(method, path)
-                self.assertEqual(error.exception.code, "acceptance_only")
+                # Delivery verifies the caller before the acceptance router (ADR-0035).
+                delivery = method == "POST" and path in delivery_actions()
+                self.assertEqual(error.exception.code, "owner_unverified" if delivery else "acceptance_only",
+                                 (method, path))
             dispatch.assert_not_called()
             self.assertFalse(login.mock_calls)
 
