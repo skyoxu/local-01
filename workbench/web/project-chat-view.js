@@ -341,6 +341,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     if (!skill?.operation_id) return;
     if (current().referenceChoice?.operation_id === skill.operation_id) return clearReference();
     current().referenceChoice = { operation_id: skill.operation_id, title: (skill.text || skill.attachment?.filename || "").trim().replace(/\s+/g, " ").slice(0, 96) };
+    if (globalThis.innerWidth < 850) globalThis.studioNavigation?.().setRight(false);
     focusMode(current().mode === "design" ? "design" : "chat");
   });
   get("-reference-clear").addEventListener("click", clearReference);

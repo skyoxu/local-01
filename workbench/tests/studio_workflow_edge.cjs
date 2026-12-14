@@ -415,7 +415,10 @@ async function run(){
     await button("子智能体").click();
     await page.getByRole("tab",{name:/Public scope/}).click();
     for(const suffix of ["-children-close","-child-hide"])assert.equal(await at(main+suffix).isVisible(),false);
-    assert.equal(await at("#project-chat-mode-picker + #project-chat-ask-child").innerText(),"在主会话讨论");
+    const ask=at("#project-chat-child-upload + #project-chat-ask-child");
+    assert.equal(await ask.innerText(),"在主会话讨论");
+    const plusBox=await at(child+"-upload").boundingBox(),askBox=await ask.boundingBox();
+    assert.ok(askBox.x>=plusBox.x+plusBox.width&&Math.abs(plusBox.y-askBox.y)<7);
     await at(main+"-ask-child").click();
     const plain=async prefix=>assert.deepEqual(await at(prefix+"-text").evaluate(el=>{
       const style=getComputedStyle(el);
@@ -423,7 +426,7 @@ async function run(){
     }),[true,"none","0px","none"]);
     await plain(main);
     await at(main+"-reference-clear").click();
-    await at("#project-chat-child-upload + #project-chat-discussion").click();
+    await at("#project-chat-ask-child + #project-chat-discussion").click();
     await plain(child);
     await attach(child);
     await submit(main,"Main sample");
