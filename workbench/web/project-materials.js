@@ -65,3 +65,122 @@ function projectMaterialReceipt(document, turn) {
   appendReplyTime(document, row, turn);
   return row;
 }
+
+// AD-8 / ADR-0035. An interactive target belongs to the conversation, independently of its inspector.
+function mainSkillTurn(state, mode = state.mode) {
+  if (mode === "chat") return;
+  const eligible = t => t.kind === mode && !t.inherited && t.activity?.option_current !== false;
+  return state.turns.find(t => eligible(t) && t.operation_id === state.mainTarget?.[mode]) ||
+    state.turns.findLast(eligible);
+}
+
+function mainPoint(state, turn) {
+  return stageQuestion(state, turn)?.id || projectChildCheckpoint(turn)?.id;
+}
+
+function mainTargetKey(state, turn) {
+  return JSON.stringify([turn?.operation_id, turn?.activity?.task_id, mainPoint(state, turn),
+    turn?.activity?.operation_id, stageInterview(state, turn)?.version]);
+}
+
+function focusMainTurn(state, turn, focusMode) {
+  (state.mainTarget ??= {})[turn.kind] = turn.operation_id;
+  return focusMode(turn.kind);
+}
+
+function mainSkillCommand(state, input, focusMode, note) {
+  const text = input.value.trim();
+  if (state.attachment || state.pins.get(state.mode)?.length) return false;
+  const exit = state.mode !== "chat" && /^(?:x|exit|退出|暂停)$/i.test(text);
+  if (!exit && !/^(?:继续上次工作|恢复上次工作)$/.test(text)) return false;
+  input.value = "";
+  state.drafts.delete(state.mode);
+  if (exit) {
+    state.lastSkill = state.mode;
+    focusMode("chat");
+    note("已回到普通聊天，后台任务不受影响。输入「继续上次工作」可返回。");
+  } else {
+    const task = state.turns.findLast(t => !t.inherited && t.activity?.option_current !== false &&
+      (mainPoint(state, t) || ["running","queued","starting","session_ready"].includes(t.activity?.status)));
+    if (state.lastSkill || task) focusMode(state.lastSkill || task.kind);
+    note(state.lastSkill || task ? "已恢复，未发送消息。" : "当前会话暂无可恢复的步骤。");
+  }
+  return true;
+}
+
+function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat) {
+  const task = turn.activity || turn.task;
+  const point = mainPoint(state, turn);
+  const message = (name, text, role) => projectChatMessage(document, name, text, role);
+  const current = mainSkillTurn(state) === turn;
+  const closed = closedResearchReason(task);
+  const status = closed || projectChatStatuses[task.status] || "请查看任务";
+  const row = message(projectChildLabel(turn.kind), status, "status");
+  const link = (label, action) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "quiet project-chat-reference-link";
+    button.textContent = label;
+    button.addEventListener("click", action);
+    row.append(button);
+  };
+  link("打开子会话", () => openChild(state, turn));
+  if (point && !current) link("在主会话继续", () => focusMainTurn(state, turn, focusMode));
+  rows.push(row);
+  if (turn.activity && point && !stageQuestion(state, turn)) {
+    const gds = task.gds, cp = gds.checkpoint;
+    const details = [gds.stage_review || gds.stage_draft, cp.question];
+    if (cp.confirmed_topic) details.unshift("当前主题 · " + cp.confirmed_topic);
+    if (gds.pending_reply !== undefined) details.push("原回复待核对，请在子会话核对后重试。");
+    else if (cp.topic_proposal) details.push("待确认的公开检索主题 · " + cp.topic_proposal,
+      "输入 C 确认并开始搜索，或直接补充、修改主题。");
+    else if (gds.mode === "guided" && gds.stage_review) details.push("输入「采纳简报」或修改意见。");
+    else if (cp.choices?.length) details.push("可回复 " + cp.choices.join("、"));
+    if (current) details.push("输入 X 返回普通聊天，可稍后继续。");
+    rows.push(message("助手", details.filter(Boolean).join("\n\n"), "assistant"));
+  }
+  if (current && task.status === "completed") rows.push(message("助手", "本步骤已完成。输入 X 返回普通聊天。", "assistant"));
+}
+
+// Move only the submitted text into the existing checkpoint transaction. Never overwrite an inspector edit.
+async function sendMainPoint(state, turn, input, sendReply, active, render, note) {
+  const point = mainPoint(state, turn);
+  const text = input.value, mode = state.mode;
+  const id = projectChildId(turn);
+  const entry = childDraftEntry(state, turn);
+  const interview = stageQuestion(state, turn);
+  if (state.mainEdit && state.mainEdit !== mainTargetKey(state, turn))
+    return note("问题已更新，请核对后编辑再发送。");
+  if (entry.pending || entry.request || entry.inFlight || entry.text || entry.attachment || entry.attachmentReading ||
+      entry.versions?.length || state.earlierDrafts.some(d => d.child === id && d.checkpoint === point))
+    return note("此步骤已有未发草稿或待核对回复，请先在子会话处理。");
+  if (turn.activity.gds?.pending_reply !== undefined)
+    return note("原回复待核对，请在子会话核对后重试。");
+  if (interview && /^(c|continue|继续)$/i.test(text.trim())) return note("请写下具体决定，或输入 X 离开。");
+  const versions = state.pins.get(mode) || [];
+  Object.assign(entry, {text, versions, checkpoint:point, key:projectChildCheckpoint(turn)?.key, edit:entry.edit+1});
+  const edit = entry.edit;
+  state.pins.delete(mode);
+  state.drafts.delete(mode);
+  input.value = "";
+  state.mainEdit = null;
+  state.scrollToEnd = true;
+  state.mainSending = true;
+  try {
+    await sendReply(false, turn);
+  } finally {
+    state.mainSending = false;
+    if (active(state)) {
+      if (!entry.pending && !entry.inFlight && entry.edit === edit && entry.text === text &&
+          !input.value && state.mode === mode && !state.pins.get(mode)?.length && state.childReplies.get(id) === entry) {
+        input.value = text;
+        state.pins.set(mode, versions);
+        entry.text = "";
+        entry.versions = [];
+        state.mainEdit = mainTargetKey(state, turn);
+      }
+      render(state);
+      if (entry.note) note(entry.note);
+    }
+  }
+}

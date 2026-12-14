@@ -38,14 +38,6 @@ function conversationDispatch(api, root, pointer, keyFor, capture, canonical, su
       view.drafts = view.drafts.filter(d => d.slot !== (request.discussionSlot || kind) || d.text !== request.text ||
         !sameVersions(d.versions,guard));
       if (request.skill_reference === view.reference) view.reference = null;
-      if (kind !== "chat") {
-        const unchanged = view.mode === base.mode;
-        if (unchanged && kind === "research") view.mode = "chat";
-        if (view.selected === base.selected && view.panel === base.panel && view.right_open === base.right_open
-            && unchanged) {
-          Object.assign(view, {selected:turn.operation_id, panel:"child", right_open:true, discussion:false});
-        }
-      }
       const address = {name:state.project.name, project_id:state.project.id, root_id:root(), thread_id:turn.thread_id};
       // Registration consumes one revision even for TXT alone. A newly allocated
       // thread starts at zero. Never adopt a later tab's revision on replay.

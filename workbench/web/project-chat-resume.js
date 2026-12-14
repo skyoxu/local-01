@@ -172,11 +172,11 @@ const childSendChanged = "未发送。会话、步骤或输入已变化，请核
 
 // History polling replaces turn objects. Only the selected destination and edited
 // payload matter for dispatch, including changes while hashing an answer.
-function watchChildDraft(state, entry, active) {
+function watchChildDraft(state, entry, active, direct) {
   const record = state.record;
   const file = entry.attachment;
   function identity() {
-    const turn = projectChatSkillTurn(state);
+    const turn = (direct ? mainSkillTurn(state) : projectChatSkillTurn(state));
     const task = turn?.activity || turn?.task;
     const last = turn?.discussion?.at(-1);
     return JSON.stringify([state.workspace, state.project.id, state.threadId, state.childSelection,
@@ -189,7 +189,7 @@ function watchChildDraft(state, entry, active) {
   const expected = identity();
   return () => {
     if (!active(state)) return false;
-    const id = projectChildId(projectChatSkillTurn(state));
+    const id = projectChildId((direct ? mainSkillTurn(state) : projectChatSkillTurn(state)));
     if (record === state.record && state.childReplies.get(id) === entry && file === entry.attachment &&
         expected === identity()) return true;
     entry.note = childSendChanged;

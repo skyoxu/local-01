@@ -37,8 +37,8 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const pending = state.request;
     const sourceRows = state.turns.map(turn => [turn.operation_id, turn.text, turn.reply, turn.preview,
       controlsKey(turn.task), turn.kind, turn.material,
-      controlsKey(turn.activity), turn.original_task, turn.skill_reference, turn.attachment, turn.mention_error]);
-    const display = JSON.stringify([state.loaded, state.threadId, sourceRows, controlsKey(state.nativeTask), state.forking, pending?.operation_id, pending?.text, pending?.attachment?.filename]);
+      controlsKey(turn.activity), turn.activity?.gds, stageInterview(state, turn), turn.original_task, turn.skill_reference, turn.attachment, turn.mention_error]);
+    const display = JSON.stringify([state.loaded, state.mode, state.mainTarget, state.threadId, sourceRows, controlsKey(state.nativeTask), state.forking, pending?.operation_id, pending?.text, pending?.attachment?.filename]);
     if (display !== state.display) {
       const previousTop = timeline.scrollTop;
       const previousHeight = timeline.scrollHeight;
@@ -58,19 +58,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
           continue;
         }
         if (turn.kind === "design" || turn.kind === "research") {
-          const task = visibleTask(turn);
-          const closed = closedResearchReason(task);
-          const status = closed ? "本次研究已关闭" : projectChatStatuses[task.status] || task.status;
-          const diagnostic = closed || projectChatDiagnostics[task.diagnostic] || task.diagnostic;
-          const handoff = message(projectChildLabel(turn.kind),
-            ["已交给右侧子会话", publicDesignLabel(turn.delegation?.workflow_id || task.gds?.workflow_id), status, diagnostic].filter(Boolean).join(" · "), "status");
-          const link = document.createElement("button");
-          link.type = "button";
-          link.className = "quiet project-chat-reference-link";
-          link.textContent = "打开子会话";
-          link.addEventListener("click", () => openChild(state, turn));
-          handoff.append(link);
-          rows.push(handoff);
+          mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat);
           continue;
         }
         if (turn.original_task) {
@@ -152,8 +140,8 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     newButton.disabled = selector.disabled || !state.threadId;
     more.hidden = !state.before;
     moreThreads.hidden = !state.threadsBefore;
-    const blocked = selector.disabled || Boolean(state.record?.dispatch || state.replacing);
-    const modeBlocked = blockedTask(state.mode === "chat" ? state.nativeTask : tail);
+    const blocked = state.mainSending || selector.disabled || Boolean(state.record?.dispatch || state.replacing);
+    const modeBlocked = state.mode === "chat" ? blockedTask(state.nativeTask) : tail && !["research","design"].includes(latest(state)?.kind) && blockedTask(tail);
     const choicePending = guide.render(state, blocked || modeBlocked);
     const allowsAttachment = projectChatAllowsAttachment(state);
     const readingAttachment = allowsAttachment && state.attachmentReading;
@@ -232,6 +220,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     }
     // History polling guards dispatch, but a local delivery question only reads the current tree.
     if (answerProgress(document, state, input, active, render)) return;
+    if (mainSkillCommand(state, input, focusMode, setNote)) return;
     if (state.progressOnly) return;
     delete state.progressReply;
     if (guide.question(state, prompt, input)) return;
@@ -239,7 +228,12 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       setNote("正在刷新对话，请稍后发送。");
       return;
     }
-    kind = guide.intent(state, prompt, attachment);
+    const target = mainSkillTurn(state);
+    const aside = /^(?:讨论|聊聊|先聊|先讨论|discuss\b)/i.test(prompt.trim());
+    if (target && !state.referenceChoice && !attachment && !aside && mainPoint(state, target))
+      return childChat.sendMain(state, target, input, setNote);
+    const busy = target && ["running","starting","session_ready","queued","stopping"].includes(visibleTask(target)?.status);
+    kind = busy || target && aside ? "chat" : guide.intent(state, prompt, attachment);
     if (!kind) return;
     const tail = latest(state);
     if (attachment && !prompt.trim()) input.value = "";

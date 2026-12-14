@@ -139,8 +139,9 @@ test("the design action submits the same composer text and shows only verified d
   await page.response({ thread_id: "thread-a", turns: [routed] });
   const rows = page.get("-timeline").children;
   assert.equal(rows[0].children[1].textContent, text);
-  assert.match(rows[1].children[1].textContent, /已交给右侧子会话/);
-  assert.equal(page.get("-children").hidden, false);
+  assert.match(rows[1].children[1].textContent, /已完成/);
+  assert.equal(page.get("-children").hidden, true);
+  await page.get("-children-toggle").trigger("click");
   assert.equal(page.get("-heading").textContent, "项目主对话");
   assert.match(page.get("-child-title").textContent, /GDD 创作/);
   const handoff = page.get("-child-timeline").children[1];
@@ -149,7 +150,7 @@ test("the design action submits the same composer text and shows only verified d
   assert.equal(handoff.children[2].href, "#execution-task-" + "a".repeat(32));
   await handoff.children[2].trigger("click");
   assert.deepEqual(page.opened, [["workspace", "a".repeat(32), "gds-create-game-brief"]]);
-  assert.equal(rows.some(row => row.dataset.role === "assistant"), false);
+  assert.doesNotMatch(rows.map(row => row.children[1].textContent).join(" "), /gds-|已委派/);
 });
 
 test("authentication loss preserves an ambiguous send until its original receipt is verified", async () => {
@@ -316,14 +317,15 @@ test("the main conversation launches research, resumes the exact checkpoint and 
   await page.response({ thread_id: "thread-a", main_thread_id: "thread-a",
     research: { choice: "enabled", generation: 1 }, turns: [{ ...initial, task: waiting, activity: waiting }] });
   assert.equal(page.get("-research-skip").hidden, true);
-  assert.equal(page.get("-children").hidden, false);
+  assert.equal(page.get("-children").hidden, true);
+  await page.get("-children-toggle").trigger("click");
   assert.equal(page.get("-heading").textContent, "项目主对话");
-  assert.match(page.get("-timeline").children[1].children[1].textContent, /已交给右侧子会话/);
+  assert.match(page.get("-timeline").children[2].children[1].textContent, /Confirm scope/);
   const card = page.get("-child-timeline").children[1];
   assert.match(card.children[1].textContent, /等待你确认/);
   assert.equal(card.children[2].children[0].textContent, "Confirm scope?");
   assert.equal(card.children[2].children.some(node => ["form", "select", "button"].includes(node.tagName)), false);
-  assert.equal(page.get("-mode-label").hidden, true);
+  assert.equal(page.get("-mode-label").hidden, false);
   assert.equal(page.get("-mode-toggle").disabled, false);
   page.get("-child-text").value = "continue";
   page.get("-child-text").trigger("input");
@@ -388,7 +390,7 @@ test("an explicit skill can be exited and resumed without routing ordinary chat 
   plus.trigger("click");
   page.get("-mode-research").trigger("click");
   assert.equal(label.hidden, false);
-  assert.equal(send.disabled, true);
+  assert.equal(send.disabled, false);
   exit.trigger("click");
   assert.equal(label.hidden, true);
   assert.equal(send.disabled, false);
@@ -408,8 +410,10 @@ test("an explicit skill can be exited and resumed without routing ordinary chat 
   await page.response({ ...history, turns: [checkpoint] });
   assert.equal(label.hidden, true);
   page.get("-next-action").trigger("click");
-  assert.equal(page.get("-children").hidden, false);
-  assert.equal(label.hidden, true);
+  assert.equal(page.get("-children").hidden, true);
+  assert.equal(label.hidden, false);
+  exit.trigger("click");
+  await page.get("-children-toggle").trigger("click");
   assert.equal(childInput.value, "Keep the scope draft");
   page.get("-children-close").trigger("click");
   assert.equal(page.get("-children").hidden, true);
@@ -506,7 +510,7 @@ test("a completed task opens its own verified report and citations inside the co
   const task = { ...turn("completed").task, task_id: "a".repeat(32), operation_id: "final-step",
     gds: { workflow_id: "gds-domain-research", checkpoint: { id: "last", step: "complete" } } };
   await page.response({ thread_id: "thread-a", turns: [turn("completed", { kind: "research", activity: task })] });
-  assert.match(page.get("-timeline").children[1].children[1].textContent, /已交给右侧子会话/);
+  assert.match(page.get("-timeline").children[1].children[1].textContent, /已完成/);
   page.get("-children-toggle").trigger("click");
   assert.equal(page.get("-children").hidden, false);
   const card = page.get("-child-timeline").children[1];

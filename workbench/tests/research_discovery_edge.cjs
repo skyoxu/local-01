@@ -16,7 +16,7 @@ async function run() {
     await chat(prefix+"text").fill(text);
     await chat(prefix+"send").click();
   };
-  const wait = text => chat("child-timeline").getByText(text, {exact:false}).first().waitFor();
+  const wait = text => chat("timeline").getByText(text, {exact:false}).first().waitFor();
   try {
     await page.goto(file, {waitUntil:"commit"});
     await page.locator("#live-studio .ls-nav").waitFor();
@@ -34,26 +34,33 @@ async function run() {
     await wait("Which game shall we research?");
     assert.ok(stale);
     await stale.abort("failed");
-    assert.equal(await chat("children").isVisible(),true);
+    assert.equal(await chat("children").isVisible(),false);
+    await say("X");
+    await chat("mode-label").waitFor({state:"hidden"});
+    await say("继续上次工作");
+    await chat("mode-label").waitFor();
     assert.doesNotMatch(await chat("note").textContent(),/Failed to fetch/);
-    await say("Tide game",true);
+    await say("Tide game");
     await wait("待确认的公开检索主题 · Tide game");
     await page.reload();
     await wait("待确认的公开检索主题 · Tide game");
-    await say("C",true);
+    await say("C");
     await wait("Review Tide game");
+    await chat("timeline").getByText("打开子会话").first().click();
+    await chat("child-timeline").waitFor();
     await say("What does scope mean?",true);
     await wait("Scope means coverage.");
     await wait("当前主题 · Tide game");
-    await say("改题：Puzzle game",true);
+    await page.locator("#studio-children-toggle").click();
+    await say("改题：Puzzle game");
     await wait("待确认的公开检索主题 · Puzzle game");
-    await say("continue",true);
+    await say("continue");
     await wait("Review Puzzle game");
     await wait("当前主题 · Puzzle game");
     assert.deepEqual(errors,[]);
     console.log("PASS Edge: discovery, reload, confirmation, aside, topic change and reconfirmation.");
   } catch (error) {
-    console.error(String(error),errors);
+    console.error(String(error),errors, (await chat("timeline").innerText()).slice(-500),await chat("note").textContent());
     if (await chat("child-timeline").isVisible()) console.error((await chat("child-timeline").innerText()).slice(-500));
     process.exitCode = 1;
   } finally { await browser.close(); }

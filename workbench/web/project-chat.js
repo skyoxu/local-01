@@ -32,6 +32,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
   function edited() {
     if (view && !view.loaded) (view.earlyInput ??= new Map()).set(view.mode, input.value);
     if (view?.nameError) { view.nameError = ""; setNote(); }
+    if (view) view.mainEdit = input.value && mainTargetKey(view, mainSkillTurn(view));
     drafts.save(view);
     if (view?.progressOnly && active(view)) render(view, {keepPosition:true});
   }
@@ -114,10 +115,9 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     clearSentDraft(state, request, input);
     if (request.attachment && state.attachment === request.attachment) state.attachment = null;
     if (request.skill_reference && state.referenceChoice?.operation_id === request.skill_reference) state.referenceChoice = null;
-    if (!staged && (turn.kind === "research" || turn.kind === "design")) {
-      state.childSelection++;
-      selectChild(state, turn);
-      if (state.mode === "research" && turn.kind === "research") switchMode(state, "chat");
+    if (turn.kind === "research" || turn.kind === "design") {
+      (state.mainTarget ??= {})[turn.kind] = turn.operation_id;
+      state.mainEdit = null;
     }
     setNote();
   }
@@ -201,7 +201,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
       if (state.busy !== read) return;
       state.busy = false;
       if (active(state)) {
-        const pending = state.request || running(visibleTask(projectChatSkillTurn(state))) || running(state.nativeTask);
+        const pending = state.request || state.turns.some(t => running(visibleTask(t))) || running(state.nativeTask);
         const discussing = running(projectChatSkillTurn(state)?.discussion?.at(-1)?.task);
         refreshSoon(state, pending || discussing ? 650 : 2400);
       }
@@ -325,7 +325,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     if (!project || !view || view.request) return false;
     const saved = project.option_state?.research_task;
     const known = saved?.current && view.turns.find(t => t.kind === "research" && t.activity?.task_id === saved.task_id);
-    if (known && !closedResearchReason(known.activity)) { openChild(view, known); return true; }
+    if (known && mainPoint(view, known)) return focusMainTurn(view, known, focusMode);
     if (!view.isMain) open(project, undefined);
     if (!focusMode("research")) return false;
     drafts.save(view);
@@ -345,6 +345,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     if (!carry) input.value = state.drafts.get(mode) || "";
     if (mode === "research") state.referenceChoice = null;
     state.mode = mode;
+    state.mainEdit = input.value && mainTargetKey(state, mainSkillTurn(state));
     if (!state.request) { state.nameError = ""; setNote(); }
   }
   function focusMode(mode) {
@@ -360,6 +361,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     if (!view || !active(view) || task.project_id !== view.project.id || task.workspace_id !== view.workspace) return false;
     const choose = turn => { selectChild(view, turn); render(view); childChat.focus(); };
     const known = [...view.turns, view.detachedTurn].find(item => item?.activity?.task_id === task.task_id);
+    if (known && mainPoint(view, known) && view.turns.includes(known)) return focusMainTurn(view, known, focusMode);
     if (known) { view.childSelection++; choose(known); return true; }
     if (!canAnswerGDSCheckpoint(task)) return false;
     if (view.record) locateConversationTask(view, task, api, active, readChild, choose, setNote);

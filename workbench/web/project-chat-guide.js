@@ -185,7 +185,7 @@ function guideIntent(state, text, attachment, explain) {
   if (/(?:不要|不用|不需要|不想|暂不|先不|别|停止|取消|无需|禁止)\s*(?:再|直接|立即|继续|自动|帮我|给我|去)*\s*(?:生成|新建|制作|创建|编写|整理|起草|撰写|写|修改|更新|执行|启动|派工|做)|\b(?:do not|don['’]t|never)\s+(?:generate|create|draft|write|make|start|run)\b/i.test(goal)) return explain("已保留原文。要先讨论什么？尚未派工。");
   if (projectMaterialQuestion(text)) return "public";
   if (/^(?:c|continue|继续)[.!。！]*$/i.test(goal)) {
-    explain("请打开要继续的子会话，在原问题下输入 c 或 continue。不会新建任务。");
+    explain("请在原问题下选择「在主会话继续」，再输入 C 或 continue。");
     return;
   }
   // Free-form ideas belong to the main chat even when they mention a design artifact.
@@ -215,7 +215,7 @@ function projectChatNextAction(state, project, revision, designSource) {
     const verb = ["awaiting_answer", "retryable", "paused", "invalid_result"].includes(task.status) ||
       canResumeResearchWithoutSession(task) ? "继续" : "查看";
     return { key: "activity", task, label: verb + kind,
-      reason: canAnswerGDSCheckpoint(task) ? "在右侧子会话回复当前步骤。" : "在右侧子会话查看任务状态。" };
+      reason: canAnswerGDSCheckpoint(task) ? "在主会话回复当前步骤，输入 X 可退出。" : "在右侧子会话查看任务状态。" };
   }
   const savedResearch = !state.isMain || state.branch ? null : project.option_state?.research_task;
   const last = state.turns.findLast(turn => turn.kind === "research")?.activity;

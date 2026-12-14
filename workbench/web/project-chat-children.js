@@ -79,7 +79,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     renderTabs(state, entries, selected);
     const entry = turn && thread(state, turn);
     displayResume(document, state, redraw, turn, entry);
-    if ((shown?.entry !== entry || shown?.state !== state) && input.value !== (entry?.text || ""))
+    if (input.value !== (entry?.text || ""))
       input.value = entry?.text || "";
     shown = { state, entry };
 
@@ -306,26 +306,27 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     }
   }
 
-  async function sendReply(isRetry) {
+  async function sendReply(isRetry, direct) {
     const state = current();
-    const turn = state && projectChatSkillTurn(state);
-    if (!turn || !active(state) || (isRetry ? retry.disabled : send.disabled)) return;
-    const entry = thread(state, turn);
-    if (!isRetry && answerProgress(document, state, input, active, render, entry, turn)) return;
+    const turn = direct || state && projectChatSkillTurn(state);
+    if (!turn || !active(state) || !direct && (isRetry ? retry.disabled : send.disabled)) return;
+    const entry = direct ? state.childReplies.get(projectChildId(turn)) : thread(state, turn);
+    if (!direct && !isRetry && answerProgress(document, state, input, active, render, entry, turn)) return;
     delete entry.progressReply;
-    const unchanged = watchChildDraft(state, entry, active);
+    const unchanged = watchChildDraft(state, entry, active, direct);
     if (state.record && !await childDraftReady(state, entry, active, render, unchanged)) return;
-    if (!isRetry && !state.discussion && stageQuestion(state, turn)) {
-      return grill.answer(state, turn, entry, input);
+    if (!isRetry && (direct || !state.discussion) && stageQuestion(state, turn)) {
+      return grill.answer(state, turn, entry, direct ? {value:entry.text} : input);
     }
-    const target = state.discussion ? null : projectChildCheckpoint(turn);
+    const target = !direct && state.discussion ? null : projectChildCheckpoint(turn);
     const saved = savedReply(entry, target);
     if (!isRetry && (entry.attachment || entry.request || blocked(entry, target) || saved !== undefined)) {
-      return discuss(state, turn, entry);
+      if (!direct) return discuss(state, turn, entry);
+      return;
     }
     if (blocked(entry, target)) return;
     if (isRetry !== (saved !== undefined)) return;
-    const prompt = isRetry ? saved : input.value;
+    const prompt = isRetry ? saved : direct ? entry.text : input.value;
     if (!isRetry && (entry.key && entry.key !== target.key || entry.checkpoint && entry.checkpoint !== target.id)) {
       entry.note = "步骤已更新，请核对问题并编辑草稿后再发送。";
       render(state);
@@ -394,7 +395,8 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
   });
   retry.addEventListener("click", () => sendReply(true));
 
-  return { render, confirm, focus() {
+  return { render, confirm, grill, sendMain:(state, turn, field, note) =>
+    sendMainPoint(state, turn, field, sendReply, active, redraw, note), focus() {
     if (input.disabled) title.focus();
     else input.focus();
   } };

@@ -238,7 +238,7 @@ def prepare_send(db, scope, thread, main, submission, kind, guard, filename, sel
     if kind == "child_chat":
         return consume_child(db, scope, guard, thread.removeprefix("child:"), submission.content.text,
                              operation=submission.operation_id)
-    discussion = kind == "chat" and guard.get("discussion_slot") == "design"
+    discussion = kind == "chat" and guard.get("discussion_slot") in ("design", "research")
     if set(guard) - {"mentions", "delivery_generation"} != ({"thread_id", "revision", "discussion_slot"} if discussion else {"thread_id", "revision"}):
         _invalid()
     slot = thread if thread else ("" if main else None)
@@ -247,9 +247,9 @@ def prepare_send(db, scope, thread, main, submission, kind, guard, filename, sel
     _validate_thread(db, scope, slot)
     identity = (*scope, access.subject, "new" if slot is None else slot)
     revision, view = _saved(db, identity)
-    if discussion and (view or {}).get("mode") != "design":
+    if discussion and (view or {}).get("mode") != guard["discussion_slot"]:
         _invalid()
-    slot = "design" if discussion else kind
+    slot = guard["discussion_slot"] if discussion else kind
     draft = next((d for d in (view or {}).get("drafts", []) if d["slot"] == slot), None)
     text = (draft or {}).get("text", "")
     if filename:
@@ -287,12 +287,9 @@ def acknowledge(db, observed, turn, reference):
         # registration as a text send, even if its response never reaches the tab.
         view = dict(mode="chat", discussion=False, right_open=True, panel="summary",
                     selected=None, hidden=[], reference=None, drafts=[])
-    mode = turn["kind"]
     view["drafts"] = [d for d in view["drafts"] if d["slot"] != slot]
     if reference and view["reference"] == reference:
         view["reference"] = None
-    if mode != "chat":
-        view.update(panel="child", selected=turn["operation_id"], right_open=True, mode=mode if mode == "design" else "chat", discussion=False)
     if identity[-1] != turn["thread_id"]:
         _put(db, identity, revision + 1, None)
         identity, revision = (*identity[:3], turn["thread_id"]), 0

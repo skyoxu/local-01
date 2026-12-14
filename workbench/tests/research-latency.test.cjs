@@ -36,17 +36,17 @@ for (const lost of [true,false]) test("research send wins over a slow history re
   assert.equal(send.body.kind,"research");
   assert.equal(send.body.previous_operation,"prior");
   await page.response({turn:result(send.body)});
-  assert.equal(page.get("-children").hidden,false);
+  assert.equal(page.get("-children").hidden,true);
   if (lost) stale.reject(new TypeError("Failed to fetch"));
   else stale.resolve({workspace_id:"workspace",project_id:"a",thread_id:"thread-a",
     main_thread_id:"thread-a",turns:[],threads:[]});
   await tick();
-  assert.equal(page.get("-children").hidden,false);
+  assert.equal(page.get("-children").hidden,true);
   assert.doesNotMatch(page.get("-note").textContent,/Failed to fetch/);
   assert.equal(page.calls.length,0);
 });
 
-test("an interrupted research send only reads the original receipt and opens that child",async()=>{
+test("an interrupted research send only reads the original receipt without moving focus",async()=>{
   const page = await ready();
   page.get("-form").trigger("submit");
   await tick();
@@ -61,7 +61,7 @@ test("an interrupted research send only reads the original receipt and opens tha
   const study = result(send.body);
   await page.response({turn:study});
   await page.response({thread_id:"thread-a",turns:[study]});
-  assert.equal(page.get("-children").hidden,false);
+  assert.equal(page.get("-children").hidden,true);
   assert.equal(page.get("-check").hidden,true);
   assert.equal(page.calls.length,0);
 });
