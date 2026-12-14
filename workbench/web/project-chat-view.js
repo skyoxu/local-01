@@ -235,7 +235,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     if (state.progressOnly) return;
     delete state.progressReply;
     if (guide.question(state, prompt, input)) return;
-    if (state.busy || guide.busy()) {
+    if ((state.busy && !state.busy.background) || guide.busy()) {
       setNote("正在刷新对话，请稍后发送。");
       return;
     }

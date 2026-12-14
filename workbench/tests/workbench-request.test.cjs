@@ -13,6 +13,17 @@ function workbenchFetch(fetch) {
   return vm.runInContext('bindWorkbenchRequest("paired-fixture")', context);
 }
 
+test("network loss has no definitive HTTP status and never replays a write (ADR-0035)", async () => {
+  let calls = 0;
+  const api = workbenchFetch(async () => { calls++; throw new TypeError("Failed to fetch"); });
+  await assert.rejects(api("/api/projects/chat/send",{kind:"research",operation_id:"once"}), error =>
+    error.status === undefined && error.code === "connection_interrupted" && error.message.includes("待核对"));
+  assert.equal(calls,1);
+  await assert.rejects(api("/api/projects/chat/history",{}), /暂时无法连接工作台/);
+  assert.equal(calls,2);
+  assert.ok(!api.closed);
+});
+
 test("paired JSON requests preserve GET, POST, no-store, authorization, and cancellation", async () => {
   const calls = [];
   const api = workbenchFetch(async (...args) => {

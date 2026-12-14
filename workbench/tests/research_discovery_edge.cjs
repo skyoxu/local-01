@@ -25,8 +25,17 @@ async function run() {
     await chat("mode-research").click();
     await say("你是谁？");
     await chat("timeline").getByText(/尚未启动新的公开研究/).waitFor();
+    // ADR-0035. Hold the background poll through the click, then lose its response.
+    const history = "**/api/projects/chat/history";
+    let stale;
+    await page.route(history, route => { stale = route; }, {times:1});
+    await page.waitForRequest(history);
     await say("Discuss a game");
     await wait("Which game shall we research?");
+    assert.ok(stale);
+    await stale.abort("failed");
+    assert.equal(await chat("children").isVisible(),true);
+    assert.doesNotMatch(await chat("note").textContent(),/Failed to fetch/);
     await say("Tide game",true);
     await wait("待确认的公开检索主题 · Tide game");
     await page.reload();

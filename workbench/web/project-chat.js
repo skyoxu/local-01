@@ -128,7 +128,8 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
 
   async function refresh(state) {
     if (!active(state) || state.busy || state.inFlight || state.forking) return;
-    state.busy = true;
+    // ADR-0035. Only an ordinary background read may yield to an explicit send.
+    const read = state.busy = {background:state.loaded && !state.request};
     try {
       if (state.request) {
         const { turn } = validate(state, await api("/api/projects/chat/history", {
@@ -138,14 +139,15 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
         if (turn) accept(state, turn);
         else if (!state.inFlight) {
           state.check = true;
-          setNote("尚未找到原发送收据。可用原操作核对并重试。");
+          setNote(state.request?.kind === "research" ? "尚未查到公开研究回执。可点「核对原发送」用原操作重试。" : "尚未找到原发送收据。可用原操作核对并重试。");
         }
       }
       const explicitNew = state.threadId === null;
       const result = validate(state, await api("/api/projects/chat/history", {
         ...scope(state), ...(state.threadId && { thread_id: state.threadId }),
       }));
-      if (!active(state)) return;
+      if (!active(state) || state.busy !== read) return;
+      read.background = false;
       if (!explicitNew) {
         if ((state.threadId && state.threadId !== result.thread_id) ||
             (state.isMain && !result.branch && result.thread_id !== result.main_thread_id)) throw new Error("对话与所选会话不匹配。");
@@ -193,9 +195,10 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
       state.loaded = true;
       render(state);
     } catch (error) {
-      if (active(state)) setNote(error.code === "unknown_chat_thread"
+      if (active(state) && state.busy === read) setNote(error.code === "unknown_chat_thread"
         ? "原会话已失效，请核对项目后自行选择其他会话。未自动重发。" : error.message);
     } finally {
+      if (state.busy !== read) return;
       state.busy = false;
       if (active(state)) {
         const pending = state.request || running(visibleTask(projectChatSkillTurn(state))) || running(state.nativeTask);
@@ -206,7 +209,8 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
   }
 
   async function submit(state) {
-    if (!active(state) || state.inFlight || state.busy) return;
+    if (!active(state) || state.inFlight || (state.busy && !state.busy.background)) return;
+    state.busy = false;
     state.inFlight = true;
     state.check = false;
     const request = state.request;
@@ -244,7 +248,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
         else setNote((state.nameError = projectArtifactMessage(error)) || error.message);
       } else {
         state.check = true;
-        setNote("未收到发送确认。请核对原操作。");
+        setNote(request.kind === "research" ? "公开研究回执暂未收到，正在核对原操作。请勿重复发送。" : "未收到发送确认。请核对原操作。");
       }
     } finally {
       state.inFlight = false;
