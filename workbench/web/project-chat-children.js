@@ -346,6 +346,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     }
     const draftEdit = isRetry ? entry.pending?.draftEdit : entry.edit;
     const view_guard = entry.pending?.view_guard || childGuard(state, turn, entry, target.id);
+    if (direct && view_guard && Array.isArray(target.task.main_answers)) view_guard.main_reply = true;
     if (isRetry && !entry.pending && view_guard) delete view_guard.mentions;
     entry.inFlight = true;
     entry.note = "正在发送步骤回复…";

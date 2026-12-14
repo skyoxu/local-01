@@ -25,6 +25,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
 
   function render(state, { keepPosition = false } = {}) {
     if (!active(state)) return;
+    rememberMainSkill(state, api.cacheScope);
     state.refreshDraftStatus = () => render(state, {keepPosition:true});
     const tail = latest(state)?.task;
     state.navigation = navigation(state.project);
@@ -45,7 +46,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const pending = state.request;
     const sourceRows = state.turns.map(turn => [turn.operation_id, turn.text, turn.reply, turn.preview,
       controlsKey(turn.task), turn.kind, turn.material,
-      controlsKey(turn.activity), turn.activity?.gds, stageInterview(state, turn), turn.original_task, turn.skill_reference, turn.attachment, turn.mention_error]);
+      controlsKey(turn.activity), turn.activity?.gds, turn.activity?.main_answers, stageInterview(state, turn), turn.original_task, turn.skill_reference, turn.attachment, turn.mention_error]);
     const display = JSON.stringify([state.loaded, state.mode, state.mainTarget, state.threadId, state.grillBusy, state.grillNote?.id, sourceRows, controlsKey(state.nativeTask), state.forking, pending?.operation_id, pending?.text, pending?.attachment?.filename]);
     if (display !== state.display) {
       const previousTop = timeline.scrollTop;
@@ -242,6 +243,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     if (target && !newTask && !state.referenceChoice && !attachment && !aside && mainPoint(state, target))
       return childChat.sendMain(state, target, input, setNote);
     const busy = target && ["running","starting","session_ready","queued","stopping"].includes(visibleTask(target)?.status);
+    if (busy && /^(?:c|continue|继续)$/i.test(prompt.trim())) return setNote("正在处理上一步，请等待下一条问题。");
     kind = busy || target && aside ? "chat" : guide.intent(state, prompt, attachment);
     if (!kind) return;
     const tail = latest(state);

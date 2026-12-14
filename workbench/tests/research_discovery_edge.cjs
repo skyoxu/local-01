@@ -44,6 +44,8 @@ async function run() {
     await wait("待确认的公开检索主题 · Tide game");
     await page.reload();
     await wait("待确认的公开检索主题 · Tide game");
+    await wait("Which game shall we research?");
+    await chat("timeline").getByText("Tide game",{exact:true}).first().waitFor();
     await say("C");
     await wait("Review Tide game");
     await chat("timeline").getByText("打开子会话").first().click();
@@ -57,6 +59,9 @@ async function run() {
     await say("continue");
     await wait("Review Puzzle game");
     await wait("当前主题 · Puzzle game");
+    const timeline = await chat("timeline").innerText();
+    assert.match(timeline,/改题：Puzzle game/);
+    assert.doesNotMatch(timeline,/What does scope mean|TinyFish|domain-steps|gds-domain-research/);
     assert.deepEqual(errors,[]);
     console.log("PASS Edge: discovery, reload, confirmation, aside, topic change and reconfirmation.");
   } catch (error) {

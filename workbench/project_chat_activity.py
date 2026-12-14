@@ -64,12 +64,34 @@ def receipt(store, connection, kind, task, delegation, previews=None):
     project = connection.execute("SELECT revision, options FROM project WHERE singleton=1").fetchone()
     state = project_options.choices(connection, project, store.scope)
     card = execution_choice.mark_card(connection, store.scope, card, state)
+    card["main_answers"] = _main_answers(connection, store.scope, task_id)
     page = answers(connection, store.scope, task_id)
     if previews is not None and card["status"] == "running":
         card["question_preview"] = previews.current(store.scope, card)
     if page["replies"]:
         card.update(page)
     return card
+
+
+def record_main_question(db, scope, task, operation, checkpoint):
+    """AD-8. Index a main-composer answer only inside its guarded registration transaction."""
+    db.execute("""CREATE TABLE IF NOT EXISTS project_main_question (
+        workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, task_id TEXT NOT NULL,
+        operation_id TEXT NOT NULL, question TEXT NOT NULL,
+        PRIMARY KEY(workspace_id,project_id,task_id,operation_id))""")
+    db.execute("INSERT INTO project_main_question VALUES(?,?,?,?,?)",
+               (*scope, task, operation, checkpoint.get("question") or ""))
+
+
+def _main_answers(db, scope, task):
+    # Only creator prompts with an explicit marker. An inspector reply or discussion is private.
+    if not project_options._exists(db, "project_main_question"):
+        return []
+    rows = db.execute("""SELECT q.question, r.prompt AS answer FROM project_main_question q
+        JOIN executor_run r USING (workspace_id,project_id,task_id,operation_id)
+        WHERE q.workspace_id=? AND q.project_id=? AND q.task_id=? AND r.uncertain=1
+        ORDER BY r.rowid DESC LIMIT 48""", (*scope, task)).fetchall()
+    return [dict(row) for row in reversed(rows)]
 
 
 def answers(connection, scope, task_id, before=None):

@@ -128,6 +128,10 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
   const interview = stageInterview(state, turn);
   if ((point || interview) && !current) link("在主会话继续", () => focusMainTurn(state, turn, focusMode));
   rows.push(row);
+  for (const item of task.main_answers || []) {
+    if (item.question) rows.push(message("助手", item.question, "assistant"));
+    rows.push(message("创作者", item.answer, "creator"));
+  }
   if (turn.activity && point && !stageQuestion(state, turn)) {
     const gds = task.gds, cp = gds.checkpoint;
     const details = [gds.stage_review || gds.stage_draft, cp.question];
@@ -263,4 +267,27 @@ function mainMaterial(document, turn, state, openChild) {
   row.append(button);
   appendReplyTime(document, row, turn);
   return row;
+}
+
+// Keep the chosen interaction separate from the viewed task. Restoring a pointer cannot submit work.
+function rememberMainSkill(state, scope) {
+  if (!state.loaded || !state.threadId) return;
+  const key = "local01.skillPosition." + JSON.stringify([scope,state.workspace,state.project.id,state.threadId]);
+  try {
+    if (state.positionKey !== key) {
+      const stored = JSON.parse(sessionStorage.getItem(key) || "{}");
+      for (const mode of ["research","design"]) {
+        if (state.turns.some(t => t.kind === mode && !t.inherited && t.operation_id === stored?.[mode]))
+          (state.mainTarget ??= {})[mode] ??= stored[mode];
+      }
+      if (["research","design"].includes(stored?.last)) state.lastSkill ??= stored.last;
+      state.positionKey = key;
+    }
+    if (state.mode !== "chat") state.lastSkill = state.mode;
+    const value = JSON.stringify({...state.mainTarget,last:state.lastSkill});
+    if (value !== state.positionValue) {
+      sessionStorage.setItem(key, value);
+      state.positionValue = value;
+    }
+  } catch { /* The server still owns the active mode and drafts. */ }
 }

@@ -190,7 +190,7 @@ def consume_child(db, scope, guard, task, text, *, answer=None, operation=None):
     if guard is None:
         return {}
     access = operation_access.participation()
-    if not access or not isinstance(guard, dict) or set(guard) - {"mentions", "delivery_generation"} != {"thread_id", "revision", "child", "checkpoint"}:
+    if not access or not isinstance(guard, dict) or set(guard) - {"mentions", "delivery_generation", "main_reply"} != {"thread_id", "revision", "child", "checkpoint"}:
         _invalid()
     thread, child, point = guard["thread_id"], guard["child"], guard["checkpoint"]
     if not isinstance(child, str) or not _TOKEN.fullmatch(child) or type(guard["revision"]) is not int:
@@ -199,6 +199,9 @@ def consume_child(db, scope, guard, task, text, *, answer=None, operation=None):
     item = _child(db, scope, thread, main, child)
     if not item:
         raise ProjectError("session_mismatch", "Reopen the original child conversation.")
+    if "main_reply" in guard and (guard["main_reply"] is not True or not operation or not answer
+                                  or item.get("external") or item.get("step") == "local01-grill"):
+        _invalid()
     owner = item["task_id"]
     if answer is None and not item.get("external"):
         # Discussions attach to the design handoff, replies to its delegated workflow.
@@ -223,6 +226,9 @@ def consume_child(db, scope, guard, task, text, *, answer=None, operation=None):
     if not draft or draft["text"] != text:
         raise ProjectError("operation_conflict", "The saved child draft changed. Keep local input and refresh.")
     mention_bindings.bind(db, scope, guard, draft, operation, "child", text, task=item)
+    if guard.get("main_reply"):
+        from .project_chat_activity import record_main_question
+        record_main_question(db, scope, task, operation, json.loads(workflow["checkpoint"]))
     view["drafts"].remove(draft)
     _put(db, identity, revision + 1, view)
     return {"view_revision": revision + 1}
