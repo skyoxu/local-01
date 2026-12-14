@@ -159,7 +159,10 @@ def research_instructions(step, first, last, *, searching, supplied_results=Fals
     if revising:
         menu = "C or Complete Research" if step == last else "C or Continue"
         return (
-            "Revise draft_under_revision using creator_feedback while staying within the original public topic. "
+            "If creator_feedback is a question or aside, answer briefly in question and return awaiting_answer "
+            "with choices=[] and stage_output=''. Do not modify the draft. If the user wants another subject, "
+            "explain how to type 改题 followed by the new topic to reopen scope. Never silently switch topics. "
+            "Otherwise revise draft_under_revision using creator_feedback within the confirmed public topic. "
             "Use only evidence already available for this step. Do not search, change steps, or publish an artifact. "
             f"Return awaiting_answer, the revised stage_output and a {menu} menu for fresh confirmation. " + shape
         )

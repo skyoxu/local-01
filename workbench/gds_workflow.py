@@ -327,6 +327,10 @@ class WorkflowRun:
                 progress = gdd_progress.validate(self, state, step, choices)
                 if self.mode == ux_progress.MODE:
                     question, progress = ux_progress.progress(self.saved_checkpoint, step, state, question, choices)
+                discussion = research_discovery.aside(self.saved_checkpoint, output) if research else None
+                if discussion is not None:
+                    return state, checkpoint(task["task_id"], task["operation_id"], step, question,
+                                             self.saved_checkpoint["choices"], metadata=discussion), ()
                 if staged.native_steps(self.workflow.id):
                     progress = staged.checkpoint_metadata(
                         self.workflow.id, self.saved_checkpoint, state, choices, output["stage_output"],

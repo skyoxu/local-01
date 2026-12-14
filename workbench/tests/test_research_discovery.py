@@ -89,3 +89,43 @@ class DiscoveryTests(unittest.TestCase):
         bad = self.reply(first, "Investigate conventions", scope("https://example.com/private"), "invalid_result")
         self.assertNotIn("topic_proposal", bad["gds"]["checkpoint"])
         self.assertEqual(self.queries, [])
+
+    def test_aside_preserves_preview_and_retarget_needs_fresh_consent(self):
+        old = "Public tide puzzle"
+        first = self.start(old, scope(old))
+        review = self.reply(first, "C", None)
+        self.assertEqual(len(self.queries), 1)
+        question = dict(state="awaiting_answer", step=review["gds"]["checkpoint"]["step"],
+                        question="You are reviewing the first analysis.", choices=[],
+                        stage_output="", citations=[], artifacts=[], records=[])
+        aside = self.reply(review, "How can I change topics?", question)
+        self.assertEqual(aside["gds"]["stage_draft"], review["gds"]["stage_draft"])
+        self.assertEqual(aside["gds"]["checkpoint"]["question"], question["question"])
+        self.assertEqual(aside["gds"]["checkpoint"]["confirmed_topic"], old)
+        reopened = self.reply(aside, "改题：Slay the Spire", scope(question="What should we examine?"))
+        self.assertEqual(reopened["gds"]["checkpoint"]["step"], SCOPE)
+        self.assertNotIn("confirmed_topic", reopened["gds"]["checkpoint"])
+        self.assertEqual(reopened["gds"]["checkpoint"]["completed_steps"], [])
+        self.assertNotIn(old, str(self.turns[-1]))
+        self.assertNotIn("example.com/game/0", str(self.turns[-1]))
+        with self.assertRaises(ProjectError):
+            self.resume(self.engine, reopened, "stale-confirm", "C")
+        topic = "Slay the Spire draft choices"
+        proposal = self.reply(reopened, "Card choices", scope(topic))
+        self.assertIn("Slay the Spire", self.turns[-1]["opening_message"])
+        self.assertEqual(len(self.queries), 1)
+        self.assertEqual(proposal["gds"]["checkpoint"]["topic_proposal"], topic)
+        confirmed = self.reply(proposal, "c", None)
+        self.assertEqual(confirmed["task_id"], first["task_id"])
+        self.assertEqual(confirmed["session_id"], first["session_id"])
+        self.assertEqual(confirmed["gds"]["checkpoint"]["confirmed_topic"], topic)
+        self.assertEqual(self.turns[-1]["observed_url_count"], 0)
+        self.assertEqual(self.queries, [x + " game industry and market analysis" for x in (old, topic)])
+
+    def test_topic_change_intent_excludes_ordinary_questions(self):
+        from workbench.research_discovery import restart
+        for message in ("改题：Tide", "换个主题", "请把研究主题换成纸牌", "Change topic to tides"):
+            self.assertTrue(restart(message, "awaiting_answer"), message)
+            self.assertFalse(restart(message, "retryable"))
+        for message in ("怎么改题？", "改题会怎么样？", "不要改题", "改题是什么意思？", "What is a topic?"):
+            self.assertFalse(restart(message, "awaiting_answer"), message)

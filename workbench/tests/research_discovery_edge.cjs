@@ -1,0 +1,52 @@
+// AD-4, ADR-0033. Exercise the actual controls with isolated, synthetic receipts.
+const {readFileSync} = require("node:fs");
+const assert = require("node:assert/strict");
+const {chromium} = require("../../logs/local01/tooling/browser-test/node_modules/playwright-core");
+
+async function run() {
+  const file = readFileSync(0, "utf8");
+  const browser = await chromium.launch({channel:"msedge", headless:true, chromiumSandbox:true});
+  const page = await browser.newPage({viewport:{width:1540,height:960}});
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.setDefaultTimeout(10000);
+  const chat = id => page.locator("#project-chat-"+id);
+  const say = async (text, child=false) => {
+    const prefix = child ? "child-" : "";
+    await chat(prefix+"text").fill(text);
+    await chat(prefix+"send").click();
+  };
+  const wait = text => chat("child-timeline").getByText(text, {exact:false}).first().waitFor();
+  try {
+    await page.goto(file, {waitUntil:"commit"});
+    await page.locator("#live-studio .ls-nav").waitFor();
+    await page.locator(".ls-folder button[title=Harbor]").click();
+    await chat("mode-toggle").click();
+    await chat("mode-research").click();
+    await say("你是谁？");
+    await chat("timeline").getByText(/尚未启动新的公开研究/).waitFor();
+    await say("Discuss a game");
+    await wait("Which game shall we research?");
+    await say("Tide game",true);
+    await wait("待确认的公开检索主题 · Tide game");
+    await page.reload();
+    await wait("待确认的公开检索主题 · Tide game");
+    await say("C",true);
+    await wait("Review Tide game");
+    await say("What does scope mean?",true);
+    await wait("Scope means coverage.");
+    await wait("当前主题 · Tide game");
+    await say("改题：Puzzle game",true);
+    await wait("待确认的公开检索主题 · Puzzle game");
+    await say("continue",true);
+    await wait("Review Puzzle game");
+    await wait("当前主题 · Puzzle game");
+    assert.deepEqual(errors,[]);
+    console.log("PASS Edge: discovery, reload, confirmation, aside, topic change and reconfirmation.");
+  } catch (error) {
+    console.error(String(error),errors);
+    if (await chat("child-timeline").isVisible()) console.error((await chat("child-timeline").innerText()).slice(-500));
+    process.exitCode = 1;
+  } finally { await browser.close(); }
+}
+run().catch(error=>{console.error(error.message);process.exitCode=1;});

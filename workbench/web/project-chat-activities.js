@@ -225,7 +225,10 @@ function bindProjectChatActivities(document, api, active, getScope, refresh) {
       const diagnostic = closed || projectChatDiagnostics[next.diagnostic] || next.diagnostic;
       const searchScope = kind === "research" && next.executor === "opencode" && next.status === "awaiting_answer" ?
         "TinyFish 仅接收确认后的公开主题和步骤关键词，不接收项目文件和对话记录。" : "";
-      status.textContent = [closed ? "本次研究已关闭" : projectChatStatuses[next.status] || next.status, publicDesignLabel(next.gds.workflow_id), diagnostic, searchScope,
+      const change = kind === "research" && next.status === "awaiting_answer" && next.option_current !== false &&
+        next.gds.checkpoint.confirmed_topic ? "当前主题 · " + next.gds.checkpoint.confirmed_topic +
+        "。可直接提问，或输入「改题 + 新主题」重新确认范围。改题会从头研究，旧资料不会带入。" : "";
+      status.textContent = [closed ? "本次研究已关闭" : projectChatStatuses[next.status] || next.status, publicDesignLabel(next.gds.workflow_id), diagnostic, searchScope, change,
         next.option_current === false ? "这项结果属于较早的项目决定或修订。" : ""].filter(Boolean).join(" · ");
       login.update(next);
       stream.textContent = next.status === "running" ? next.question_preview || "" : "";

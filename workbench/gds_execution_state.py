@@ -79,6 +79,7 @@ def public(connection, scope, task_id, status):
     reviewed = saved.pop("reviewed_document", None)
     saved.pop("research_urls", None)
     saved.pop("scope_dialogue", None)
+    saved.pop("new_scope", None)
     failures = saved.pop("research_failures", 0)
     if approved is not None:
         saved["completed_steps"] = [section["step"] for section in approved]
@@ -154,7 +155,12 @@ def resume(connection, scope, task, intent):
               and saved["step"] == staged.completion_step(workflow_id, saved)):
             saved["final_answered"] = True
     transition = staged.approved_transition(workflow_id, saved, answer)
-    if transition is not None:
+    if workflow_id == RESEARCH_ID and pending is None and research_discovery.restart(
+            intent.prompt, task["status"]):
+        # Same native session. Previous results remain in the event history only (ADR-0033).
+        saved = checkpoint(task["task_id"], intent.operation_id, research_discovery.SCOPE,
+                           metadata={"new_scope": intent.prompt, "pending_reply": intent.prompt})
+    elif transition is not None:
         step, progress = transition
         progress["pending_reply"] = intent.prompt
         if "branch_input" in saved:
