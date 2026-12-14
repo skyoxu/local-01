@@ -256,6 +256,76 @@ class Delivery(ReviewCases, EvidenceService, unittest.TestCase):
         self.assertEqual(self.sent, [job["source_id"]])
         self.assertEqual(self.rows()[-1]["state"], "cancelled_unknown")
 
+    def stop_extraction_before_send(self):
+        from threading import Event
+        from workbench.execution_runs import CONTROL_ROUTE
+        started, release = Event(), Event()
+
+        def pause(work, directory):
+            started.set()
+            release.wait(8)
+            return self.respond(work, directory)
+
+        self.server.execution.adapters["opencode"] = pause
+        self.save()
+        try:
+            self.assertTrue(started.wait(6))
+            job = self.rows()[-1]
+            self.api.request("POST", CONTROL_ROUTE, dict(self.scope, action="stop", generation=0,
+                             task_id=job["task_id"], operation_id=job["operation_id"]))
+        finally:
+            release.set()
+        job = self.wait_for(lambda rows: rows[-1]["diagnostic"] == "dispatch_not_sent")[-1]
+        self.server.execution.adapters["opencode"] = self.respond
+        self.assertEqual((job["kind"], job["dispatches"]), ("mechanics", 0))
+        self.assertFalse(self.sent)
+        return job
+
+    def test_unsent_mechanics_retries_exactly_once_after_unrelated_note(self):
+        from workbench.intake import INTAKE_ROUTE
+        job = self.stop_extraction_before_send()
+        note = IntakeSubmission("note", 1, IntakeContent.chat("Unrelated project note."))
+        self.api.request("POST", INTAKE_ROUTE, note.payload(**self.scope))
+        card = next(j for j in self.report(job)["save_evidence"]["jobs"] if j["kind"] == "mechanics")
+        self.assertTrue(card["retry"])
+        self.retry(job)
+        done = self.finish()[-1]
+        for key in ("event_id", "input_hash", "rule_hash", "task_id", "operation_id", "source_id",
+                    "version_id", "executor", "epoch", "subject"):
+            self.assertEqual(done[key], job[key])
+        self.assertEqual((done["last_generation"], done["dispatches"]), (1, 1))
+        with self.assertRaises(ProjectError):
+            self.retry(job)
+        self.assertEqual(self.sent, [job["source_id"]])
+
+    def test_unsent_mechanics_rejects_wrong_generation_and_executor(self):
+        from workbench.intake import INTAKE_ROUTE
+        job = self.stop_extraction_before_send()
+        note = IntakeSubmission("note", 1, IntakeContent.chat("Unrelated project note."))
+        self.api.request("POST", INTAKE_ROUTE, note.payload(**self.scope))
+        index = self.server.project_index()
+        index.set_executor(self.scope["name"], self.scope["project_id"], "codex")
+        with self.assertRaises(ProjectError) as refused:
+            self.retry(job)
+        self.assertEqual(refused.exception.code, "invalid_executor")
+        index.set_executor(self.scope["name"], self.scope["project_id"], "opencode")
+        with index.project_transaction(**self.scope) as (db, _):
+            db.execute("UPDATE save_evidence SET last_generation=2 WHERE event_id=?", (job["event_id"],))
+        card = next(j for j in self.report(job)["save_evidence"]["jobs"] if j["kind"] == "mechanics")
+        self.assertFalse(card["retry"])
+        with self.assertRaises(ProjectError):
+            self.retry(job)
+        self.assertFalse(self.sent)
+
+    def test_unsent_mechanics_cannot_retry_after_source_replacement(self):
+        job = self.stop_extraction_before_send()
+        self.save(GDD + "\nRevised rule.", "replace", 1, job["source_id"])
+        self.wait_for(lambda rows: len(rows) == 4 and rows[-1]["state"] == "completed")
+        with self.assertRaises(ProjectError):
+            self.retry(job)
+        self.assertNotIn(job["source_id"], self.sent)
+        self.assertEqual(len(self.sent), 1)
+
     def test_round_ends_between_schedule_and_send(self):
         from threading import Event
         from workbench.operation_rounds import END

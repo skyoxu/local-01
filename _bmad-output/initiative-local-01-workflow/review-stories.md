@@ -1,5 +1,27 @@
 # 第一轮 · BMAD 工程交付核对
 
+## 2026-12-14 预审摘录定向复核 · 39d9859
+
+[Story 11.2](tickets/epic-delivery/tickets/story-preflight.md) 的 E11-REQ-10、12、13 在 2803a97 记录的摘录遗漏已按复现范围关闭。cross-file-9 按可见文字识别，保留原始行号及引文，对本作的约束与设计要求下的正文一并核对。旧规则的覆盖结果不沿用。未改 H1 权限。
+
+三个预审模块的 [40 项定向测试](../../logs/local01/verification/1b90c48-excerpts/green.log)通过。重放原脚本并检查组装后的请求，共七例。两种[简报格式](../../logs/local01/verification/1b90c48-excerpts/markup.log)保留人数行，三种[混合报告](../../logs/local01/verification/1b90c48-excerpts/mixed.log)均有六对，两种[分行及模式表述](../../logs/local01/verification/1b90c48-excerpts/split.log)包含完整要求。纯事实报告仍可留在版本树内，缺值表格或只有标题与来源链接的要求保持待核实。使用隔离材料与受控适配器，未重启正式服务、调用真实预审模型或签认。
+
+## 2026-12-14 第三次双审修复回读 · 交付代码 2803a97
+
+依据 [3954cc0 的三项复现](../../logs/local01/verification/3954cc0-independent/index.md)核对下表。工作流的六个 Epic、17 条 Story、104 个工程要求未变。复核固定到 2803a9750f66fbf36046bf8c66dc0fed496d0887。
+
+| 票据和本地提交 | 生产行为及反例 | 本机证据 |
+|---|---|---|
+| [E11.2](tickets/epic-delivery/tickets/story-preflight.md) 10–13、E11.3 · a36ad9e | 人数与联网限定可从标题、字段、正文、列表及表格保留原行。新规则使旧缓存失效。四种单人写法与联网双人冲突时均给出两端原文，关闭签认入口。未改签认权限。 | [12 项](../../logs/local01/verification/3954cc0-fixes/mode-green.log)及[最终规则的四组对照](../../logs/local01/verification/3954cc0-fixes/final-mode.log) |
+| [E06.2](tickets/epic-artifacts/tickets/story-lineage.md) 08、[E11.1](tickets/epic-delivery/tickets/story-match.md) 01、E11.2 09–11 · 119de20 | 核验过的研究背景仍绑定原件、版本和组合，未提取到设计决定时不分配语义比较。带明确标记的设计要求仍送审。损坏的引用或来源阻断。最终规则 cross-file-8。 | [15 项](../../logs/local01/verification/3954cc0-fixes/facts-green.log)及[零、一、两份报告的匹配](../../logs/local01/verification/3954cc0-fixes/facts-proof.log) |
+| [E07.3](tickets/epic-continuity/tickets/story-reconcile.md) 15–16、20、[E09.1](tickets/epic-evidence/tickets/story-evidence.md) 01–02、05、07 · 2803a97 | 仅对原自动任务复核事件、授权、当前输入、规则、执行器、回执与代次。无关笔记后重试沿用原任务，模拟派工一次。拒绝源稿替换、代次不符、执行器变化、授权过期、未知发送和重复重试。 | [12 项](../../logs/local01/verification/3954cc0-fixes/retry-green.log)及[配对接口对照](../../logs/local01/verification/3954cc0-fixes/retry-proof.log) |
+
+另核对[结构、预算、缓存及不确定回执 4 项](../../logs/local01/verification/3954cc0-fixes/final-guards.log)。各次成功套件按名称去重后共 34 项。[验证记录](../../logs/local01/verification/3954cc0-fixes/verified.json)按实际运行版本登记。研究组第一次组合命令指定了错误的测试类，未将该次当作通过。服务、SQLite 和回执使用隔离项目。提供方比较和派工使用受控适配器。未重跑完整套件、正式服务、真实 Edge、真实模型、H1 或正式导出。
+
+**新 P1 · E11.2 10、13 / DEL-04、AC-15。** [同一 GDD 的三组输入对照](../../logs/local01/verification/3954cc0-fixes/mixed.log)显示，在调查事实后写“本作限定单人离线。”或“本作仅支持离线模式。”，报告虽在树内，预审输入中只有三对，研究行缺失。前置“设计要求：”后恢复到六对。GDD 均含“必须联网双人匹配”。已证实送审输入遗漏，未验证模型误判或误签。应先区分已核实的纯背景与无法确认适用性的材料，后者不能静默退出比较。另有[加粗数字](../../logs/local01/verification/3954cc0-fixes/markup.log)和[标题与约束分行](../../logs/local01/verification/3954cc0-fixes/split.log)两组反例。前者丢失简报人数行，后者可能只提交标题。合并跟踪为一个预审摘录完整性问题。
+
+[七阶段](../../logs/local01/verification/3954cc0-fixes/seven-stage.md)与[纯模型](../../logs/local01/verification/3954cc0-fixes/llm.md)两个独立子会话均复现了研究遗漏。按影响去重共一项 P1，未发现有充分证据的 P0 或其他关键 P2。未新增实施范围。
+
 ## 2026-12-14 第二次双审修复回读 · 交付代码 19bb349
 
 依据 [828598f 两次独立审查](../../logs/local01/verification/828598f-independent/index.md)和[逐票映射](../../logs/local01/verification/828598f-independent/source-map.md)，仅回读四项发现涉及的票据。既有 6 个 Epic、17 条 Story 范围不变。各组测试有重叠。

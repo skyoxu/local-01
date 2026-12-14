@@ -2,6 +2,20 @@
 
 2026-12-14 · [原文 v0.2](../../local01-workflow-requirements.md) · 源文件提交 63b2c62 · SHA-256 ed6a48cd92b5a92c9cbbdc2ed4955c64083a95f9c202597c872566c2951e036a。
 
+## 2026-12-14 预审原文定向回读 · 39d9859
+
+[DEL-04](../../local01-workflow-requirements.md#L199)、AC-15。针对下文 2803a97 的摘录偏差，已逐行核对 Markdown 行内格式、指向本作的混合报告及标题下的具体要求。受控冲突可回指简报原文与 GDD，签认入口保持关闭。含糊但涉及本作的材料交给已获预算的手动预审判断，匹配本身不派工。见[定向核验](review-stories.md)。本结论限于七个原样本及相关回归，不承诺任意自然语言的识别率。
+
+## 2026-12-14 第三次双审后的原文回读 · 交付代码 2803a97
+
+原文及[验收合同](acceptance-contract.md)未变。本次直接回读下列条款，其他场景沿用原始证据的适用范围。34 项要求与 23 个场景仍有票据引用。观察结果见[对应工程回读](review-stories.md)。
+
+- [DEL-04](../../local01-workflow-requirements.md#L199)、AC-15。固定 1 人写在普通正文和列表时，关键行进入请求。四组受控冲突均为 conflict，can_confirm 为假。规则变化清空旧覆盖资格。预算不足、覆盖不全或不确定时不放行。自然语言判断仍依赖所提取的原文和实际提供方，本轮不评价真实模型准确率。
+- [ART-04](../../local01-workflow-requirements.md#L91)、[DEL-03](../../local01-workflow-requirements.md#L191)、DEL-04、AC-15。公开研究没有单独完成义务，所采用的报告仍须有效。添加纯调查报告后，固定树保留所选版本，三组设计关系完成比较。再接入写有“Design constraint: campaign must also work offline.”的报告，比较覆盖增至六组，原背景不再阻断。匹配阶段没有模型派工，损坏引用仍会阻断。
+- [STATE-04](../../local01-workflow-requirements.md#L135)、[CHECK-02](../../local01-workflow-requirements.md#L141)、AC-09、AC-10 的停止和定向重试部分。两组均在发送前停止。未新增笔记和仅新增无关笔记时分别重试，均取得原任务完成回执，各模拟派工一次。输入变更、发送不确定、授权或代次不一致时不得沿用该重试。未调整普通聊天、签认人或正式导出权限。
+
+**仍有偏差。** [DEL-04 的混合研究对照](../../logs/local01/verification/3954cc0-fixes/mixed.log)显示，未加“设计要求”标签的单人离线约束仍可能被归入调查背景。引用有效性与语义覆盖应分别检查。[简报数字加粗](../../logs/local01/verification/3954cc0-fixes/markup.log)会漏掉人数行，[报告标题与约束分行](../../logs/local01/verification/3954cc0-fixes/split.log)会只送标题。三组原反例的修复不覆盖该新增 P1。 详见[独立复核汇总](../../logs/local01/verification/3954cc0-fixes/index.md)。
+
 ## 2026-12-14 第二次双审后的原文回读 · 交付代码 19bb349
 
 [工程核对](review-stories.md)提交 54eccab 后直接核对下列原文条款。原文哈希及其他条目的历史结论保留。此处记录受影响路径的验证，未重跑全部 23 个场景。

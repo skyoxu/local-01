@@ -138,6 +138,68 @@ class ReviewTests(ServiceFixture, unittest.TestCase):
                             for i in report["issues"]))
         self.assertFalse(self.calls)
 
+    def test_research_preserves_explicit_requirements(self):
+        from workbench import delivery_preflight as preflight
+        body = "调查样本中，80% 的玩家使用手机。\n游玩方式：固定 1 人\n设计要求：无需网络"
+        self.assertEqual(preflight._excerpts(body, "domain-research.md"),
+                         {2: "游玩方式：固定 1 人", 3: "设计要求：无需网络"})
+
+    def test_background_is_bound_without_semantic_pairs_and_decisions_still_compare(self):
+        import json
+        from workbench import artifact_lineage, project_options
+        from workbench.design_projection import gds_evidence_result
+        from workbench.execution import ExecutionIntent
+
+        self.index.set_executor(self.store.name, self.store.project_id, "codex")
+        self.ready()
+        project_options.request(self.index, dict(self.address, scope="research", action="start",
+                                                 operation_id="start", generation=0))
+        root = next(i for i in self.catalog() if i["version_id"] == self.root_id)
+
+        def record(op, text):
+            request = dict(self.address, operation_id=op, base_revision=1, prompt="Harbors",
+                           workflow_id="gds-domain-research")
+            task, _ = self.store.register(ExecutionIntent.from_payload(request, resume=False))
+            task = self.store.transition(task, "running", session_id="synthetic-" + op)
+            url = "https://example.com/harbor/" + op
+            result = {**gds_evidence_result(task, [], []), "citations": [url], "workflow_step": "final"}
+            self.store.complete(task, result, (("domain-research.md", f"# Survey\n{text}\nSee [port]({url})."),))
+            return next(i for i in self.catalog() if i["operation_id"] == op)
+
+        def link(item):
+            artifact_lineage.reuse(self.store, dict(self.address, operation_id="link-" + item["operation_id"],
+                verified=True, target=artifact_lineage.reference(root), source=artifact_lineage.reference(item)))
+
+        fact = "调查样本中，80% 的玩家使用手机。"
+        decision = "Design constraint: campaign must also work offline."
+        background = record("survey", fact)
+        mixed = record("mixed", fact + "\n" + decision)
+        broken = record("broken", fact + "\n[Missing](unknown.md)")
+        self.index.set_executor(self.store.name, self.store.project_id, "opencode")
+        self.change(0, "root", version_id=self.root_id)
+        original = self.change(1, "match")
+        link(background)
+        view = self.change(2, "match")
+        self.assertNotEqual(original["combination_id"], view["combination_id"])
+        self.assertIn(background["version_id"], [f["version_id"] for f in view["files"]])
+        self.assertEqual(view["preflight"]["status"], "ready")
+        self.assertEqual(self.calls, [])
+        result = self.run_review("facts")
+        self.assertEqual((result["status"], result["covered"]), ("passed", 3))
+        self.assertNotIn("domain-research.md", self.calls[0].model_prompt)
+        link(mixed)
+        view = self.change(3, "match")
+        self.assertFalse(view["owner"]["can_confirm"])
+        result = self.run_review("mixed-review")
+        self.assertEqual((result["status"], result["covered"]), ("passed", 6))
+        payload = json.loads(self.calls[-1].model_prompt.split("\n", 1)[1])
+        self.assertEqual([s["lines"] for s in payload["sources"].values()
+                          if s["type"] == "domain-research.md"], [{"3": decision}])
+        link(broken)
+        view = self.change(4, "match")
+        self.assertTrue(any(i["actual"] == "unresolved_reference" for i in view["preflight"]["issues"]))
+        self.assertEqual(len(self.calls), 2)
+
     def test_excerpts(self):
         import json
         from workbench import artifact_lineage, project_options

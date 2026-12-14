@@ -80,13 +80,14 @@ def bound(db, scope, task):
 
 
 def retry_revision(db, scope, project, task, run):
-    """Only an exact unsent review may retain its original base across unrelated notes."""
+    """Revalidate the exact unsent automatic assessment across unrelated project notes."""
     if task["base_revision"] == project["revision"]:
         return True
-    if task["role"] != PILLAR_ROLE or task["base_revision"] > project["revision"] or run["uncertain"]:
+    kind = {PILLAR_ROLE: "pillars", MECHANICS_ROLE: "mechanics"}.get(task["role"])
+    if not kind or task["base_revision"] > project["revision"] or run["uncertain"]:
         return False
     job = bound(db, scope, task)
-    if (not job or job["kind"] != "pillars" or job["state"] not in ("unsent", "cancelled", "running")
+    if (not job or job["kind"] != kind or job["state"] not in ("unsent", "cancelled", "running")
             or job["last_sent"] or job["last_generation"] != run["generation"] or job["result_id"]):
         return False
     try:
@@ -206,7 +207,7 @@ def summary(db, scope, job, worker=None, interrupted=()):
             item.update(state="blocked", diagnostic=error.code)
         else:
             item["retry"] = item["state"] != "pending" and item["diagnostic"] != "pillar_source_too_large"
-            if item["retry"] and job["kind"] == "pillars":
+            if item["retry"] and job["kind"] in ("pillars", "mechanics"):
                 executor = json.loads(db.execute("SELECT options FROM project WHERE singleton=1").fetchone()[0])
                 if executor.get("executor", DEFAULT_EXECUTOR) != job["executor"]:
                     item.update(retry=False, diagnostic="invalid_executor")

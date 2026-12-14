@@ -11,7 +11,7 @@ from .delivery_portability import local_path, selected_links
 from . import artifact_revisions, delivery_selection, delivery_tree, mechanics, save_evidence
 
 
-RULE = "cross-file-6"
+RULE = "cross-file-9"
 ROLE = "delivery-preflight"
 ROUTE = "/api/projects/delivery/preflight"
 
@@ -105,11 +105,19 @@ def _document(db, scope, project, ref, issues, required, texts):
         issues.append(_issue(ref, "content", "local_absolute_path", "replace_or_clear"))
     if ref.get("provenance"):
         return {}
-    return _excerpts(text, ref["native_name"], required, issues=issues, ref=ref)
+    lines = _excerpts(text, ref["native_name"], required, issues=issues, ref=ref)
+    # The verified publication, including any citation-checked revision, stays
+    # bound to this combination. Only its decision-bearing lines form pairs.
+    background = (item["native_name"] == "domain-research.md"
+                  and item.get("workflow_id") == "gds-domain-research"
+                  and item.get("origin_status") != "unverified")
+    if not lines and not background:
+        issues.append(_issue(ref, "content", "no_design_excerpt", "complete_stage"))
+    return lines
 
 
 # Keep original coordinates and only decision-bearing lines. Research observations
-# alone do not establish a game constraint. Empty or oversized coverage blocks review.
+# alone do not establish a game constraint. They stay in the selected evidence tree.
 _DESIGN = re.compile(
     r"\b(players?|co-?op|singleplayer|multiplayer|solo|offline|online|connectivity|network|matching|"
     r"campaign|gameplay|core loop|mechanics?|target experience|pillars?|rules?|controls?|input|"
@@ -125,15 +133,21 @@ _DECISION = re.compile(
     r"必须|应当|需要|禁止|不得|只能|仅限|不能|允许|始终|决定|约束|建议|设计启示|每次|之前|之后|否则", re.I)
 
 
+# Preserve explicit requirements in mixed reports even without a design keyword.
+_RESEARCH_REQUIREMENT = re.compile(
+    r"\b(?:must|shall|mandatory|forbidden|design constraint|design decision)\b|"
+    r"必须|应当|禁止|不得|只能|仅限|设计约束|设计决定|设计要求|(?:固定|仅支持)\s*(?:\d+|单|双|多|一|两)\s*人", re.I)
+
+
 _FIELD = re.compile(
-    r"(?:[\u4e00-\u9fff]{0,12}人数|玩家数量|联机方式|联网要求|连接方式|支持平台|"
+    r"(?:[\u4e00-\u9fff]{0,12}人数|玩家数量|游玩方式|游玩模式|连线|联机方式|联网要求|连接方式|支持平台|"
     r"(?:supported|max(?:imum)?|min(?:imum)?) (?:players?|player count)|"
     r"players?|player count|number of players|network|connectivity|platforms?)", re.I)
 
 
-# AD-11. Mode headings can be the only explicit constraint in a section.
+# AD-11. Mode constraints can stand alone in headings, prose, lists or table cells.
 _MODE = re.compile(
-    r"单人|双人|多人|联机|联网|离线|在线|(?:\d+|[一二三四五六七八九十两]+)\s*人|"
+    r"单人|双人|多人|联机|联网|离线|在线|(?:无需|不需|需要|必须有)网络|(?:\d+|[一二三四五六七八九十两]+)\s*人|"
     r"\b(?:single[ -]?player|multi[ -]?player|solo|co-?op|online|offline|\d+[ -]?players?)\b", re.I)
 
 
@@ -192,26 +206,79 @@ def _fields(rows, excerpts, pending):
                 excerpts[n] = line
 
 
+# AD-11. Match visible content, but always cite the unmodified source row.
+def _visible(line):
+    text = re.sub(r"https?://[^\s)]+", "[link]", line, flags=re.I)
+    text = re.sub(r"\[([^\[\]\n]+)\]\([^)\n]*\)", r"\1", text)
+    prefix = _PREFIX.match(text).end()
+    return text[:prefix] + re.sub(r"[*_\x60~]", "", text[prefix:])
+
+
+_TARGET = re.compile(r"本作|本游戏|本项目|这款游戏|\b(?:this|our) (?:game|project)\b", re.I)
+_SECTION = re.compile(
+    r"(?:本作|本游戏|本项目)?(?:设计|玩法|游戏)(?:要求|约束|决定|限制|建议|启示)|"
+    r"(?:game|design) (?:requirements?|constraints?|decisions?|implications?)", re.I)
+
+
+def _passages(rows, pending):
+    """Keep a decision heading with its supporting paragraph, table or list."""
+    chosen = set()
+    section = None
+    for n, line, clean in rows:
+        heading = re.match(r"^#{1,6}\s", clean)
+        bare = _PREFIX.sub("", clean).strip(" #")
+        label = bare.rstrip(":：").strip()
+        if heading or (bare.endswith((":", "：")) and not _FIELD.fullmatch(label)):
+            section = None
+        if _SECTION.fullmatch(label) or (_TARGET.fullmatch(label) and (heading or label != bare)):
+            section = n
+            pending[n] = line
+            chosen.add(n)
+            continue
+        if not bare:
+            if section not in pending:
+                section = None
+            continue
+        if re.fullmatch(r"[| :_=-]+", bare):
+            if section is not None and "|" in bare:
+                chosen.add(n)  # Keep table structure for _fields, never as a passage.
+            continue
+        if re.fullmatch(r"(?:(?:see|source|参见|来源)[:： ]*)?(?:\[link\]|\[[^\]]+\]\([^)]+\))[.。]?",
+                        _PREFIX.sub("", line), re.I) or "[link]" == bare:
+            section = None
+            continue
+        if section is not None:
+            if not _UNRESOLVED.fullmatch(bare):
+                pending.pop(section, None)
+            chosen.add(n)
+        # Keep project-specific statements for semantic judgment even if
+        # their wording does not match a known field or imperative.
+        if _TARGET.search(clean):
+            chosen.add(n)
+    return chosen
+
+
 def _excerpts(text, native_name="", required=(), *, issues=None, ref=None):
     # Exclude metadata, code examples and opaque link destinations before field matching.
     excerpts, pending = {}, {}
-    research = "research" in native_name.lower()
-    rows = [(n, line.strip(), re.sub(r"https?://[^\s)]+", "[link]", line.strip(), flags=re.I))
-            for n, line in document_lines(text)]
-    if not research:
-        _fields(rows, excerpts, pending)
+    research = native_name == "domain-research.md"
+    rows = [(n, line.strip(), _visible(line.strip())) for n, line in document_lines(text)]
+    chosen = _passages(rows, pending)
+    _fields([row for row in rows if row[0] in chosen] if research else rows, excerpts, pending)
     for n, line, clean in rows:
         if not line or re.fullmatch(r"[| :_=-]+|G[1-4]: (?:not )?applicable(?: - .+)?", line, re.I):
             continue
         if re.fullmatch(r"(?:[-*#\s]|\[link\]|\[\w+\]\(\[link\]\))+", clean):
             continue
         decision = _DECISION.search(clean)
-        if not research and re.match(r"^#{1,6}\s", clean) and _MODE.search(clean):
+        if research and _RESEARCH_REQUIREMENT.search(clean):
             excerpts[n] = line
-        if not decision and re.fullmatch(r"#{1,6}\s+[^:：.!?。！？]+", clean):
+        if not research and _MODE.search(clean):
+            excerpts[n] = line
+        if n not in chosen and not decision and re.fullmatch(r"#{1,6}\s+[^:：.!?。！？]+", clean):
             continue  # A section label alone is not a cited design decision.
         design = _DESIGN.search(clean)
-        if n in required or (design and decision if research else design or decision):
+        if n in required or n in chosen or (design and decision if research else design or decision):
             excerpts[n] = line
     if issues is not None:
         for n in pending:
@@ -239,8 +306,6 @@ def inspect(db, scope, project, view, composition):
         refs[version] = ref
         lines[version] = _document(db, scope, project, ref, issues,
                                    required if version == binding["root"] else (), texts)
-        if lines[version] == {}:
-            issues.append(_issue(ref, "content", "no_design_excerpt", "complete_stage"))
     if not issues:
         for key, line, _, _, dest in selected_links(binding, texts):
             if not dest:
@@ -300,7 +365,8 @@ def _plan(scope, view, binding, refs, lines, facts):
             edges = [pins["mechanics"], binding["layers"]]
         digests[key] = save_evidence.digest([ref, edges, lines[key]])
     pairs = {}
-    for left, right in combinations(sorted(refs), 2):
+    decisions = sorted(key for key in refs if lines[key])
+    for left, right in combinations(decisions, 2):
         kinds = {refs[left]["native_name"], refs[right]["native_name"]}
         focus = "cross-file"
         if {root, pins["brief"]["id"]} == {left, right}:
