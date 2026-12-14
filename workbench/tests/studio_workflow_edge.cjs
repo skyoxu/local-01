@@ -315,6 +315,10 @@ async function run(){
       assert.equal(await tip.innerText(),await row.getAttribute("title"));
       assert.ok((await tip.boundingBox()).y<50);
     }
+    const icon=tip.locator(".ls-tip-content > svg.lucide-circle-x");
+    await icon.waitFor();
+    assert.equal(await icon.locator("circle").evaluate(el=>getComputedStyle(el).fill),"rgb(227, 52, 57)");
+    assert.ok((await icon.boundingBox()).x<(await tip.locator(".ls-tip-content > span").boundingBox()).x);
     const firstTip=await tip.elementHandle();
     const timer=await tip.evaluate(el=>{
       const effect=el.getAnimations()[0].effect;
@@ -324,6 +328,12 @@ async function run(){
     await button("选择交付 GDD").click();
     assert.equal(await firstTip.evaluate(el=>el.isConnected),false);
     assert.ok(await tip.evaluate(el=>el.getAnimations()[0].currentTime<1000));
+    const content=tip.locator(".ls-tip-content");
+    assert.equal(await content.evaluate(el=>getComputedStyle(el).animationName),"ls-tip-shake");
+    assert.equal(await content.evaluate(el=>getComputedStyle(el).animationDuration),"0.28s");
+    await page.emulateMedia({reducedMotion:"reduce"});
+    assert.equal(await content.evaluate(el=>getComputedStyle(el).animationName),"none");
+    await page.emulateMedia({reducedMotion:"no-preference"});
     await tip.waitFor({state:"detached",timeout:7200});
     page.off("request",record);
     assert.deepEqual(writes,[]);

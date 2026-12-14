@@ -3,7 +3,7 @@ import { useEffect,useLayoutEffect,useRef,useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPortal } from 'react-dom'
 import { Group,Panel,Separator,usePanelRef,type LayoutChangedMeta } from 'react-resizable-panels'
-import { Bot,ClipboardCheck,PackageOpen,Signature,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
+import { Bot,CircleX,ClipboardCheck,PackageOpen,Signature,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
 import { id,chat,childTabs,ready,childrenOpen,keyboard,observe } from './native.ts'
 import { ScopedEvidence,useEvidence } from './Evidence.tsx'
 import { Observer } from './Observer.tsx'
@@ -84,7 +84,11 @@ function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useA
   }}>
     {tip&&tip.project===nav.active&&createPortal(
       <div key={tip.seq} className="ls-summary-tip" role="status"
-        onAnimationEnd={()=>setTip(current=>current===tip?undefined:current)}>{tip.text}</div>,document.body)}
+        onAnimationEnd={event=>{
+          if(event.target===event.currentTarget)setTip(current=>current===tip?undefined:current)
+        }}>
+        <span className="ls-tip-content"><CircleX aria-hidden="true"/><span>{tip.text}</span></span>
+      </div>,document.body)}
     <div className="ls-row"><NotebookText/>对话摘要
     <button aria-label="关闭摘要" onClick={close}><X/></button></div>
     <h2>{id('active-title').textContent}</h2>

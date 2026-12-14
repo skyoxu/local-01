@@ -49,9 +49,24 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-r
 .ls-summary-tip {
   position: fixed; z-index: 10000; top: max(16px, env(safe-area-inset-top)); left: 50%;
   transform: translateX(-50%); max-width: min(520px, calc(100vw - 32px)); width: max-content;
-  box-sizing: border-box; padding: 11px 16px; border-radius: 14px; background: #202428; color: #fff;
+  box-sizing: border-box; pointer-events: none; animation: ls-tip-away 260ms ease-in 5s forwards;
+}
+.ls-tip-content {
+  display: flex; align-items: center; gap: 9px; overflow-wrap: anywhere;
+  padding: 11px 16px; border-radius: 14px; background: #202428; color: #fff;
   font: 14px/1.6 "Microsoft YaHei UI", sans-serif; box-shadow: 0 5px 20px #141c2826;
-  pointer-events: none; overflow-wrap: anywhere; animation: ls-tip-away 260ms ease-in 5s forwards;
+}
+.ls-tip-content > svg { width: 19px; height: 19px; flex: none; stroke: white; stroke-width: 2.4; }
+.ls-tip-content > svg circle { fill: #e33439; stroke: #e33439; }
+@media (prefers-reduced-motion: no-preference) {
+  .ls-tip-content { animation: ls-tip-shake 280ms ease-in-out; }
+}
+@keyframes ls-tip-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-3px); }
+  40% { transform: translateX(3px); }
+  60% { transform: translateX(-2px); }
+  80% { transform: translateX(1px); }
 }
 @keyframes ls-tip-away { to { opacity: 0; transform: translate(-50%, calc(-100% - 32px)); } }
 @media (prefers-reduced-motion: reduce) { .ls-summary-tip { animation-duration: 1ms; } }
