@@ -1,6 +1,8 @@
 """Private prompt acknowledgements for exact native readback (ADR-0034, AD-3, AD-8)."""
 
 from dataclasses import dataclass
+from datetime import datetime
+import re
 from hashlib import sha256
 import json
 
@@ -85,6 +87,33 @@ class Pending:
 class Acknowledged:
     prompt_id: str
     digest: str
+
+    def without_date_notice(self, fresh):
+        """ADR-0034. OpenCode 2.5 can insert a date notice immediately before the acknowledged prompt."""
+        system = fresh[-1]
+        user = fresh[-2] if len(fresh) >= 2 else {}
+        meta = system.get("metadata")
+        timestamp = system.get("time")
+        created = timestamp.get("created") if isinstance(timestamp, dict) else None
+        try:
+            day = datetime.fromtimestamp(created / 1000) if type(created) is int else None
+        except (OverflowError, OSError, ValueError):
+            day = None
+        if (not day or system.get("type") != "system" or any(m.get("type") == "system" for m in fresh[:-1])
+                or set(system) - {"id", "sessionID", "time", "type", "metadata", "description", "text"}
+                or system.get("description") != "Instructions updated: core/date"
+                or not isinstance(meta, dict) or set(meta) != {"notice", "instructionSources", "instructionDelta"}
+                or meta["notice"] != "instructions"
+                or meta.get("instructionSources") != ["core/date"]
+                or not isinstance(meta.get("instructionDelta"), dict) or set(meta["instructionDelta"]) != {"core/date"}
+                or not re.fullmatch("[0-9a-f]{64}", str(meta["instructionDelta"]["core/date"]))
+                or user.get("type") != "user" or user.get("id") != self.prompt_id or not isinstance(user.get("text"), str)):
+            raise NativeOutcome("paused", "outcome_unknown")
+        weekday = "Mon Tue Wed Thu Fri Sat Sun".split()[day.weekday()]
+        month = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()[day.month - 1]
+        if system.get("text") != f"Today's date is now: {weekday} {month} {day.day:02} {day.year}":
+            raise NativeOutcome("paused", "outcome_unknown")
+        return fresh[:-1]
 
     def identify(self, fresh):
         # Some older transcripts contain the acknowledged user ID only.

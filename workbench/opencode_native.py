@@ -271,12 +271,17 @@ def _parse_messages(messages, session_id, previous, prompt_id):
     idle = [message for message in fresh if message.get("type") == "idle"]
     if not idle:
         return None
-    if isinstance(prompt_id, opencode_receipts.Acknowledged):
-        prompt_id = prompt_id.identify(fresh)
     if (len(idle) != 1 or len({m["id"] for m in messages}) != len(messages)
             or messages[:len(fresh)] != fresh or any(not m["id"] for m in fresh)
-            or any(m.get("sessionID", session_id) != session_id for m in fresh)
-            or [m["id"] for m in fresh if m.get("type") == "user"] != [prompt_id]):
+            or any(m.get("sessionID", session_id) != session_id for m in fresh)):
+        raise NativeOutcome("paused", "outcome_unknown")
+    if isinstance(prompt_id, opencode_receipts.Acknowledged):
+        if any(item.get("type") == "system" for item in fresh):
+            if {m["id"] for m in messages[len(fresh):]} != previous:
+                raise NativeOutcome("paused", "outcome_unknown")
+            fresh = prompt_id.without_date_notice(fresh)
+        prompt_id = prompt_id.identify(fresh)
+    if [m["id"] for m in fresh if m.get("type") == "user"] != [prompt_id]:
         raise NativeOutcome("paused", "outcome_unknown")
     outcome = idle[0].get("outcome")
     answers = [m for m in fresh if m.get("type") == "assistant"]

@@ -30,6 +30,33 @@ class OpenCodeResearchTests(unittest.TestCase):
         )
         self.url = "https://example.com/source?q=%40anchor"
 
+    def test_acknowledged_midnight_rollover_requires_exact_notice_and_prompt(self):
+        # ADR-0034. Same native turn shape on live reads and original receipt reconciliation.
+        from datetime import datetime
+        from hashlib import sha256
+        from workbench.opencode_native import _parse_messages
+        from workbench.opencode_receipts import Acknowledged
+        ack = Acknowledged("q", sha256(b"continue").hexdigest())
+        meta = {"notice": "instructions", "instructionSources": ["core/date"], "instructionDelta": {"core/date": "a"*64}}
+        notice = {"id": "d", "type": "system", "description": "Instructions updated: core/date", "metadata": meta,
+                  "text": "Today's date is now: Tue Dec 15 2026", "time": {"created": int(datetime(2026, 12, 15, 2).timestamp()*1000)}}
+        user = {"id": "q", "type": "user", "text": "continue"}
+        answer = {"id": "a", "type": "assistant", "finish": "stop", "content": [{"type": "text", "text": "Answer"}]}
+        idle = {"id": "i", "type": "idle", "outcome": "succeeded"}
+        old = {"id": "old"}
+        def parse(rows):
+            return _parse_messages(rows, "original", {"old"}, ack)
+        self.assertEqual(parse([idle, answer, user, notice, old])["text"], "Answer")
+        for extra in ({"text": "Other"}, {"sessionID": "foreign"}, {"id": "a"}, {"metadata": {}},
+                      {"type": "user"}, {"metadata": {**meta, "instructionSources": ["core/date", "other"]}}):
+            with self.assertRaises(NativeOutcome):
+                parse([idle, answer, user, {**notice, **extra}, old])
+        for rows in ([idle, answer, notice, user, old], [idle, answer, user, notice],
+                     [idle, answer, user, notice, {**notice, "id": "other"}, old],
+                     [idle, answer, {**user, "text": "changed"}, notice, old]):
+            with self.assertRaises(NativeOutcome):
+                parse(rows)
+
     def test_workspace_status_only_reports_native_oauth_state(self):
         login = LoginWindow(SimpleNamespace(id="home"))
         module = "workbench.opencode_research_login."
