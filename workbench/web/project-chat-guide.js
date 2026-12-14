@@ -1,12 +1,10 @@
 "use strict";
-
 const projectChatStatuses = {
   queued: "已排队", starting: "正在连接执行器", session_ready: "已连接原生会话",
-  running: "正在执行", stopping: "正在停止", paused: "已暂停",
+  running: "正在执行", stopping: "正在停止", paused: "已暂停", cancelled: "已取消",
   unavailable: "执行器不可用", invalid_result: "结果未通过校验", missing_session: "原生会话不可用",
   awaiting_answer: "等待你确认", retryable: "这一步可以重试", completed: "已完成",
 };
-
 const projectChatDiagnostics = {
   restricted_request: "安全限制已拦截此请求，未提交给模型。请只输入设计内容或公开研究主题。",
   executor_not_installed: "本机 OpenCode 安装未通过工作台校验。",
@@ -15,10 +13,8 @@ const projectChatDiagnostics = {
   provider_free_limit: "OpenCode 当前触及提供方免费额度。",
   provider_content_filtered: "请求被模型提供方拦截。已生成的研究预览仍可查看。",
   main_proposal_denied: "设计请求未通过工作流校验。",
+  ...executionRecoveryDiagnostics,
   outcome_unknown: "工作台尚无法确认原操作的结果。",
-  stop_requested: "已登记停止请求，正在等待执行器停止。",
-  stopped_outcome_unknown: "原请求可能已发送，结果待核对。",
-  dispatch_not_sent: "已确认原请求未发送。",
   opencode_shared_auth_unavailable: "本机无法验证支持统一登录的 Local 01 OpenCode。",
   opencode_shared_auth_scope: "本机无法验证 Local 01 的 ChatGPT 登录目录。",
   opencode_chat_login_required: "消息已保存。请登录 Local 01 的 ChatGPT 账号后重试。",
@@ -29,7 +25,6 @@ const projectChatDiagnostics = {
   gds_package_missing: "本机缺少对应的 GDS 工作流文件。",
   gds_package_invalid: "本机的 GDS 工作流文件未通过校验。",
 };
-
 function projectChatMessage(document, label, text, role) {
   const row = document.createElement("article");
   row.className = "project-chat-message";
@@ -43,12 +38,10 @@ function projectChatMessage(document, label, text, role) {
   row.append(name, content);
   return row;
 }
-
 function canRetryChatGPTMessage(task) {
   return canRetryOpenCodeAuth(task) || (task?.executor === "opencode" && task.role === "project-chat" &&
     task.run?.dispatch_state === "not_sent" && task.status === "unavailable" && task.diagnostic === "executor_scope_unverified");
 }
-
 function addProjectChatGPTActions(document, api, row, task, owner, active, refresh) {
   if (task.executor !== "opencode") return;
   const chat = task.role === "project-chat";
@@ -75,7 +68,7 @@ function addProjectChatGPTActions(document, api, row, task, owner, active, refre
       try {
         const result = await api("/api/projects/execution/control", {
           ...owner, task_id: task.task_id, operation_id: task.operation_id, generation: task.run.generation,
-          action: "recover",
+          action: "retry_unsent",
         });
         if (result.workspace_id !== task.workspace_id || result.project_id !== owner.project_id ||
             result.task_id !== task.task_id || result.operation_id !== task.operation_id) {
@@ -92,7 +85,6 @@ function addProjectChatGPTActions(document, api, row, task, owner, active, refre
   }
   row.append(actions, feedback);
 }
-
 function reconcileProjectChatRows(timeline, rows) {
   const visible = new Set(rows);
   for (const node of Array.from(timeline.children)) {
@@ -103,7 +95,6 @@ function reconcileProjectChatRows(timeline, rows) {
     if (anchor !== node) timeline.insertBefore(node, anchor);
   });
 }
-
 async function saveProjectChatResearchChoice(api, scope, choice, action, operation_id) {
   const receipt = await api("/api/projects/options", {
     ...scope, scope: "research", action, operation_id, generation: choice.generation,
@@ -116,10 +107,7 @@ async function saveProjectChatResearchChoice(api, scope, choice, action, operati
   }
   return { choice: receipt.choice, generation: receipt.generation };
 }
-
-
 const projectChatPanels = new WeakMap();
-
 function bindProjectChatPanels(document, selectedProject, observedRevision) {
   const outer = document.getElementById("project-view");
   const panes = new Map(["material", "interview", "workflow", "checks", "handoff", "tasks", "options"]
@@ -128,7 +116,6 @@ function bindProjectChatPanels(document, selectedProject, observedRevision) {
   let shownProject;
   let taskLink;
   let lastRevealedHash;
-
   function reveal(key, targetId, focus = false) {
     const pane = panes.get(key);
     if (!selectedProject() || !pane) return false;
@@ -138,7 +125,6 @@ function bindProjectChatPanels(document, selectedProject, observedRevision) {
     if (focus) (target?.firstElementChild || target)?.focus();
     return true;
   }
-
   function restoreTaskLink() {
     const project = selectedProject();
     const hash = browser?.location.hash;
@@ -154,7 +140,6 @@ function bindProjectChatPanels(document, selectedProject, observedRevision) {
       target.scrollIntoView({ block: "nearest" });
     }
   }
-
   function update() {
     const project = selectedProject();
     if (project?.id !== shownProject) {
@@ -165,7 +150,6 @@ function bindProjectChatPanels(document, selectedProject, observedRevision) {
     }
     restoreTaskLink();
   }
-
   const handoff = panes.get("handoff");
   handoff.addEventListener("toggle", () => {
     if (handoff.open && selectedProject()) document.getElementById("handoff-review").open = true;
@@ -188,9 +172,34 @@ function bindProjectChatPanels(document, selectedProject, observedRevision) {
   projectChatPanels.set(document, binding);
   return binding;
 }
-
-function projectChatNextAction(state, project, revision) {
-  const inProgress = state.turns.findLast(({ activity }) => activity && activity.option_current !== false && (
+// AD-9, ADR-0035. Only an explicitly selected design composer can delegate.
+function guideIntent(state, text, attachment, explain) {
+  if (state.mode !== "design") return state.mode;
+  const goal = text.trim();
+  if (/^(?:下一步(?:是什么|怎么做)?|what(?:'s| is) next)[？?。!！]*$/i.test(goal)) {
+    explain(state.guidance);
+    return;
+  }
+  if (/^(?:讨论|聊聊|先聊|先讨论|discuss\b|let['’]s talk\b)/i.test(goal)) return "chat";
+  if (/(?:只(?:想|要|是)?|仅(?:仅)?|就)(?:先)?(?:讨论|聊聊|聊一下|聊一聊|聊下|探讨)|\b(?:just|only)\s+(?:discuss|talk|chat)\b/i.test(goal)) return "chat";
+  if (/(?:不要|不用|不需要|不想|暂不|先不|别|停止|取消|无需|禁止)\s*(?:再|直接|立即|继续|自动|帮我|给我|去)*\s*(?:生成|新建|制作|创建|编写|整理|起草|撰写|写|修改|更新|执行|启动|派工|做)|\b(?:do not|don['’]t|never)\s+(?:generate|create|draft|write|make|start|run)\b/i.test(goal)) return explain("已保留原文。要先讨论什么？尚未派工。");
+  if (projectMaterialQuestion(text)) return "public";
+  if (/^(?:c|continue|继续)[.!。！]*$/i.test(goal)) {
+    explain("请打开要继续的子会话，在原问题下输入 c 或 continue。不会新建任务。");
+    return;
+  }
+  if (!/(?:简报|头脑风暴|发散|设计稿|机制|叙事|交互|视觉|游戏设计|设计文档|生成|编写|制作|创建|修改|完善|核验|验证|\b(?:brief|brainstorm|design|develop|draft|create|validate|narrative|ux|gdd|prd)\b)/i.test(goal)
+      || /^(?:(?:请|帮我|先|给我|麻烦|重新|继续|\s)*(?:设计|生成|编写|制作|创建|修改|完善|核验|验证)(?:一下|一个|个|吧)?|设计流程|做个游戏|help|(?:please\s+)?(?:design|develop|draft|create|validate)(?:\s+(?:a|an|the|it|this))?)[.。！!\s]*$/i.test(goal)
+      || /[?？]$|哪个|哪一个|哪种|怎么选|有何区别|有什么区别|(?:简报|头脑风暴)\s*还是\s*(?:简报|头脑风暴)|\b(?:which|versus|vs|(?:brief|brainstorm)\s+or\s+(?:brief|brainstorm))\b/i.test(goal)) {
+    explain("想先讨论，还是整理成简报？请输入「讨论 + 想法」或「创建简报 + 已确定内容」。尚未派工。");
+    return;
+  }
+  return "design";
+}
+function projectChatNextAction(state, project, revision, designSource) {
+  const matches = gds => !gds?.checkpoint?.branch_input && !["gds-ux","gds-create-narrative"].includes(gds?.workflow_id) ||
+    (designSource ? (gds.checkpoint?.branch_input?.source_id || gds.source_id) === designSource : designSource !== null && !(state.guideInputs?.drafts?.length > 1));
+  const inProgress = state.turns.findLast(({ activity }) => activity && activity.option_current !== false && matches(activity.gds) && (
     ["queued", "starting", "session_ready", "running", "stopping", "awaiting_answer", "paused", "retryable", "invalid_result"]
       .includes(activity.status) || canResumeResearchWithoutSession(activity)));
   if (inProgress) {
@@ -201,18 +210,22 @@ function projectChatNextAction(state, project, revision) {
     return { key: "activity", task, label: verb + kind,
       reason: canAnswerGDSCheckpoint(task) ? "在右侧子会话回复当前步骤。" : "在右侧子会话查看任务状态。" };
   }
-  const savedResearch = state.branch ? null : project.option_state?.research_task;
+  const savedResearch = !state.isMain || state.branch ? null : project.option_state?.research_task;
   if (savedResearch?.current && savedResearch.status !== "completed" && savedResearch.task_id) return {
     key: "saved-research", taskId: savedResearch.task_id, label: "查看已保存的公开研究",
     reason: "这个项目已有公开研究。可以从主对话打开原任务，继续之前的主题和步骤。",
   };
   const hasDraft = project.design_inputs?.some(input => input.revision === revision) ||
     (project.design_preview?.status === "ready" && project.revision === revision);
-  if (hasDraft) return { key: "checks", label: "查看 GDD 核验",
+  if (designSource === null) return {key:"compose", mode:"design", label:"选择 GDD", reason:"请先选定一份 GDD。"};
+  if (designSource || hasDraft) return { key: "checks", designSource, label: "查看 GDD 核验",
     reason: "当前修订已有 GDD。先查看原稿核验结果，再处理需要修改的地方。" };
   const researchDone = state.turns.some(turn => turn.kind === "research" && turn.activity?.status === "completed" &&
     turn.activity?.option_current !== false) || (savedResearch?.current && savedResearch.status === "completed");
-  if (state.research?.choice === "enabled" && !researchDone) return {
+  const brief = state.turns.some(turn => turn.activity?.gds?.workflow_id === "gds-create-game-brief" &&
+    turn.activity.status === "completed" && turn.activity.option_current !== false);
+  if (brief) return {key:"compose", briefSaved:true, mode:"design", label:"继续设计", reason:"简报已保存。下一步可选择简报版本，或继续讨论设计。"};
+  if (state.isMain && state.research?.choice === "enabled" && !researchDone && !state.suggested) return {
     key: "research", mode: "research", label: "填写公开研究主题", reason: "项目已开启研究。填写可公开检索的主题后发送。",
   };
   if (state.turns.length || project.sources?.length) return { key: "compose", mode: "design", label: "准备设计任务",
@@ -220,46 +233,92 @@ function projectChatNextAction(state, project, revision) {
   return { key: "compose", label: "写下设计想法",
     reason: "从一个创意、玩家要做的事或需要决定的问题开始。已有文稿可以在项目操作中导入。" };
 }
-
 function bindProjectChatGuide(document, api, active, getScope, refresh, openTask, focusMode, focusCheckpoint) {
+  const flow = document.getElementById("project-flow");
+  const delivery = state => flow?.delivery?.project_id === state.project.id && flow.delivery.root_id && flow.delivery;
   const guide = document.getElementById("project-chat-guide");
   const hint = document.getElementById("project-chat-guide-text");
   const next = document.getElementById("project-chat-next-action");
   const skip = document.getElementById("project-chat-research-skip");
   const notice = document.getElementById("project-chat-guide-note");
-  let shown;
-  let recommendation;
-  let pending = false;
-
-  async function enable(state, request) {
-    const choice = request.research_choice;
-    if (choice && choice.choice !== "enabled") {
-      const action = choice.choice === "skipped" ? "restart" : "start";
-      const receipt = await saveProjectChatResearchChoice(
-        api, getScope(state), choice, action, request.operation_id + ".research-choice",
-      );
-      if (active(state)) state.research = receipt;
-    }
-  }
-
+  let shown, recommendation, pending = false;
   function render(state, blocked) {
     if (state !== shown) notice.textContent = "";
     shown = state;
-    guide.hidden = !state.isMain || !state.loaded || state.mode !== "chat";
+    const designing = state.mode === "design";
+    guide.hidden = !state.loaded || !state.isMain && !designing || state.mode === "research";
+    if (!designing) state.firstOffer = undefined;
+    if (state.offeredGeneration !== undefined && state.offeredGeneration === state.research?.generation)
+      state.suggested = true;
     const navigation = projectChatPanels.get(document);
     const project = navigation?.project() || state.project;
-    recommendation = projectChatNextAction(state, project, navigation?.revision(project) ?? project.revision);
+    const briefs = state.guideInputs?.briefs || [];
+    const changed = () => { if (active(state)) { notice.textContent = ""; render(state, blocked); } };
+    guidePicker(document, "guide-brief", project.id, briefs, designing, blocked, "简报", state, changed);
+    const drafts = state.guideInputs?.drafts || [];
+    guidePicker(document, "guide-draft", project.id, drafts, designing && (drafts.length > 0 || !!state.designInputs?.draft), blocked, "GDD", state, () => {
+      // Only an explicit draft choice may replace a deliberate historical inspection.
+      if (active(state)) state.revealDraft = state.designInputs?.draft?.version_id;
+      changed();
+    });
+    const draftChoice = drafts.find(d => d.version_id === document.getElementById("guide-draft").value);
+    const designSource = draftChoice?.source_id ?? (drafts.length || state.designInputs?.draft ? null : undefined);
+    if (state.loaded) {
+      const flow = document.getElementById("project-flow");
+      const briefVersion = document.getElementById("guide-brief").value;
+      flow?.observe?.({designSource, briefVersion, draftVersion:draftChoice?.version_id});
+      if (flow?.observe && designSource && state.revealDraft === draftChoice.version_id &&
+          document.getElementById("rule-checks")?.selectSource?.(designSource)) delete state.revealDraft;
+    }
+    recommendation = projectChatNextAction(state, project, navigation?.revision(project) ?? project.revision, designSource);
+    if (designing && !guide.hidden) {
+      if (state.firstOffer === undefined) {
+        state.firstOffer = recommendation.key === "research";
+        if (state.firstOffer) state.offeredGeneration = state.research.generation;
+      }
+      if (recommendation.briefSaved || !state.isMain) state.firstOffer = false;
+      if (state.firstOffer && state.suggested && recommendation.key === "compose" && state.research?.choice === "enabled")
+        recommendation = {key:"research", mode:"research", label:"填写公开研究主题", reason:"建议先研究，再整理简报。"};
+      if (!state.firstOffer && recommendation.key === "research") {
+        recommendation = {key:"compose", mode:"design", label:"准备简报", reason:"可继续设计。"};
+      }
+      const draft = state.attachment ? "、TXT「" + state.attachment.filename + "」" : "";
+      const reference = state.referenceChoice ? "、已选参考「" + state.referenceChoice.title + "」" : "";
+      const intro = "「" + project.name + "」的设计流程将参考本次输入" + draft + reference +
+        "。发送前可调整。输入「讨论 + 想法」自由讨论，或「创建简报 + 已确定内容」。例如，失败后什么会让玩家愿意再试一次？";
+      if (recommendation.key === "compose") recommendation.mode = "design";
+      const prepare = briefs.length ? " 输入「生成 GDD」使用所选简报。" : " 请先从已有想法整理简报，再生成 GDD。";
+      const options = project.option_state;
+      const fit = options?.draft_narratives?.find(s => s.source.source_id === draftChoice?.source_id);
+      const story = options?.choices?.narrative?.choice === "declined" ? "" :
+        fit ? " 「" + fit.event + "」影响「" + fit.consequence + "」。可在项目选项采用或拒绝叙事。" : " 可输入「创建叙事」。";
+      const branches = draftChoice?.ready ? " 可输入「核对视觉与交互」。" + story : "";
+      state.guidance = intro + " " + recommendation.reason + prepare + branches;
+    }
+    if (flow) flow.changedDelivery = () => {
+      if (!active(state)) return;
+      changed();
+      state.deliveryAnswer?.(flow.delivery?.project_id === state.project.id ? flow.delivery : undefined);
+    };
+    if (flow) flow.prepareDelivery = () => active(state) && state.loaded && !blocked && !!delivery(state) && focusMode("design");
+    if (delivery(state)) {
+      recommendation = {key:"delivery", label:delivery(state).owner?.current ? "在摘要核对签认版本与导出" : "查看交付选材", reason:delivery(state).reason};
+      state.guidance = recommendation.reason;
+      for (const key of ["brief","draft"]) document.getElementById("guide-"+key+"-row").hidden = true;
+    }
     next.textContent = recommendation.label;
     next.disabled = !state.loaded || (["compose", "research"].includes(recommendation.key) && blocked);
-    hint.textContent = recommendation.reason;
-    skip.hidden = state.research?.choice !== "undecided" || recommendation.key !== "compose";
+    hint.textContent = designing ? state.guidance : recommendation.reason;
+    skip.hidden = !state.isMain || recommendation.key !== "research" &&
+      (state.research?.choice !== "undecided" || recommendation.key !== "compose");
     skip.disabled = blocked || pending;
     return pending;
   }
-
   next.addEventListener("click", async () => {
     if (!shown || !active(shown) || next.disabled) return;
-    if (recommendation.key === "activity") {
+    if (recommendation.key === "delivery") {
+      globalThis.studioNavigation?.().setRight(true);
+    } else if (recommendation.key === "activity") {
       const task = recommendation.task;
       if (focusCheckpoint(task)) return;
       const card = document.getElementById("project-chat-activity-" + task.task_id);
@@ -270,18 +329,19 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
       try { await openTask(state.workspace, recommendation.taskId, "gds-domain-research", true); }
       catch (error) { if (active(state)) notice.textContent = error.message; }
     } else if (recommendation.key === "checks") {
-      projectChatPanels.get(document)?.reveal("checks", "rule-checks", true);
+      if (recommendation.designSource && !document.getElementById("rule-checks").selectSource?.(recommendation.designSource))
+        notice.textContent = "当前无法核对所选 GDD，请刷新后重选。";
+      else projectChatPanels.get(document)?.reveal("checks", "rule-checks", true);
     } else {
       focusMode(recommendation.mode || "chat");
     }
   });
-
   skip.addEventListener("click", async () => {
     const state = shown;
-    if (!state || !active(state) || skip.disabled || pending) return;
+    if (!state?.isMain || !active(state) || skip.disabled || pending) return;
     const choice = state.research;
-    if (choice?.choice !== "undecided") return;
-    const namespace = ["local01.chat.research-skip", state.workspace, state.project.id, choice.generation].join(".");
+    if (!["undecided", "enabled"].includes(choice?.choice)) return;
+    const namespace = ["local01.chat.research-skip", state.workspace, state.project.id, choice.generation].join(".") + (api.cacheScope || "");
     const operation = sessionStorage.getItem(namespace) || crypto.randomUUID();
     sessionStorage.setItem(namespace, operation);
     pending = skip.disabled = true;
@@ -301,117 +361,40 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
       if (active(state)) refresh(state);
     }
   });
-
-  return { render, enable, busy: () => pending };
-}
-
-function bindProjectChatActivities(document, api, active, getScope, refresh) {
-  function card(state, kind, task) {
-    const label = kind === "research" ? "公开领域研究" : "设计流程";
-    const row = projectChatMessage(document, label, "", "status");
-    row.className += " project-chat-activity";
-    row.dataset.taskId = task.task_id;
-    row.id = "project-chat-activity-" + task.task_id;
-    row.tabIndex = -1;
-    const status = row.children[1];
-    const step = document.createElement("div");
-    const resultPanel = document.createElement("details");
-    const resultLabel = document.createElement("summary");
-    resultLabel.textContent = kind === "research" ? "查看研究报告与来源" : "查看设计结果";
-    const result = document.createElement("div");
-    resultPanel.append(resultLabel, result);
-    const feedback = document.createElement("p");
-    feedback.setAttribute("role", "status");
-    const request = { workspaceId: state.workspace, projectId: state.project.id, name: state.project.name,
-      tasks: new Map() };
-    const current = () => active(state);
-    const redraw = () => refresh(state);
-    const stop = bindExecutionStop(document, api, request, current, projectChatStatuses, redraw);
-    const recovery = bindExecutionResultRecovery(document, api, request, current, redraw);
-    const login = bindOpenCodeResearchLogin(document, api, current, () => getScope(state),
-      message => { feedback.textContent = message; });
-    row.append(step, resultPanel, stop.panel, recovery.panel, feedback, login.button);
-
-    let shown, checkpointKey, renderedReport, reading = false;
-    function refreshCard(next, autoReveal) {
-      if (autoReveal && next.status === "completed" && shown?.status !== "completed") resultPanel.open = true;
-      shown = next;
-      request.tasks.set(next.task_id, next);
-      row.dataset.status = next.status;
-      const diagnostic = projectChatDiagnostics[next.diagnostic] || next.diagnostic;
-      const searchScope = kind === "research" && next.executor === "opencode" && next.status === "awaiting_answer" ?
-        "TinyFish 搜索只使用公开主题和步骤关键词，项目文件与对话历史不会发给搜索服务。" : "";
-      status.textContent = [projectChatStatuses[next.status] || next.status, next.gds.workflow_id, diagnostic, searchScope,
-        next.option_current === false ? "这项结果属于较早的项目决定或修订。" : ""].filter(Boolean).join(" · ");
-      login.update(next);
-      const checkpoint = next.gds.checkpoint;
-      const same = JSON.stringify([next.operation_id, next.run?.generation, checkpoint, next.status, next.gds.stage_draft,
-        next.gds.stage_review, next.gds.pending_reply, next.gds.blocker_message, next.option_current, next.diagnostic]);
-      if (same !== checkpointKey) {
-        checkpointKey = same;
-        step.replaceChildren(...gdsCheckpointInfo(document, next));
-        feedback.textContent = "";
+  return { render, busy: () => pending, question(state, text) {
+    return deliveryQuestion(state, text, flow, delivery(state), active, notice, recommendation);
+  }, intent(state, text, attachment) {
+    delete state.deliveryAnswer; notice.textContent = "";
+    state.designSelection = null;
+    const kind = guideIntent(state, text, attachment, message => { notice.textContent = message; });
+    if (kind === "public") return "design";
+    if (kind === "design" && delivery(state)) return deliveryBranch(state, text, delivery(state), notice);
+    const briefRequest = /(?:新建|创建|生成|编写|制作|整理|起草|撰写|写|\b(?:create|draft|write|generate|prepare)\b)([^，。！？,;；!?\n]*?)(?:简报|\bbrief\b)(?!中的|里的|的)/i.exec(text);
+    if (briefRequest && !/根据|基于|利用|参考|使用|按照|针对|借助|\b(?:from|for|using|based on)\b/i.test(briefRequest[1])) return kind;
+    if (kind === "design" && state.guideInputs && guideCreatesGDD(text)) {
+      const brief = document.getElementById("guide-brief").value;
+      if (!brief) {
+        notice.textContent = state.guideInputs.briefs.length ? "请先选择一份简报版本。" :
+          "还没有可用简报。请直接输入「创建简报」，沿用已讨论的想法。";
+        return;
       }
-      resultPanel.hidden = next.status !== "completed";
-      if (resultPanel.open) readResult();
-      stop.update(next);
-      recovery.update(next);
-    }
-
-    async function readResult() {
-      const target = shown;
-      if (!current() || target.status !== "completed" || reading || renderedReport === target.operation_id) return;
-      reading = true;
-      try {
-        const response = await api("/api/projects/execution/parent-result", { ...getScope(state), task_id: target.task_id });
-        if (!current() || shown.operation_id !== target.operation_id) return;
-        if (response.project_id !== request.projectId || response.task_id !== target.task_id || response.status !== "completed") {
-          throw new Error("结果与对话任务不匹配。");
-        }
-        const rows = [];
-        for (const artifact of response.artifacts || []) {
-          if (artifact.workspace_id !== request.workspaceId || artifact.project_id !== request.projectId ||
-              artifact.task_id !== target.task_id) throw new Error("报告归属与对话任务不匹配。");
-          const heading = document.createElement("h4");
-          heading.textContent = artifact.name + " · v" + artifact.base_revision;
-          const body = document.createElement("pre");
-          body.className = "source-text";
-          body.textContent = artifact.markdown;
-          rows.push(heading, body);
-        }
-        const verified = response.history?.at(-1);
-        for (const record of verified?.records || []) {
-          const item = document.createElement("p");
-          item.textContent = [record.conclusion, record.creator_action].filter(Boolean).join(" ");
-          rows.push(item);
-        }
-        for (const url of verified?.citations || []) {
-          if (typeof url !== "string" || !/^https:\/\//.test(url)) continue;
-          const citation = document.createElement("p");
-          citation.textContent = url;
-          rows.push(citation);
-        }
-        result.replaceChildren(...rows);
-        renderedReport = target.operation_id;
-      } catch (error) {
-        if (current()) feedback.textContent = error.message;
-      } finally {
-        reading = false;
+      state.designSelection = {brief};
+    } else if (kind === "design" && state.guideInputs && /叙事|视觉|交互|\bnarrative\b|\bux\b/i.test(text) &&
+        !/头脑风暴|brainstorm|validate|\bprd\b/i.test(text)) {
+      const draft = document.getElementById("guide-draft").value;
+      const item = state.guideInputs.drafts?.find(i => i.version_id === draft);
+      if (!item?.ready) {
+        notice.textContent = item?.brief_verified === false ? "请先在成果目录中为这份 GDD 核对并确认复用简报。" :
+          !item && state.guideInputs.drafts?.length ? "请先选定一份 GDD。" :
+          "请先保存含核心循环、主要机制和目标体验的 GDD 初稿。目前可输入「讨论 + 想法」。";
+        return;
       }
+      if (/叙事|narrative/i.test(text) && state.project.option_state?.choices?.narrative?.choice === "declined") {
+        notice.textContent = "此前已拒绝叙事。如需重开，请在项目选项中选择「重新开启叙事」。";
+        return;
+      }
+      state.designSelection = {draft};
     }
-    resultPanel.addEventListener("toggle", () => { if (resultPanel.open) readResult(); });
-    return { row, update: refreshCard };
-  }
-
-  return (state, kind, task, autoReveal) => {
-    if (task.workspace_id !== state.workspace || task.project_id !== state.project.id ||
-        !task.gds || !task.task_id) return null;
-    let activity = state.activities.get(task.task_id);
-    if (!activity) {
-      activity = card(state, kind, task);
-      state.activities.set(task.task_id, activity);
-    }
-    activity.update(task, autoReveal);
-    return activity.row;
-  };
+    return kind;
+  }};
 }

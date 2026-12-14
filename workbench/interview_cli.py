@@ -53,6 +53,29 @@ def _original(instance, args, scope):
     return instance.request("POST", CHECK_ORIGINAL_ROUTE, {**scope, **{key: reference[key] for key in fields}})
 
 
+def _state(instance, args, scope):
+    recovery = args.action in ("recover-dispatch", "close-attempt")
+    task = None if recovery else args.task_id
+    if args.interview_id:
+        history = instance.request("POST", ROUTE, {**scope, "history_id": args.interview_id})
+        record = history["interview"]
+        if record["id"] != args.interview_id or history["project_id"] != scope["project_id"]:
+            raise ProjectError("interview_changed", "The original interview does not match this project.")
+        if "offer" in record:
+            original = record["offer"]["task_id"]
+            if task and task != original:
+                raise ProjectError("interview_changed", "Select the matching stage task and interview.")
+            task = original
+    if not task:
+        return instance.request("POST", ROUTE, scope)
+    stage = instance.request("POST", ROUTE, {**scope, "stage_task": task})
+    if (stage["project_id"] != scope["project_id"] or stage["offer"]["task_id"] != task
+            or args.interview_id and args.interview_id != stage["id"]):
+        raise ProjectError("interview_changed", "Select the original stage interview.")
+    return {"project_id": scope["project_id"], "revision": stage["project_revision"], "version": stage["version"],
+            "interview": stage, "current_source": not stage.get("stale_reason"), "stage_task": task}
+
+
 def run(instance, args, scope, pending):
     if args.action == "preview":
         if not args.source_id:
@@ -63,16 +86,20 @@ def run(instance, args, scope, pending):
     if args.action == "original":
         return _original(instance, args, scope)
     if args.action == "view":
-        return instance.request("POST", ROUTE, scope)
+        return _state(instance, args, scope)
     if (args.operation_id or args.related_choice) and (args.version is None or args.revision is None):
         raise ProjectError("invalid_request", "For a repeatable operation provide its original --version and --revision.")
-    state = instance.request("POST", ROUTE, scope)
+    state = _state(instance, args, scope)
     action = args.action
     body = {
         **scope, "action": action, "operation_id": args.operation_id or uuid4().hex,
         "revision": args.revision if args.revision is not None else state["revision"],
         "version": args.version if args.version is not None else state["version"],
     }
+    if "stage_task" in state and action not in ("recover-dispatch", "close-attempt", "next"):
+        if action not in ("pause", "resume", "end", "answer") or args.related_choice:
+            raise ProjectError("invalid_request", "Use a stage interview action on the exact question.")
+        body["stage_task"] = state["stage_task"]
     if action == "start":
         if args.topic is None or args.source_id is None:
             raise ProjectError("interview_scope", "Select --topic and --source-id from the project interview view.")

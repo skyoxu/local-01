@@ -5,6 +5,10 @@ from http.client import HTTPConnection
 import json
 import os
 import unittest
+from unittest.mock import patch
+
+from workbench import handoff_confirm
+from workbench.projects import DATABASE
 
 from workbench.browser import CONNECT_ROUTE, IDENTITY_ROUTE, TICKET_ROUTE
 from workbench.handoff_actions import DEFER_ROUTE, RETURN_ROUTE
@@ -23,7 +27,7 @@ class HandoffBrowserTests(HandoffReviewFixture, unittest.TestCase):
                 return response.status, response.read().decode("utf-8")
 
     def pair(self):
-        ticket = self.instance.request("POST", TICKET_ROUTE)["ticket"]
+        ticket = self.instance.request("POST", TICKET_ROUTE, {"source": "launcher"})["ticket"]
         status, html = self.send(CONNECT_ROUTE, "ticket=" + ticket, headers={
             "Origin": "null", "Content-Type": "application/x-www-form-urlencoded",
         })
@@ -95,11 +99,19 @@ class HandoffBrowserTests(HandoffReviewFixture, unittest.TestCase):
             (RETURN_ROUTE, body, {"Content-Type": "application/json"}, (401, "not_authenticated")),
             (RETURN_ROUTE, body, {**paired, "Origin": "https://example.test"}, (403, "invalid_origin")),
             (RETURN_ROUTE, {**body, "person": "Someone else"}, paired, (400, "invalid_request")),
-            ("/api/projects/handoff/confirm", body, paired, (400, "invalid_request")),
+            (handoff_confirm.ROUTE, body, paired, (400, "invalid_request")),
         ):
             with self.subTest(expected=expected):
                 status, raw = self.send(route, json.dumps(request), headers=headers)
                 self.assertEqual((status, json.loads(raw)["error"]["code"]), expected)
+        # ADR-0035. An invalid payload cannot change the reviewed version.
+        database = self.project / DATABASE
+        baseline = database.read_bytes()
+        with patch("workbench.operation_access.verified_owner", return_value="fixture-owner") as verified:
+            status, raw = self.send(handoff_confirm.ROUTE, json.dumps(body), headers=paired)
+            self.assertEqual((status, json.loads(raw)["error"]["code"]), (400, "invalid_request"))
+            verified.assert_called_once_with()
+        self.assertEqual(database.read_bytes(), baseline)
         status, raw = self.send(RETURN_ROUTE, json.dumps(body), headers=paired)
         self.assertEqual(status, 200)
         receipt = json.loads(raw)

@@ -1,5 +1,5 @@
 // ADR-0031, ADR-0035. The desktop owns project selection, receipts and all persistent changes.
-import { useEffect,useState } from 'react'
+import { useEffect,useRef,useState } from 'react'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Dialog from '@radix-ui/react-dialog'
 import {Ellipsis,Folder,FolderOpen,GitFork,MessageCircle,Pencil,Pin,PinOff,SquarePen,Trash2,X} from 'lucide-react'
@@ -38,18 +38,31 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
   const [prompt,show]=useState<Prompt|null>(null)
   const [busy,wait]=useState(false),[error,report]=useState('')
   const [limit,more]=useState(8)
+  const pending=useRef<{next?:()=>void}|null>(null)
+  useEffect(()=>()=>{pending.current=null},[])
   useEffect(()=>{if(activeKey)setExpanded(prev=>new Set(prev).add(activeKey))},[activeKey])
   function ask(value:Prompt|null){report('');show(value)}
-  async function run(job:()=>Promise<void>,close=false){
-    if(busy)return
+  async function run(job:()=>Promise<void>,kind:'edit'|'folder'|'thread'='edit'){
+    // The selected project renders before its list refresh finishes. Keep the most recent
+    // navigation click in that window, but never queue or repeat a mutation.
+    if(pending.current){
+      if(kind!=='edit')pending.current.next=()=>void run(job,kind)
+      return
+    }
+    pending.current={}
     report('');wait(true)
-    try{await job();show(null);if(close)closeDrawer()}
+    try{await job();show(null);if(kind==='thread')closeDrawer()}
     catch(e){report(e instanceof Error?e.message:'操作未完成，请刷新重试。')}
-    finally{wait(false)}
+    finally{
+      const next=pending.current?.next
+      pending.current=null
+      if(next)next()
+      else wait(false)
+    }
   }
   function open(p:Project,t?:string|null){
     setExpanded(prev=>new Set(prev).add(key(p)))
-    void run(()=>nav.open(p,t),true)
+    void run(()=>nav.open(p,t),'thread')
   }
   function start(){
     if(active)open(active,null)
@@ -71,6 +84,10 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
   function selected(p:Project,t:Thread){
     return active===p&&(nav.thread===undefined?p.navigation?.main_thread_id:nav.thread)===t.thread_id
   }
+  function threadName(p:Project,t:Thread,inRecent=false){
+    return <>{t.parent_thread_id?<GitFork aria-label="分支会话"/>:inRecent&&<MessageCircle/>}
+      <span>{title(p,t)}</span></>
+  }
   const latest=recent(rows)
   const tree=<div className="ls-tree">
     <section aria-label="最近的会话">
@@ -79,7 +96,7 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
       {latest.slice(0,limit).map(({project:p,thread:t})=>
         <div key={key(p)+t.thread_id} className="ls-item ls-recent" aria-current={selected(p,t)}>
           <button title={label(p)+' · '+title(p,t)} onClick={()=>open(p,t.thread_id)}>
-            <MessageCircle/><span>{title(p,t)}</span><small>{label(p)}</small>
+            {threadName(p,t,true)}
           </button>
         </div>)}
       {latest.length>8&&<button className="ls-more" onClick={()=>more(limit>=latest.length?8:limit+12)}>
@@ -96,7 +113,7 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
               if(folder)setExpanded(prev=>{const next=new Set(prev);next.delete(key(p));return next})
               else {
                 setExpanded(prev=>new Set(prev).add(key(p)))
-                if(active!==p)void run(()=>nav.open(p))
+                if(active!==p)void run(()=>nav.open(p),'folder')
               }
             }}>
               <FolderIcon/><span>{label(p)}</span>{p.navigation?.pinned&&<Pin className="ls-mark"/>}
@@ -110,7 +127,7 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
               const target={project:p,thread:t}
               return <div key={t.thread_id} className="ls-item" aria-current={selected(p,t)}>
                 <button title={title(p,t)} onClick={()=>open(p,t.thread_id)}>
-                  <span>{title(p,t)}</span>{t.parent_thread_id&&<GitFork className="ls-mark"/>}
+                  {threadName(p,t)}
                 </button>
                 <button title={'在项目内'+pinText(target)} aria-label={'项目内'+pinText(target)+' · '+name(target)}
                   aria-pressed={!!t.pinned} onClick={()=>toggle(target)}><Pin/></button>

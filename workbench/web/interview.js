@@ -368,6 +368,7 @@ function bindInterview(document, api, selectedProject, selection) {
       interview_id: observed?.interview?.id,
     }));
   }
-  setInterval(() => void refresh(), 2000);
+  const poll = setInterval(() => void refresh(), 2000);
+  api.onClose?.(() => clearInterval(poll));
   return { update };
 }

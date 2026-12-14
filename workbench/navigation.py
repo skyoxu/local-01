@@ -9,14 +9,25 @@ def _tables(connection):
     return {row[0] for row in connection.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
 
 
+def visible_turn(alias):
+    # ADR-0035: exclude the immutable cancelled operation even after the task advances.
+    if alias not in ("candidate", "turn"):
+        raise ValueError("Unknown turn alias")
+    return f"""NOT EXISTS (SELECT 1 FROM executor_event e
+        WHERE e.workspace_id={alias}.workspace_id AND e.project_id={alias}.project_id
+        AND e.task_id={alias}.task_id AND json_extract(e.task,'$.operation_id')={alias}.operation_id
+        AND json_extract(e.task,'$.diagnostic')='unsent_cancelled')"""
+
+
 def _conversations(connection, scope, tables):
     if "project_chat_thread" not in tables:
         return []
+    visible = visible_turn("candidate") if "executor_event" in tables else "1"
     rows = connection.execute(
-        """SELECT t.thread_id, t.sequence, substr(s.text,1,72) AS title
+        f"""SELECT t.thread_id, t.sequence, substr(s.text,1,72) AS title
            FROM project_chat_thread t LEFT JOIN project_chat_turn u ON u.sequence=(
-             SELECT min(sequence) FROM project_chat_turn WHERE workspace_id=t.workspace_id
-             AND project_id=t.project_id AND thread_id=t.thread_id)
+             SELECT min(sequence) FROM project_chat_turn candidate WHERE workspace_id=t.workspace_id
+             AND project_id=t.project_id AND thread_id=t.thread_id AND {visible})
            LEFT JOIN intake_source s ON s.id=u.source_id
            WHERE t.workspace_id=? AND t.project_id=? ORDER BY t.sequence""", scope)
     threads = {row["thread_id"]: dict(row) for row in rows}
@@ -79,6 +90,13 @@ def read(connection, scope):
 
 
 def attach(index, projects):
+    from .conversation_state import position
+    from .operation_access import participation
+
+    # Writers hold the round lock through SQLite commit. Never take it inside a reader.
+    access = participation()
+    subject = access.subject if access and access.check() else None
+
     for project in projects:
         # A transient SQLite journal can make a committed project look recoverable.
         # Confirm it via a read-only observation without initializing a bare directory.
@@ -88,9 +106,14 @@ def attach(index, projects):
             with index.project_observation(project["name"]) as (db, _, path, identity):
                 if index._directory_id(path) == project["directory_id"] and not index._removed_from_workbench(path):
                     project["navigation"] = read(db, (index.workspace_id, identity))
+                    saved = position(db, (index.workspace_id, identity), subject)
+                    if saved and saved["thread_id"] not in project["navigation"]["hidden"]:
+                        project["navigation"]["resume"] = saved
         except ProjectError as error:
             if error.code != "project_uninitialized":
                 project["navigation_error"] = True
+    if subject:
+        access.check(write=True)
 
 
 def change(index, body):

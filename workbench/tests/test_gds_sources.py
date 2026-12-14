@@ -54,7 +54,7 @@ class DesignSourceTests(unittest.TestCase):
                             IntakeSubmission("revision-two", 1, IntakeContent.txt("new.txt", b"Imported GDD")))
         second = index.open("Harbor")["project"]
         self.assertEqual(second["revision"], 2)
-        self.assertEqual(second["design_inputs"][0], recovered)
+        self.assertEqual(second["design_inputs"][0], {**recovered, "edit_blocked": True})
         new = second["design_inputs"][1]
         with index.project_transaction("Harbor", first["id"]) as (connection, _):
             old = select_design_input(connection, first["id"], 1, recovered["id"])

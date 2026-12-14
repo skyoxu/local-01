@@ -180,7 +180,7 @@ class ExecutionControlTests(unittest.TestCase):
 
         with patch("workbench.opencode_native._server", return_value=nullcontext(api)), patch(
             "workbench.opencode_native._native_session", return_value="owned-session",
-        ), patch("workbench.opencode_native.opencode_research.select_chatgpt"), patch("workbench.opencode_native._ready_scope"), patch(
+        ), patch("workbench.opencode_native.opencode_research.select_chatgpt", return_value="owned-session"), patch("workbench.opencode_native._ready_scope"), patch(
             "workbench.opencode_native._messages", return_value=[],
         ), patch("workbench.opencode_native.reply_stream", return_value=nullcontext()) as preview, patch.object(
             NativeTask, "before_send", stop_before_running,
@@ -306,7 +306,7 @@ class ExecutionControlTests(unittest.TestCase):
 
         with patch("workbench.opencode_native._server", return_value=nullcontext(api)), patch(
             "workbench.opencode_native._native_session", return_value="fixture-known",
-        ), patch("workbench.opencode_native.opencode_research.select_chatgpt"), patch("workbench.opencode_native._ready_scope"), patch(
+        ), patch("workbench.opencode_native.opencode_research.select_chatgpt", return_value="fixture-known"), patch("workbench.opencode_native._ready_scope"), patch(
             "workbench.opencode_native._messages", return_value=[],
         ), patch("workbench.opencode_native.reply_stream", return_value=nullcontext()), patch.object(
             execution_runs, "dispatch_boundary", side_effect=stop_after_guard,
@@ -369,7 +369,7 @@ class ExecutionControlTests(unittest.TestCase):
                 api = Mock()
                 api.request.side_effect = failure
                 with patch("workbench.opencode_native._server", return_value=nullcontext(api)), patch(
-                    "workbench.opencode_native.opencode_research.select_chatgpt",
+                    "workbench.opencode_native.opencode_research.select_chatgpt", return_value=identity,
                 ), patch("workbench.opencode_native._ready_scope"), patch(
                     "workbench.opencode_native._messages", return_value=[],
                 ), patch("workbench.opencode_native.reply_stream", return_value=nullcontext()):

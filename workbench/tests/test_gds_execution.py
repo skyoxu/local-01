@@ -18,6 +18,7 @@ from workbench.intake import IntakeContent, IntakeSubmission
 from workbench.native import NativeOutcome
 from workbench.paths import ProjectError
 from workbench.projects import ProjectIndex
+from workbench.tests.gds_publication_fixture import fixture_store, prepare_draft, publish_brief
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -85,6 +86,7 @@ class GDSExecutionTests(unittest.TestCase):
         })
 
     def test_interactive_checkpoint_rejects_wrong_answer_and_keeps_native_ownership(self):
+        publish_brief(fixture_store(self), 0)
         calls = []
 
         def adapter(work, _):
@@ -112,6 +114,7 @@ class GDSExecutionTests(unittest.TestCase):
         self.assertEqual((done["gds"]["checkpoint"]["step"], done["gds"]["checkpoint"]["choices"]), ("finalize", []))
 
     def test_only_the_saved_express_choice_can_complete_from_discovery(self):
+        publish_brief(fixture_store(self), 0)
         options = ("Express", "Facilitative")
         materials = ("gdd.md", "epics.md", "decision-log.md")
         allowed = {}
@@ -142,6 +145,7 @@ class GDSExecutionTests(unittest.TestCase):
                         self.resume(runtime, actual, "contradict-mode", "Express")
 
     def test_facilitative_persists_mode_and_requires_every_ordered_stage(self):
+        publish_brief(fixture_store(self), 0)
         order = ("pillars", "core-loop", "mechanics", "genre", "finalize")
         first_reply_ids = []
 
@@ -208,7 +212,8 @@ class GDSExecutionTests(unittest.TestCase):
 
         runtime = self.runtime(adapter)
         self.addCleanup(continue_task.set)
-        task = self.launch(runtime, "gds-ux", "ux")
+        source = prepare_draft(fixture_store(self))
+        task = self.launch(runtime, "gds-ux", "ux", source_id=source)
         self.assertTrue(entered.wait(3))
         self.index.submit_intake("Harbor", self.harbor["id"],
                                  IntakeSubmission("update", 0, IntakeContent.chat("New art direction.")))
@@ -216,7 +221,7 @@ class GDSExecutionTests(unittest.TestCase):
             runtime.dispatch(PARENT_RESULT_ROUTE, self.index, {**self.scope(self.clock), "task_id": task["task_id"]})
         continue_task.set()
         self.wait(runtime, task, "completed")
-        same = self.launch(runtime, "gds-ux", "ux", base_revision=0)
+        same = self.launch(runtime, "gds-ux", "ux", base_revision=0, source_id=source)
         self.assertEqual(same["task_id"], task["task_id"])
         result = runtime.dispatch(PARENT_RESULT_ROUTE, self.index, {**self.scope(self.harbor), "task_id": task["task_id"]})
         self.assertFalse(result["history"][0]["current_revision"])
@@ -240,6 +245,7 @@ class GDSExecutionTests(unittest.TestCase):
             self.resume(runtime, closed, "further-retry", "Retry again.")
 
     def test_generated_gdd_binds_historical_prd_to_same_operation_sidecars(self):
+        publish_brief(fixture_store(self), 0)
         documents = ("gdd.md", "epics.md", "decision-log.md")
 
         def adapter(work, _):
@@ -267,6 +273,7 @@ class GDSExecutionTests(unittest.TestCase):
         self.wait(runtime, auto, "completed")
 
     def test_chat_before_first_gdd_publication_preserves_the_result_as_history_only(self):
+        publish_brief(fixture_store(self), 0)
         entered = Event()
         release = Event()
         documents = ("gdd.md", "epics.md", "decision-log.md")
@@ -312,7 +319,8 @@ class GDSExecutionTests(unittest.TestCase):
                 "prompt": "Design a fictional tide meter."}
         with self.assertRaisesRegex(ProjectError, "four adapted"):
             runtime.dispatch(GDS_ADAPTER_ROUTE, self.index, {**body, "workflow_id": "gds-create-game-brief"})
-        task = runtime.dispatch(GDS_ADAPTER_ROUTE, self.index, {**body, "workflow_id": "gds-ux"})
+        body.update(workflow_id="gds-ux", source_id=prepare_draft(fixture_store(self)))
+        task = runtime.dispatch(GDS_ADAPTER_ROUTE, self.index, body)
         self.wait(runtime, task, "completed")
 
     def test_brainstorm_native_menu_reaches_the_creator(self):
@@ -332,7 +340,7 @@ class GDSExecutionTests(unittest.TestCase):
             return native_text("completed", "SKILL.md", artifacts=("DESIGN.md", "../EXPERIENCE.md"))
 
         runtime = self.runtime(adapter)
-        task = self.launch(runtime, "gds-ux", "invalid")
+        task = self.launch(runtime, "gds-ux", "invalid", source_id=prepare_draft(fixture_store(self)))
         self.wait(runtime, task, "invalid_result")
         result = runtime.dispatch(PARENT_RESULT_ROUTE, self.index, {**self.scope(self.harbor), "task_id": task["task_id"]})
         self.assertEqual((result["artifacts"], result["history"]), ([], []))

@@ -38,7 +38,7 @@ function setup(executor, workflow, supportsOpenCodeResearch = false) {
     bindRuleChecks: mockControls,
     loadExecutionSnapshot: () => new Promise(() => {}),
   });
-  for (const file of ["gds.js", "execution.js"]) {
+  for (const file of ["gds.js", "execution-controls.js", "execution.js"]) {
     vm.runInContext(readFileSync(path.join(__dirname, "../web", file), "utf8"), context);
   }
   vm.runInContext("bindTasks(document, api, () => project, () => 1, gds).update()", context);

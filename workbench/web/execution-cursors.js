@@ -44,7 +44,7 @@ function verifyDelegatedTask(request, result, workspaceId, taskId, workflowId) {
 }
 
 function rememberExecutionCursor(request, firstCursor = null) {
-  const key = "local01.executionCursor." + request.workspaceId + "." + request.projectId;
+  const key = "local01.executionCursor." + request.workspaceId + "." + request.projectId + (request.cacheScope || "");
   try {
     if (firstCursor !== null) {
       const raw = localStorage.getItem(key);
@@ -81,12 +81,22 @@ async function loadExecutionSnapshot(api, request, isCurrent, older = false) {
       data.before > data.cursor || older && data.before >= path.before)) {
     throw new Error("无法核对较早任务的游标。");
   }
-  if (!older) {
-    request.workspaceId = data.workspace_id;
-    request.cursor = rememberExecutionCursor(request, data.cursor);
-  }
   request.before = data.before;
   mergeExecutionTasks(request, data.tasks);
+  if (!older) {
+    request.workspaceId = data.workspace_id;
+    request.cacheScope = api.cacheScope;
+    const prior = api.recovery?.get(request.projectId)?.cursor;
+    if (Number.isSafeInteger(prior) && prior >= 0 && prior <= data.cursor) {
+      request.cursor = prior;
+      rememberExecutionCursor(request);
+    } else {
+      request.cursor = rememberExecutionCursor(request, data.cursor);
+      // AD-8. Preserve the verified snapshot. Even an empty event poll retries the saved cursor.
+      try { await api.recovery?.advance(request); }
+      catch { /* Leave the persisted cursor untouched until replay succeeds. */ }
+    }
+  }
   return data;
 }
 
@@ -97,6 +107,7 @@ async function replayExecutionEvents(api, request, isCurrent) {
   mergeExecutionTasks(request, data.events);
   request.cursor = data.cursor;
   rememberExecutionCursor(request);
+  await api.recovery?.advance(request);
   return data;
 }
 
@@ -111,4 +122,65 @@ function delegatedTaskLink(document, delegation, openTask) {
     return openTask(child, workflow);
   });
   return link;
+}
+
+// AD-8. Generations are comparable within one operation, never across a checkpoint resume.
+function keepChatReceipt(state, previous, next) {
+  if (!previous || !next || !previous.task_id || previous.task_id !== next.task_id ||
+      previous.workspace_id !== next.workspace_id || previous.project_id !== next.project_id ||
+      previous.role !== next.role || previous.executor !== next.executor ||
+      previous.directory !== next.directory || previous.base_revision !== next.base_revision) return false;
+  if (previous.operation_id !== next.operation_id) {
+    const retired = state.retiredOperations ??= new Set();
+    const key = op => JSON.stringify([state.threadId, next.task_id, op]);
+    if (retired.has(key(next.operation_id)) || previous.updated_utc > next.updated_utc ||
+        previous.replies?.some(item => item.operation_id === next.operation_id)) return true;
+    if (previous.operation_id) retired.add(key(previous.operation_id));
+    return false;
+  }
+  const generation = previous.run?.generation ?? -1;
+  const incoming = next.run?.generation ?? -1;
+  if (generation !== incoming) return generation > incoming;
+  if (previous.status === "stopping" && ["queued","starting","session_ready","running"].includes(next.status)) return true;
+  if (["completed", "cancelled"].includes(previous.status) && previous.status !== next.status) return true;
+  if (["awaiting_answer", "retryable", "unavailable", "invalid_result", "paused"].includes(previous.status) &&
+      ["queued", "starting", "session_ready", "running", "stopping"].includes(next.status)) return true;
+  if (["completed", "cancelled"].includes(next.status)) return false;
+  return previous.updated_utc > next.updated_utc;
+}
+
+function mergeDiscussions(state, old, incoming) {
+  if (!old?.length || !incoming) return incoming;
+  const rows = new Map(old.map(item => [item.operation_id, item]));
+  for (const item of incoming) {
+    const previous = rows.get(item.operation_id);
+    if (!previous || !keepChatReceipt(state, previous.task, item.task)) rows.set(item.operation_id, item);
+  }
+  return [...rows.values()].sort((a,b) => a.sequence - b.sequence).slice(-Math.max(old.length, incoming.length));
+}
+
+function mergeChatTurn(state, old, next) {
+  if (!old || old.operation_id !== next.operation_id || old.kind !== next.kind ||
+      old.thread_id !== next.thread_id || old.task?.task_id !== next.task?.task_id) return next;
+  if (next.discussion) next = {...next, discussion:mergeDiscussions(state, old.discussion, next.discussion)};
+  const retain = keepChatReceipt(state, old.task, next.task);
+  const turn = retain ? {...next, task:old.task, reply:old.reply, preview:old.preview} : next;
+  if (old.activity && (!next.activity && (!next.delegation || next.delegation.child_task_id === old.activity.task_id)
+      || keepChatReceipt(state, old.activity, next.activity))) {
+    return {...turn, activity:old.activity, delegation:old.delegation};
+  }
+  return turn;
+}
+
+function mergeChatSkills(state, incoming) {
+  const previous = new Map(state.skills.map(skill => [skill.operation_id, skill]));
+  const visible = new Map(state.turns.map(turn => [turn.operation_id, turn]));
+  for (const skill of incoming) {
+    const key = skill.operation_id;
+    const merged = mergeChatTurn(state, previous.get(key), skill);
+    const activity = visible.get(key)?.activity;
+    previous.set(key, merged.activity && activity?.task_id === merged.activity.task_id
+      ? {...merged, activity} : merged);
+  }
+  state.skills = [...previous.values()].sort((a, b) => b.sequence - a.sequence);
 }

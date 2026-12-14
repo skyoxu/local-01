@@ -84,7 +84,7 @@ function Row({view,index}:{view:View;index:number}){
       {user?<button title="放回输入框编辑" aria-label="放回输入框编辑" onClick={e=>{
         r.draft=m.text+(r.draft?'\n'+r.draft:'');view.refresh()
         e.currentTarget.closest('.conversation')?.querySelector('textarea')?.focus()
-      }}><Pencil/></button>:!view.agent&&<button title="从此回复创建分支" aria-label="从此回复创建分支" onClick={()=>view.branch(index)}><GitBranch/></button>}
+      }}><Pencil/></button>:!view.agent&&<button title="在新聊天中创建分支" aria-label="在新聊天中创建分支" onClick={()=>view.branch(index)}><GitBranch/></button>}
       {!user&&last&&!m.part&&<button aria-label="重新生成" title="重新生成示例回复" onClick={()=>{view.play.start(r);view.refresh()}}><RotateCcw/></button>}
     </div>}
   </M.Root>

@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 import json
 
-from . import mechanics_lineage, mechanics_revisions
+from . import mechanics_lineage, mechanics_revisions, save_evidence
 from .gds_sources import DesignInput, current_design_inputs, select_design_input
 from .mechanics import MECHANICS_ROLE, MechanicSource, _key, _label, parse_selection
 from .mechanics_recheck import ReviewInput
@@ -36,6 +36,16 @@ def initialize(connection):
            prior_task_id TEXT NOT NULL, basis TEXT NOT NULL,
            PRIMARY KEY (workspace_id, project_id, task_id))"""
     )
+    if not any(row[1] == "rule_hash" for row in connection.execute("PRAGMA table_info(executor_mechanics)")):
+        connection.execute("ALTER TABLE executor_mechanics ADD COLUMN rule_hash TEXT")
+    if not any(row[1] == "event_id" for row in connection.execute("PRAGMA table_info(executor_mechanics)")):
+        # ADR-0035. Existing automatic attempts already embed their event in the saved operation ID.
+        connection.execute("ALTER TABLE executor_mechanics ADD COLUMN event_id TEXT")
+        connection.execute("""UPDATE executor_mechanics AS m SET event_id=substr(t.operation_id,10,64)
+            FROM executor_task AS t WHERE m.workspace_id=t.workspace_id AND m.project_id=t.project_id
+            AND m.task_id=t.task_id AND t.role=? AND substr(t.operation_id,1,9)='evidence-'
+            AND substr(t.operation_id,74,1)='-' AND substr(t.operation_id,10,64) NOT GLOB '*[^a-f0-9]*'
+            AND substr(t.operation_id,75) GLOB '[1-9]*'""", (MECHANICS_ROLE,))
     mechanics_lineage.initialize(connection)
 
 
@@ -57,10 +67,10 @@ def register(connection, scope, task_id, intent):
     source.prompt(intent.prompt)  # Fail before dispatch when the complete request cannot be sent.
     connection.execute(
         """INSERT INTO executor_mechanics
-           (workspace_id, project_id, task_id, source_id, revision, filename, original, encoding, text)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+           (workspace_id, project_id, task_id, source_id, revision, filename, original, encoding, text, rule_hash, event_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (*scope, task_id, source.source_id, source.revision, document.name, document.original,
-         document.encoding, document.text),
+         document.encoding, document.text, save_evidence.rules("mechanics"), intent.mechanics_event),
     )
 
 
@@ -93,15 +103,35 @@ def public(connection, scope, task_id):
     return dict(row) if row is not None else None
 
 
-def effective(connection, scope, projection, review=None):
+def effective(connection, scope, projection, review=None, *, task_id=None):
     current = any(item["id"] == projection["source"]["source_id"]
                   for item in current_design_inputs(connection, scope[1], scope[0]))
+    pinned = connection.execute(
+        "SELECT rule_hash FROM executor_mechanics WHERE workspace_id=? AND project_id=? AND task_id=?",
+        (*scope, task_id),
+    ).fetchone()
+    projection = {**projection, "rule_hash": pinned[0] if pinned else None}
+    current = current and projection["rule_hash"] == save_evidence.rules("mechanics")
     if current and review is not None:
         try:
             observed = _review(connection, scope, review.task_id, projection["source"]["source_id"])
             current = observed.fingerprint == review.fingerprint and projection.get("review_progress", True)
         except ProjectError:
             current = False
+    if not review:
+        from . import evidence_report
+        source = projection["source"]
+        job = next((j for j in save_evidence.rows(connection, scope, source["source_id"])
+                    if j["kind"] == "mechanics" and j["task_id"] and j["task_id"] == task_id), None)
+        if job:
+            projection = {**projection, "version_id": job["version_id"]}
+            current = current and job["rule_hash"] == save_evidence.rules("mechanics")
+            if current and job["parent_source"]:
+                try:
+                    projection["comparison"] = evidence_report.mechanics_change(
+                        connection, scope, job, load(connection, scope, task_id))
+                except (ValueError, KeyError, TypeError, ProjectError):
+                    projection["comparison"] = {"parent_source": job["parent_source"], "unverified": True}
     return {**projection, "current_revision": current, "evidence_status": "current" if current else "historical"}
 
 

@@ -115,8 +115,10 @@ def current_narrative(connection, project, scope, option_state):
 
 
 def view(connection, project, scope):
+    from .guide_inputs import choices as guide_choices
     history, next_before = _history(connection, scope)
     result = {**choices(connection, project, scope), "history": history,
+              "guide_inputs": guide_choices(connection, scope, project),
               "history_next_before": next_before, "event_cursor": 0}
     if _exists(connection, "executor_event"):
         latest = connection.execute(
@@ -125,7 +127,10 @@ def view(connection, project, scope):
         result["event_cursor"] = latest[0] or 0
     narrative = result["choices"]["narrative"]
     if narrative["choice"] == "undecided":
-        result["narrative_suggestion"] = current_narrative(connection, project, scope, result)
+        candidates = narrative_options.draft_suggestions(connection, scope, project, narrative["generation"])
+        result["draft_narratives"] = candidates
+        result["narrative_suggestion"] = narrative_options.suggestion(
+            connection, scope, project, narrative["generation"], candidates=candidates)
     if _exists(connection, "executor_gds"):
         recent = connection.execute(
             """SELECT gds.task_id, gds.initial_prompt AS topic, task.status, task.base_revision
@@ -199,7 +204,7 @@ def decide(connection, project, scope, option, action, operation, observed, *, s
     suggestion = None
     if suggestion_id is not None:
         if json.loads(project["options"]).get("narrative", "undecided") == "undecided":
-            suggestion = narrative_options.suggestion(connection, scope, project, observed)
+            suggestion = narrative_options.suggestion(connection, scope, project, observed, requested=suggestion_id)
         if suggestion is None or suggestion["id"] != suggestion_id:
             raise ProjectError("suggestion_changed", "Review the current narrative evidence before deciding.")
     choice = CHOICES[option][action]

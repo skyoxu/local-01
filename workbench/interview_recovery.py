@@ -65,7 +65,7 @@ def _observed_task(connection, scope, row, saved, worker_id):
 def _verify(connection, project, scope, path, window):
     if not current(connection, project, scope, window):
         return False
-    session = interviews.latest(connection, scope)
+    session = interviews.lookup(connection, scope, window["interview_id"])
     candidates, _ = collect(connection, scope, path, session, freeze=False)
     available = {item["id"]: item for item in candidates}
     return all(item == available.get(item["id"]) for item in window["candidates"])
@@ -161,11 +161,13 @@ def recover(store, body):
         receipt = _operation_receipt(connection, store.scope, operation, fingerprint)
         if receipt is not None:
             return receipt, None
-        session = interviews.latest(connection, store.scope)
+        session = interviews.lookup(connection, store.scope, body["interview_id"])
         if (session is None or session["status"] not in interviews.OPEN or session["id"] != body["interview_id"]
                 or session["version"] != body["version"] or project["revision"] != revision
                 or (session["in_flight"] or {}).get("task_id") != body["task_id"]):
             raise ProjectError("interview_changed", "Open the current interview and inspect its original attempt.")
+        if "offer" in session and ("generation" not in body or not interviews._current(connection, store.scope, session)):
+            raise ProjectError("interview_changed", "Review the original stage, source and attempt generation.")
         row = store._task(connection, body["task_id"])
         saved = execution_runs.read(connection, store.scope, row)
         observed, process = _observed_task(connection, store.scope, row, saved, store.worker_id)
@@ -187,6 +189,7 @@ def recover(store, body):
             execution_runs.update(connection, store.scope, row, {"generation": saved["generation"] + 1,
                                                                  "pid": None, "created": None, "stop_checkpoint": None})
             version = session["version"] + 1
+            session.pop("flight_version", None)
             interviews.save(connection, store.scope, {**session, "version": version,
                             "updated_utc": datetime.now(timezone.utc).isoformat()})
             connection.execute(
@@ -199,6 +202,7 @@ def recover(store, body):
         else:
             closed = {"task": observed, "reason": body["reason"].strip(), "operation_id": operation,
                       "closed_utc": datetime.now(timezone.utc).isoformat()}
+            session.pop("flight_version", None)
             updated = {**session, "version": session["version"] + 1, "updated_utc": closed["closed_utc"],
                        "in_flight": None, "closed_attempts": [*session.get("closed_attempts", ()), closed]}
             interviews.save(connection, store.scope, updated)

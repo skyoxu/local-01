@@ -4,6 +4,9 @@ import json
 import unittest
 from unittest.mock import patch
 
+from workbench import handoff_prepare, handoff_confirm, delivery_selection
+from workbench.paths import ProjectError
+from workbench.tests import historical_handoff as history
 from workbench.handoff_prepare import PREPARE_ROUTE, PREPARED_ROUTE
 from workbench.projects import DATABASE
 from workbench.tests import test_handoff_browser
@@ -11,7 +14,7 @@ from workbench.tests.test_handoff_combination import HandoffCombinationFixture
 from workbench.tests.test_handoff_review import NAME
 
 
-class PreparedReviewFixture(HandoffCombinationFixture):
+class ReviewRequests(HandoffCombinationFixture):
     send = test_handoff_browser.HandoffBrowserTests.send
     pair = test_handoff_browser.HandoffBrowserTests.pair
 
@@ -42,6 +45,48 @@ class PreparedReviewFixture(HandoffCombinationFixture):
     def table_exists(self, table):
         with self.index.project_observation(NAME) as (connection, *_):
             return connection.execute("SELECT 1 FROM sqlite_schema WHERE name=?", (table,)).fetchone() is not None
+
+
+class LegacyReplayTests(ReviewRequests, unittest.TestCase):
+    def test_generation_zero_only_replays_preexisting_preparations_and_confirmations(self):
+        review, options = self.seen_review()
+        scope = (self.instance.workspace_id, self.opened["id"])
+        with self.index.project_observation(NAME) as (db, *_):
+            self.assertEqual(delivery_selection.active(db, scope)["generation"], 0)
+        body = self.prepare_body(review)
+        before = (self.project / DATABASE).read_bytes()
+        failure = self.prepare_cli(review, *options, expected_exit=1)
+        self.assertEqual(failure["error"]["code"], "delivery_preflight_required")
+        with self.assertRaises(ProjectError) as failure:
+            self.instance.request("POST", PREPARE_ROUTE, body)
+        self.assertEqual(failure.exception.code, "delivery_preflight_required")
+        self.assertEqual((self.project / DATABASE).read_bytes(), before)
+        prepared = history.preparation(self.index, body)
+        self.assertEqual(self.prepare_cli(review, *options), prepared)
+        request = dict(name=NAME, project_id=scope[1], preparation_id=prepared["preparation_id"],
+                       review_id=review["review_id"], base_revision=review["project_revision"],
+                       operation_id="old-confirm", confirmed=True)
+        with patch("workbench.operation_access.verified_owner", return_value="historical-fixture"):
+            with self.assertRaises(ProjectError) as failure:
+                self.instance.request("POST", handoff_confirm.ROUTE, request)
+            self.assertEqual(failure.exception.code, "delivery_preflight_required")
+            self.assertFalse(self.table_exists("handoff_confirmation"))
+            receipt = history.confirmation(self.index, request)
+            before = (self.project / DATABASE).read_bytes()
+            self.assertEqual(self.instance.request("POST", handoff_confirm.ROUTE, request), receipt)
+            with self.assertRaises(ProjectError) as failure:
+                self.instance.request("POST", handoff_confirm.ROUTE, dict(request, operation_id="new-alias"))
+            self.assertEqual(failure.exception.code, "delivery_preflight_required")
+            self.assertEqual((self.project / DATABASE).read_bytes(), before)
+
+
+class PreparedReviewFixture(ReviewRequests):
+    def setUp(self):
+        super().setUp()
+        for module, name, writer in ((handoff_prepare, "prepare", history.preparation),
+                                     (handoff_confirm, "request", history.confirmation)):
+            self.enterContext(patch.object(module, name,
+                history.historical(writer, getattr(module, name), self.instance.workspace_id)))
 
 
 class PreparedReviewTests(PreparedReviewFixture, unittest.TestCase):

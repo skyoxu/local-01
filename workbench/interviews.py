@@ -30,11 +30,21 @@ def _exists(connection):
     ).fetchone() is not None
 
 
+def lookup(connection, scope, identity):
+    if not _exists(connection):
+        return None
+    row = connection.execute(
+        "SELECT data FROM interview WHERE workspace_id=? AND project_id=? AND id=?", (*scope, identity),
+    ).fetchone()
+    return json.loads(row["data"]) if row else None
+
+
 def latest(connection, scope):
     if not _exists(connection):
         return None
     row = connection.execute(
-        "SELECT data FROM interview WHERE workspace_id=? AND project_id=? ORDER BY rowid DESC LIMIT 1", scope,
+        "SELECT data FROM interview WHERE workspace_id=? AND project_id=? "
+        "AND json_extract(data,'$.offer') IS NULL ORDER BY rowid DESC LIMIT 1", scope,
     ).fetchone()
     return json.loads(row["data"]) if row else None
 
@@ -72,6 +82,9 @@ def _select_source(connection, scope, reference):
 
 def _current(connection, scope, interview):
     try:
+        if "offer" in interview:
+            from .guided_grill import material
+            return bool(material(connection, scope, interview))
         return _select_source(connection, scope, interview["source"]["id"]) == interview["source"]
     except ProjectError:
         return False
@@ -219,6 +232,11 @@ def request(index, body, *, worker_id=None):
         raise ProjectError("invalid_request", "Select an initialized project.")
     scope = (index.workspace_id or "", body["project_id"])
     with index.project_transaction(body["name"], scope[1], include_path=True) as (connection, project, project_path):
+        if "stage_task" in body:
+            from . import artifact_catalog, guided_grill
+
+            artifact_catalog.require_visible(index, project_path)
+            return guided_grill.request(connection, project, project_path, scope, body, worker_id)
         if body.keys() == keys:
             return view(connection, project, scope, worker_id)
         if body.keys() - keys == {"preview_source_id"}:

@@ -19,6 +19,7 @@ from workbench.native import NativeOutcome
 from workbench.opencode_native import NativeHTTPError, _native_session
 from workbench.paths import ProjectError
 from workbench.projects import ProjectIndex
+from workbench.tests.gds_publication_fixture import DRAFT_BODY, fixture_store, link_brief, publish_brief
 from workbench.session_replacement import REPLACE_ROUTE
 
 
@@ -218,6 +219,7 @@ class SessionReplacementTests(unittest.TestCase):
             return native_text("completed", "finalize", artifacts=("gdd.md", "epics.md", "decision-log.md"))
 
         self.runtime.adapters["opencode"] = gds
+        publish_brief(fixture_store(self), 0)
         self.dispatch(RUN_ROUTE, self.harbor, operation_id="gds-initial", base_revision=0, prompt="Design a tide clock.",
                       workflow_id="gds-gdd", mode="interactive")
         old = self.await_state(self.harbor, "gds-initial", "awaiting_answer")
@@ -253,7 +255,8 @@ class SessionReplacementTests(unittest.TestCase):
             return native_text("completed", "SKILL.md", artifacts=("DESIGN.md", "EXPERIENCE.md"))
 
         self.runtime.adapters["opencode"] = workflow
-        source = self.draft(self.harbor, "source", "# Harbor")
+        source = self.draft(self.harbor, "source", "# Harbor\n" + DRAFT_BODY)
+        link_brief(fixture_store(self), source)
         self.dispatch(RUN_ROUTE, self.harbor, operation_id="anchored-then-stop", base_revision=1,
                       workflow_id="gds-ux", source_id=source["id"], prompt="Inspect the current design.")
         previous = self.await_state(self.harbor, "anchored-then-stop", "retryable")

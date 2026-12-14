@@ -126,7 +126,8 @@ class HandoffLegacyCliTests(unittest.TestCase):
     def test_source_only_review_accepts_legacy_response_but_exact_selection_requires_confirmation(self):
         source = "a" * 64
         result_id = "b" * 64
-        instance = SimpleNamespace(workspace_id="workspace", request=Mock())
+        instance = SimpleNamespace(workspace_id="workspace", request=Mock(), command=Mock())
+        instance.command.return_value = instance
         args = SimpleNamespace(command="review", name="Harbor", source_id=[source], source_revision=[1],
                                mechanics_result_id=None, pillar_result_id=None, ux_result_id=None, mechanic_ids=[])
         legacy = {"workspace_id": "workspace", "project_name": "Harbor", "source": {"id": source, "revision": 1}}

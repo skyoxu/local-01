@@ -5,6 +5,7 @@ import os
 import unittest
 from unittest.mock import patch
 
+from workbench.tests.gds_publication_fixture import publish_draft
 from workbench.tests import test_handoff_actions, test_handoff_snapshots
 from workbench.tests.test_handoff_combination import HandoffCombinationFixture
 from workbench.tests.test_handoff_review import NAME
@@ -190,9 +191,7 @@ class HandoffPassageTests(HandoffCombinationFixture, unittest.TestCase):
         returned = self.return_item(original, target, "return-map-link")
         accepted = self.source
         store, draft = self.start("parallel-passage-gdd", "draft", workflow_id="gds-gdd", prompt="Prepare parallel material.")
-        store.complete(draft, {"result_id": "parallel-passage-gdd", "base_revision": draft["base_revision"],
-                               "workflow_step": "SKILL.md"},
-                       (("gdd.md", self.gdd), ("epics.md", "# Epics"), ("decision-log.md", "# Decisions")))
+        publish_draft(store, draft, (("gdd.md", self.gdd), ("epics.md", "# Epics"), ("decision-log.md", "# Decisions")))
         self.source, = (source for source in self.cli("open", NAME)["project"]["design_inputs"]
                         if source["kind"] == "generated")
         self.selected("local01-check-gdd", "--operation-id", "check-parallel")
@@ -221,6 +220,93 @@ class HandoffPassageTests(HandoffCombinationFixture, unittest.TestCase):
         changed = self.selected("review")
         self.assertEqual(changed["decisions"], [])
         self.assertEqual(changed["rule_evidence"]["layers"]["G1"]["status"], "pass")
+
+    def test_legacy_returns_remain_bound_to_the_original_root_but_an_independent_import_is_clean(self):
+        # Recreate the old unmarked A -> B intake and its real A-rooted return receipts.
+        self.edit_through_cli(self.gdd)
+        self.selected("local01-check-gdd", "--operation-id", "check-a")
+        first = self.selected("review")
+        first_return = self.return_item(first, self.passage(first, "assets/map.png"), "return-a")
+        self.edit_through_cli(self.gdd)
+        self.selected("local01-check-gdd", "--operation-id", "check-b")
+        second = self.selected("review")
+        second_return = self.return_item(second, self.passage(second, "assets/notes.txt"), "return-b")
+        with self.index.project_transaction(NAME, self.opened["id"]) as (db, _):
+            db.execute("UPDATE intake_source SET edit_source_id=NULL WHERE kind='txt'")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(intake_source)")}
+            for name in ("lineage_version", "edit_manifest"):
+                if name in columns:
+                    db.execute(f"ALTER TABLE intake_source DROP COLUMN {name}")
+            saved = db.execute("SELECT receipt FROM handoff_decision ORDER BY sequence").fetchall()
+
+        def check_returns():
+            reopened = self.selected("review")
+            self.assertCountEqual(reopened["decisions"], [first_return, second_return])
+            for receipt in (first_return, second_return):
+                item = receipt["item"]
+                located = self.passage(reopened, item["passage"]["excerpt"])
+                self.assertEqual(located["item_id"], item["item_id"])
+            self.assertFalse(reopened["combination"]["ready_for_review"])
+            self.assertEqual({b.get("item_id") for b in self.blockers(reopened) if b["code"] == "review_item_returned"},
+                             {r["item"]["item_id"] for r in (first_return, second_return)})
+            self.assertEqual(self.selected("gdd-checks")["next_action"], "revise_returned_passages")
+
+        check_returns()
+        # An unrelated message upgrades the schema without changing historical rows.
+        self.cli("chat", NAME, "Keep old returns.")
+        check_returns()
+        self.cli("import-txt", NAME, str(self.root / "design.txt"))
+        self.source = self.cli("open", NAME)["project"]["design_inputs"][-1]
+        self.assertEqual(self.selected("gdd-checks")["counts"]["passed"], 0)
+        self.selected("local01-check-gdd", "--operation-id", "check-c")
+        independent = self.selected("review")
+        self.assertEqual(independent["decisions"], [])
+        self.assertEqual(independent["rule_evidence"]["layers"]["G1"]["status"], "pass")
+        self.assertNotEqual(self.passage(independent, "assets/map.png")["item_id"], first_return["item"]["item_id"])
+        with self.index.project_observation(NAME) as (db, *_):
+            self.assertEqual(db.execute("SELECT receipt FROM handoff_decision ORDER BY sequence").fetchall(), saved)
+
+    def test_changed_parent_proof_cannot_retarget_preview_or_clear_the_childs_own_return(self):
+        from workbench.handoff_confirm import _review_changes
+        from workbench.handoff_passages import source_lineage
+
+        self.edit_through_cli(self.gdd)
+        first = self.source
+        store, draft = self.start("parallel", "draft", workflow_id="gds-gdd", prompt="Prepare parallel material.")
+        publish_draft(store, draft, (("gdd.md", self.gdd), ("epics.md", "# Epics"), ("decision-log.md", "# Decisions")))
+        other, = (s for s in self.cli("open", NAME)["project"]["design_inputs"] if s["kind"] == "generated")
+        for label, self.source in (("a", first), ("b", other)):
+            self.selected("local01-check-gdd", "--operation-id", "check-" + label)
+            review = self.selected("review")
+            self.return_item(review, self.passage(review, "assets/notes.txt"), "return-" + label)
+        self.source = first
+        self.edit_through_cli(self.gdd)
+        self.selected("local01-check-gdd", "--operation-id", "check-child")
+        review = self.selected("review")
+        self.assertEqual([r["operation_id"] for r in review["decisions"]], ["return-a"])
+        own = self.return_item(review, self.passage(review, "assets/map.png"), "return-child")
+        scope = self.index.workspace_id, self.opened["id"]
+        with self.index.project_observation(NAME) as (db, *_):
+            self.assertIn(first["id"], source_lineage(db, scope, self.source))
+            saved = db.execute("SELECT receipt FROM handoff_decision ORDER BY sequence").fetchall()
+        for change, args in (("edit_source_id=? WHERE revision=3", (other["id"],)),
+                             ("filename='renamed.txt' WHERE revision=2", ()),
+                             ("edit_manifest=NULL WHERE revision=3", ())):
+            with self.index.project_transaction(NAME, scope[1]) as (db, _):
+                db.execute("UPDATE intake_source SET edit_source_id=? WHERE revision=3", (first["id"],))
+                db.execute("UPDATE intake_source SET filename='design.txt' WHERE revision=2")
+                db.execute("UPDATE intake_source SET " + change, args)
+            with self.subTest(change=change):
+                reopened = self.selected("review")
+                self.assertEqual(reopened["decisions"], [own])
+                self.assertEqual(self.passage(reopened, "assets/map.png")["item_id"], own["item"]["item_id"])
+                self.assertIn(own["item"]["item_id"], [b.get("item_id") for b in self.blockers(reopened)])
+                self.assertEqual(self.selected("gdd-checks")["next_action"], "revise_returned_passages")
+                with self.index.project_observation(NAME) as (db, project, path, _):
+                    for parent in (first, other):
+                        result = _review_changes(db, scope, project, path, {"source": parent}, reopened, {"source"})
+                        self.assertEqual(result, {"comparison_status": "source_selection_required", "changes": None})
+                    self.assertEqual(db.execute("SELECT receipt FROM handoff_decision ORDER BY sequence").fetchall(), saved)
 
     def test_return_after_a_table_preview_invalidates_only_the_bound_rule_layers(self):
         note = "design note " * 26

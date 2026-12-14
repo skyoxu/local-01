@@ -107,18 +107,21 @@ def receive(response, read, end):
     return media, bytes(data)
 
 
-def fetch(url, *, read=False):
+def fetch(url, *, read=False, before_request):
     host, resource, name = target(url, read)
     try:
+        before_request()
         end = monotonic() + 20
         family, _, _, _, endpoint = address(host)
         context = ssl.create_default_context()
         connection = HTTPSConnection(host, timeout=7, context=context)
         with socket.socket(family, socket.SOCK_STREAM) as raw:
             raw.settimeout(7)
+            before_request()
             raw.connect(endpoint)
             with context.wrap_socket(raw, server_hostname=host) as tls:
                 connection.sock = tls
+                before_request()
                 connection.request("GET", resource, headers={"Accept-Encoding": "identity", "Connection": "close"})
                 with connection.getresponse() as response:
                     media, data = receive(response, read, end)

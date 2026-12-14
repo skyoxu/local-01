@@ -35,29 +35,30 @@ function bindPillarControls(document, api, selectedProject, openRequest, isCurre
       show();
     }
     choices = currentGddSources(request?.mechanicsInputs || project?.design_inputs || []);
-    const next = choices.map(item => item.id).join("/");
+    const next = JSON.stringify(choices.map(gddChoiceKey));
     if (next !== signature) {
       signature = next;
-      const selected = source.value;
-      source.replaceChildren(...choices.map(item => {
-        const option = document.createElement("option");
-        option.value = item.id;
-        option.textContent = "v" + item.revision + " · " + item.filename +
-          (item.kind === "generated" ? " · 生成候选 " + item.task_id.slice(0, 8) : "");
-        return option;
-      }));
-      if (choices.some(item => item.id === selected)) source.value = selected;
+      const existing = source.options.length;
+      const selected = retainedGddChoice(source, choices);
+      source.replaceChildren(...choices.map(item => gddChoiceOption(document, item)));
+      if (existing) source.value = selected;
     }
     form.hidden = !request || !choices.length;
-    submit.disabled = !source.value || Boolean(request?.submittingPillars);
+    const automatic = [...(request?.tasks?.values() ?? [])].some(task =>
+      task.mechanics?.source_id === source.value || task.pillars?.source_id === source.value);
+    submit.disabled = !source.value || automatic || Boolean(request?.submittingPillars);
+    if (automatic) show("请在摘要查看本版机制的支柱评审。失败时可仅重试该项。");
+    else if (submit.dataset?.automatic) show();
+    if (submit.dataset) submit.dataset.automatic = automatic ? "yes" : "";
   }
 
+  source.addEventListener("change", update);
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const request = openRequest();
     const project = selectedProject();
     const selected = choices.find(item => item.id === source.value);
-    if (!request || !isCurrent(request) || request.submittingPillars || !selected) return;
+    if (!request || !isCurrent(request) || submit.disabled || request.submittingPillars || !selected) return;
     request.submittingPillars = true;
     update();
     show();
@@ -87,6 +88,15 @@ function bindPillarControls(document, api, selectedProject, openRequest, isCurre
   });
 
   return { update };
+}
+
+// AD-6. Both companion originals must still belong to the same verified publication.
+function matchesUxPair(pair, record, files) {
+  const members = files?.filter(item => item.operation_id === pair.operation_id);
+  return record?.publication === "current" && pair.artifacts?.length === 2 && members?.length === 2 &&
+    ["DESIGN.md", "EXPERIENCE.md"].every(name => pair.artifacts.some(ref => ref.name === name &&
+      members.some(item => item.publication === "current" && item.name === name && item.id === ref.id &&
+        item.sha256 === ref.sha256 && item.base_revision === ref.revision)));
 }
 
 function bindDesignPortfolio(document, api, selectedProject, openRequest, isCurrent) {
@@ -134,8 +144,13 @@ function bindDesignPortfolio(document, api, selectedProject, openRequest, isCurr
       const original = result.artifacts?.find(item => item.id === file.id && item.name === file.name &&
         item.operation_id === pair.operation_id && item.base_revision === file.revision && item.sha256 === file.sha256);
       if (result.project_id !== request.projectId || result.task_id !== pair.task_id ||
-          record?.selected_source?.id !== selected.id || typeof original?.markdown !== "string") {
-        throw new Error("原件与所选 GDD 和 UX 回执不匹配。");
+          record?.selected_source?.id !== selected.id || typeof original?.markdown !== "string" ||
+          !matchesUxPair(pair, record, result.artifacts)) {
+        fingerprint = undefined;
+        output.replaceChildren();
+        note.hidden = false;
+        note.textContent = "原件或配套文件已变化，请重新核对 UX 两件套。";
+        throw new Error(note.textContent);
       }
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(original.markdown));
       const verified = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
@@ -158,19 +173,23 @@ function bindDesignPortfolio(document, api, selectedProject, openRequest, isCurr
     const all = request?.mechanicsInputs || project?.design_inputs || [];
     const active = new Set(currentGddSources(all).map(item => item.id));
     choices = [...all].reverse();
-    const next = JSON.stringify(choices.map(item => [item.id, active.has(item.id)]));
+    const next = JSON.stringify(choices.map(item => [gddChoiceKey(item), active.has(item.id)]));
     if (signature !== next) {
-      const selected = source.value;
+      const existing = signature !== undefined && source.options.length;
+      const selected = retainedGddChoice(source, choices);
       signature = next;
       source.replaceChildren(...choices.map(item => {
-        const option = document.createElement("option");
-        option.value = item.id;
-        option.textContent = (active.has(item.id) ? "当前" : "历史") + " · v" + item.revision + " · " + item.filename +
-          (item.task_id ? " · " + item.task_id.slice(0, 8) : "");
+        const option = gddChoiceOption(document, item, "");
+        option.textContent = (active.has(item.id) ? "当前" : "历史") + " · " + option.textContent;
         return option;
       }));
-      if (choices.some(item => item.id === selected)) source.value = selected;
+      if (existing) source.value = selected;
       else if (active.size) source.value = choices.find(item => active.has(item.id)).id;
+      if (!source.value) {
+        fingerprint = undefined;
+        output.replaceChildren();
+        note.hidden = true;
+      }
     }
     panel.hidden = !request || !choices.length;
     load();
@@ -238,17 +257,15 @@ function renderDesignPortfolio(document, output, view, readOriginal) {
       text.className = "source-text";
       text.dataset.uxOriginal = "";
       original.append(text);
-      let loaded = false;
       let reading = false;
       original.addEventListener("toggle", async () => {
-        if (!original.open || loaded || reading) return;
+        if (!original.open || reading) return;
         reading = true;
         text.textContent = "正在读取原件";
         try {
           const content = await readOriginal(pair, file);
           if (content === null) return;
           text.textContent = content;
-          loaded = true;
         } catch (error) {
           text.textContent = error.message;
         } finally {

@@ -8,6 +8,7 @@ import unittest
 from uuid import uuid4
 
 from pillar_fixtures import fixture_result
+from workbench.tests.gds_publication_fixture import DRAFT_BODY, link_brief, publish_brief, publish_draft
 from workbench.design_flow import DESIGN_FLOW_ROLE
 from workbench.execution import ExecutionIntent, ExecutionStore
 
@@ -218,12 +219,11 @@ class NarrativeOptionsTests(unittest.TestCase):
         text = "# Generated\n\n## Narrative\n" + "背景段落" * 340 + "。" + primary
         store = ExecutionStore(self.index, self.harbor["name"], self.harbor["project_id"], self.workspace.id,
                                self.workspace.record.parent, "controlled-fixture")
+        publish_brief(store, 1)
         intent = ExecutionIntent("generated", "Draft.", 1, None, WorkflowRequest("gds-gdd", "draft", None))
         task, _ = store.register(intent)
         running = store.transition(task, "running", session_id="fixture-gdd")
-        result = {"result_id": "generated-gdd", "base_revision": 1, "records": [], "record_count": 0,
-                  "workflow_step": "fixture", "source_contract": 1}
-        store.complete(running, result, (("gdd.md", text), ("epics.md", "# Epics"), ("decision-log.md", "# Decisions")))
+        publish_draft(store, running, (("gdd.md", text), ("epics.md", "# Epics"), ("decision-log.md", "# Decisions")))
         self.review(self.harbor, text, event="盟友背叛", consequence="玩家能否兑现承诺", quote=primary)
         selected = self.options(self.harbor)["narrative_suggestion"]
         self.assertIsNotNone(selected)
@@ -248,7 +248,7 @@ class NarrativeOptionsTests(unittest.TestCase):
             self.decide(self.clock, "decline", operation="wrong-project", suggestion_id=seen["id"])
         self.assertEqual(caught.exception.code, "suggestion_changed")
         declined = self.decide(self.harbor, "decline", operation="decline", suggestion_id=seen["id"])
-        self.ingest(self.harbor, POSITIVE.replace("Tide Game", "Tide Game Revision"), base=1,
+        self.ingest(self.harbor, DRAFT_BODY + POSITIVE.replace("Tide Game", "Tide Game Revision"), base=1,
                     parent=seen["source"]["source_id"])
         self.assertNotIn("narrative_suggestion", self.options(self.harbor))
         self.assertIsNotNone(self.options(self.clock)["narrative_suggestion"])
@@ -262,7 +262,11 @@ class NarrativeOptionsTests(unittest.TestCase):
         self.assertEqual((reopened["generation"], reopened["choice"]), (2, "enabled"))
         self.assertEqual(self.options(self.harbor)["history"][1]["suggestion"], seen)
         self.assertEqual(self.decide(self.harbor, "decline", operation="decline", suggestion_id=seen["id"]), declined)
+        store = ExecutionStore(self.index, "Harbor", self.harbor["project_id"], self.workspace.id,
+                               self.workspace.record.parent, "test")
+        link_brief(store, self.index.open("Harbor")["project"]["design_inputs"][-1])
         task = runtime.dispatch(GDS_ADAPTER_ROUTE, self.index, {**self.harbor, "workflow_id": NARRATIVE_ID,
+                                "source_id": self.index.open("Harbor")["project"]["design_inputs"][-1]["id"],
                                 "operation_id": "reopened-native", "base_revision": 2, "prompt": "Draft narrative."})
         self.assertEqual(task["gds"]["workflow_id"], NARRATIVE_ID)
 
@@ -289,11 +293,13 @@ class NarrativeOptionsTests(unittest.TestCase):
         self.assertFalse(superseded["narrative_option_current"])
 
     def test_choice_reopen_keeps_same_revision_old_narrative_work_historical(self):
-        self.ingest(self.harbor, POSITIVE)
-        self.review(self.harbor)
+        self.ingest(self.harbor, DRAFT_BODY + POSITIVE)
+        pillar = self.review(self.harbor, DRAFT_BODY + POSITIVE)
         suggestion = self.options(self.harbor)["narrative_suggestion"]
+        self.assertIsNone(suggestion["review_task_id"])
         store = ExecutionStore(self.index, self.harbor["name"], self.harbor["project_id"], self.workspace.id,
                                self.workspace.record.parent, "slow-narrative-fixture")
+        linked = link_brief(store, self.index.open("Harbor")["project"]["design_inputs"][-1])
         main, _ = store.register(ExecutionIntent("main-before-choices", "Draft narrative.", 1, None, role=DESIGN_FLOW_ROLE))
         main = store.transition(main, "running", session_id="controlled-main")
         request_native = WorkflowRequest(NARRATIVE_ID, "create", suggestion["source"]["source_id"])
@@ -313,12 +319,12 @@ class NarrativeOptionsTests(unittest.TestCase):
         historical = store.parent_history({**self.harbor, "task_id": child["task_id"]})
         self.assertFalse(historical["option_current"])
         self.assertFalse(historical["artifacts"][0]["current_revision"])
-        self.assertFalse(store.parent_history({**self.harbor, "task_id": suggestion["review_task_id"]})
+        self.assertFalse(store.parent_history({**self.harbor, "task_id": pillar["review_task_id"]})
                          ["history"][0]["narrative_option_current"])
         fresh, _ = store.register(ExecutionIntent("main-after-reopen", "Draft narrative.", 1, None, role=DESIGN_FLOW_ROLE))
         view = store.load_design_flow(fresh, GDSRegistry.routes())
         self.assertIn(NARRATIVE_ID, dict(view.workflows))
-        self.assertEqual(view.history, [])
+        self.assertEqual([row["candidate_ids"] for row in view.history], [[linked["source"]["version_id"]]])
 
     def test_an_unrelated_chat_preserves_an_existing_suggestion_but_blocks_late_first_publish(self):
         self.ingest(self.harbor, POSITIVE)

@@ -3,6 +3,7 @@
 import json
 
 from . import project_options
+from .gds_publications import verified_result_ids
 from .paths import ProjectError
 
 
@@ -71,21 +72,40 @@ def main_records(connection, scope, project, revision, role):
     research = state["choices"]["research"]
     narrative = state["choices"]["narrative"]
     rows = connection.execute(
-        """SELECT result.task_id, result.payload FROM executor_parent_result AS result
+        """SELECT result.task_id, result.result_id, result.payload, gds.task_id AS workflow_task
+           FROM executor_parent_result AS result
            JOIN executor_task AS task USING (workspace_id, project_id, task_id)
            LEFT JOIN executor_gds AS gds USING (workspace_id, project_id, task_id)
            LEFT JOIN executor_choice_window AS window USING (workspace_id, project_id, task_id)
            WHERE workspace_id=? AND project_id=? AND task.role=? AND task.base_revision=?
-           AND (gds.task_id IS NULL OR json_extract(result.payload, '$.source_contract') = 1)
            AND CASE gds.workflow_id
                WHEN ? THEN ? != 'skipped' AND COALESCE(window.research_generation, 0)=?
                            AND COALESCE(window.project_revision, task.base_revision)=?
                WHEN ? THEN ? != 'declined' AND COALESCE(window.narrative_generation, 0)=?
                            AND COALESCE(window.project_revision, task.base_revision)=?
                ELSE TRUE END
-           ORDER BY result.sequence DESC LIMIT 8""",
+           ORDER BY result.sequence DESC""",
         (*scope, role, revision, project_options.RESEARCH_ID, research["choice"], research["generation"],
          project["revision"], project_options.NARRATIVE_ID, narrative["choice"], narrative["generation"],
          project["revision"]),
-    ).fetchall()
-    return [(row["task_id"], json.loads(row["payload"])) for row in reversed(rows)]
+    )
+    publications = None
+    history = []
+    for row in rows:
+        if row["workflow_task"] is not None:
+            if publications is None:
+                publications = verified_result_ids(connection, scope)
+            if (row["task_id"], row["result_id"]) not in publications:
+                continue
+        try:
+            result = json.loads(row["payload"])
+        except (TypeError, ValueError, RecursionError):
+            continue
+        # A missing workflow row cannot turn its former GDS receipt into an ordinary task.
+        if not isinstance(result, dict) or (row["workflow_task"] is None and
+                {"source_contract", "candidate_refs", "workflow_step"}.intersection(result)):
+            continue
+        history.append((row["task_id"], result))
+        if len(history) == 8:
+            break
+    return list(reversed(history))

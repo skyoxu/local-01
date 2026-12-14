@@ -1,12 +1,14 @@
 """Persist the dispatch boundary and exact attempt controls (AD-3, ADR-0011, ADR-0031)."""
 
+from contextlib import ExitStack
 import json
 
 from . import interview_recovery
 from .execution_intent import CHAT_ROLE, _check_request, _json, _operation
 from .native import NativeOutcome
 from .native_process import process_state
-from .opencode_research import CHAT_AUTH_BLOCKERS
+from .gds_research import RESEARCH_ID
+from .opencode_research import CHAT_AUTH_BLOCKERS, RESEARCH_AUTH_BLOCKERS
 from .paths import ProjectError
 
 
@@ -93,7 +95,33 @@ def observe_process(saved):
     return process_state(saved["pid"], saved["created"])
 
 
+def transition(store, task: dict, status: str, diagnostic: str | None = None, *, session_id=None) -> dict:
+    with store.index.project_transaction(store.name, store.project_id) as (connection, _):
+        row = store._owned_attempt(connection, task)
+        saved = read(connection, store.scope, row)
+        if row["status"] in ("completed", "cancelled", "awaiting_answer", "retryable", "unavailable"):
+            return store._card(connection, row)
+        if blocked(saved):
+            if status in ACTIVE:
+                status, diagnostic = row["status"], row["diagnostic"]
+            else:
+                status, diagnostic = "paused", stop_diagnostic(saved)
+        elif status == "running" and saved is not None and not saved["uncertain"]:
+            update(connection, store.scope, row, {"uncertain": 1})
+        values = {"status": status, "diagnostic": diagnostic}
+        if session_id is not None:
+            if row["session_id"] not in (None, session_id):
+                raise ProjectError("session_mismatch", "The executor returned a different native session.")
+            values["session_id"] = session_id
+        store._update(connection, task["task_id"], **values)
+        return store._record(connection, task["task_id"])
+
 def reconcile(store, connection, task, saved):
+    # Older builds misclassified a connection loss between search and prompt.
+    if (saved is not None and saved["uncertain"] and task["executor"] == "opencode"
+            and task["status"] == "unavailable" and task["diagnostic"] == "executor_connection_failed"):
+        store._update(connection, task["task_id"], status="paused", diagnostic="outcome_unknown")
+        return store._record(connection, task["task_id"])
     if task["worker_id"] == store.worker_id or task["status"] not in ACTIVE:
         return store._card(connection, task)
     observed = observe_process(saved)
@@ -106,20 +134,56 @@ def reconcile(store, connection, task, saved):
     return store._record(connection, task["task_id"])
 
 
-def dispatch_boundary(store, task, *, running=False):
-    from . import session_replacement
+def _require_research_choice(connection, scope, project, task):
+    from . import execution_choice, gds_execution_state
 
-    with store.index.project_transaction(store.name, store.project_id) as (connection, project):
+    workflow = gds_execution_state.read(connection, scope, task["task_id"])
+    if workflow is not None and workflow["workflow_id"] == RESEARCH_ID:
+        execution_choice.require_current(connection, scope, project, task, RESEARCH_ID)
+
+
+def stale_diagnostic(row):
+    from . import chat_inputs
+    return chat_inputs.CHANGED if row["role"] == CHAT_ROLE else BASE_CHANGED
+
+
+def dispatch_boundary(store, task, *, running=False):
+    from . import chat_inputs, delivery_preflight, delivery_receipts, session_replacement
+
+    with ExitStack() as pins, store.index.project_transaction(
+            store.name, store.project_id, include_path=True) as (connection, project, path):
         row = store._owned_attempt(connection, task)
         saved = read(connection, store.scope, row)
         allow_publication(saved)
         if row["status"] not in ("starting", "session_ready", "running"):
             raise ProjectError("operation_conflict", "The execution attempt no longer permits a dispatch.")
         first_handoff = saved is not None and not saved["uncertain"]
+        if row["role"] == interview_recovery.interviews.COMMAND:
+            from . import delivery_grill, interview_rounds
+            window = interview_rounds.load(connection, store.scope, row)
+            session = interview_recovery.interviews.lookup(connection, store.scope, window["interview_id"])
+            if session and session.get("offer", {}).get("moment") == "preflight":
+                current = delivery_grill.current(connection, store.scope, project, path)
+                if not current or session["offer"] != current["offer"] or not interview_rounds.current(
+                        connection, project, store.scope, window):
+                    raise NativeOutcome("paused", "interview_superseded")
+        if row["role"] == delivery_preflight.ROLE:
+            delivery_receipts.before_send(store, connection, project, path, row, saved, pins)
+        # A search and the subsequent prompt are separate handoffs within one attempt.
+        try:
+            _require_research_choice(connection, store.scope, project, row)
+        except ProjectError as error:
+            raise NativeOutcome("paused", error.code if first_handoff else "outcome_unknown") from error
         if first_handoff:
+            from .evidence_runtime import before_send, retry_revision
+            before_send(connection, store.scope, project, row)
             session_replacement.initial_memory(connection, store.scope, project, row)
-            if saved["generation"] and row["base_revision"] != project["revision"]:
-                raise NativeOutcome("paused", BASE_CHANGED)
+            if saved["generation"] and not retry_revision(connection, store.scope, project, row, saved):
+                raise NativeOutcome("paused", stale_diagnostic(row))
+            try:
+                chat_inputs.require(connection, store, project, row, saved["prompt"])
+            except ProjectError as error:
+                raise NativeOutcome("paused", chat_inputs.CHANGED) from error
             update(connection, store.scope, row, {"uncertain": 1})
         if running:
             store._update(connection, row["task_id"], status="running", diagnostic=None)
@@ -163,7 +227,41 @@ def _save_stop(store, connection, row, saved):
     return store._record(connection, row["task_id"])
 
 
+def research_auth_blocked(card):
+    return (card["executor"] == "opencode" and card["status"] == "retryable"
+            and card["diagnostic"] in RESEARCH_AUTH_BLOCKERS
+            and card.get("gds", {}).get("workflow_id") == RESEARCH_ID
+            and card.get("run", {}).get("dispatch_state") == "not_sent")
+
+
+def can_retry_unsent(card):
+    from . import chat_inputs
+
+    from .delivery_preflight import ROLE
+    if card.get("run", {}).get("dispatch_state") != "not_sent" or card["role"] in (ROLE, interview_recovery.interviews.COMMAND):
+        return False
+    status, diagnostic = card["status"], card["diagnostic"]
+    if status == "paused" and diagnostic in (NOT_SENT, chat_inputs.CHANGED):
+        return True
+    if status == "paused" and diagnostic == "invalid_executor":
+        from .mechanics import MECHANICS_ROLE
+        from .pillars import PILLAR_ROLE
+        return card["role"] in (MECHANICS_ROLE, PILLAR_ROLE)
+    if card["executor"] != "opencode":
+        return False
+    if status == "paused":
+        return diagnostic in CHAT_AUTH_BLOCKERS or (diagnostic == "outcome_unknown" and bool(card["session_id"]))
+    return research_auth_blocked(card) or (card["role"] == CHAT_ROLE and status == "unavailable"
+                                           and diagnostic == "executor_scope_unverified")
+
+
 def control(store, body, *, inspect_only=False):
+    from .operation_access import commit
+    with commit():
+        return _control(store, body, inspect_only)
+
+
+def _control(store, body, inspect_only):
     from .execution_schema import initialize as initialize_execution
 
     _check_request(body, {"name", "project_id", "task_id", "operation_id", "action", "generation"})
@@ -172,8 +270,8 @@ def control(store, body, *, inspect_only=False):
     generation = body.get("generation")
     if type(generation) is not int or not -1 <= generation < 2**63:
         raise ProjectError("invalid_request", "Use the observed generation of the selected attempt.")
-    if action not in ("stop", "recover"):
-        raise ProjectError("invalid_request", "Choose whether to stop or recover the exact execution operation.")
+    if action not in ("stop", "recover", "reconcile", "retry_unsent", "cancel_unsent"):
+        raise ProjectError("invalid_request", "Choose a supported control for the exact execution operation.")
     with store.index.project_transaction(store.name, store.project_id) as (connection, project):
         initialize_execution(connection)
         row = store._task(connection, body["task_id"])
@@ -185,36 +283,75 @@ def control(store, body, *, inspect_only=False):
             raise ProjectError("operation_conflict", "The selected execution attempt has changed.")
         card = store._reconcile(connection, row)
         row = store._task(connection, body["task_id"])
+        from . import chat_inputs, session_replacement
+        if action == "cancel_unsent":
+            if (row["status"], row["diagnostic"]) == ("cancelled", chat_inputs.CANCELLED):
+                return card, None
+            if (row["role"] != CHAT_ROLE or row["status"] != "paused"
+                    or row["diagnostic"] not in (chat_inputs.CHANGED, NOT_SENT)
+                    or saved is None or saved["uncertain"] or observe_process(saved) in ("active", "unknown")):
+                raise ProjectError("operation_conflict", "Only a verified unsent chat message can be cancelled.")
+            session_replacement.require_initial_receipt(connection, store.scope, row)
+            store._update(connection, row["task_id"], status="cancelled", diagnostic=chat_inputs.CANCELLED)
+            return store._record(connection, row["task_id"]), None
         if action == "stop":
             if saved is None or blocked(saved) or row["status"] not in ACTIVE:
                 return card, None
             if row["worker_id"] != store.worker_id:
                 raise ProjectError("task_pending", "The original native process is still active or cannot be verified.")
             return _save_stop(store, connection, row, saved), None
-        if row["worker_id"] != store.worker_id and row["status"] == "paused":
+        if row["worker_id"] != store.worker_id and (row["status"] == "paused" or can_retry_unsent(card)):
             observed = observe_process(saved)
             if observed in ("active", "unknown"):
                 card["run"]["process_state"] = observed
                 return card, None
             store._update(connection, row["task_id"], worker_id=store.worker_id)
-            card = store._record(connection, row["task_id"])
-        if inspect_only:
+            card = store._card(connection, store._task(connection, row["task_id"]))
+        if inspect_only or action == "reconcile":
             return card, None
         if row["role"] == interview_recovery.interviews.COMMAND:
             raise ProjectError("interview_resume_denied", "Use the dedicated interview recovery controls.")
-        opencode_chat = row["role"] == CHAT_ROLE and row["executor"] == "opencode"
-        status, diagnostic = row["status"], row["diagnostic"]
-        paused_unsent = status == "paused" and (diagnostic == NOT_SENT or
-                                                (row["executor"] == "opencode" and diagnostic in CHAT_AUTH_BLOCKERS))
-        scope_blocked = opencode_chat and (status, diagnostic) == ("unavailable", "executor_scope_unverified")
-        if (saved is None or saved["uncertain"] or not (paused_unsent or scope_blocked)
-                or observe_process(saved) in ("active", "unknown")):
+        if not can_retry_unsent(card) or observe_process(saved) in ("active", "unknown"):
             return card, None
-        from . import session_replacement
-
-        session_replacement.require_initial_receipt(connection, store.scope, row)
-        if row["base_revision"] != project["revision"]:
-            raise ProjectError("invalid_revision", "The original operation's base revision has changed.")
+        # Legacy recover may have been a check of this generation's write review.
+        # Only a fresh, explicit retry can dispatch after that review has cleared.
+        from . import execution_results
+        if action == "recover" and execution_results.review_details(connection, store.scope, row, saved):
+            return card, None
+        _require_research_choice(connection, store.scope, project, row)
+        try:
+            session_replacement.require_retry_owner(store, connection, project, row, saved)
+        except ProjectError as error:
+            if error.code != session_replacement.CONTEXT_CHANGED:
+                raise
+            # The exact first attempt is still unsent. Reopening requires the original gap and a new choice.
+            store._update(connection, row["task_id"], status="paused", diagnostic=error.code)
+            return store._record(connection, row["task_id"]), None
+        try:
+            from .evidence_runtime import retry_revision
+            if row["base_revision"] != project["revision"] and (
+                    action != "retry_unsent" or not retry_revision(connection, store.scope, project, row, saved)):
+                raise ProjectError("invalid_revision", "The original operation's base revision has changed.")
+            chat_inputs.require(connection, store, project, row, saved["prompt"])
+        except ProjectError as error:
+            # A first-turn login or scope blocker has no cancel action. Expose the
+            # verified unsent exit if the original chat can no longer be proved.
+            replacement = session_replacement._replacement(connection, store.scope, row["task_id"])
+            if (error.code not in (chat_inputs.CHANGED, "invalid_revision") or row["role"] != CHAT_ROLE
+                    or replacement is not None and replacement["replacement_id"] == operation
+                    or row["diagnostic"] in (NOT_SENT, chat_inputs.CHANGED)):
+                raise
+            store._update(connection, row["task_id"], status="paused", diagnostic=chat_inputs.CHANGED)
+            return store._record(connection, row["task_id"]), None
+        from .evidence_runtime import bound, check_input, require_grant
+        job = bound(connection, store.scope, row)
+        if row["diagnostic"] == "invalid_executor" and not (
+                job and job["state"] == "unsent" and job["executor"] == row["executor"]
+                and job["last_generation"] == generation and not job["last_sent"]):
+            raise ProjectError("operation_conflict", "Verify the original unsent assessment before retrying.")
+        if job:
+            require_grant(store.scope, job)
+            check_input(connection, store.scope, project, job)
         update(connection, store.scope, row, {"generation": saved["generation"] + 1,
                                             "pid": None, "created": None, "stop_checkpoint": None})
         store._update(connection, row["task_id"], status="queued", diagnostic=None, worker_id=store.worker_id)

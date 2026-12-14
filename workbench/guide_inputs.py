@@ -1,0 +1,207 @@
+"""Resolve explicit guide choices before any native request (AD-6, AD-8, AD-9, ADR-0031)."""
+
+import re
+
+from . import brief_progress, design_drafts, gds_sources, project_options
+from .paths import ProjectError
+from .material_intent import verification
+
+
+def choices(db, scope, project, *, interview_worker=None):
+    from .artifact_revisions import history
+    from .handoff_evidence import _direction_blockers
+    from .portfolio_excerpts import direction
+
+    items, _ = history(db, scope, project)
+    rows = {}
+    for i in items.values():
+        key = i.get("design_id")
+        if i["native_name"] == "gdd.md" and i["publication"] == "manual":
+            key = gds_sources._source_id(scope[1], "generated", i["version_id"])
+        if key:
+            rows[key] = i
+    drafts = []
+    if rows:
+        for design in gds_sources.current_design_inputs(db, scope[1], scope[0]):
+            item = rows.get(design["id"])
+            if not item or design["revision"] != project["revision"]:
+                continue
+            document = gds_sources.select_design_input(db, scope[1], design["revision"], design["id"], scope[0])[0]
+            verified = bool(design_drafts.brief_lineage(db, scope, items, item))
+            # AD-6/9. A suggestion or an old task is not a published branch of this draft.
+            narrative = any(i["native_name"] == "narrative-design.md" and i.get("source_id") == design["id"]
+                            and i["publication"] == "current" and i["status"] == "candidate" for i in items.values())
+            visual = direction(dict(kind="design_file", source_id=design["id"], revision=design["revision"],
+                                    name=document.name, sha256=document.sha256, text=document.text))
+            drafts.append({"direction_ready": not _direction_blockers(visual, None), "narrative_ready": narrative,
+                           "source_id": design["id"], "version_id": item["version_id"], "filename": item["filename"],
+                           "sha256": document.sha256, "brief_verified": verified,
+                           "ready": verified and len(design_drafts.evidence(document.text)) == 3})
+    result = {"briefs": [gds_sources.brief_reference(i) for i in gds_sources.brief_choices(items)], "drafts": drafts}
+    if interview_worker is not None:
+        from .guided_grill import views
+        result["interviews"] = views(db, scope, project, items, interview_worker)
+    return result
+
+
+def selection(body, kind):
+    if "design_selection" not in body:
+        return None
+    item = body["design_selection"]
+    if (kind != "design" or not isinstance(item, dict) or item.keys() not in ({"brief"}, {"draft"}, {"draft", "delivery_brief"})
+            or any(not isinstance(v, str) or not re.fullmatch("[a-f0-9]{64}", v) for v in item.values())):
+        raise ProjectError("invalid_request", "Choose a design input in the design workflow.")
+    return item
+
+
+def creator_request(db, project, scope, submission, selected):
+    """Only the creator's explicit narrative start can opt in. A prior decline requires the reopen control."""
+    text = submission.content.text.strip()
+    if verification(text) or (selected and "draft" not in selected) or _target(text, False) != project_options.NARRATIVE_ID:
+        return project
+    project_options.require_workflow(project, project_options.NARRATIVE_ID)
+    choice = project_options.choices(db, project, scope)["choices"]["narrative"]
+    if choice["choice"] == "undecided":
+        project_options.decide(db, project, scope, "narrative", "reopen", submission.operation_id, choice["generation"])
+        return db.execute("SELECT * FROM project WHERE singleton=1").fetchone()
+    return project
+
+
+def creates_gdd(text):
+    """Resolve the object of the request before descriptive branch terms (mirrored by guideCreatesGDD)."""
+    if re.search(r"头脑风暴|创意发散|brainstorm|核验|验证|validate|prd", text, re.I):
+        return False
+    target = re.search(r"设计稿|设计文档|gdd", text, re.I)
+    if not target:
+        return False
+    branch = re.search(r"叙事|视觉|交互|\bnarrative\b|\bux\b", text, re.I)
+    if not branch:
+        return True
+    prefix = text[:target.start()].strip()
+    return bool(re.search(r"(?:新建|创建|生成|编写|制作|修改|完善|create|draft|write|generate)\s*(?:一份|一个|a|the)?$", prefix, re.I)
+                or (branch.start() < target.start() and not re.search(
+                    r"(?:基于|根据|参考|针对|使用|围绕|for|from|based on|using)\s*(?:这份|该|the|a)?$", prefix, re.I)
+                    and re.search(r"包含|包括|带有|加入|含有|涵盖|with|including|containing|的\s*$", prefix, re.I)))
+
+
+def _target(text, guided):
+    if brief_progress.declines_design(text):
+        raise ProjectError("design_target_required", "Discuss the idea or explicitly select a design task.")
+    target = brief_progress.routes(text) if guided else None
+    if not guided and brief_progress.creates_brief(text):
+        return brief_progress.ID
+    if not target and creates_gdd(text):
+        target = "gds-gdd"
+    if not target and not re.search(r"核验原文|validate|\bprd\b|头脑风暴|brainstorm", text, re.I):
+        story = bool(re.search(r"叙事|\bnarrative\b", text, re.I))
+        ux = bool(re.search(r"视觉|交互|\bux\b", text, re.I))
+        if story and re.search(r"不要|不做|拒绝|取消|不需要|\b(?:no|without|decline|cancel|skip|not)\b", text, re.I):
+            raise ProjectError("design_target_required", "Use the narrative decision control or discuss the draft.")
+        if story and ux:
+            raise ProjectError("design_target_required", "Choose one branch for this request.")
+        if story or ux:
+            target = project_options.NARRATIVE_ID if story else "gds-ux"
+    return target
+
+
+def public_check(text, selected=None):
+    if brief_progress.declines_design(text) or not verification(text):
+        return False
+    writing = re.search(r"(?:新建|创建|生成|编写|制作|整理|起草|撰写|写入|修改|更新|完善|改写|写)"
+                        r"[^，。！？,;；!?\n]*(?:简报|设计稿|设计文档|叙事|视觉|交互|GDD|UX|PRD)|"
+                        r"\b(?:create|draft|write|generate|prepare|revise|update|edit)\b"
+                        r"[^,;.!?\n]*\b(?:brief|gdd|ux|narrative|prd)\b", text, re.I)
+    if selected or writing:
+        raise ProjectError("design_target_required", "Separate public verification from a design file change.")
+    return True
+
+
+def _delivery_branch(db, scope, project, selected):
+    if not selected or "delivery_brief" not in selected:
+        return
+    from . import artifact_revisions, delivery_selection, delivery_tree
+    state = delivery_selection.active(db, scope)
+    brief = state["pins"].get("brief")
+    items, _ = artifact_revisions.history(db, scope, project)
+    root = delivery_tree.roots(scope, items).get(state["root_id"])
+    if (not root or state["root_id"] != selected["draft"] or not brief or brief["id"] != selected["delivery_brief"]
+            or delivery_tree.brief_choices(db, scope, items, root).get(brief["id"]) != brief):
+        raise ProjectError("design_draft_changed", "Recheck the selected delivery draft and brief.")
+
+
+def prepare(db, scope, turn, context, guided, selected):
+    if public_check(turn["text"], selected):
+        context["guide"] = {"verify_public": True}
+        return
+    target = _target(turn["text"], guided)
+    if guided or target:
+        context["guide"] = {"target": target}
+    if selected:
+        if not (target == "gds-gdd" and "brief" in selected or target in design_drafts.BRANCHES and "draft" in selected):
+            raise ProjectError("design_target_required", "Select a brief only when requesting a GDD.")
+        context["guide"]["selection"] = selected
+    if target == "gds-gdd":
+        context["guide"]["gdd_brief"], _ = gds_sources.select_brief(db, scope, (selected or {}).get("brief"))
+    elif target in design_drafts.BRANCHES:
+        project = db.execute("SELECT * FROM project WHERE singleton=1").fetchone()
+        project_options.require_workflow(project, target)
+        _delivery_branch(db, scope, project, selected)
+        drafts = choices(db, scope, project)["drafts"]
+        if selected:
+            drafts = [d for d in drafts if d["version_id"] == selected["draft"]]
+        if len(drafts) != 1:
+            raise ProjectError("design_draft_required", "Select the exact GDD version for this branch.")
+        if not drafts[0]["brief_verified"]:
+            raise ProjectError("gdd_brief_required", "Verify a brief for the selected GDD before creating a branch.")
+        if not drafts[0]["ready"]:
+            raise ProjectError("design_draft_incomplete", "Save the core loop, primary mechanics and target experience.")
+        context["guide"]["draft"] = drafts[0]
+
+
+def matches(db, scope, turn, selected):
+    from .project_chat_context import read
+
+    if "kind" not in turn.keys() or turn["kind"] != "design":
+        return selected is None
+    saved = read(db, scope, turn["task_id"]) or {}
+    return saved.get("guide", {}).get("selection") == selected
+
+
+def delegated_brief(db, scope, main_task_id, request):
+    from .project_chat_context import read
+
+    guide = (read(db, scope, main_task_id) or {}).get("guide", {})
+    if guide.get("draft"):
+        if request.id != guide["target"] or request.source_id != guide["draft"]["source_id"]:
+            raise ProjectError("design_draft_changed", "The branch proposal differs from the chosen GDD.")
+        draft = guide["draft"]
+        project = db.execute("SELECT * FROM project WHERE singleton=1").fetchone()
+        _delivery_branch(db, scope, project, guide.get("selection"))
+        # Progress may change while a parallel branch is waiting for delegation.
+        def identity(item):
+            return {key: value for key, value in item.items() if key not in ("narrative_ready", "direction_ready")}
+
+        if not any(identity(draft) == identity(item) for item in choices(db, scope, project)["drafts"]):
+            raise ProjectError("design_draft_changed", "The selected GDD has changed since the request.")
+    if guide.get("gdd_brief"):
+        if request.id != "gds-gdd" or request.mode == "validate" or request.source_id:
+            raise ProjectError("design_target_required", "The design proposal differs from the chosen task.")
+        return guide["gdd_brief"]["version_id"]
+
+
+def initialize(connection):
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS project_chat_design_context (
+           workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, main_task_id TEXT NOT NULL,
+           child_task_id TEXT, context TEXT NOT NULL, PRIMARY KEY (workspace_id, project_id, main_task_id),
+           UNIQUE (workspace_id, project_id, child_task_id))"""
+    )
+
+
+def initialize_references(connection):
+    connection.execute(
+        """CREATE TABLE IF NOT EXISTS project_chat_reference (
+           workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, operation_id TEXT NOT NULL,
+           requested_operation TEXT, snapshot TEXT NOT NULL,
+           PRIMARY KEY (workspace_id, project_id, operation_id))"""
+    )

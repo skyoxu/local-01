@@ -11,11 +11,11 @@ import sqlite3
 import stat
 from uuid import UUID, uuid4, uuid5
 
-from . import interviews, mechanics_revisions, project_options
+from . import interviews, mechanics_revisions, project_options, save_evidence
 from .gds_sources import capture_recovered, list_design_inputs
 from .intake import MAX_INPUT_BYTES, IntakeSubmission, decode_design_text, list_sources, store_source
+from .project_creation import CreationRace, initial_database
 from .paths import ProjectError, attributes, pin_directory, pin_project_file, plain_file, validate_name, workspace_path
-
 
 DATABASE = ".local01.sqlite3"
 _REMOVED_FROM_WORKBENCH = ".local01-removed"
@@ -39,7 +39,6 @@ def _io_errors(path: Path):
 
 class ProjectIndex:
     """Access projects under one selected local Windows directory."""
-
     def __init__(self, workspace: os.PathLike[str] | str, workspace_id: str | None = None):
         self.workspace = workspace_path(workspace)
         self.workspace_id = workspace_id
@@ -54,6 +53,8 @@ class ProjectIndex:
                     if path.parent == path:
                         raise ProjectError("invalid_workspace", "The workspace drive is unavailable.", path)
                     if path == root and create:
+                        from .operation_access import check_write
+                        check_write()
                         path.mkdir(exist_ok=True)
                     elif create:
                         raise ProjectError("invalid_workspace", "Create the workspace parent and retry.", path)
@@ -118,6 +119,8 @@ class ProjectIndex:
             if self._directory_id(project) != directory_id:
                 raise ProjectError("project_changed", "The project directory changed. Rescan and select it again.")
             marker = project / _REMOVED_FROM_WORKBENCH
+            from .operation_access import check_write
+            check_write()
             try:
                 marker.touch(exist_ok=False)
             except FileExistsError:
@@ -200,36 +203,52 @@ class ProjectIndex:
                 previous = None
 
                 def validate_edit():
+                    from .artifact_lineage import edit_manifest
+
                     nonlocal previous
                     previous = mechanics_revisions.predecessor(connection, scope, submission.base_revision,
                                                               submission.edit_source_id)
+                    return edit_manifest(connection, scope, previous)
 
-                validate = validate_edit if submission.content.kind == "txt" else None
+                validate = validate_edit if submission.edit_source_id is not None else None
                 source = store_source(connection, revision, submission, validate=validate)
-                if (source["disposition"] == "current" and source["base_revision"] == revision
-                        and source["revision"] == revision + 1):
-                    mechanics_revisions.reconcile(connection, scope, previous, source["revision"])
-                    if previous is not None:
-                        from .rule_checks import reconcile_edit
+                if (previous is not None and source["disposition"] == "current"
+                        and source["base_revision"] == revision and source["revision"] == revision + 1):
+                    from .rule_checks import reconcile_edit
 
+                    mechanics_revisions.reconcile(connection, scope, previous, source["revision"])
+                    # The service carries lineage from its single post-commit assessment.
+                    from .operation_access import participation
+                    if not getattr(self, "on_publication", None) or not participation():
                         reconcile_edit(connection, scope, project, previous, source["revision"])
+                save_evidence.intake(connection, scope, source, revision)
                 result = {"status": source["disposition"], "project_id": project_id,
                           "revision": source["revision"], "source": source}
                 if include_design_inputs:
                     result["design_inputs"] = list_design_inputs(connection, project_id, self.workspace_id)
+                    result["design_inputs_complete"] = True
         return result
 
     def _select(self, name: str, *, create: bool, expected_id: str | None = None,
                 research_action: str | None = None, visible_only: bool = False) -> dict:
+        # A competing directory and its database can each win once.
+        for attempt in range(3):
+            try:
+                return self._select_once(name, create, expected_id, research_action, visible_only)
+            except CreationRace:
+                if attempt == 2:
+                    raise ProjectError("project_changed", "Rescan the project before opening it.") from None
+
+    def _select_once(self, name, create, expected_id, research_action, visible_only):
         with self._project(name, create=create) as (project, created):
-            if visible_only and self._removed_from_workbench(project):
+            if not created and visible_only and self._removed_from_workbench(project):
                 raise ProjectError("project_removed", "This project was removed from the workbench.")
-            summary = self._summary(project)
+            summary = {"status": "new", "design_source": None} if created else self._summary(project)
             status = summary["status"]
             if status == "needs_initialization" and not create and expected_id is None:
                 return {"status": status, "project": summary}
             initialized, detail = self._load_or_initialize(
-                project, summary["design_source"], expected_id, research_action=research_action,
+                project, summary["design_source"], expected_id, research_action=research_action, missing=created,
             )
             if initialized and status == "recoverable":
                 outcome = "recovered"
@@ -263,17 +282,14 @@ class ProjectIndex:
                 raise ProjectError("unknown_project", "The project does not exist.", self.workspace / name)
             path = root / name
             with _io_errors(path):
-                created = False
-                if create:
-                    try:
-                        path.mkdir()
-                        created = True
-                    except FileExistsError:
-                        pass
                 if attributes(path) is None:
+                    if create:
+                        # Only the root is pinned. Do not inspect this path until publication.
+                        yield path, True
+                        return
                     raise ProjectError("unknown_project", "The project does not exist.", path)
                 with pin_directory(path) as project:
-                    yield project, created
+                    yield project, False
 
     @staticmethod
     def _summary(project: Path) -> dict:
@@ -309,9 +325,8 @@ class ProjectIndex:
                 ).fetchone()
                 return bool(table and connection.execute("SELECT 1 FROM project WHERE singleton=1").fetchone())
 
-    @staticmethod
     @contextmanager
-    def _transaction(database: Path, *, read_only=False):
+    def _transaction(self, database: Path, *, read_only=False):
         for suffix in ("-journal", "-wal", "-shm"):
             plain_file(database.with_name(database.name + suffix), single_link=True)
         with pin_project_file(database) as pinned:
@@ -319,9 +334,13 @@ class ProjectIndex:
             isolation_level = None if read_only else "IMMEDIATE"
             with closing(sqlite3.connect(uri, uri=True, timeout=5, isolation_level=isolation_level)) as connection:
                 connection.row_factory = sqlite3.Row
-                with connection:
+                with save_evidence.publications(self, database.parent.name), connection:
                     connection.execute("BEGIN" if read_only else "BEGIN IMMEDIATE")
                     yield connection
+                    if not read_only:
+                        # ADR-0035. A signed grant can expire or be revoked during a transaction.
+                        from .operation_access import before_sql_commit
+                        before_sql_commit()
 
     @staticmethod
     def _identity(project: Path, seed: str) -> str:
@@ -329,19 +348,14 @@ class ProjectIndex:
         return str(uuid5(UUID(seed), os.path.normcase(project)))
 
     def _load_or_initialize(self, project: Path, source: str | None, expected_id: str | None,
-                            *, research_action: str | None) -> tuple[bool, dict]:
+                            *, research_action: str | None, missing: bool) -> tuple[bool, dict]:
         database = project / DATABASE
         changed = "The saved project is no longer at this location. Open the project you want to use."
-        if expected_id is not None:
-            if not plain_file(database, single_link=True):
-                raise ProjectError("project_changed", changed)
-        else:
-            try:
-                with database.open("xb"):
-                    pass
-            except FileExistsError:
-                pass
-        with ProjectIndex._transaction(database) as connection:
+        existing = not missing and plain_file(database, single_link=True)
+        if not existing and expected_id is not None:
+            raise ProjectError("project_changed", changed)
+        transaction = self._transaction(database) if existing else initial_database(database, missing, self._transaction)
+        with transaction as connection:
             if expected_id is not None:
                 table = connection.execute(
                     "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='project'"
@@ -384,5 +398,5 @@ class ProjectIndex:
             "revision": row["revision"], "design_source": row["design_source"], "created_utc": row["created_utc"],
             "options": options,
             "option_state": option_state, "messages": json.loads(row["messages"]), "actions": ["open"],
-            "sources": sources, "design_inputs": design_inputs,
+            "sources": sources, "design_inputs": design_inputs, "design_inputs_complete": True,
         }

@@ -99,6 +99,10 @@ def public(connection, scope, task, run):
                                                 and _can_reopen(task, run)),
                                  "sources": [{key: value for key, value in item.items() if key != "text"}
                                              for item in memory["design_sources"]]}
+        if previously["replacement_id"] == task["operation_id"] and task["diagnostic"] == execution_runs.NOT_SENT:
+            detail["replacement"]["initial_retry"] = detail["replacement"]["reopenable"]
+        if previously["replacement_id"] == task["operation_id"] and task["diagnostic"] == "chat_context_changed":
+            detail["replacement"]["initial_retry"] = previously["current_replacement_id"] == task["operation_id"]
     return detail
 
 
@@ -128,6 +132,30 @@ def memory(store, task):
         return initial_memory(connection, store.scope, project, row)
 
 
+def require_retry_owner(store, connection, project, task, run):
+    """AD-8: only the current, proven unsent first operation may retry before publication."""
+    entry = _replacement(connection, store.scope, task["task_id"])
+    if entry is None or entry["replacement_id"] != task["operation_id"]:
+        return require_initial_receipt(connection, store.scope, task)
+    original = store._task(connection, entry["task_id"])
+    gap = _gap(connection, store.scope, original)
+    proof = json.loads(entry["proof"])
+    prior = execution_runs.read(connection, store.scope, original)
+    if (gap is None or gap["replacement_task_id"] != task["task_id"]
+            or gap["replacement_id"] != task["operation_id"] or run["uncertain"]
+            or prior is None or prior["uncertain"] or prior["prompt"] != run["prompt"]
+            or original["status"] != "missing_session" or original["role"] != task["role"]
+            or original["executor"] != task["executor"] or original["session_id"] != proof["original_session_id"]
+            or original["operation_id"] != proof["operation_id"] or original["task_id"] != proof["original_task_id"]
+            or Path(original["directory"]) != store.private_root / "tasks" / original["task_id"]
+            or Path(task["directory"]) != store.private_root / "tasks" / task["task_id"]):
+        raise ProjectError("session_reopen_required", "Check the current replacement and its original session.")
+    try:
+        initial_memory(connection, store.scope, project, task)
+    except NativeOutcome as error:
+        raise ProjectError(CONTEXT_CHANGED, "The verified replacement context has changed.") from error
+
+
 def require_initial_receipt(connection, scope, task):
     entry = _replacement(connection, scope, task["task_id"])
     if entry is None:
@@ -149,18 +177,33 @@ def _memory(connection, project, scope, role, proof):
     return session_memory.collect(connection, project, scope, proof["last_checkpoint"])
 
 
+def _prior_receipt(connection, scope, row, identity):
+    from .chat_inputs import CANCELLED
+
+    skipped = set()
+    events = connection.execute(
+        """SELECT cursor, task FROM executor_event WHERE workspace_id=? AND project_id=? AND task_id=?
+           AND json_extract(task, '$.session_id')=? AND json_extract(task, '$.operation_id')<>?
+           ORDER BY cursor DESC""", (*scope, row["task_id"], identity, row["operation_id"]),
+    )
+    for prior in events:
+        event = json.loads(prior["task"])
+        if event["operation_id"] in skipped:
+            continue
+        if (row["role"] == event.get("role") == CHAT_ROLE and event["status"] == "cancelled"
+                and event.get("diagnostic") == CANCELLED and event.get("run", {}).get("dispatch_state") == "not_sent"):
+            skipped.add(event["operation_id"])
+            continue
+        return prior
+
+
 def record_gap(store, task, reason):
     with store.index.project_transaction(store.name, store.project_id) as (connection, _):
         row = store._owned_attempt(connection, task)
         run = execution_runs.read(connection, store.scope, row)
         execution_runs.allow_publication(run)
         identity = row["session_id"]
-        prior = connection.execute(
-            """SELECT cursor, task FROM executor_event WHERE workspace_id=? AND project_id=? AND task_id=?
-               AND json_extract(task, '$.session_id')=? AND json_extract(task, '$.operation_id')<>?
-               ORDER BY cursor DESC LIMIT 1""",
-            (*store.scope, row["task_id"], identity, row["operation_id"]),
-        ).fetchone()
+        prior = _prior_receipt(connection, store.scope, row, identity)
         if (row["role"] not in (_ROLE, DESIGN_FLOW_ROLE, CHAT_ROLE) or identity is None or task["session_id"] != identity
                 or reason != MISSING.get(row["executor"]) or run is None or run["uncertain"] or prior is None):
             return None
@@ -294,16 +337,26 @@ def replace_session(store, body):
         workflow, saved = _workflow(connection, store.scope, project, original)
         snapshot = _memory(connection, project, store.scope, original["role"], proof)
         base = original["base_revision"] if workflow is not None and workflow.source_id is not None else project["revision"]
-        intent = ExecutionIntent(replacement, run["prompt"], base, None, workflow, role=original["role"])
+        point = json.loads(saved["checkpoint"]) if saved else {}
+        if workflow and workflow.id == "gds-gdd" and workflow.mode != "validate":
+            gds_execution_state.verify_dispatch(connection, store.scope, saved, point)
+            if not point.get("gdd_brief"):
+                raise ProjectError("gdd_brief_required", "Start a new GDD from a selected brief.")
+        intent = ExecutionIntent(replacement, run["prompt"], base, None, workflow, role=original["role"],
+                                 brief_version=point.get("gdd_brief", {}).get("version_id"))
         child_id = store._insert_task(connection, intent, original["executor"], project)
         store._insert_attempt(connection, child_id, intent)
         if saved is not None:
+            from .mention_bindings import retry_answer
+
+            retry_answer(connection, store.scope, original, workflow.id, replacement)
             _copy_checkpoint(connection, store.scope, saved, child_id, replacement)
         frozen = _json(snapshot)
         _link(connection, store.scope, gap, replacement, child_id, frozen, previous, generation)
         if original["role"] == CHAT_ROLE:
-            from . import project_chat_recovery
+            from . import chat_inputs, project_chat_recovery
 
+            chat_inputs.freeze_replacement(connection, store, project, original, run["prompt"], child_id, replacement)
             project_chat_recovery.link(connection, store.scope, proof, child_id, old_replacement)
         connection.execute(
             """UPDATE executor_history_gap SET replacement_id=?, replacement_task_id=?, memory=?

@@ -326,35 +326,22 @@
 #project-chat-heading { overflow-wrap: anywhere; }
 #project-chat-branch-note { padding: 4px 6px; border-left: 2px solid var(--accent); }
 
-#material-dialog {
-  width: min(490px, calc(100vw - 32px));
-  max-height: 85dvh;
-  padding: 18px;
-  border: 1px solid #dce0df;
-  border-radius: 16px;
-  background: var(--paper);
-  color: var(--ink);
-  box-shadow: 0 16px 55px #10182724;
-  font-size: 13px;
+/* AD-8, ADR-0031. Plain, scoped text only, including labels from original filenames. */
+.artifact-mentions {
+  max-height: min(12rem,26vh);
+  overflow: auto;
+  color: #34483d;
+  background: white;
+  border: 1px solid #cddad2;
+  border-radius: 10px;
+  padding: 4px;
+}
+.artifact-mentions button, #project-chat-pins button, #project-chat-child-pins button {
+  max-width: 100%;
+  text-align: left;
+  white-space: normal;
   overflow-wrap: anywhere;
+  font-size: 12px;
 }
-#material-dialog::backdrop { background: #13192050; }
-#material-dialog header, .material-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  justify-content: flex-end;
-}
-#material-dialog header { justify-content: space-between; }
-#material-dialog h2 { font-size: 16px; margin: 0; }
-#material-close { font-size: 18px; line-height: 1; }
-#material-url { display: block; width: 100%; padding: 9px; margin-top: 6px; }
-#material-dialog p { margin: 9px 0 14px; line-height: 1.55; }
-#material-result, #material-preview {
-  padding: 10px;
-  border-radius: 8px;
-  background: #f2f5f4;
-  color: #1f3432;
-}
-#material-preview { max-height: 36dvh; overflow: auto; white-space: pre-wrap; font: inherit; line-height: 1.65; }
-#project-chat-child-material { white-space: nowrap; }
+.artifact-mentions button { display: block; width: 100%; padding: 7px; border: 0; background: white; }
+.artifact-mentions button:is(:hover,[aria-selected=true]) { background: #e6f1ec; color: #164e3b; }

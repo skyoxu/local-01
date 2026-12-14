@@ -1,6 +1,7 @@
 """Bounded native reply previews for the owning browser's execution details (AD-3, AD-4)."""
 
 from collections import OrderedDict
+import json
 from threading import Lock
 
 from .execution_intent import _ROLE, _check_request
@@ -15,10 +16,29 @@ class AnswerPreviews:
     def __init__(self):
         self._lock = Lock()
         self._replies = OrderedDict()
+        self._questions = {}
 
     def run(self, adapter, work, directory):
         from .project_chat import ROLE as CHAT_ROLE
 
+        if work.workflow is not None and work.task["executor"] == "opencode":
+            # Keep structured output out of the generic native reply stream and all durable events.
+            # Codex structured turns must keep their dedicated schema and native rollout checks.
+            key = self._key(work.store.scope, work.task)
+
+            def collect(delta):
+                if not isinstance(delta, str):
+                    return
+                with self._lock:
+                    raw = self._questions.get(key, "")
+                    if len(raw) < _MAX_CHARS:
+                        self._questions[key] = raw + delta[:_MAX_CHARS - len(raw)]
+            work.reply_delta = collect
+            try:
+                return adapter(work, directory)
+            finally:
+                with self._lock:
+                    self._questions.pop(key, None)
         if work.task["role"] in (_ROLE, CHAT_ROLE) and work.workflow is None:
             work.reply_delta = lambda delta: self.append(work.store.scope, work.task, delta)
         result = adapter(work, directory)
@@ -53,7 +73,11 @@ class AnswerPreviews:
 
     def current(self, scope, task):
         with self._lock:
-            return self._replies.get(self._key(scope, task))
+            key = self._key(scope, task)
+            raw = self._questions.get(key)
+            if not raw:
+                return self._replies.get(key)
+        return _question(raw)
 
     def read(self, store, body):
         _check_request(body, {"name", "project_id"})
@@ -63,3 +87,34 @@ class AnswerPreviews:
                            for (workspace, project, role, task, operation, generation), answer in self._replies.items()
                            if (workspace, project, role) == (*store.scope, _ROLE)]
         return {"workspace_id": store.workspace_id, "project_id": store.project_id, "answers": answers}
+
+
+def _question(text):
+    """AD-9. Decode only a top-level question, including a partial UTF-8 JSON string."""
+    decoder = json.JSONDecoder()
+    rest = text.lstrip()
+    if not rest.startswith("{"):
+        return None
+    try:
+        while rest:
+            label, end = decoder.raw_decode(rest[1:].lstrip())
+            tail = rest[1:].lstrip()[end:].lstrip()
+            if not isinstance(label, str) or not tail.startswith(":"):
+                return None
+            value = tail[1:].lstrip()
+            if label == "question" and value.startswith('"'):
+                try:
+                    question, _ = decoder.raw_decode(value)
+                except json.JSONDecodeError:
+                    try:
+                        question = json.loads(value + '"')
+                    except json.JSONDecodeError:
+                        question = json.loads(value[:value.rindex("\\")] + '"')
+                return question[:600].encode("utf-8", "ignore").decode("utf-8") or None
+            _, end = decoder.raw_decode(value)
+            rest = value[end:].lstrip()
+            if not rest.startswith(","):
+                return None
+    except (ValueError, RecursionError):
+        return None
+    return None

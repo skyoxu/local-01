@@ -3,6 +3,7 @@
 import json
 
 from workbench import interviews, project_chat, project_chat_recovery, session_memory
+from workbench.tests.gds_publication_fixture import publish_brief, publish_draft
 from workbench.design_projection import project_result
 from workbench.execution import ExecutionIntent, ExecutionStore
 from workbench.tests.interview_fixtures import InterviewCase, design
@@ -16,15 +17,14 @@ class SessionMemoryTests(InterviewCase):
         version = accepted["revision"]
         store = ExecutionStore(self.index, "Harbor", scope["project_id"], self.index.workspace_id,
                                self.runtime.workspace.record.parent, self.runtime.worker_id)
+        publish_brief(store, version)
         intent = ExecutionIntent.from_payload({
             **scope, "operation_id": "gdd-fixture", "base_revision": version, "prompt": "Design a tide clock.",
             "workflow_id": "gds-gdd", "mode": "draft",
         }, resume=False)
         task, _ = store.register(intent)
         task = store.transition(task, "running", session_id="gdd-fixture-native")
-        store.complete(task, {"result_id": "gdd-fixture-result", "base_revision": version,
-                              "workflow_step": "SKILL.md", "record_count": 0, "records": []},
-                       (("gdd.md", design(2).replace("Inventory GDD", "Generated GDD")),
+        publish_draft(store, task, (("gdd.md", design(2).replace("Inventory GDD", "Generated GDD")),
                         ("epics.md", "# Epics"), ("decision-log.md", "# Decisions")))
         opened = interviews.request(self.index, scope)
         generated, = [source for source in opened["sources"] if source["kind"] == "generated"]
@@ -35,9 +35,9 @@ class SessionMemoryTests(InterviewCase):
         answered, remaining = offered["interview"]["asked"]
         self.save_answer(scope, offered)
 
-        def snapshot():
+        def snapshot(allowed=None):
             with self.index.project_transaction("Harbor", scope["project_id"]) as (connection, project):
-                return session_memory.collect(connection, project, store.scope, {"cursor": 1})
+                return session_memory.collect(connection, project, store.scope, {"cursor": 1}, allowed_sources=allowed)
 
         memory = snapshot()
         self.assertEqual([source["source_id"] for source in memory["design_sources"]],
@@ -45,6 +45,11 @@ class SessionMemoryTests(InterviewCase):
         self.assertEqual(memory["interview"]["source_id"], generated["id"])
         self.assertEqual([item["candidate_id"] for item in memory["interview"]["answers"]], [answered["candidate_id"]])
         self.assertEqual([item["candidate_id"] for item in memory["interview"]["unresolved"]], [remaining["candidate_id"]])
+
+        filtered = snapshot({accepted["id"]})
+        self.assertEqual([source["source_id"] for source in filtered["design_sources"]], [accepted["id"]])
+        self.assertEqual(filtered["interview"], {"answers": [], "unresolved": []})
+        self.assertNotIn(generated["id"], str(filtered))
 
         self.replace_source(scope, "# Replacement GDD\n")
         stale = snapshot()

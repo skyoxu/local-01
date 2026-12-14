@@ -47,3 +47,45 @@ test("the interview retries a confirmed original native session and uses its obs
   assert.equal(button.hidden, true);
   assert.equal(document.getElementById("interview-close-attempt").hidden, false);
 });
+
+test("stage recovery binds a confirmed retry or explicit closure to the observed attempt", async () => {
+  const make = id => Object.assign(new Element(),{id});
+  const elements = ["original-attempt","attempt-reason","retry-dispatch","close-attempt","close-attempt-button"]
+    .map(s => make("interview-"+s));
+  const panel = make("interview-recovery");
+  panel.querySelectorAll = () => elements;
+  panel.querySelector = () => ({});
+  const document = {createElement:make,getElementById:()=>({cloneNode:()=>panel})};
+  const session = {id:"stage",status:"active",source:{filename:"brief.md",version_id:"original"},version:2,
+    offer:{task_id:"brief"},project_revision:3,in_flight:{task_id:"attempt",generation:7,status:"paused",retry_allowed:true}};
+  const state = {project:{id:"harbor"}};
+  const context = vm.createContext({projectChatMessage:()=>new Element(),projectChatStatuses:{},
+    crypto:require("node:crypto"),projectChatSkillTurn:()=>null,stageInterview:()=>session});
+  for (const file of ["interview-recovery","project-chat-grill"])
+    vm.runInContext(readFileSync(path.join(__dirname,"../web/"+file+".js"),"utf8"),context);
+  const calls = [];
+  const api = async (route,body) => {
+    calls.push({route,body});
+    const retry = body.action === "retry_dispatch";
+    return {...body,status:retry?"queued":"attempt_closed",generation:body.generation + Number(retry)};
+  };
+  const view = context.bindStageInterview(document,api,()=>true,()=>({project_id:"harbor"}),()=>{},()=>{});
+  view.append(state,session,[]);
+  assert.equal(calls.length,0);
+  await elements[2].trigger("click");
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].route,"/api/projects/execution/interview-recovery");
+  assert.equal(calls[0].body.generation,7);
+  assert.equal(calls[0].body.task_id,"attempt");
+  assert.equal(calls[0].body.interview_id,"stage");
+  assert.equal(calls[0].body.base_revision,3);
+  session.in_flight.retry_allowed = false;
+  await elements[2].trigger("click");
+  assert.equal(calls.length,1);
+  elements[1].value = "Checked original receipt";
+  await elements[3].trigger("submit");
+  assert.equal(calls.length,2);
+  assert.equal(calls[1].body.action,"close_attempt");
+  assert.equal(calls[1].body.reason,elements[1].value);
+  assert.equal(calls[1].body.generation,7);
+});

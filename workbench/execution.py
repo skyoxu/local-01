@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -9,8 +10,8 @@ import json
 from pathlib import Path
 from uuid import uuid4
 
-from . import design_portfolio, execution_answers, execution_choice, execution_history, execution_results, execution_runs
-from . import gds_execution_state as gds_state
+from . import artifact_catalog, artifact_lineage, artifact_revisions, design_portfolio, execution_answers, execution_choice, execution_history, execution_results, execution_runs
+from . import evidence_runtime, gds_execution_state as gds_state, gds_publications, guide_inputs
 from .opencode_research_login import CHAT_ROUTE as OPENCODE_CHAT_LOGIN_ROUTE, ROUTE as OPENCODE_RESEARCH_LOGIN_ROUTE
 from . import mechanics_state, pillars_state, project_chat, project_chat_branch, project_chat_context, project_options, rule_checks, session_replacement
 from .design_flow import DESIGN_FLOW_ROLE, DESIGN_FLOW_ROUTE, DesignFlowTurn
@@ -20,9 +21,8 @@ from .execution_schema import initialize as _initialize
 from .gds_sources import current_design_inputs, list_design_inputs
 from .gds_workflow import GDS_ADAPTER_ROUTE
 from .mechanics import MECHANICS_ROLE, MECHANICS_ROUTE
-from .narrative_options import FIT_FIELD
+from . import delivery_owner, pillar_feedback, pillars_decisions, operation_access, delivery_selection, delivery_preflight
 from .paths import ProjectError
-from . import pillars_decisions
 from .pillars import PILLAR_ROLE, PILLAR_ROUTE, source_id as pillar_source_id
 from .projects import DEFAULT_EXECUTOR, EXECUTORS, ProjectIndex
 
@@ -31,15 +31,13 @@ RUN_ROUTE = "/api/projects/execution/run"
 EVENTS_ROUTE = "/api/projects/execution/events"
 RESUME_ROUTE = "/api/projects/execution/resume"
 PARENT_RESULT_ROUTE = "/api/projects/execution/parent-result"
-EXECUTION_ROUTES = {RUN_ROUTE, EVENTS_ROUTE, RESUME_ROUTE, PARENT_RESULT_ROUTE, DESIGN_FLOW_ROUTE, GDS_ADAPTER_ROUTE,
+EXECUTION_ROUTES = {delivery_preflight.ROUTE} | delivery_owner.ROUTES | delivery_selection.ROUTES | artifact_catalog.ROUTES | artifact_catalog.OPERATOR_ROUTES | {evidence_runtime.RETRY, artifact_lineage.REUSE_ROUTE, artifact_revisions.ROUTE, RUN_ROUTE, EVENTS_ROUTE, RESUME_ROUTE, PARENT_RESULT_ROUTE, DESIGN_FLOW_ROUTE, GDS_ADAPTER_ROUTE,
                     MECHANICS_ROUTE, mechanics_state.DISCARD_ROUTE, PILLAR_ROUTE, pillars_decisions.DECISION_ROUTE,
                     design_portfolio.PORTFOLIO_ROUTE, rule_checks.CHECK_ROUTE, rule_checks.CHECK_VIEW_ROUTE,
                     rule_checks.CHECK_ORIGINAL_ROUTE, interviews.NEXT_ROUTE, interviews.RECOVERY_ROUTE,
                     execution_runs.CONTROL_ROUTE, session_replacement.REPLACE_ROUTE, execution_answers.ROUTE,
                     project_chat.SEND_ROUTE, project_chat.HISTORY_ROUTE, project_chat_branch.ROUTE, OPENCODE_CHAT_LOGIN_ROUTE, OPENCODE_RESEARCH_LOGIN_ROUTE}
 _ACTIVE = set(execution_runs.ACTIVE)
-_CARDS = ("workspace_id", "project_id", "task_id", "role", "base_revision", "executor", "directory",
-          "session_id", "status", "diagnostic", "operation_id", "updated_utc")
 
 
 @dataclass(frozen=True)
@@ -81,10 +79,6 @@ class ExecutionStore:
                     raise ProjectError("invalid_revision", "Reopen the project and use its current revision.")
                 if intent.workflow is not None:
                     project_options.require_workflow(project, intent.workflow.id)
-                    if (intent.workflow.id in project_options.WORKFLOW_OPTIONS and intent.workflow.source_id
-                            and not any(item["id"] == intent.workflow.source_id for item in
-                                        current_design_inputs(connection, self.project_id, self.workspace_id))):
-                        raise ProjectError("gds_source_mismatch", "Select the current GDD for this optional workflow.")
                 if preparing:
                     batch, receipt = interview_rounds.prepare(connection, self.scope, path, project, intent)
                     if receipt is not None:
@@ -105,6 +99,8 @@ class ExecutionStore:
                     raise ProjectError("mechanics_resume_denied", "Start a separate extraction for the selected GDD.")
                 if task["role"] == PILLAR_ROLE:
                     raise ProjectError("pillar_resume_denied", "Start a separate review for the selected GDD.")
+                if task["role"] == delivery_preflight.ROLE:
+                    raise ProjectError("delivery_changed", "Start a manual preflight from the selected tree.")
                 if task["role"] == INTERVIEW_ROLE:
                     raise ProjectError("interview_resume_denied", "Use the dedicated interview controls for the current decision.")
                 task = self._reconcile(connection, task)
@@ -116,14 +112,14 @@ class ExecutionStore:
                     raise ProjectError("task_pending", "Check the prior outcome before sending another request.")
                 if task["status"] == "missing_session" and session_replacement.has_gap(connection, self.scope, task):
                     raise ProjectError("session_unavailable", "The saved native session cannot be opened.")
-                gds_state.resume(connection, self.scope, task, intent)
+                consumed = gds_state.resume(connection, self.scope, task, intent)
                 self._update(connection, task_id, status="queued", diagnostic=None,
                              operation_id=intent.operation_id, worker_id=self.worker_id)
             self._insert_attempt(connection, task_id, intent)
             card = self._record(connection, task_id)
             if preparing:
                 card = interview_rounds.bind(connection, self.scope, card, intent, batch)
-            return card, True
+            return (dict(card, **consumed) if intent.view_guard is not None else card), True
 
     def _insert_attempt(self, connection, task_id, intent):
         connection.execute(
@@ -134,6 +130,10 @@ class ExecutionStore:
         execution_runs.register(connection, self.scope, task_id, intent)
 
     def _insert_task(self, connection, intent, executor, project, *, reserved_id=None):
+        option_workflow = intent.workflow and intent.workflow.id in project_options.WORKFLOW_OPTIONS
+        if (option_workflow and intent.workflow.source_id and not any(item["id"] == intent.workflow.source_id
+                for item in current_design_inputs(connection, self.project_id, self.workspace_id))):
+            raise ProjectError("gds_source_mismatch", "Select the current GDD for this optional workflow.")
         task_id = reserved_id or uuid4().hex
         directory = self.private_root / "tasks" / task_id
         connection.execute(
@@ -144,7 +144,6 @@ class ExecutionStore:
             (*self.scope, task_id, intent.role, intent.base_revision, executor, str(directory),
              intent.operation_id, _now(), self.worker_id),
         )
-        option_workflow = intent.workflow and intent.workflow.id in project_options.WORKFLOW_OPTIONS
         if option_workflow or intent.role in (DESIGN_FLOW_ROLE, PILLAR_ROLE):
             execution_choice.bind(connection, self.scope, task_id, project)
         if intent.workflow is not None:
@@ -159,14 +158,15 @@ class ExecutionStore:
     def scope(self) -> tuple[str, str]:
         return self.workspace_id, self.project_id
 
-    def read(self, body):
-        return execution_history.events(self, body)
+    def read(self, body, previews=None):
+        return execution_history.events(self, body, previews)
 
     def parent_history(self, body):
         return execution_history.parent(self, body)
 
     def complete(self, task: dict, projection: dict, materials=(), *, recovered=False) -> dict:
-        with self.index.project_transaction(self.name, self.project_id, include_path=True) as (connection, project, path):
+        grant = operation_access.commit() if task["role"] in (MECHANICS_ROLE, PILLAR_ROLE, INTERVIEW_ROLE) else nullcontext()
+        with grant, self.index.project_transaction(self.name, self.project_id, include_path=True) as (connection, project, path):
             row = self._owned_attempt(connection, task)
             run = execution_runs.read(connection, self.scope, row)
             execution_results.permit_publication(connection, self.scope, row, run, recovered=recovered)
@@ -184,17 +184,12 @@ class ExecutionStore:
                         or projection.get("source") != source.metadata or materials):
                     raise ProjectError("mechanics_source_mismatch", "The confirmed extraction scope has changed.")
                 review = source.review
-                projection = mechanics_state.effective(connection, self.scope, projection, review)
+                projection = mechanics_state.effective(connection, self.scope, projection, review, task_id=row["task_id"])
+                if execution_runs.blocked(run):
+                    projection.update(current_revision=False, evidence_status="historical")
             elif row["role"] == PILLAR_ROLE:
-                source = pillars_state.load(connection, self.scope, row["task_id"])
-                if (not running or row["session_id"] != task["session_id"]
-                        or projection.get("source") != source.metadata or materials):
-                    raise ProjectError("pillar_source_mismatch", "The confirmed pillar review scope has changed.")
-                projection = pillars_state.effective(connection, self.scope, projection)
-                if FIT_FIELD in projection:
-                    projection["narrative_publication"] = execution_choice.narrative_publication(
-                        connection, self.scope, project, row, projection["current_revision"],
-                    )
+                projection = pillars_state.finish(connection, self.scope, project, row, task, projection,
+                                                  running, materials, execution_runs.blocked(run))
             else:
                 workflow = gds_state.read(connection, self.scope, row["task_id"])
                 window = execution_choice.window(connection, self.scope, row, workflow["workflow_id"]) if workflow else None
@@ -211,15 +206,14 @@ class ExecutionStore:
                 self._update(connection, review.task_id)
                 self._record(connection, review.task_id)
             execution_results.publish(connection, self.scope, row, run)
-            return self._complete(connection, task["task_id"], projection)
+            card = self._complete(connection, task["task_id"], projection)
+            if row["role"] == MECHANICS_ROLE and projection["current_revision"]:
+                pillar_feedback.register(connection, self.scope, row, projection["result_id"], source.source_id)
+            return card
 
     def _complete(self, connection, task_id, projection):
-        connection.execute(
-            """INSERT INTO executor_parent_result (workspace_id, project_id, task_id, result_id, payload)
-               VALUES (?, ?, ?, ?, ?)""",
-            (*self.scope, task_id, projection["result_id"], _json(projection)),
-        )
         self._update(connection, task_id, status="completed", diagnostic=None)
+        gds_publications.publish(connection, self.scope, task_id, projection)
         return self._record(connection, task_id)
 
     def load_design_flow(self, task, routes):
@@ -237,7 +231,7 @@ class ExecutionStore:
                 children = project_chat_context.child_task_ids(connection, self.scope)
                 verified = [(identity, payload) for identity, payload in verified if identity not in children]
                 sources = [item for item in sources if item.get("task_id") not in children]
-            return DesignFlowTurn.build(task, sources, verified, routes, context)
+            return DesignFlowTurn.build(task, sources, verified, routes, context, db=connection, scope=self.scope)
 
     def delegate(self, parent, request, creator_input, *, recovered=False):
         with self.index.project_transaction(self.name, self.project_id) as (connection, project):
@@ -250,7 +244,8 @@ class ExecutionStore:
             execution_choice.require_current(connection, self.scope, project, row, request.id)
             owner = f'{self.workspace_id}/{self.project_id}/{row["task_id"]}/{row["operation_id"]}'
             identity = sha256(("delegate/" + owner).encode("ascii")).hexdigest()
-            intent = ExecutionIntent(identity, creator_input, row["base_revision"], None, request)
+            brief = guide_inputs.delegated_brief(connection, self.scope, row["task_id"], request)
+            intent = ExecutionIntent(identity, creator_input, row["base_revision"], None, request, brief_version=brief)
             child_id = self._insert_task(connection, intent, row["executor"], project)
             project_chat_context.link(connection, self.scope, row["task_id"], child_id)
             self._insert_attempt(connection, child_id, intent)
@@ -274,8 +269,8 @@ class ExecutionStore:
                 raise ProjectError("operation_conflict", "A worker already claimed the selected execution attempt.")
             run = execution_runs.read(connection, self.scope, row)
             session_replacement.initial_memory(connection, self.scope, project, row)
-            if run is not None and run["generation"] and row["base_revision"] != project["revision"]:
-                self._update(connection, row["task_id"], status="paused", diagnostic=execution_runs.BASE_CHANGED)
+            if run is not None and run["generation"] and not evidence_runtime.retry_revision(connection, self.scope, project, row, run):
+                self._update(connection, row["task_id"], status="paused", diagnostic=execution_runs.stale_diagnostic(row))
                 return self._record(connection, row["task_id"])
             if row["role"] == INTERVIEW_ROLE:
                 round_window = interview_rounds.load(connection, self.scope, row)
@@ -307,7 +302,6 @@ class ExecutionStore:
         with self.index.project_transaction(self.name, self.project_id) as (connection, _):
             row = self._owned_attempt(connection, task)
             return pillars_state.load(connection, self.scope, row["task_id"])
-
     def portfolio(self, body):
         _check_request(body, {"name", "project_id", "source_id", "source_revision"})
         source_id = pillar_source_id(body["source_id"])
@@ -337,12 +331,13 @@ class ExecutionStore:
         _check_request(body, {"name", "project_id", "task_id", "operation_id", "result_id", "fact_id", "source_id", "reason"})
         _operation(body)
         mechanics_state.validate_discard(body)
-        with self.index.project_transaction(self.name, self.project_id) as (connection, _):
+        with operation_access.commit(), self.index.project_transaction(self.name, self.project_id) as (connection, _):
             _initialize(connection)
             task_id = body["task_id"]
-            self._task(connection, task_id)
+            task = self._task(connection, task_id)
             receipt, changed = mechanics_state.discard(connection, self.scope, body)
             if changed:
+                pillar_feedback.register(connection, self.scope, task, body["result_id"], body["source_id"])
                 self._update(connection, task_id)
                 self._record(connection, task_id)
             return receipt
@@ -366,23 +361,7 @@ class ExecutionStore:
         return row
 
     def transition(self, task: dict, status: str, diagnostic: str | None = None, *, session_id=None) -> dict:
-        with self.index.project_transaction(self.name, self.project_id) as (connection, _):
-            row = self._owned_attempt(connection, task)
-            saved = execution_runs.read(connection, self.scope, row)
-            if execution_runs.blocked(saved):
-                if status in _ACTIVE:
-                    status, diagnostic = row["status"], row["diagnostic"]
-                else:
-                    status, diagnostic = "paused", execution_runs.stop_diagnostic(saved)
-            elif status == "running" and saved is not None and not saved["uncertain"]:
-                execution_runs.update(connection, self.scope, row, {"uncertain": 1})
-            values = {"status": status, "diagnostic": diagnostic}
-            if session_id is not None:
-                if row["session_id"] not in (None, session_id):
-                    raise ProjectError("session_mismatch", "The executor returned a different native session.")
-                values["session_id"] = session_id
-            self._update(connection, task["task_id"], **values)
-            return self._record(connection, task["task_id"])
+        return execution_runs.transition(self, task, status, diagnostic, session_id=session_id)
 
     def _task(self, connection, task_id):
         row = connection.execute(
@@ -406,6 +385,7 @@ class ExecutionStore:
 
     def _record(self, connection, task_id) -> dict:
         task = self._card(connection, self._task(connection, task_id))
+        evidence_runtime.observe(connection, self.scope, task, self.worker_id)
         connection.execute(
             "INSERT INTO executor_event (workspace_id, project_id, task_id, task) VALUES (?, ?, ?, ?)",
             (*self.scope, task_id, _json(task)),
@@ -413,25 +393,7 @@ class ExecutionStore:
         return task
 
     def _card(self, connection, row) -> dict:
-        task = {field: row[field] for field in _CARDS}
-        run = execution_runs.read(connection, self.scope, row)
-        task.update(session_replacement.public(connection, self.scope, row, run))
-        if run is not None:
-            task["run"] = execution_runs.public(run)
-        if row["diagnostic"] == execution_results.REVIEW:
-            task["write_review"] = execution_results.review_details(connection, self.scope, row, run)
-        scope = gds_state.public(connection, self.scope, row["task_id"], row["status"])
-        if scope is not None:
-            task["gds"] = scope
-            window = execution_choice.window(connection, self.scope, row, scope["workflow_id"])
-            if window is not None:
-                task["choice_window"] = window
-        if row["role"] == MECHANICS_ROLE:
-            task["mechanics"] = mechanics_state.public(connection, self.scope, row["task_id"])
-        if row["role"] == PILLAR_ROLE:
-            task["pillars"] = {**pillars_state.load(connection, self.scope, row["task_id"]).metadata,
-                               "disposition_count": pillars_decisions.count(connection, self.scope, row["task_id"])}
-        return task
+        return execution_history.task_card(connection, self.scope, row)
 
 
 def _now() -> str:

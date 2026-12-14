@@ -1,0 +1,47 @@
+[[entry]]
+id = 1
+type = "story"
+title = "在三栏工作台找到并继续流程"
+description = "保留主会话并操作右侧摘要和子标签，在左侧看到对应设计版本的进度。"
+verify = "无项目和有项目时打开新聊天，检查流程、上传、停止与分支。收起再重开子面板，原输入和原任务仍在。"
+covers = ["E10-REQ-01","E10-REQ-02","E10-REQ-03","E10-REQ-04","E10-REQ-05","E10-REQ-06","E10-REQ-07","E10-REQ-08","E10-REQ-09"]
+okrs = ["OKR-4","OKR-6"]
+invariants = ["INV-1","INV-3","INV-4","INV-12","INV-13"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#workspace","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 10.1","source — local01-workflow-requirements.md, UI-01 UI-02 UI-03 UI-04 FLOW-01 STATE-03 · AC-08 AC-09 AC-18"]
+after = ["7.3","8.3","9.2"]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "引用和下载指定产物版本"
+description = "从项目摘要下载指定版本，在主子输入框用 @ 与当前 Skill 共同选材。"
+verify = "在主子输入框同时激活 Skill 和 @，用固定树与快照样本核对候选范围。下载指定版本，换项目后错误引用保留草稿且不发送。"
+covers = ["E10-REQ-10","E10-REQ-11","E10-REQ-12","E10-REQ-13"]
+okrs = ["OKR-4","OKR-5"]
+invariants = ["INV-1","INV-4","INV-6","INV-11","INV-13","INV-15"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#references","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 10.2","source — local01-workflow-requirements.md, ART-05 ART-06 UI-02 ART-04 · AC-02 AC-06 AC-07 AC-12"]
+after = [1,"6.2"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "在授权任务内自动取得公开资料"
+description = "让需要公开资料的任务自行委派受控获取，区分读取、保存与项目已有成果下载。"
+verify = "在获准任务中查证公开事实，核对只读与保存的差异。单贴链接和手动下载指令不触发获取。"
+covers = ["E10-REQ-14","E10-REQ-15","E10-REQ-16","E10-REQ-17","E10-REQ-18","E10-REQ-19"]
+okrs = ["OKR-4","OKR-6"]
+invariants = ["INV-1","INV-4","INV-6","INV-10","INV-13","INV-18"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#references","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 10.3","source — local01-workflow-requirements.md, ACCESS-04 UI-04 · AC-12 AC-22"]
+after = [2,"8.1"]
+hitl = false
+risk = "high"
+refine = true

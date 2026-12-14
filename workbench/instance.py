@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import closing, contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import ctypes
 from ctypes import wintypes
 import hashlib
@@ -26,6 +26,8 @@ from .projects import ProjectIndex
 LOOPBACK = "127.0.0.1"
 PROJECT_DIRECTORY = "gdd-projects"
 DEFAULT_WORKSPACE = Path(__file__).resolve().parents[1]
+ROUND_HEADER = "X-Local01-Command-Round"
+INVOCATION = "X-Local01-Command-Session"
 HEALTH_ROUTE = "/api/health"
 PROJECTS_ROUTE = "/api/projects"
 OPEN_ROUTE = "/api/projects/open"
@@ -44,9 +46,26 @@ class Instance:
     def url(self) -> str:
         return f"http://{LOOPBACK}:{self.port}"
 
+    def command(self, *, observe=False, expected=None):
+        """Bind only this CLI invocation. Discovery, pairing and later commands stay independent (ADR-0035)."""
+        from .operation_rounds import STATUS
+        fields = {name: getattr(self, name) for name in Instance.__annotations__}
+        client = Instance(**fields) if expected is None else CommandInstance(**fields, epoch=expected)
+        with client._response("GET", STATUS, None, 12, opening=True) as response:
+            status = json.load(response)
+        if status["role"] != "operator" and not observe:
+            raise ProjectError("observer_only", "Read-only observer. Only the operator can run this command.")
+        return CommandInstance(**fields, epoch=status["epoch"], observing=status["role"] == "observer",
+                               session=status.get("command_session"))
+
+    def _headers(self):
+        return {"Authorization": f"Bearer {self.token}"}
+
     @contextmanager
-    def _response(self, method, route, body, timeout):
-        headers = {"Authorization": f"Bearer {self.token}"}
+    def _response(self, method, route, body, timeout, *, opening=False):
+        headers = self._headers()
+        if opening:
+            headers[INVOCATION] = "new"
         payload = None
         if body is not None:
             payload = json.dumps(body).encode("utf-8")
@@ -70,6 +89,35 @@ class Instance:
             if response.status != 200 or response.headers.get_content_type() != media_type or response.length is None:
                 raise ProjectError("invalid_handoff_download", "The local service did not send a complete handoff ZIP.")
             return response.read(), response.headers
+
+
+@dataclass(frozen=True)
+class CommandInstance(Instance):
+    epoch: str
+    observing: bool = False
+    session: str | None = field(default=None, repr=False)
+
+    def __post_init__(self):
+        if not isinstance(self.epoch, str) or not re.fullmatch("[0-9a-f]{32}", self.epoch):
+            raise ProjectError("round_ended", "This round could not be verified. Sign in again.")
+
+    def _headers(self):
+        headers = {**super()._headers(), ROUND_HEADER: self.epoch}
+        if self.session:
+            headers[INVOCATION] = self.session
+        return headers
+
+    def request(self, *args, **kwargs):
+        result = super().request(*args, **kwargs)
+        if self.observing:
+            result["role"] = "observer"
+        return result
+
+    def check_operator(self):
+        from .operation_rounds import STATUS
+        status = self.request("GET", STATUS)
+        if status["role"] != "operator" or status["epoch"] != self.epoch:
+            raise ProjectError("observer_only", "Only the current operator can launch sign-in.")
 
 
 @dataclass(frozen=True)

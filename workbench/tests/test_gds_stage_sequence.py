@@ -11,6 +11,7 @@ from workbench.gds_registry import GDSRegistry
 from workbench.gds_workflow import WorkflowRun, checkpoint
 from workbench.native import NativeOutcome
 from workbench.projects import ProjectIndex
+from workbench.tests.gds_publication_fixture import prepare_draft
 
 
 TASK = {"workspace_id": "workspace", "project_id": "project", "task_id": "task",
@@ -82,7 +83,7 @@ class NativeStageTests(unittest.TestCase):
         store = ExecutionStore(index, project["name"], project["id"], "workspace", root / "private", "worker")
         scope = {"name": project["name"], "project_id": project["id"]}
         request = {**scope, "base_revision": 0, "operation_id": "initial", "prompt": "Fictional puzzle.",
-                   "workflow_id": "gds-create-narrative"}
+                   "workflow_id": "gds-create-narrative", "source_id": prepare_draft(store)}
         card, _ = store.register(ExecutionIntent.from_payload(request, resume=False))
         first, second, *_ = stages.native_steps(request["workflow_id"])
         self.assertEqual(card["gds"]["checkpoint"]["step"], first)

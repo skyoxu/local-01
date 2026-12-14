@@ -34,14 +34,37 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
   const note = document.getElementById("rule-check-note");
   const submit = form.querySelector("button");
   let options = new Map();
-  let displayed, fingerprint, activeInputs, controller;
-
+  let displayed, fingerprint, activeInputs, controller, chosen;
+  const awaiting = new Set();
+  const key = () => "local01.evidenceSource." + displayed.projectId + (api.cacheScope || "");
+  const choose = value => {
+    chosen = picker.value = value;
+    globalThis.sessionStorage?.setItem(key(), value);
+  };
+  panel.pillarReview = (job, list) => renderEvidenceReview(document, panel, job, list, api, openRequest, isCurrent, load);
+  panel.retryEvidence = async job => {
+    const request = openRequest();
+    if (!request || !isCurrent(request) || !panel.evidence?.save_evidence.jobs.includes(job) ||
+        job.source_id !== picker.value || !job.retry) throw new Error("重新核对所选版本。");
+    const { source_id, version_id, event_id, attempt } = job;
+    const receipt = await api("/api/projects/execution/retry-evidence", {
+      name: request.name, project_id: request.projectId, source_id, version_id, event_id, attempt,
+    });
+    if (receipt.project_id !== request.projectId || receipt.event_id !== event_id) throw new Error("回执不匹配。");
+    if (isCurrent(request)) await load({ force:true });
+  };
   function summary(view, pendingSource, failure = "") {
-    document.getElementById("project-flow")?.observe?.({ checks: view });
+    const source = view?.source ?? pendingSource;
+    const inspection = source && {projectId:displayed.projectId, id:source.id, revision:source.revision,
+      current:options.get(source.id)?.current && view?.source_status !== "historical"};
+    document.getElementById("project-flow")?.observe?.({ checks:view, inspection });
+    panel.evidence = view;
+    const newResult = view?.save_evidence?.jobs?.some(job => job.kind === "layers" && job.state === "completed") &&
+      awaiting.delete(view.source.id);
+    document.dispatchEvent?.(new CustomEvent("local01-evidence", { detail:{newResult} }));
     const counts = view?.source_status === "historical" ? "历史原稿" :
       view ? view.counts.passed + " / " + view.counts.applicable +
         (view.counts.unknown ? " · 待确定 " + view.counts.unknown : "") : failure || "读取中";
-    const source = view?.source ?? pendingSource;
     document.getElementById("summary-check-counts").hidden = !source;
     document.getElementById("summary-check-counts").textContent =
       (source ? source.filename + " · 原稿 v" + source.revision : "未选原稿") + " · " + counts;
@@ -129,6 +152,8 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     panel.hidden = !request || project?.status !== "ready";
     if (request !== displayed) {
       displayed = request;
+      awaiting.clear();
+      chosen = request && globalThis.sessionStorage?.getItem(key());
       activeInputs = undefined;
       fingerprint = undefined;
       controller = undefined;
@@ -144,13 +169,15 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     const signature = JSON.stringify(all.map(item => [item.id, active.has(item.id)]));
     if (activeInputs !== signature) {
       const previous = picker.value;
-      const previousWasCurrent = options.get(previous)?.current;
+      const browsingHistory = activeInputs !== undefined && options.get(chosen)?.current === false;
+      const added = activeInputs === undefined ? [] : [...active].filter(id => !options.has(id));
+      added.forEach(id => awaiting.add(id));
       activeInputs = signature;
       options = new Map([...all].reverse().map(item => [item.id, { ...item, current: active.has(item.id) }]));
       picker.replaceChildren(...Array.from(options.values(), item => {
         const option = document.createElement("option");
         option.value = item.id;
-        option.textContent = (item.current ? "当前" : "历史") + " · " + item.filename + " · v" + item.revision;
+        option.textContent = (item.current ? "当前" : "历史") + " · " + item.filename + " · v" + item.revision + " · " + item.id.slice(0, 10);
         return option;
       }));
       if (!options.size) {
@@ -158,7 +185,13 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
         empty.value = "";
         empty.textContent = "暂无 GDD";
         picker.append(empty);
-      } else if (options.has(previous) && (!previousWasCurrent || active.has(previous))) {
+      } else if (browsingHistory && options.has(chosen)) {
+        picker.value = chosen;
+      } else if (added.length === 1) {
+        choose(added[0]);
+      } else if (chosen && options.has(chosen)) {
+        picker.value = chosen;
+      } else if (active.has(previous)) {
         picker.value = previous;
       } else if (active.size) {
         picker.value = [...options.keys()].find(id => active.has(id));
@@ -168,7 +201,16 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     load();
   }
 
-  picker.addEventListener("change", update);
+  // AD-8. Reveal the requested current design without submitting the check form.
+  panel.selectSource = id => {
+    const request = openRequest();
+    if (!request || request !== displayed || !isCurrent(request) || request.checkingGdd || !options.get(id)?.current)
+      return false;
+    choose(id);
+    update();
+    return !panel.hidden && picker.value === id && options.get(id)?.current;
+  };
+  picker.addEventListener("change", () => { choose(picker.value); update(); });
   panel.addEventListener("toggle", () => {
     if (panel.open) load({ force: true });
   });
@@ -271,6 +313,15 @@ function renderRuleChecks(document, output, view, readOriginal) {
       const reason = report.status === "not_applicable" ? report.reason :
         report.status === "stale" ? "依据已变更，需重新核验。" : explanations[id];
       detail.append(node("summary", id + " · " + ruleCheckStatus[report.status]), node("p", reason));
+      const applies = {applicable:"适用", excluded:"有依据地不适用", unknown:"适用性待核对"};
+      const next = {pass:"保留核验依据", issue:"修订所示原文后再核验", pending:"补充规则或说明不适用的理由",
+        not_applicable:"保留原文理由", stale:"按本版规则重新核验"};
+      detail.append(node("p", applies[report.applicability] + " · 下一步 · " + next[report.status]));
+      if (report.reason && report.reason !== reason) detail.append(node("p", report.reason));
+      if (view.source && !report.table?.rows?.length && !report.findings.some(f => f.sources?.length)) {
+        const gap = report.status === "pass" ? "整稿检查，无单独引文" : "暂无可定位的依据";
+        detail.append(node("p", "核验范围 · " + view.source.filename + " · 原稿 v" + view.source.revision + " · " + gap));
+      }
       const origin = report.evidence_origin;
       if (origin?.source) {
         detail.append(node("p", "上次验证原稿 v" + origin.source.revision + " · 回执 " + origin.result_id));

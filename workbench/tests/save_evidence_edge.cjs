@@ -1,0 +1,134 @@
+// AD-8/10, ADR-0031/35. Only production Studio controls in an isolated Windows Edge profile.
+const {chromium} = require("../../logs/local01/tooling/browser-test/node_modules/playwright-core");
+const assert = require("node:assert/strict");
+const input = require("node:readline").createInterface({input:process.stdin});
+const stream = input[Symbol.asyncIterator]();
+const next = async phase => {
+  if (phase) process.stdout.write(phase+"\n");
+  return JSON.parse((await stream.next()).value);
+};
+
+async function run(){
+  const sample=await next();
+  const browser=await chromium.launch({channel:"msedge",headless:true,chromiumSandbox:true});
+  const page=await browser.newPage({viewport:{width:1490,height:980}});
+  const at=selector=>page.locator(selector);
+  const button=name=>page.getByRole("button",{name,exact:true});
+  const errors=[], calls=[];
+  let stage="pair";
+  page.setDefaultTimeout(13000);
+  page.on("pageerror",e=>errors.push(e.message));
+  page.on("request",req=>{
+    const route=new URL(req.url()).pathname.split("/").pop();
+    if(["run","resume","send","control","check-gdd","retry-evidence","extract-mechanics","revise"].includes(route))
+      calls.push(route);
+  });
+  const open=async()=>{
+    await at("#live-studio .ls-nav").waitFor();
+    const folder=at(".ls-folder button[title=Harbor]");
+    if(await folder.getAttribute("aria-expanded")==="true")await folder.click();
+    await folder.click();
+    await at("#project-chat-threads:enabled").waitFor({state:"attached"});
+    await at(".ls-artifacts").waitFor();
+  };
+  const displayed=async job=>{
+    await at('.ls-evidence[data-version="'+job.version_id+'"] [data-job=mechanics][data-state=completed]').waitFor();
+    assert.equal(await at("#rule-check-source").inputValue(),job.source_id);
+  };
+  try{
+    await page.goto(sample.bootstrap,{waitUntil:"commit"});
+    await open();
+    stage="automatic result";
+    const first=await next("ready");
+    await displayed(first);
+    await at(".ls-summary #rule-checks[open]").waitFor();
+    assert.equal(await at("#rule-check-output > [data-layer]").count(),4);
+    const structure=at("#rule-check-output > [data-layer=G1]");
+    assert.match(await structure.textContent(),/核验范围 .*原稿 v0 .*下一步|下一步.*核验范围 .*原稿 v0/s);
+    assert.equal(await structure.locator("blockquote").count(),0);
+    assert.ok(!await at("#rule-checks").evaluate(el=>"passage" in el.evidence.save_evidence));
+    await at("#rule-check-output > [data-layer=G2] > summary").click();
+    const layer=at("#rule-check-output > [data-layer=G2]");
+    assert.match(await layer.innerText(),/下一步/);
+    await layer.getByText("DBT · 规则表原文").first().click();
+    await layer.locator("[data-check-original] > summary").first().click();
+    await layer.locator("[data-original-line]").first().waitFor();
+    await at("[data-mechanisms] > summary").click();
+    const facts=await at("[data-mechanisms]").innerText();
+    for(const text of ["原文","推断","未决","触发","条件","结果","限制","例外","10 件"]) assert.ok(facts.includes(text),text);
+    stage="revision";
+    await at('.ls-artifact[data-version="'+first.version_id+'"]').click();
+    await button("修订此版本").click();
+    const body=at(".ls-artifact-edit textarea");
+    const revision=(await body.inputValue()).replace("10 件","11 件").replace("10 | 件","11 | 件");
+    await body.fill(revision);
+    await button("保存新版本").click();
+    stage="targeted retry";
+    // AD-10/11. A selected root must keep its evidence and retry, without exposing other versions.
+    const retry = button("仅重试机制提取");
+    await retry.waitFor();
+    const revisionId = await at(".ls-evidence").getAttribute("data-version");
+    const fresh = page.waitForResponse(r=>r.url().endsWith("/delivery/tree"));
+    await button("刷新选材").click();
+    await (await fresh).finished();
+    await button("选择交付 GDD").click();
+    await at('[data-root-choice="'+revisionId+'"]').click();
+    await at('.ls-delivery[data-root="'+revisionId+'"]').waitFor();
+    assert.ok(await retry.isVisible(),"Retry must remain visible under the selected GDD");
+    assert.equal(await at("#rule-check-form:visible,.ls-artifacts:visible").count(),0);
+    await retry.click();
+    const edited=await next("edited");
+    await displayed(edited);
+    assert.notEqual(edited.version_id, first.version_id);
+    assert.match(await at(".ls-evidence").innerText(),/已派工 2 次/);
+    assert.equal(await at("#rule-check-output > [data-layer=G4]").getAttribute("data-status"),"issue");
+    await at(".ls-evidence summary").filter({hasText:"与上版"}).click();
+    assert.match(await at(".ls-evidence").innerText(),/未变输入/);
+    await button("返回项目目录").click();
+    await at('.ls-delivery[data-root=""]').waitFor();
+    stage="manual selection before new save";
+    await at("#rule-check-source").selectOption(first.source_id);
+    await displayed(first);
+    stage="focus";
+    const draft=at("#project-chat-text");
+    await draft.fill("Keep this draft");
+    const typing=await next("typing");
+    await displayed(typing);
+    await at('.ls-evidence-note[data-result="'+typing.version_id+'"]').waitFor();
+    assert.ok(await draft.evaluate(el=>el===document.activeElement));
+    assert.equal(await draft.inputValue(),"Keep this draft");
+    await button("关闭摘要").click();
+    stage="closed";
+    const last=await next("closed");
+    await at('.ls-evidence-note[data-result="'+last.version_id+'"]').waitFor();
+    assert.equal(await at(".ls-summary").count(),0);
+    await button("查看新核验").click();
+    await displayed(last);
+    stage="invalidated feedback";
+    await at("[data-mechanisms] > summary").click();
+    const dependent=at("[data-fact=feedback]");
+    await dependent.getByText("反馈 · 待复核",{exact:true}).waitFor();
+    assert.doesNotMatch(await dependent.innerText(),/原文/);
+    assert.equal(await dependent.locator("blockquote").count(),0);
+    assert.match(await at("[data-mechanisms]").innerText(),/限制 · 未决/);
+    stage="exact history";
+    await at("#rule-check-source").selectOption(first.source_id);
+    await displayed(first);
+    await at("#rule-check-source").selectOption(last.source_id);
+    await displayed(last);
+    const before=calls.length;
+    stage="reload";
+    await page.reload();
+    await at("#live-studio .ls-nav").waitFor();
+    if(!await at(".ls-artifacts").count())await open();
+    await displayed(last);
+    assert.equal(calls.length,before);
+    assert.deepEqual(calls,["revise","retry-evidence"]);
+    assert.deepEqual(errors,[]);
+    console.log(JSON.stringify({edge:browser.version(),calls,versions:[first,edited,typing,last].map(j=>j.version_id),
+      layerCount:4,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
+  }catch(error){
+    throw new Error(stage+" "+JSON.stringify({errors,calls,summary:(await at(".ls-summary").allTextContents()).join("").slice(0,480)})+" "+error.stack);
+  }finally{await browser.close();input.close();}
+}
+run().catch(error=>{console.error(error);input.close();process.exitCode=1;});

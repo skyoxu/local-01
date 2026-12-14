@@ -213,3 +213,43 @@ async function submitPillarDisposition(api, request, task, result, finding, deta
   }
   sessionStorage.removeItem(key);
 }
+
+// AD-10. Reuse the same finding form and exact disposition receipt in Studio and task history.
+function renderEvidenceReview(document, panel, job, list, api, openRequest, isCurrent, load) {
+  const request = openRequest(), result = job.review;
+  const task = { task_id: job.task_id, workspace_id: panel.evidence?.workspace_id };
+  function current() {
+    const view = panel.evidence;
+    if (!request || !isCurrent(request) || view?.project_id !== request.projectId ||
+        view.workspace_id !== task.workspace_id || job.source_id !== view.source?.id ||
+        job.version_id !== view.save_evidence?.version_id) return;
+    return view.save_evidence.jobs.find(candidate => candidate.event_id === job.event_id &&
+      candidate.task_id === job.task_id && candidate.review?.result_id === result.result_id)?.review;
+  }
+  const canSave = () => Boolean(current()?.can_dispose && list.isConnected);
+  async function refresh(receipt) {
+    await load({ force: true });
+    return current()?.dispositions.some(saved => saved.receipt_id === receipt.receipt_id &&
+      saved.operation_id === receipt.operation_id && saved.finding_id === receipt.finding_id);
+  }
+  const rows = renderPillarResult(document, result, (finding, fields) =>
+    submitPillarDisposition(api, request, task, result, finding, fields, { canSave, isCurrent, refresh }));
+  const key = JSON.stringify([task.workspace_id, request?.projectId, job.event_id, task.task_id,
+    result.result_id, result.can_dispose, result.current_revision]);
+  if (key !== list.dataset.reviewKey) {
+    list.dataset.reviewKey = key;
+    list.replaceChildren(...rows);
+    return;
+  }
+  // Findings are immutable within this review. Leave other live form nodes and their focus intact.
+  const prior = new Map([...list.querySelectorAll("[data-pillar-finding]")].map(node =>
+    [node.dataset.pillarFinding, node]));
+  const receipts = node => [...node.querySelectorAll("[data-pillar-disposition]")].map(entry =>
+    entry.dataset.pillarDisposition).join(",");
+  for (const row of rows) {
+    for (const finding of row.querySelectorAll("[data-pillar-finding]")) {
+      const previous = prior.get(finding.dataset.pillarFinding);
+      if (previous && receipts(previous) !== receipts(finding)) previous.replaceWith(finding);
+    }
+  }
+}

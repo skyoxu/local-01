@@ -61,3 +61,107 @@ test("browser requests cannot send the paired session to another origin or follo
     json: async () => ({ error: { code: "restricted_request" } }) }));
   await assert.rejects(denied("/api/projects/chat/send", {}), e => e.status === 403 && e.message.includes("未发送给模型"));
 });
+
+// ADR-0035. Exercise the delivered script in separate tab contexts.
+function pairedPage(role, reply) {
+  const nodes = new Map();
+  function get(id) {
+    if (!nodes.has(id)) nodes.set(id, {dataset: {}, addEventListener() {}});
+    return nodes.get(id);
+  }
+  const storage = new Map([["local01.session", "old"], ["local01.chat.draft.fixture", "keep"]]);
+  let calls = 0;
+  const context = vm.createContext({
+    document: {getElementById: id => id === "project-chat-form" ? null : get(id)},
+    sessionStorage: {getItem: key => storage.get(key), removeItem: key => storage.delete(key)},
+    fetch: async route => {
+      if (route === "/api/browser/identity" || route === "/api/operation") {
+        return {ok: true, json: async () => ({role})};
+      }
+      calls++;
+      return reply();
+    },
+  });
+  vm.runInContext(readFileSync(join(__dirname, "../web/workspace-request.js"), "utf8"), context);
+  const api = context.bindWorkbenchRequest("old");
+  return {api, storage, get, count: () => calls,
+    start: () => context.connectParticipant(api, () => {get("workspace").hidden = false;}, assert.fail)};
+}
+
+test("terminal denials close both roles once, retain drafts and discard late successes", async () => {
+  for (const role of ["observer", "operator"]) {
+    for (const reason of ["round_ended", "not_authenticated", "access_expired", null]) {
+      let release, stopped = 0;
+      const page = pairedPage(role, () => page.count() === 1 ?
+        new Promise(resolve => {release = resolve;}) :
+        {ok: false, status: 401, json: async () => {
+          if (reason === null) throw new SyntaxError("empty reply");
+          return {error: {code: reason}};
+        }});
+      await page.start();
+      page.api.onClose(() => stopped++);
+      const late = page.api("/api/projects");
+      await assert.rejects(page.api("/api/projects"), err =>
+        err.status === 401 && err.code === (reason || "not_authenticated"));
+      release({ok: true, json: async () => ({projects: []})});
+      await assert.rejects(late, /重新登录/);
+      await assert.rejects(page.api("/api/projects"), /重新登录/);
+      assert.equal(page.count(), 2);
+      assert.equal(stopped, 1);
+      assert.equal(page.get("workspace").hidden, true);
+      assert.equal(page.get("workspace").dataset.operation, undefined);
+      assert.equal(page.get("operation-end").hidden, true);
+      assert.match(page.get("connection").textContent, /重新登录/);
+      assert.equal(page.storage.has("local01.session"), false);
+      assert.equal(page.storage.get("local01.chat.draft.fixture"), "keep");
+    }
+  }
+});
+
+test("ordinary refusal stays usable and stale cleanup never removes a new pairing", async () => {
+  let status = 403;
+  const page = pairedPage("observer", () => ({status, ok: status === 200,
+    json: async () => ({error: {code: status === 401 ? "round_ended" : "observer_only"}})}));
+  await page.start();
+  await assert.rejects(page.api("/api/projects", {}), err => err.code === "observer_only");
+  assert.equal(page.get("workspace").hidden, false);
+  assert.equal(page.storage.get("local01.session"), "old");
+  status = 200;
+  await page.api("/api/projects");
+  page.storage.set("local01.session", "new");
+  status = 401;
+  await assert.rejects(page.api("/api/projects"), /重新登录/);
+  assert.equal(page.storage.get("local01.session"), "new");
+});
+
+test("only a terminal invitation denial retires a paired page", async () => {
+  for (const [status, code, retired] of [[403, "invitation_required", true], [403, null, true],
+      [403, "observer_only", false], [403, "owner_unverified", false], [413, "invitation_required", false]]) {
+    const page = pairedPage("observer", () => new Response(code ? JSON.stringify({error: {code}}) : null, {status}));
+    await page.start();
+    await assert.rejects(page.api("/api/projects"), error =>
+      error.status === status && error.code === (code || "invitation_required"));
+    assert.equal(page.get("workspace").hidden, retired);
+    assert.equal(page.storage.has("local01.session"), !retired);
+    assert.equal(page.storage.get("local01.chat.draft.fixture"), "keep");
+  }
+});
+
+test("retirement during receipt parsing is unknown while a new send is definitively refused", async () => {
+  for (const route of ["/api/projects/execution/run", "/api/projects/intake", "/api/projects/execution/resume"]) {
+    let parse, ready;
+    const parsing = new Promise(resolve => {ready = resolve;});
+    const page = pairedPage("operator", () => page.count() === 1 ?
+      {ok: true, json: () => new Promise(resolve => {parse = resolve; ready();})} :
+      {ok: false, status: 401, json: async () => ({error: {code: "round_ended"}})});
+    await page.start();
+    const receipt = page.api(route, {operation_id: "original"});
+    await parsing;
+    await assert.rejects(page.api("/api/projects"), error => error.status === 401);
+    parse({operation_id: "original", status: "accepted"});
+    await assert.rejects(receipt, error => error.code === "outcome_unknown" && error.status === undefined);
+    await assert.rejects(page.api(route, {operation_id: "new"}), error =>
+      error.code === "round_ended" && error.status === 401);
+    assert.equal(page.count(), 2);
+  }
+});

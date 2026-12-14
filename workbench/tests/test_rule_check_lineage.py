@@ -66,7 +66,7 @@ class CheckLineageTests(unittest.TestCase):
     def test_changed_scope_retains_independent_finding_without_layer_green(self):
         self.check(self.source, "check", 1)
         successor = self.submit("edit", _TEXT.replace("fare | harbor | consumer | 2", "fare | harbor | consumer | 3"),
-                                1)["design_inputs"][-1]
+                                1, parent=self.source["id"])["design_inputs"][-1]
         evidence = view(self.index, self.scope, self.params(successor))
         self.assertEqual("stale", evidence["layers"]["G2"]["status"])
         findings = {item["scope"]: item for item in evidence["layers"]["G2"]["findings"]}
@@ -82,7 +82,7 @@ class CheckLineageTests(unittest.TestCase):
         initial = self.check(source, "check-linked", 2)
         self.assertEqual("pass", initial["layers"]["G4"]["status"])
         updated = rules.replace("| limit | harbor | authority | 10", "| limit | harbor | authority | 11")
-        source = self.submit("change-authority", updated, 2)["design_inputs"][-1]
+        source = self.submit("change-authority", updated, 2, parent=source["id"])["design_inputs"][-1]
         result = view(self.index, self.scope, self.params(source))
         self.assertEqual("stale", result["layers"]["G2"]["status"])
         self.assertEqual("stale", result["layers"]["G4"]["status"])
@@ -108,11 +108,23 @@ class CheckLineageTests(unittest.TestCase):
 
     def test_newly_applicable_layer_changes_the_denominator_before_recheck(self):
         self.check(self.source, "check", 1)
-        successor = self.submit("edit", _TEXT.replace(_RT, "## RT\n"), 1)["design_inputs"][-1]
+        successor = self.submit("edit", _TEXT.replace(_RT, "## RT\n"), 1, parent=self.source["id"])["design_inputs"][-1]
         evidence = view(self.index, self.scope, self.params(successor))
         self.assertEqual("stale", evidence["layers"]["G3"]["status"])
         self.assertEqual("applicable", evidence["layers"]["G3"]["applicability"])
         self.assertEqual({"passed": 3, "applicable": 4, "unknown": 0}, evidence["counts"])
+
+    def test_same_name_same_bytes_without_a_parent_need_independent_checks(self):
+        previous = self.check(self.source, "original", 1)
+        self.assertEqual(previous["counts"]["passed"], 3)
+        new = self.submit("independent", _TEXT, 1)["design_inputs"][-1]
+        evidence = view(self.index, self.scope, self.params(new))
+        self.assertEqual(evidence["counts"]["passed"], 0)
+        self.assertEqual(evidence["history"], [])
+        self.assertEqual({layer["status"] for layer in evidence["layers"].values()}, {"pending"})
+        self.assertEqual(self.check(self.source, "original", 1), previous)
+        self.assertEqual(view(self.index, self.scope, self.params(self.source))["history"], [previous])
+        self.assertEqual(self.check(new, "fresh", 2)["counts"]["passed"], 3)
 
     def test_additional_chat_changes_project_revision_but_not_gdd_revision(self):
         self.check(self.source, "check", 1)

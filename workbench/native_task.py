@@ -8,9 +8,11 @@ from pathlib import Path
 from threading import Event
 from typing import Callable
 
-from . import execution_results, execution_runs, interview_rounds, project_chat
+from . import delivery_preflight, delivery_semantics, execution_results, execution_runs, interview_rounds, operation_access, project_chat
+from .paths import ProjectError
 from ._private_state import task_directory
 from .design_flow import DesignFlowTurn
+from .material_intent import PublicCheck
 from .design_projection import DESIGN_SCHEMA, model_prompt
 from .execution import ExecutionStore
 from .gds_workflow import WorkflowRun, native_scope_json
@@ -27,7 +29,7 @@ class NativeTask:
     prompt: str
     stop: Event
     workflow: WorkflowRun | None = None
-    design_flow: DesignFlowTurn | None = None
+    design_flow: DesignFlowTurn | PublicCheck | None = None
     mechanics: MechanicSource | None = None
     pillars: PillarSource | None = None
     interview: dict | None = None
@@ -35,6 +37,7 @@ class NativeTask:
     replacement_memory: dict | None = None
     reply_delta: Callable[[str], None] | None = None
     chat_prompt: str | None = None
+    review_prompt: str | None = None
     design_context: dict | None = None
 
     def transition(self, status, diagnostic=None, *, session_id=None):
@@ -45,9 +48,22 @@ class NativeTask:
             unsent = self.task.get("run", {}).get("dispatch_state") == "not_sent"
             raise NativeOutcome("paused", execution_runs.NOT_SENT if unsent else "outcome_unknown")
 
+    @contextmanager
+    def dispatch_permission(self):
+        # The reservation may have changed since registration or a previous tool call.
+        try:
+            with operation_access.commit():
+                yield
+        except ProjectError as error:
+            if error.code not in ("observer_only", "round_ended", "access_expired"):
+                raise
+            unsent = self.task.get("run", {}).get("dispatch_state") == "not_sent"
+            raise NativeOutcome("paused", execution_runs.NOT_SENT if unsent else "outcome_unknown") from error
+
     def before_send(self, *, running=False):
         self.check_stop()
-        self.task, first_handoff = execution_runs.dispatch_boundary(self.store, self.task, running=running)
+        with self.dispatch_permission():
+            self.task, first_handoff = execution_runs.dispatch_boundary(self.store, self.task, running=running)
         if self.stop.is_set():
             if first_handoff:
                 self.task = execution_runs.withdraw_before_handoff(self.store, self.task)
@@ -79,6 +95,10 @@ class NativeTask:
                 + native_scope_json(self.replacement_memory))
 
     def _scoped_prompt(self) -> str:
+        if self.task["role"] == delivery_preflight.ROLE:
+            if not self.review_prompt:
+                raise NativeOutcome("invalid_result", "delivery_changed")
+            return self.review_prompt
         if self.chat_prompt is not None:
             return self.chat_prompt
         if self.design_flow is not None:
@@ -99,6 +119,8 @@ class NativeTask:
 
     @property
     def output_schema(self):
+        if self.task["role"] == delivery_preflight.ROLE:
+            return delivery_semantics.SCHEMA
         if self.task["role"] == project_chat.ROLE:
             return None
         if self.design_flow is not None:

@@ -1,4 +1,4 @@
-"""Revalidate mechanics evidence along one accepted GDD lineage (AD-1, AD-3, INV-5)."""
+"""Revalidate mechanics evidence along one accepted GDD lineage (AD-1, AD-3, AD-6, INV-5, ADR-0031)."""
 
 from collections import defaultdict, deque
 from copy import deepcopy
@@ -33,9 +33,9 @@ def initialize(connection):
 
 
 def predecessor(connection, scope, revision, source_id):
-    accepted, generated = design_edit_inputs(connection, scope[1], scope[0], revision)
     if source_id is None:
-        return accepted[0] if len(accepted) == 1 else None
+        return None
+    accepted, generated = design_edit_inputs(connection, scope[1], scope[0], revision)
     selected = next((item for item in (*accepted, *generated) if item["id"] == source_id), None)
     if selected is None:
         raise ProjectError("gdd_edit_source_mismatch", "Choose a current GDD from this project before accepting an edit.")
@@ -234,7 +234,8 @@ def history(connection, scope, original, discarded, selection=None, *, include_i
         effective = json.loads(saved["payload"])
     successor = mechanics_lineage.successor(connection, scope, original["result_id"])
     focus = effective.get("focused_rule")
-    current = (selected == latest and effective["current_revision"] and mechanics_lineage.authoritative(connection, scope, original)
+    from .save_evidence import rules
+    current = (original.get("rule_hash") == rules("mechanics") and selected == latest and effective["current_revision"] and mechanics_lineage.authoritative(connection, scope, original)
                and (selected == original_key or effective.get("anchor_contract") == 2)
                and (not focus or focus["line"] is not None)
                and any(item["id"] == selected[0] for item in current_design_inputs(connection, scope[1], scope[0])))

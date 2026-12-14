@@ -1,0 +1,134 @@
+"""Project only exact task outputs for the selected GDD (AD-6/10, ADR-0031/32/35)."""
+
+import json
+
+from . import evidence_runtime, gds_sources, mechanics_state, rule_check_lineage, save_evidence as ledger
+from .paths import ProjectError
+
+
+def compare_layers(db, scope, event, source, layers):
+    """Compare new, independently computed layers only against this event's direct parent."""
+    job = db.execute("""SELECT parent_source FROM save_evidence WHERE workspace_id=? AND project_id=?
+        AND event_id=?""", (*scope, event)).fetchone()
+    parent = job and job[0]
+    if not parent:
+        return {}
+    prior = next((r for r in ledger.rows(db, scope, parent) if r["kind"] == "layers" and r["result_id"]), None)
+    if not prior:
+        return {"parent_source": parent, "unverified": True}
+    key = {"id":parent, "revision":prior["source_revision"]}
+    previous = next((r for r in rule_check_lineage.check_history(db, scope, key)
+                     if r["result_id"] == prior["result_id"]), None)
+    if not previous or previous["source"]["id"] != parent:
+        return {"parent_source": parent, "unverified": True}
+    compared = rule_check_lineage.compare(previous, source, layers, edited=True)
+    reuse, changed = {}, []
+    for name, check in compared.items():
+        if check["status"] in ("pass", "not_applicable") and check.get("evidence_origin"):
+            # The semantic key includes the exact cited text, normalized rows and referenced documents.
+            reuse[name] = dict(rule=ledger.layer_rules()[name],
+                               inputs=ledger.digest(rule_check_lineage._key(layers[name], source["filename"])),
+                               references=[ref for f in check["findings"] for ref in f["sources"]])
+        elif check["status"] == "stale":
+            changed.append(name)
+    return dict(parent_source=parent, parent_version=prior["version_id"], result_id=previous["result_id"],
+                reused=reuse, changed=changed)
+
+
+def _extract(db, scope, job, original):
+    record = db.execute("""SELECT p.payload FROM executor_parent_result p
+        JOIN executor_task t USING(workspace_id,project_id,task_id)
+        JOIN executor_result_write w USING(workspace_id,project_id,task_id,operation_id)
+        JOIN executor_run r USING(workspace_id,project_id,task_id,operation_id,generation)
+        WHERE workspace_id=? AND project_id=? AND task_id=? AND operation_id=? AND result_id=?
+        AND t.status='completed' AND w.published=1 AND r.stop_checkpoint IS NULL""",
+        (*scope, job["task_id"], job["operation_id"], job["result_id"])).fetchone()
+    saved = mechanics_state.load(db, scope, job["task_id"])
+    if not record or saved.document != original:
+        raise ProjectError("evidence_changed", "The saved extraction no longer matches its input.")
+    payload = json.loads(record[0])
+    if payload["source"] != saved.metadata or payload["result_id"] != job["result_id"]:
+        raise ProjectError("evidence_changed", "The mechanics receipt no longer matches its source.")
+    return payload
+
+
+def mechanics_change(db, scope, job, source):
+    from .mechanics_revisions import _rebase, AnchorMap
+
+    if not job["parent_source"]:
+        return {}
+    old = next((r for r in ledger.rows(db, scope, job["parent_source"]) if r["kind"] == "mechanics"
+                and r["state"] == "completed" and r["result_id"]), None)
+    if not old:
+        return {}
+    if old["rule_hash"] != job["rule_hash"]:
+        return {"parent_source": old["source_id"], "rules_changed": True}
+    saved = mechanics_state.load(db, scope, old["task_id"])
+    original = gds_sources.select_design_input(db, scope[1], saved.revision, saved.source_id, scope[0])[0]
+    projection = _extract(db, scope, old, original)
+    impact = _rebase(projection, AnchorMap(saved, source))
+    affected = [{"id": f["id"], "reason": f["review_reason"], "dependency": f.get("review_dependency")}
+                for entry in impact["mechanisms"] for f in entry["facts"] if f.get("review_reason")]
+    return dict(parent_source=old["source_id"], parent_version=old["version_id"], result_id=old["result_id"],
+                affected=affected, changed_lines=impact["review_lines"])
+
+
+def project(db, scope, source, docs, current, prior, worker, interrupted):
+    if source is None:
+        return {}
+    jobs = ledger.rows(db, scope, source["id"])
+    if not jobs:
+        return {}
+    result = {"jobs": [], "version_id": jobs[0]["version_id"]}
+    for job in jobs:
+        card = evidence_runtime.summary(db, scope, job, worker, interrupted)
+        result["jobs"].append(card)
+        if job["kind"] == "pillars":
+            if not current or job["source_revision"] != source["revision"]:
+                card.update(state="historical", retry=False)
+            elif card["state"] == "completed":
+                _review(db, scope, job, card)
+            continue
+        if (not current or job["source_revision"] != source["revision"]
+                or job["input_hash"] != ledger.inputs(docs)):
+            card.update(state="historical", retry=False)
+            continue
+        if card["state"] != "completed":
+            continue
+        if job["kind"] == "layers":
+            if prior and prior.get("result_id") == card["result_id"]:
+                result["comparison"] = prior.get("comparison", {})
+            continue
+        try:
+            payload = _extract(db, scope, job, docs[0])
+            selected = (source["id"], source["revision"])
+            report = mechanics_state.history(db, scope, payload, selected)
+            if not report["current_revision"]:
+                card.update(state="historical", retry=False)
+                continue
+            from .handoff_evidence import _selected_mechanics
+            _, gaps = _selected_mechanics({**report, "task_id": job["task_id"]},
+                                          [m["id"] for m in report["mechanisms"]], source, docs[0])
+            result["mechanics_ready"] = not gaps
+            result["mechanics"] = {key:report[key] for key in
+                ("result_id", "source", "mechanisms", "quantities", "verified_fact_count")}
+            result["mechanics"]["comparison"] = payload.get("comparison", {})
+        except (ValueError, KeyError, TypeError, ProjectError):
+            card.update(state="unknown", diagnostic="evidence_changed")
+    return result
+
+
+def _review(db, scope, job, card):
+    from . import pillars_decisions
+
+    try:
+        row = db.execute("""SELECT payload FROM executor_parent_result
+            WHERE workspace_id=? AND project_id=? AND task_id=? AND result_id=?""",
+            (*scope, job["task_id"], job["result_id"])).fetchone()
+        result = pillars_decisions.history(db, scope, job["task_id"], json.loads(row[0]))
+        if result["can_dispose"] and result["mechanics_revision"]["event_id"] == job["event_id"]:
+            card["review"] = result
+        else:
+            card.update(state="unknown", diagnostic="evidence_changed")
+    except (ProjectError, ValueError, KeyError, TypeError):
+        card.update(state="unknown", diagnostic="evidence_changed")

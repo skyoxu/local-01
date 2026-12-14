@@ -30,8 +30,14 @@
   <script src="/workspace-request.js" defer></script>
   <script src="/project-materials.js" defer></script>
   <script src="/project-chat-guide.js" defer></script>
+  <script src="/project-chat-activities.js" defer></script>
   <script src="/project-chat-composer.js" defer></script>
+  <script src="/project-chat-grill.js" defer></script>
   <script src="/project-chat-children.js" defer></script>
+  <script src="/project-chat-resume.js" defer></script>
+  <script src="/conversation-dispatch.js" defer></script>
+  <script src="/conversation-state.js" defer></script>
+  <script src="/project-chat-view.js" defer></script>
   <script src="/project-chat.js" defer></script>
   <script src="/project-list.js" defer></script>
   <script src="/workspace.js" defer></script>
@@ -45,6 +51,7 @@
     <div class="service" role="status">
       <span id="connection">请用 Windows 启动器连接</span>
       <span id="address"></span>
+      <button id="operation-end" type="button" class="quiet" hidden>结束本轮操作</button>
     </div>
   </header>
   <p id="app-error" class="notice error" role="alert" hidden></p>
@@ -94,8 +101,9 @@
       </div>
       <section id="project-summary" class="project-summary" aria-labelledby="summary-heading" hidden>
         <h3 id="summary-heading">项目流程</h3>
-        <p class="flow-hint">* 必做，未标 * 可跳过</p>
+        <p class="flow-hint">* 表示必做，叙事启用后适用</p>
         <ol id="project-flow" aria-label="项目流程"></ol>
+        <div id="flow-summary" aria-live="polite"></div>
         <dl id="summary">
           <div class="summary-project-row"><dt>项目</dt><dd id="summary-project"></dd></div>
           <div><dt>当前修订</dt><dd id="summary-revision"></dd></div>
@@ -134,6 +142,8 @@
         <div id="project-chat-timeline" class="project-chat-timeline" aria-label="创作消息" role="log" tabindex="0"></div>
         <aside id="project-chat-guide" class="project-chat-guide" aria-label="对话中的下一步" hidden>
           <p id="project-chat-guide-text"></p>
+          <label id="guide-draft-row" hidden>分支来源 <select id="guide-draft"></select></label>
+          <label id="guide-brief-row" hidden>GDD 简报 <select id="guide-brief"></select></label>
           <button id="project-chat-next-action" type="button" class="primary"></button>
           <button id="project-chat-research-skip" type="button" class="quiet" hidden>跳过研究</button>
           <p id="project-chat-guide-note" class="secondary" role="status"></p>
@@ -159,9 +169,8 @@
                 <div id="project-chat-mode-options" class="project-chat-mode-options" role="group"
                      aria-label="聊天选项" hidden>
                   <button id="project-chat-mode-upload" type="button">上传 TXT</button>
-                  <button id="project-chat-mode-material" type="button" aria-haspopup="dialog">网页与下载</button>
                   <button id="project-chat-mode-design" type="button" aria-pressed="false">交给设计流程</button>
-                  <button id="project-chat-mode-research" type="button" aria-pressed="false">公开研究</button>
+                  <button id="project-chat-mode-research" type="button" aria-pressed="false">公开领域研究</button>
                 </div>
               </div>
               <span id="project-chat-mode-label" hidden>
@@ -172,6 +181,10 @@
             </div>
           </div>
           <div class="project-chat-actions">
+            <div id="project-chat-pins" hidden></div>
+            <p id="project-chat-resume-warning" class="secondary" role="status" hidden></p>
+            <button id="project-chat-discard-local" class="quiet" type="button" hidden>重新加载已保存的视图</button>
+            <p id="project-chat-send-limit" class="secondary" role="status" hidden></p>
             <p id="project-chat-note" class="secondary" role="status" hidden></p>
             <a id="project-chat-recovery" href="#execution-tasks" hidden>在对话中核对原发送</a>
             <button id="project-chat-replace" type="button" class="quiet" hidden>在此对话恢复原发送</button>
@@ -205,7 +218,7 @@
                 <div id="gdd-edit-source-row" hidden>
                   <label for="gdd-edit-source">指定要修订的 GDD</label>
                   <select id="gdd-edit-source">
-                    <option value="">采用已接受的上一版</option>
+                    <option value="">独立导入新稿，重新核验</option>
                   </select>
                 </div>
                 <label for="txt-file">导入 TXT</label>
@@ -303,6 +316,10 @@
                   <option value="interactive">分步问答</option>
                 </select>
               </div>
+              <div id="gds-brief-row" hidden>
+                <label for="gds-brief">简报版本</label>
+                <select id="gds-brief"></select>
+              </div>
               <div id="gds-source-row" hidden>
                 <label for="gds-source">GDD 来源修订</label>
                 <select id="gds-source"></select>
@@ -388,7 +405,8 @@
               <fieldset>
                 <legend>创作者 H1 签认</legend>
                 <button id="handoff-prepare" type="button" disabled>保存所见审阅</button>
-                <button id="handoff-confirm" type="button" disabled>明确签认此版本 H1</button>
+                <span id="owner-proof-note" class="secondary">请在摘要中核对预审结果并亲自签认。</span>
+                <button id="handoff-confirm" type="button" aria-describedby="owner-proof-note" disabled>明确签认此版本 H1</button>
                 <button id="handoff-prepared-reopen" class="quiet" type="button" hidden>核对原准备记录</button>
                 <div id="handoff-confirmation-operation-row" hidden>
                   <label for="handoff-confirmation-operation">待核对的原签认</label>
@@ -499,7 +517,9 @@
     <aside id="project-chat-children" aria-labelledby="project-chat-children-heading" hidden>
       <header class="project-chat-child-header">
         <h3 id="project-chat-children-heading">子会话</h3>
-        <button id="project-chat-children-close" class="quiet" type="button" aria-label="收起子会话">×</button>
+        <button id="project-chat-child-hide" class="quiet" type="button">隐藏当前标签</button>
+        <button id="project-chat-children-close" class="quiet" type="button" aria-label="收起子会话">返回摘要</button>
+        <button id="project-chat-right-close" class="quiet" type="button" aria-label="收起右栏">×</button>
       </header>
       <div id="project-chat-children-list" role="tablist" aria-label="子会话标签页"></div>
       <button id="project-chat-more-children" class="quiet" type="button" hidden>更多子会话</button>
@@ -508,9 +528,13 @@
           <h4 id="project-chat-child-title" tabindex="-1"></h4>
           <button id="project-chat-ask-child" class="quiet" type="button" hidden>在主对话提问</button>
         </div>
+        <small id="project-chat-fixed-input" hidden></small>
+        <pre id="project-chat-previous-draft" class="source-text" hidden></pre>
         <div id="project-chat-child-timeline" class="project-chat-timeline" aria-label="子会话消息" role="log" tabindex="0"></div>
         <form id="project-chat-child-form">
           <label class="project-chat-input-label" for="project-chat-child-text">子会话消息</label>
+          <div id="project-chat-child-pins" hidden></div>
+          <button type="button" class="quiet" id="project-chat-discussion" hidden>暂时讨论</button>
           <div id="project-chat-child-attachment" class="project-chat-reference" hidden>
             <span id="project-chat-child-attachment-name"></span>
             <button id="project-chat-child-attachment-clear" class="quiet" type="button" aria-label="移除子会话 TXT">×</button>
@@ -520,7 +544,6 @@
           <textarea id="project-chat-child-text" rows="2" placeholder="输入子会话消息" required></textarea>
           <div class="project-chat-child-actions">
             <button id="project-chat-child-upload" class="quiet" type="button" title="上传 TXT" aria-label="上传子会话 TXT">＋</button>
-            <button id="project-chat-child-material" class="quiet" type="button" aria-haspopup="dialog">网页与下载</button>
             <p id="project-chat-child-note" class="secondary" role="status" hidden></p>
             <button id="project-chat-child-retry" type="button" class="quiet" hidden>重试原回复</button>
             <button id="project-chat-child-send" type="submit" class="primary" disabled>发送</button>
@@ -529,26 +552,5 @@
       </div>
     </aside>
   </div>
-  <dialog id="material-dialog" aria-labelledby="material-title">
-    <header><h2 id="material-title">网页与下载</h2>
-      <button id="material-close" class="quiet" type="button" aria-label="关闭网页与下载">×</button></header>
-    <p id="material-project" class="secondary"></p>
-    <label for="material-url">公开 HTTPS 链接</label>
-    <input id="material-url" type="url" autocomplete="off" spellcheck="false" placeholder="https://…" maxlength="2048">
-    <p class="secondary">阅读只显示网页正文。下载请用 TXT、MD、PDF、PNG、JPG、GIF 或 WebP 直链，单份最多 10 MiB。重名自动另存。</p>
-    <div class="material-actions">
-      <button id="material-read" type="button" class="quiet">阅读网页</button>
-      <button id="material-save" type="button" class="primary">下载到项目</button>
-    </div>
-    <p id="material-result" role="status" hidden></p>
-    <pre id="material-preview" tabindex="0" hidden></pre>
-    <div id="material-conflict" hidden>
-      <p id="material-original"></p>
-      <div class="material-actions">
-        <button id="material-keep" type="button" class="primary">保留两份</button>
-        <button id="material-replace" type="button" class="quiet">覆盖原文件…</button>
-      </div>
-    </div>
-  </dialog>
 </body>
 </html>

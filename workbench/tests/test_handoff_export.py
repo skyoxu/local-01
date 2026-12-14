@@ -12,6 +12,7 @@ from zipfile import ZipFile
 
 from workbench import handoff_confirm, handoff_export, handoff_export_cli, handoff_package
 from workbench.execution import EXECUTION_ROUTES
+from workbench.operation_access import verified_owner
 from workbench.intake import IntakeContent, IntakeSubmission
 from workbench.paths import ProjectError
 from workbench.projects import DATABASE
@@ -29,6 +30,7 @@ class HandoffPackageFixture(PreparedReviewFixture):
         with patch("workbench.tests.test_handoff_review.TemporaryDirectory",
                    lambda **options: TemporaryDirectory(dir=evidence, prefix=options["prefix"])):
             super().setUp()
+        self.enterContext(patch("workbench.operation_access.verified_owner", return_value="fixture-owner"))
 
     def package_fixture(self, *, ux=True, encoding="utf-8-sig"):
         self.cli("chat", NAME, "The creator keeps an isolated project note in the fixture.")
@@ -53,13 +55,15 @@ class HandoffPackageFixture(PreparedReviewFixture):
 
 
 class HandoffExportTests(HandoffPackageFixture, unittest.TestCase):
-    def paired_export(self, receipt):
+    def paired_export(self, receipt, expected=200):
         body = {"name": NAME, "project_id": receipt["project_id"], "confirmation_id": receipt["confirmation_id"]}
         with closing(HTTPConnection("127.0.0.1", self.instance.port, timeout=5)) as client:
             client.request("POST", handoff_export.ROUTE, json.dumps(body), self.pair())
             with client.getresponse() as response:
                 raw = response.read()
-                self.assertEqual(response.status, 200)
+                self.assertEqual(response.status, expected)
+                if expected != 200:
+                    return json.loads(raw)
                 self.assertEqual(response.headers.get_content_type(), "application/zip")
                 for field, header in handoff_export.IDENTITY_HEADERS.items():
                     self.assertEqual(response.getheader(header), receipt[field])
@@ -67,6 +71,27 @@ class HandoffExportTests(HandoffPackageFixture, unittest.TestCase):
                 self.assertEqual(response.getheader("Content-Disposition"),
                                  f'attachment; filename="handoff-{receipt["confirmation_id"]}.zip"')
                 return raw
+
+    def test_legacy_export_keeps_original_signer_and_rechecks_session(self):
+        # ADR-0035. Signed-in participants can re-export another signer's frozen bytes.
+        from workbench import operation_access, operation_rounds
+        receipt, _, _ = self.package_fixture(ux=False)
+        self.assertNotEqual(receipt["creator"], operation_rounds.LOCAL)
+        output = self.root / "historical.zip"
+        with patch("workbench.operation_access.verified_owner", new=verified_owner):
+            original = handoff_package.build
+            def expire(*args):
+                payload = original(*args)
+                operation_access._decision.entrance = None
+                return payload
+            with patch.object(handoff_package, "build", expire):
+                self.assertEqual(self.paired_export(receipt, 403)["error"]["code"], "owner_unverified")
+                self.assertEqual(self.export(receipt, output, expected_exit=1)["error"]["code"], "owner_unverified")
+                self.assertFalse(output.exists())
+            self.instance.request("POST", operation_rounds.END, {"action": "end"})
+            self.server.rounds.enter(self.server.rounds.epoch, "a"*64)
+            self.assertEqual(self.export(receipt, output)["status"], "exported")
+            self.assertEqual(self.paired_export(receipt), output.read_bytes())
 
     def test_reexports_original_v3_even_after_v4_and_later_confirmation(self):
         receipt, prepared, original = self.package_fixture()

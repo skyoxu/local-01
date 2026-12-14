@@ -1,0 +1,52 @@
+[[epic]]
+id = 6
+slug = "epic-artifacts"
+title = "E06 项目成果可追溯"
+description = "创作者从任一会话找回同名成果、核对旧件并指定更新目标。后续恢复、选材、核验和交付都有固定的版本与来源。"
+covers = ["CAP-6","E06"]
+okrs = ["OKR-4","OKR-5"]
+
+[[epic]]
+id = 7
+slug = "epic-continuity"
+title = "E07 共享工作台可安全续作"
+description = "以可核实的项目成果验证单人操作，主操作人重新连接后找回待答问题和原任务。设计路由、后台核验、工作台及签认复用同一轮次、派工与回执，现有 H1 入口也拒绝无资格者。"
+covers = ["CAP-7","E07"]
+okrs = ["OKR-4","OKR-6"]
+after = [{ epic = 6, needs = "项目目录、版本定位和经核实的来源" }]
+
+[[epic]]
+id = 8
+slug = "epic-guidance"
+title = "E08 一个入口引导创作"
+description = "主会话沿用已存输入、检查点和回执，带用户从讨论走到简报、GDD 与条件分支。每次采纳修订都为后续核验与选材保留明确版本。"
+covers = ["CAP-8","E08"]
+okrs = ["OKR-4","OKR-5"]
+after = [{ epic = 6, needs = "项目目录、版本定位和经核实的来源" }, { epic = 7, needs = "操作权、待答检查点与原任务回执" }]
+
+[[epic]]
+id = 9
+slug = "epic-evidence"
+title = "E09 每版都有可解释的反馈"
+description = "基于已存版本、操作轮次、幂等派工回执和设计流程的修订事件核对层级、机制与支柱。工作台和交付预审可以区分当前证据、未决问题与软性意见。"
+covers = ["CAP-9","E09"]
+okrs = ["OKR-4","OKR-5","OKR-6"]
+after = [{ epic = 6, needs = "项目目录、版本定位和经核实的来源" }, { epic = 7, needs = "操作轮次、幂等派工和原任务回执" }, { epic = 8, needs = "可选分支、已存初稿和访谈修订" }]
+
+[[epic]]
+id = 10
+slug = "epic-studio"
+title = "E10 在聊天中选材和回读"
+description = "在正式三栏工作台读回任务进度和核验，使用当前 Skill 引用、查证或下载已保存成果。为交付提供摘要入口及已核实版本和来源的只读视图。"
+covers = ["CAP-10","E10"]
+okrs = ["OKR-4","OKR-5","OKR-6"]
+after = [{ epic = 6, needs = "项目目录、版本定位和经核实的来源" }, { epic = 7, needs = "操作权、待答检查点与原任务回执" }, { epic = 8, needs = "可选分支、已存初稿和访谈修订" }, { epic = 9, needs = "适用核验、机制和支柱完成状态" }]
+
+[[epic]]
+id = 11
+slug = "epic-delivery"
+title = "E11 从一版设计到一份交付"
+description = "创作者在摘要中从一版 GDD 汇合来源、设计选择、核验和操作身份。可以预审指定组合、本人签认并让接收方独立验证历史交付。"
+covers = ["CAP-11","E11"]
+okrs = ["OKR-5","OKR-6"]
+after = [{ epic = 6, needs = "项目目录、版本定位和经核实的来源" }, { epic = 7, needs = "操作权、待答检查点与原任务回执" }, { epic = 8, needs = "可选分支、已存初稿和访谈修订" }, { epic = 9, needs = "适用核验、机制和支柱完成状态" }, { epic = 10, needs = "摘要入口及已核实版本和来源的只读视图" }]

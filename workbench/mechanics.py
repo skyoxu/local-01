@@ -1,4 +1,4 @@
-"""Extract cited mechanics from one immutable GDD (AD-1, AD-4, E03.1)."""
+"""Extract cited mechanics from one immutable GDD (AD-1, AD-4, E03.1, ADR-0032)."""
 
 from __future__ import annotations
 
@@ -23,6 +23,14 @@ _MAX_RESULT_BYTES = 192 * 1024
 _SOURCE_ID = re.compile(r"[a-f0-9]{64}")
 _KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 _NEWLINE = re.compile(r"\r\n|\r|\n")
+# Single Han numeral glyphs also occur in ordinary words. Require a measure or a value context.
+_HAN_NUMBER = r"[零〇一二两兩三四五六七八九十百千万萬亿億兆壹贰貳叁參肆伍陆陸柒捌玖拾佰仟半]"
+_AMOUNT = re.compile(
+    rf"\d|{_HAN_NUMBER}{{2,}}|{_HAN_NUMBER}\s*(?:毫秒|分钟|小时|回合|游戏日|金币|生命|伤害|"
+    r"[秒分时天周月年次轮局场关级层格帧点倍成折件个枚块张条只把颗人名队组套份桶箱发滴米码吨克度%％])"
+    rf"|(?<![上下]){_HAN_NUMBER}\s*步"
+    rf"|(?:^|[为是到至达约限值加减第=：:<>≤≥])\s*{_HAN_NUMBER}(?=$|[\s，。、；？！])"
+)
 _KINDS = ("trigger", "condition", "result", "constraint", "feedback", "scope", "exception", "pillar", "core_loop")
 _STATES = ("explicit", "inferred", "open")
 _STRING = {"type": "string"}
@@ -249,6 +257,12 @@ class MechanicSource:
         if quantity is not None and quantity not in quantities:
             raise ValueError("Unknown quantity.")
         refs = [gds_reference(documents, ref) for ref in _items(raw["source_refs"], 5, minimum=int(status != "open"))]
+        if status in ("inferred", "open"):
+            # A matching digit alone proves neither the unit nor what the number measures.
+            claim = detail.strip().rstrip("。？！?!.")
+            if _AMOUNT.search(claim) and not any(
+                    claim == ref["excerpt"].strip().rstrip("。？！?!.") for ref in refs):
+                status, detail = "open", "原稿尚未给出可核实的数值，应采用什么规则？"
         if len({(ref["start"], ref["end"]) for ref in refs}) != len(refs):
             raise ValueError("Repeated source quotation.")
         for ref in refs:

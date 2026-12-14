@@ -1,0 +1,63 @@
+[[entry]]
+id = 1
+type = "story"
+title = "从一版 GDD 匹配可交付组合"
+description = "创作者提前查看树和缺口，按根一键匹配，完整后才开放手动预审。"
+verify = "对两版设计匹配，比较未选、已选缺件与取消 UX 的资格。用真实选树回验交付 @ 只见本树，引用不改变成员。"
+covers = ["E11-REQ-01","E11-REQ-02","E11-REQ-03","E11-REQ-04","E11-REQ-05","E11-REQ-06","E11-REQ-07"]
+okrs = ["OKR-5","OKR-6"]
+invariants = ["INV-1","INV-5","INV-11","INV-15","INV-16","INV-17"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#delivery","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 11.1","source — local01-workflow-requirements.md, DEL-01 DEL-02 DEL-03 FLOW-01 DEL-05 · AC-13 AC-14 AC-20 AC-23"]
+after = ["6.2","9.2","10.2","8.2","10.3"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "低消耗预审并定位冲突"
+description = "创作者核实可用预算后，手动发起真实预审。发现矛盾时可以访谈并回到原处。"
+verify = "在手动预审前跳过访谈，定位跨文件矛盾。修订后复审，同一有效组合再查不重复请求。"
+covers = ["E11-REQ-08","E11-REQ-09","E11-REQ-10","E11-REQ-11","E11-REQ-12","E11-REQ-13"]
+okrs = ["OKR-5","OKR-6"]
+invariants = ["INV-1","INV-3","INV-5","INV-8","INV-15","INV-16","INV-17","INV-18"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#delivery","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 11.2","source — local01-workflow-requirements.md, DEL-03 DEL-04 ROUTE-04 · AC-05 AC-14 AC-15"]
+after = [1,"8.3","10.3"]
+hitl = true
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "登录者亲签所见版本"
+description = "登录者在自己的会话中核对预审及实际组合并亲签。自动化只核对守卫和合成样本。"
+verify = "先核验身份、过期拒绝与交付 @。登录者在真实材料上亲签，核对唯一回执及冻结快照只读引用不变。"
+covers = ["E11-REQ-14","E11-REQ-15","E11-REQ-16","E11-REQ-17","E11-REQ-18"]
+okrs = ["OKR-5","OKR-6"]
+invariants = ["INV-1","INV-2","INV-5","INV-8","INV-9","INV-13","INV-14","INV-15","INV-17"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#delivery","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 11.3","source — local01-workflow-requirements.md, DEL-03 DEL-05 ACCESS-01 ACCESS-02 · AC-11 AC-16 AC-21"]
+after = [2,"7.1"]
+hitl = true
+risk = "high"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "独立重读历史签认交付"
+description = "由创作者选择真实签认的版本正式导出，在没有数据库或模型的读取端核对原件。"
+verify = "独立打开旧签认的交付包，核对内容未随新草稿改变。用受控副本核对缺件或摘要错误。"
+covers = ["E11-REQ-19","E11-REQ-20","E11-REQ-21","E11-REQ-22","E11-REQ-23"]
+okrs = ["OKR-5","OKR-6"]
+invariants = ["INV-1","INV-2","INV-8","INV-9","INV-13","INV-15","INV-17"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#delivery","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 11.4","source — local01-workflow-requirements.md, DEL-03 DEL-06 · AC-16"]
+after = [3]
+hitl = true
+risk = "high"
+refine = true

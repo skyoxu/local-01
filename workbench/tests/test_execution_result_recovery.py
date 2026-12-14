@@ -16,6 +16,38 @@ from workbench.execution_runtime import ExecutionRuntime, NativeTask
 from workbench.projects import ProjectIndex
 
 
+class ReplacementReceiptTests(unittest.TestCase):
+    from workbench.tests.test_session_replacement import SessionReplacementTests as fixture
+    setUp, adapter, dispatch = fixture.setUp, fixture.adapter, fixture.dispatch
+    owner = staticmethod(fixture.owner)
+    original, await_state, draft = fixture.original, fixture.await_state, fixture.draft
+
+    def test_staged_replacement_result_uses_its_original_revision_after_a_new_draft(self):
+        from workbench.session_replacement import REPLACE_ROUTE
+
+        self.draft(self.harbor, "old", "Old draft")
+        prior = self.original(self.harbor, "lost-history", "missing_session")
+
+        def adapter(work, directory):
+            result = self.adapter(work, directory)
+            self.dispatch(CONTROL_ROUTE, self.harbor, task_id=work.task["task_id"],
+                          operation_id="replacement", action="stop", generation=0)
+            return result
+
+        self.runtime.adapters["opencode"] = adapter
+        self.dispatch(REPLACE_ROUTE, self.harbor, task_id=prior["task_id"], operation_id="lost-history",
+                      session_id=prior["session_id"], replacement_id="replacement")
+        paused = self.await_state(self.harbor, "replacement", "paused")
+        self.assertEqual(paused["diagnostic"], "stopped_outcome_unknown")
+        self.draft(self.harbor, "new", "New draft")
+        request = dict(task_id=paused["task_id"], operation_id="replacement", action="reconcile", generation=0)
+        recovered = self.dispatch(CONTROL_ROUTE, self.harbor, **request)
+        self.assertEqual((recovered["status"], recovered["base_revision"]), ("completed", 1))
+        self.assertEqual(self.dispatch(CONTROL_ROUTE, self.harbor, **request), recovered)
+        self.assertEqual(self.index.open("Harbor")["project"]["revision"], 2)
+        self.assertEqual(len(self.seen), 1)
+
+
 class ExecutionResultRecoveryTests(unittest.TestCase):
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory(dir="logs", prefix="local01-result-"))).resolve()

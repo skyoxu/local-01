@@ -11,11 +11,13 @@ from workbench.gds_sources import _source_id, select_design_input
 from workbench.intake import IntakeContent, IntakeSubmission
 from workbench.paths import ProjectError
 from workbench.projects import ProjectIndex
+from workbench.tests.gds_publication_fixture import link_brief
 
 
 VISUAL = "青灰浓雾中用橙色灯带标记安全航线。"
 INTERACTION = "确认时闪动一次，界面显示实际盐币扣款。"
-GDD = f"# 𠮷雾港\r\n\r\n## 视觉方向\r\n{VISUAL}\r\n\r\n## 交互反馈\r\n{INTERACTION}\r\n"
+GDD = (f"# 𠮷雾港\r\n\r\n## 视觉方向\r\n{VISUAL}\r\n\r\n## 交互反馈\r\n{INTERACTION}\r\n"
+       "## 航线\r\n核心循环：规划与航行\r\n主要机制：雾中转向\r\n目标体验：探索\r\n")
 UX = (("DESIGN.md", "---\ntitle: Metadata title\nstatus: fixture\n---\n# Visual Direction\nShow the route in amber.\n"),
       ("EXPERIENCE.md", "---\ntitle: Metadata title\nstatus: fixture\n---\n# Interaction\nConfirm the route to see the cost.\n"))
 FIXTURES = Path(__file__).resolve().parents[2] / "logs" / "local01" / "verification"
@@ -51,6 +53,7 @@ class DesignPortfolioTests(unittest.TestCase):
 
     def save_pair(self, owner, source, *, materials=UX, operation="ux", before_publish=None):
         store = self.store(owner)
+        link_brief(store, source)
         self.index.set_executor(owner["name"], owner["project_id"], "codex")
         intent = ExecutionIntent.from_payload(
             {**owner, "operation_id": operation, "base_revision": source["revision"], "prompt": "Synthetic counterpart",
@@ -129,6 +132,9 @@ class DesignPortfolioTests(unittest.TestCase):
 
     def test_rejects_mixed_operations_incomplete_artifacts_and_forged_provenance(self):
         mutations = {
+            "wrong-manifest": ("UPDATE artifact_group SET manifest='{}'", ()),
+            "missing-manifest": ("DELETE FROM artifact_group", ()),
+            "missing-record-fields": ("UPDATE executor_parent_result SET payload=json_remove(payload, '$.records')", ()),
             "mixed-operation": ("UPDATE executor_gds_candidate SET operation_id='other' WHERE artifact_name='EXPERIENCE.md'", ()),
             "missing-companion": ("DELETE FROM executor_gds_candidate WHERE artifact_name='EXPERIENCE.md'", ()),
             "companion-from-another-revision": ("UPDATE executor_gds_candidate SET base_revision=4 WHERE artifact_name='EXPERIENCE.md'", ()),

@@ -49,6 +49,8 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls .ls-top{padding:0 12px;height:46px;flex:none;gap:3px}
 .ls-top strong{font-weight:600;font-size:14px;margin-right:auto;padding:0 6px}
 .ls .ls-top button{color:var(--muted)}
+.ls-summary>.ls-slot{height:auto}
+.ls #summary{display:none}
 .ls .ls-main>.ls-slot{height:auto;flex:1;overflow:auto}
 .ls .canvas{background:white;padding:0 clamp(10px,3cqw,30px) 10px;flex:1;display:flex;flex-direction:column}
 .ls .canvas:has(#project-chat:not([hidden]))>:is(#active-title,#active-note){display:none}
@@ -134,7 +136,7 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls-tree button,.ls-pick button{background:transparent;border:0;color:inherit;min-width:0;gap:8px;border-radius:7px}
 .ls-item{padding:1px 2px 1px 0;min-height:32px;gap:0;border-radius:8px;margin:1px 0}
 .ls-item>button:first-child,.ls-pick button{flex:1;text-align:left;min-height:30px;padding:5px 4px 5px 9px}
-.ls-item span,.ls-item small,.ls-pick span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ls-item span,.ls-pick span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ls-item:is(:hover,:focus-within),.ls-pick button:hover{background:var(--hover)}
 .ls-item[aria-current=true]{background:#e2e5ea;color:var(--ink);font-weight:500}
 .ls-folder[aria-current=true][class]:has([aria-expanded=true]){background:transparent;font-weight:600}
@@ -147,7 +149,6 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls-tree small,.ls-tree .ls-more{font-size:11px;color:var(--muted)}
 .ls-tree :is(section,.ls-inside)>small,.ls-tree .ls-more{display:block;padding:5px 9px}
 .ls-tree .ls-more:hover{background:var(--hover)}
-.ls-recent small{max-width:34%;margin-left:auto;padding-right:4px;flex:none}
 .ls-pop,.ls-prompt{background:#fff;color:var(--ink);border:1px solid var(--line);box-shadow:0 8px 30px #10182820;border-radius:14px;z-index:30}
 .ls-pop{padding:5px;min-width:136px}
 .ls-pop [role=menuitem]{padding:8px 10px;border-radius:9px;gap:10px;cursor:pointer;outline:none}

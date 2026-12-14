@@ -5,7 +5,7 @@ import json
 import re
 from unicodedata import normalize
 
-from . import design_portfolio, mechanics_state, pillars_decisions, pillars_state
+from . import design_portfolio, mechanics_state, pillar_feedback, pillars_decisions, pillars_state
 from .design_projection import _result_id
 from .gds_sources import _present
 from .mechanics import MECHANICS_ROLE, MechanicSource, _key
@@ -74,12 +74,14 @@ def composition(connection, scope, source, documents, body, rules, *, unavailabl
     chosen_pillars = None
     if source is not None:
         chosen_mechanics, mechanical_blockers = _selected_mechanics(extraction, selection["mechanic_ids"], source, documents[0])
-        chosen_pillars, pillar_blockers = _selected_pillars(pillar, documents[0].text)
+        chosen_pillars, pillar_blockers = _selected_pillars(pillar, documents[0].text, extraction)
         blockers.extend((*mechanical_blockers, *pillar_blockers, *_direction_blockers(gdd, ux)))
     return {
         "selection": selection,
         "choices": {"mechanics": [_extraction_choice(result) for result in mechanics.values()],
-                    "pillars": [_identity(result) for result in pillars.values()],
+                    "pillars": [{**_identity(result), "mechanics_revision": result["mechanics_revision"]}
+                                for result in pillars.values() if not extraction or
+                                result["mechanics_revision"]["result_id"] == extraction["result_id"]],
                     "ux": [{**_identity(pair), "source": pair["source"]} for pair in ux_pairs]},
         "mechanics": chosen_mechanics, "pillars": chosen_pillars, "direction": {"gdd": gdd, "ux": ux},
         "ready_for_review": not blockers, "blockers": blockers,
@@ -143,6 +145,7 @@ def _mechanics(connection, scope, source):
             saved = mechanics_state.load(connection, scope, task_id)
             if result.get("source") != saved.metadata:
                 continue
+            pillar_feedback.require_publication(connection, scope, task_id, result, saved)
             current = mechanics_state.history(connection, scope, result, key)
         except ProjectError:
             continue
@@ -158,13 +161,13 @@ def _pillars(connection, scope, source):
     choices = {}
     exact = _pillar_source(source)
     for task_id, result in _completed_results(connection, scope, source, PILLAR_ROLE):
-        if result.get("source") != exact:
+        if result.get("source") != exact or not result.get("mechanics_revision"):
             continue
         try:
             saved = pillars_state.load(connection, scope, task_id)
-        except ProjectError:
+        except (ProjectError, TypeError, KeyError, ValueError):
             continue
-        if saved.metadata != exact:
+        if saved.metadata != exact or saved.binding != result["mechanics_revision"]:
             continue
         current = pillars_decisions.history(connection, scope, task_id, result)
         if current["can_dispose"]:
@@ -205,6 +208,10 @@ def _selected_mechanics(extraction, selected_ids, source, document):
     for identity in selected_ids:
         item = choices[identity]
         verified = [fact for fact in item["facts"] if _fact_verified(fact)]
+        if any(not _valid_citations(fact, source, document) for fact in verified):
+            blockers.append({"code": "mechanic_evidence_damaged", "mechanic_id": identity,
+                             "reason": "Recheck the mechanic citations against the selected GDD."})
+            verified = [fact for fact in verified if _valid_citations(fact, source, document)]
         active = [fact for fact in item["facts"] if fact["evidence_status"] not in {"discarded", "withdrawn"}]
         pending = [_pending_fact(fact) for fact in active if not _fact_verified(fact)]
         if not verified:
@@ -222,7 +229,7 @@ def _selected_mechanics(extraction, selected_ids, source, document):
         dependencies = _prerequisites(active, facts_by_id)
         prerequisites = []
         for fact_id, owner, fact in dependencies:
-            current = fact is not None and _fact_verified(fact)
+            current = fact is not None and _fact_verified(fact) and _valid_citations(fact, source, document)
             entry = {"mechanic_id": owner, "id": fact_id, "evidence_status": "missing"}
             if fact is not None:
                 entry.update(_pending_fact(fact), sources=fact["sources"] if current else [])
@@ -250,6 +257,15 @@ def _selected_mechanics(extraction, selected_ids, source, document):
     return {**_identity(extraction), "source": extraction["source"], "origin_source": extraction["origin_source"],
             "mechanisms": projected, "quantities": [item for item in extraction["quantities"] if item["id"] in used_quantities],
             "dispositions": [receipt for receipt in extraction["dispositions"] if receipt["fact_id"] in used_facts]}, blockers
+
+
+def _valid_citations(fact, source, document):
+    try:
+        return all(ref["source_id"] == source["id"] and ref["sha256"] == document.sha256
+                   and 0 <= ref["start"] < ref["end"] <= len(document.text)
+                   and document.text[ref["start"]:ref["end"]] == ref["excerpt"] for ref in fact["sources"])
+    except (KeyError, TypeError):
+        return False
 
 
 def _fact_verified(fact):
@@ -306,24 +322,21 @@ def _mechanic_scope(extraction, citations):
     return {"kind": "documented" if citations else "selected_gdd", "citations": citations}
 
 
-def _selected_pillars(result, text):
+def _selected_pillars(result, text, extraction):
     if result is None:
         return None, [{"code": "pillar_review_required", "reason": "Select a current pillar evaluation."}]
+    binding = result["mechanics_revision"]
+    if not extraction or _identity(extraction) != _identity(binding):
+        return None, [{"code": "pillar_revision_mismatch",
+                       "reason": "Select the completed review for this exact mechanics revision."}]
     review = result["pillar_review"]
     history = result["dispositions"]
     latest = {receipt["finding_id"]: receipt for receipt in history}
     blockers = [{"code": "pillar_source_insufficient", "evidence_kind": kind,
                  "reason": f"The selected GDD has no substantive {kind} passage for SPINE."}
                 for kind in sorted({"pillar", "premise", "mechanic"} - substantive_roles(text))]
-    for aspect, report in review["aspects"].items():
-        if report["outcome"] == "insufficient":
-            blockers.append({"code": "pillar_aspect_insufficient", "aspect": aspect, "reason": report["reason"]})
-        for finding in report["findings"]:
-            receipt = latest.get(finding["id"])
-            if receipt is None or not pillars_decisions.resolves_finding(result, aspect, finding, receipt):
-                blockers.append({"code": "pillar_disposition_required", "aspect": aspect, "finding_id": finding["id"],
-                                 "reason": "Record a specific creator decision for this finding."})
-    return {**_identity(result), "source": result["source"], "evaluation": review,
+    # AD-10: the review is required. The creator may leave every opinion unresolved.
+    return {**_identity(result), "source": result["source"], "evaluation": review, "mechanics_revision": binding,
             "dispositions": history, "latest_dispositions": latest}, blockers
 
 

@@ -1,4 +1,4 @@
-"""Project-scoped deterministic GDD checks and immutable receipts (AD-1, AD-3, AD-4)."""
+"""Project-scoped deterministic GDD checks and immutable receipts (AD-1, AD-3, AD-4, ADR-0032)."""
 
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -82,7 +82,7 @@ def _evaluate(project_path, source, document_inputs, *, freeze=None, observe_inv
     return layers
 
 
-def run(index, scope, body):
+def run(index, scope, body, *, event=None, on_evaluate=None):
     _check_request(body, _SCOPE | {"operation_id", "base_revision"})
     operation, base = _operation(body), _revision(body)
     fingerprint = sha256(_json((CHECK_COMMAND, base, body["source_id"], body["source_revision"])).encode()).hexdigest()
@@ -101,17 +101,37 @@ def run(index, scope, body):
         document_inputs, source = load_source(connection, scope, body)
         if not _current(connection, scope, source):
             raise ProjectError("gds_source_mismatch", "Select a current GDD. Existing checks remain available in history.")
+        if on_evaluate:
+            on_evaluate()
         layers = _evaluate(project_path, source, document_inputs,
                            freeze=lambda docs: rule_check_originals.save(connection, scope, source, docs))
         result_id = sha256(_json((*scope, operation, fingerprint)).encode()).hexdigest()
-        receipt = {"workspace_id": scope[0], "project_id": scope[1], "operation_id": operation, "result_id": result_id,
+        from . import save_evidence, evidence_report
+        receipt = {"rule_versions": save_evidence.layer_rules(), "workspace_id": scope[0], "project_id": scope[1], "operation_id": operation, "result_id": result_id,
                    "project_revision": base, "source": source, "checked_utc": datetime.now(timezone.utc).isoformat(),
                    "layers": layers, "counts": _counts(layers, True)}
+        if event:
+            comparison = evidence_report.compare_layers(connection, scope, event, source, layers)
+            receipt["comparison"] = comparison
+            if comparison.get("parent_source"):
+                from .gds_sources import list_design_inputs
+                inputs = list_design_inputs(connection, scope[1], scope[0])
+                if any(item["id"] == source["id"] and item["kind"] == "intake" for item in inputs):
+                    parent = next((item for item in inputs if item["id"] == comparison["parent_source"]), None)
+                    rule_check_lineage.reconcile(connection, scope, project_path, parent, source["revision"],
+                                                 load_source, lambda *_: layers)
         connection.execute(
             """INSERT INTO local_gdd_check(workspace_id, project_id, operation_id, fingerprint, source_id,
                                             source_revision, payload) VALUES (?, ?, ?, ?, ?, ?, ?)""",
             (*scope, operation, fingerprint, body["source_id"], body["source_revision"], _json(receipt)),
         )
+        if event:
+            changed = connection.execute("""UPDATE save_evidence SET state='completed', diagnostic=NULL,
+                dispatches=dispatches+1, attempt=attempt+1, operation_id=?, result_id=?
+                WHERE workspace_id=? AND project_id=? AND event_id=? AND kind='layers' AND source_id=?
+                AND state IN ('pending','failed')""", (operation, result_id, *scope, event, source["id"]))
+            if not changed.rowcount:
+                raise ProjectError("operation_conflict", "This save already has a layer receipt.")
         return receipt
 
 
@@ -137,7 +157,8 @@ def read_original(index, scope, body):
                                                     live_documents=current_documents)
 
 
-def evidence_view(project_path, document_inputs, source, prior, *, current, observe_inventory=None, material_pins=None):
+def evidence_view(project_path, document_inputs, source, prior, *, current, observe_inventory=None,
+                  material_pins=None, observe_pending=None):
     """Project applicable evidence without qualifying fresh observations as passing checks."""
     layers = prior["layers"] if prior is not None else _empty()
     if current and prior is not None:
@@ -145,8 +166,12 @@ def evidence_view(project_path, document_inputs, source, prior, *, current, obse
                           material_pins=material_pins)
         layers = rule_check_lineage.compare(prior, source, fresh)
     elif current and source is not None and observe_inventory is not None:
-        preview, _ = inspect_structure(project_path, source["id"], document_inputs,
-                                       observe_inventory=observe_inventory, material_pins=material_pins)
+        # ADR-0032. A return targets observed material even before the first check receipt.
+        fresh = _evaluate(project_path, source, document_inputs, observe_inventory=observe_inventory,
+                          material_pins=material_pins)
+        if observe_pending:
+            observe_pending(fresh)
+        preview = fresh["G1"]
         layers["G1"].update(
             status="issue" if preview["status"] == "issue" else "pending",
             findings=[finding for finding in preview["findings"] if finding["status"] != "pass"],
@@ -158,8 +183,9 @@ def evidence_view(project_path, document_inputs, source, prior, *, current, obse
     return {"layers": layers, "counts": counts, "next_action": next_action}
 
 
-def view(index, scope, body):
-    from .handoff_passages import ReviewPassages, passage_receipts, source_lineage
+def view(index, scope, body, *, worker=None, interrupted=()):
+    from .evidence_report import project as saved_report
+    from .handoff_passages import passage_receipts, resolve_passages, review_lineages
 
     _check_request(body, _SCOPE)
     with index.project_transaction(body["name"], scope[1], include_path=True) as (connection, project, project_path):
@@ -167,15 +193,17 @@ def view(index, scope, body):
         current = _current(connection, scope, source)
         history = rule_check_lineage.check_history(connection, scope, source)
         prior = history[0] if history else rule_check_lineage.current_record(connection, scope, source)
-        lineage = source_lineage(connection, scope, source) if current and source is not None else []
-        returned = passage_receipts(connection, scope, lineage)
+        lineage, returns = review_lineages(connection, scope, source if current else None)
+        returned = passage_receipts(connection, scope, returns)
         originals = []
         evidence = evidence_view(project_path, document_inputs, source, prior, current=current,
                                  observe_inventory=originals.extend if returned and prior is not None else None)
         if originals:
-            passages = ReviewPassages({"source": source, "rule_evidence": evidence}, originals, lineage[-1])
-            active, ambiguous, _ = passages.resolve(returned)
+            passages, active, ambiguous, _ = resolve_passages(
+                {"source": source, "rule_evidence": evidence}, originals, lineage, returns, returned,
+            )
             passages.rule_impact(evidence, active, ambiguous)
         return {"workspace_id": scope[0], "project_id": scope[1], "project_revision": project["revision"],
                 "source": source, "source_status": "current" if current else "historical",
+                "save_evidence": saved_report(connection, scope, source, document_inputs, current, prior, worker, interrupted),
                 "phase": "layer_checks", "last_h1": None, "history": history, **evidence}

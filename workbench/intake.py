@@ -41,7 +41,9 @@ _SCHEMA = """CREATE TABLE IF NOT EXISTS intake_source (
     disposition TEXT NOT NULL,
     compared_to INTEGER REFERENCES intake_source(id),
     created_utc TEXT NOT NULL,
-    edit_source_id TEXT
+    edit_source_id TEXT,
+    lineage_version INTEGER,
+    edit_manifest TEXT
 )"""
 
 
@@ -198,8 +200,14 @@ def list_sources(connection: sqlite3.Connection) -> list[dict]:
 
 def initialize(connection: sqlite3.Connection) -> None:
     connection.execute(_SCHEMA)
-    if not any(column["name"] == "edit_source_id" for column in connection.execute("PRAGMA table_info(intake_source)")):
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(intake_source)")}
+    if "edit_source_id" not in columns:
         connection.execute("ALTER TABLE intake_source ADD COLUMN edit_source_id TEXT")
+    if "lineage_version" not in columns:
+        # NULL is confined to rows written before explicit parent selection (AD-6).
+        connection.execute("ALTER TABLE intake_source ADD COLUMN lineage_version INTEGER")
+    if "edit_manifest" not in columns:
+        connection.execute("ALTER TABLE intake_source ADD COLUMN edit_manifest TEXT")
 
 
 def store_source(connection: sqlite3.Connection, revision: int, submission: IntakeSubmission,
@@ -218,8 +226,7 @@ def store_source(connection: sqlite3.Connection, revision: int, submission: Inta
             raise ProjectError("operation_conflict", "This operation ID already belongs to different input.")
         return _source(existing, _accepted_successor(connection, submission.base_revision))
 
-    if validate is not None:
-        validate()
+    edit_manifest = validate() if validate is not None else None
     current = not conversation and submission.base_revision == revision
     comparison = None
     if current:
@@ -233,11 +240,11 @@ def store_source(connection: sqlite3.Connection, revision: int, submission: Inta
     row = connection.execute(
         """INSERT INTO intake_source
             (operation_id, kind, filename, encoding, original, text, base_revision, revision,
-             disposition, compared_to, created_utc, edit_source_id)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *""",
+             disposition, compared_to, created_utc, edit_source_id, lineage_version, edit_manifest)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?) RETURNING *""",
         (submission.operation_id, content.kind, content.filename, content.encoding, content.original, content.text,
          submission.base_revision, revision, disposition,
-         compared_to, datetime.now(timezone.utc).isoformat(), submission.edit_source_id),
+         compared_to, datetime.now(timezone.utc).isoformat(), submission.edit_source_id, edit_manifest),
     ).fetchone()
     return _source(row, comparison)
 
@@ -251,7 +258,7 @@ def _accepted_successor(connection: sqlite3.Connection, base_revision: int) -> s
 
 def _source(row: sqlite3.Row, comparison: sqlite3.Row | None) -> dict:
     text = row["text"]
-    result = {key: row[key] for key in row.keys() if key != "original"}
+    result = {key: row[key] for key in row.keys() if key not in {"original", "lineage_version", "edit_manifest"}}
     if result.get("edit_source_id") is None:
         result.pop("edit_source_id", None)
     result["offsets"] = {

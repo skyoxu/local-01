@@ -4,7 +4,13 @@ import { createRoot } from 'react-dom/client'
 import { Group,Panel,Separator,usePanelRef } from 'react-resizable-panels'
 import { Bot,ChevronRight,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
 import { id,chat,childTabs,ready,childrenOpen,messages,content,author,jump,keyboard,observe } from './native.ts'
+import { ScopedEvidence,useEvidence } from './Evidence.tsx'
+import { Observer } from './Observer.tsx'
 import { Finder } from './Search.tsx'
+import { Delivery,useDelivery } from './Delivery.tsx'
+import { ArtifactCatalog } from './ArtifactCatalog.tsx'
+import { guardArtifactCommands } from './artifacts.ts'
+import { current } from './navigation.ts'
 import { excerpt } from '../playback.ts'
 import { useNavigation } from './Navigation.tsx'
 import './studio.css'
@@ -31,11 +37,20 @@ function Slot({node}:{node:HTMLElement}){
   },[node])
   return <div className="ls-slot" ref={anchor}/>
 }
-function Summary({close}:{close:()=>void}){
+function Summary({close,view,delivery}:{close:()=>void;delivery:ReturnType<typeof useDelivery>;view:ReturnType<typeof useEvidence>["view"]}){
+  const nav=current()
   const rows=messages().filter(r=>r.dataset.role!=='status'&&content(r))
   return <section className="ls-summary"><div className="ls-row"><NotebookText/>对话摘要
     <button aria-label="关闭摘要" onClick={close}><X/></button></div>
     <h2>{id('active-title').textContent}</h2>
+    <Slot node={id("flow-summary")}/>
+    {nav.active&&<>
+      <Delivery controller={delivery} key={nav.active+nav.generation}/>
+      <ScopedEvidence tree={delivery.view} view={view}><Slot node={id("rule-checks")}/></ScopedEvidence>
+      <div hidden={!delivery.view||!!delivery.view.root_id}>
+        <ArtifactCatalog key={nav.active+nav.generation} thread={nav.thread} prepared={()=>{if(innerWidth<850)close()}}/>
+      </div>
+    </>}
     <small>当前对话 · 已加载消息摘录</small>
     {!rows.length&&<p>还没有消息。</p>}
     {rows.map((r,i)=><button key={i} onClick={()=>{if(innerWidth<850)close();jump(r)}}>
@@ -45,7 +60,8 @@ function Summary({close}:{close:()=>void}){
   </section>
 }
 function Studio(){
-  const [summary,setSummary]=useState(false),[search,find]=useState(false)
+  const summary=ready()&&chat('').dataset.right==='summary'
+  const [search,find]=useState(false)
   const [mini,collapse]=useState(false),[narrow,mobile]=useState(innerWidth<850),[drawer,slide]=useState(false)
   const [,redraw]=useState(0),left=usePanelRef()
   const child=childrenOpen(),right=child||summary&&ready(),small=mini&&!narrow
@@ -53,13 +69,14 @@ function Studio(){
     if(small){left.current?.expand();requestAnimationFrame(()=>id('new-project').click())}
     else id('new-project').click()
   }
+  const delivery=useDelivery(summary&&!child)
+  const evidence=useEvidence(delivery.view)
   const navigation=useNavigation(()=>slide(false),createProject)
   function hideRight(){
-    setSummary(false)
-    if(childrenOpen())chat('-children-close').click()
+    current().setRight(false)
+    id('studio-summary-toggle')?.focus({preventScroll:true})
   }
   useLayoutEffect(()=>observe(()=>redraw(old=>old+1)),[])
-  useEffect(()=>{if(child||!ready())setSummary(false)},[child,ready()])
   useEffect(()=>{
     function resize(){mobile(innerWidth<850);slide(false)}
     function key(e:KeyboardEvent){
@@ -102,7 +119,7 @@ function Studio(){
       <Slot node={id('sidebar')}/>
     </div>
   </div>
-  const detail=child?<Slot node={chat('-children')}/>:<Summary close={hideRight}/>
+  const detail=child?<Slot node={chat('-children')}/>:<Summary close={hideRight} view={evidence.view} delivery={delivery}/>
   return <>
     <Group orientation="horizontal" className="ls-frame">
       {!narrow&&<Panel id="nav" panelRef={left} collapsible defaultSize={260} collapsedSize={54} minSize={190}
@@ -115,12 +132,14 @@ function Studio(){
               {narrow&&<button aria-label="展开侧栏" onClick={switchNav}><PanelLeft/></button>}
               <strong>{navigation.heading}</strong>
               {ready()&&<>
-                <button aria-label="对话摘要" title="对话摘要" aria-pressed={summary} onClick={()=>{
-                  if(child)hideRight()
-                  setSummary(!summary)
+                {evidence.notice&&evidence.notice===evidence.view?.save_evidence?.version_id&&
+                  <button className="ls-evidence-note" data-result={evidence.notice} onClick={evidence.reveal}>
+                    {delivery.view?.root_id&&delivery.view.root_id!==evidence.notice?'其他稿有新核验 · 返回项目目录查看':'查看新核验'}</button>}
+                <button id="studio-summary-toggle" aria-label="对话摘要" title="对话摘要" aria-pressed={summary} onClick={()=>{
+                  current().setRight(!summary)
                 }}><NotebookText/><span>摘要</span></button>
-                {!!childTabs().length&&<button aria-label="子智能体" title="子智能体" aria-pressed={child}
-                  onClick={()=>{setSummary(false);chat('-children-toggle').click()}}><Bot/><span>子智能体</span></button>}
+                {!!childTabs().length&&<button id="studio-children-toggle" aria-label="子智能体" title="子智能体" aria-pressed={child}
+                  onClick={()=>chat('-children-toggle').click()}><Bot/><span>子智能体</span></button>}
               </>}
             </div>
             <Slot node={canvas}/>
@@ -147,6 +166,23 @@ function activate(on:boolean){
 function start(){
   if(workspace.hidden)return
   connected.disconnect()
+  // A retired page must also dismiss portalled dialogs and keyboard actions.
+  const retired=new MutationObserver(()=>{
+    if(!workspace.hidden)return
+    retired.disconnect()
+    toggle.remove()
+    root.unmount()
+  })
+  retired.observe(workspace,{attributes:true,attributeFilter:['hidden']})
+  if(workspace.dataset.operation==='observer'){
+    document.body.classList.toggle('ls',true)
+    shell.id='live-studio'
+    workspace.replaceChildren(shell)
+    root.render(<Observer/>)
+    return
+  }
+  // Both modes share these same native forms for the lifetime of the page.
+  guardArtifactCommands()
   projectChatDiagnostics.model_call_failed ??= '模型服务未能完成这条消息。记录已保留，可稍后在原对话继续。'
   shell.id='live-studio'
   workspace.append(shell)

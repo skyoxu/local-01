@@ -100,3 +100,14 @@ def instructions(saved):
     if completion(saved) is not None:
         return "Apply the saved genre discussion. Finalize only if its answer is sufficient. "
     return f"Facilitative is saved. Ask one focused design question at {section}; do not skip forward. "
+
+
+def validate(run, state, step, choices):
+    if run.mode != "interactive":
+        return {}
+    if state == "blocked" and step != run.steps[0]:
+        raise ValueError("A GDD blocker must stay at the current step.")
+    if (state == "awaiting_answer" and run.saved_checkpoint.get("working_mode") is None
+            and tuple(choices) != WORKING_MODES):
+        raise ValueError("The GDD working mode must be selected before facilitation.")
+    return metadata(run.saved_checkpoint, step)

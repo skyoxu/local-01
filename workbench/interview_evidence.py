@@ -161,7 +161,8 @@ def _pillar_review(connection, scope, source):
                 == (source["id"], source["revision"], source["sha256"])
                 and review.get("evidence_contract") == PILLAR_EVIDENCE_CONTRACT):
             dispositions = pillars_decisions.history(connection, scope, row["task_id"], payload)
-            return review, {item["finding_id"] for item in dispositions.get("dispositions", [])}
+            if dispositions["current_revision"] and dispositions["can_dispose"]:
+                return review, {item["finding_id"] for item in dispositions.get("dispositions", [])}
     return None
 
 
@@ -258,6 +259,16 @@ def _overlapping_evidence(left, right):
 
 
 def collect(connection, scope, project_path, interview, *, freeze=True):
+    if "offer" in interview:
+        from .guided_grill import material
+        from .stage_decisions import questions
+
+        ancestry = []
+        text = material(connection, scope, interview, ancestry=ancestry)
+        if interview["offer"].get("moment") == "preflight":
+            from . import delivery_grill
+            return delivery_grill.questions(connection, scope, project_path, interview, text, _candidate)
+        return questions(interview, text, _candidate, ancestry), {"stage_end": "checked"}
     source = interview["source"]
     inputs = select_design_input(connection, scope[1], source["revision"], source["id"], scope[0])
     g1, documents = inspect_structure(project_path, source["id"], inputs)

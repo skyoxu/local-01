@@ -18,7 +18,7 @@ def open_workspace(workspace) -> None:
     instance = ensure_instance(workspace)
     directory = instance_directory()
     deadline = monotonic() + TICKET_LIFETIME
-    ticket = instance.request("POST", TICKET_ROUTE)["ticket"]
+    ticket = instance.request("POST", TICKET_ROUTE, {"source": "launcher"})["ticket"]
     with NamedTemporaryFile(
         dir=directory, mode="w", encoding="utf-8", newline="\n", suffix=".html", delete_on_close=False,
     ) as page:

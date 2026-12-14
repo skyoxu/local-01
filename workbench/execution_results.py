@@ -69,6 +69,15 @@ def _write_result(directory, name, data):
     os.rename(temporary, directory / name)
 
 
+def _permit_staging(work, row, run):
+    # A stop blocks publication, not private retention of the original, already sent result.
+    permitted = ("paused",) if work.recovered else ("running", "stopping")
+    if (run is None or not run["uncertain"] or run["prompt"] != work.prompt
+            or row["session_id"] is None or row["status"] not in permitted
+            or any(row[key] != work.task[key] for key in _OWNER)):
+        raise ProjectError("result_owner_missing", "The result does not belong to this original dispatch.")
+
+
 def stage(work, directory, value):
     data = _json(value).encode("utf-8")
     if len(data) > MAX_RESULT_BYTES:
@@ -78,10 +87,7 @@ def stage(work, directory, value):
     with store.index.project_transaction(store.name, store.project_id) as (connection, _):
         row = store._owned_attempt(connection, work.task)
         run = execution_runs.read(connection, store.scope, row)
-        execution_runs.allow_publication(run)
-        if (run is None or not run["uncertain"] or run["prompt"] != work.prompt
-                or row["session_id"] is None or row["status"] != "running"):
-            raise ProjectError("result_owner_missing", "The result does not belong to a verified running dispatch.")
+        _permit_staging(work, row, run)
         connection.execute(
             """INSERT INTO executor_result_write
                (workspace_id,project_id,task_id,operation_id,generation,owner,digest,byte_count)
@@ -90,7 +96,7 @@ def stage(work, directory, value):
         )
     with store.index.project_transaction(store.name, store.project_id) as (connection, _):
         row = store._owned_attempt(connection, work.task)
-        execution_runs.allow_publication(execution_runs.read(connection, store.scope, row))
+        _permit_staging(work, row, execution_runs.read(connection, store.scope, row))
         _write_result(directory, name, data)
 
 
@@ -117,12 +123,20 @@ def inspect(store, task):
                AND operation_id=? AND generation=?""",
             _addresses(store.scope, row, run),
         ).fetchone()
+        review = review_details(connection, store.scope, row, run) or {}
     with ExitStack() as locked:
-        observed = _inspect_files(store, row, run, receipt, locked)
+        if review.get("reason") == "search_dispatch_unverified":
+            # Removing a legacy intent cannot prove the old provider call was never sent.
+            yield Observation(difference=review)
+            return
+        require_input = review.get("reason") == "input_mismatch" or review.get("require_input", False)
+        observed = _inspect_files(store, row, run, receipt, locked, require_input)
         yield observed
 
 
-def _inspect_files(store, row, run, receipt, locked):
+def _inspect_files(store, row, run, receipt, locked, require_input=False):
+    if receipt is not None and run is not None and not run["uncertain"]:
+        return _difference(artifact_key(row["operation_id"], run["generation"]) + ".result.json", "owner_mismatch")
     if receipt is not None and receipt["published"]:
         return Observation()
 
@@ -137,11 +151,28 @@ def _inspect_files(store, row, run, receipt, locked):
 
     try:
         if any(attributes(path) is None for path in (directory.parent, directory)):
+            if require_input and receipt is None:
+                return _difference(name, "input_mismatch")
             return _difference(name, "target_missing") if receipt is not None else Observation()
         pinned = locked.enter_context(task_directory(store.private_root, directory, create=False))
         output = _read_bytes(pinned / name, MAX_RESULT_BYTES, locked)
         if receipt is None:
-            return _difference(name, "unregistered_target") if output is not None else Observation()
+            if output is not None:
+                return _difference(name, "unregistered_target")
+            intent = pinned / (key + ".research-query.json")
+            if run and not run["uncertain"] and attributes(intent) is not None:
+                try:
+                    marker = json.loads(_read_bytes(intent, 4096, locked) or b"null")
+                except (ValueError, RecursionError):
+                    marker = None
+                if not (isinstance(marker, dict) and marker.get("dispatch") == "intent_recorded"
+                        and marker.get("guard") == "before_send"):
+                    return _difference(intent.name, "search_dispatch_unverified")
+            source = pinned / (key + ".input.txt")
+            if (run and (require_input or attributes(source) is not None)
+                    and _read_bytes(source, 8192, locked) != run["prompt"].encode("utf-8")):
+                return _difference(name, "input_mismatch")
+            return Observation()
         expected = {"bytes": receipt["byte_count"], "sha256": receipt["digest"]}
         if output is None:
             return _difference(name, "target_missing", expected)
@@ -170,7 +201,18 @@ def review(store, task, difference):
     with store.index.project_transaction(store.name, store.project_id) as (connection, _):
         row = store._owned_attempt(connection, task)
         run = execution_runs.read(connection, store.scope, row)
+        card = store._card(connection, row)
+        retryable = execution_runs.can_retry_unsent(card)
+        if row["status"] != "paused" and not retryable:
+            return card
         existing = review_details(connection, store.scope, row, run)
+        if retryable:
+            difference = {**difference, "resume": [row["status"], row["diagnostic"]]}
+        if existing and run is not None and not run["uncertain"]:
+            if row["diagnostic"] == REVIEW and "resume" in existing:
+                difference = {**difference, "resume": existing["resume"]}
+            if difference["reason"] != "input_mismatch" and (existing["reason"] == "input_mismatch" or existing.get("require_input")):
+                difference = {**difference, "require_input": True}
         if existing == difference and row["diagnostic"] == REVIEW:
             return store._card(connection, row)
         connection.execute(
@@ -180,6 +222,22 @@ def review(store, task, difference):
             (*_addresses(store.scope, row, run), _json(difference)),
         )
         store._update(connection, row["task_id"], status="paused", diagnostic=REVIEW)
+        return store._record(connection, row["task_id"])
+
+
+def clear_unsent_review(store, task):
+    """A clean reinspection restores explicit retry, never sends from a review action."""
+    with store.index.project_transaction(store.name, store.project_id) as (connection, _):
+        row = store._owned_attempt(connection, task)
+        run = execution_runs.read(connection, store.scope, row)
+        if (row["status"] != "paused" or row["diagnostic"] != REVIEW or run is None or run["uncertain"]
+                or execution_runs.observe_process(run) in ("active", "unknown")
+                or not task.get("write_review") or review_details(connection, store.scope, row, run) != task["write_review"]):
+            return store._card(connection, row)
+        status, diagnostic = task["write_review"].get("resume", ["paused", execution_runs.NOT_SENT])
+        if not execution_runs.can_retry_unsent({**task, "status": status, "diagnostic": diagnostic}):
+            return store._card(connection, row)
+        store._update(connection, row["task_id"], status=status, diagnostic=diagnostic)
         return store._record(connection, row["task_id"])
 
 

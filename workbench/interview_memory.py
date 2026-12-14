@@ -27,8 +27,19 @@ def decisions(connection, scope, candidates=()):
     by_meaning = {}
     relevant = {item["code"] for item in candidates}
     cache = {}
+    stage = {item["id"]: item for item in candidates if item.get("stage_ancestry")}
+    nearest = {}
     for row in rows:
         item = json.loads(row[0])
+        if item.get("topic") == "stage_end":
+            target = stage.get(candidate_id(item))
+            if not target or not same_meaning(item, target):
+                continue
+            chain = target["stage_ancestry"]
+            version = item["sources"][0]["source_id"]
+            if version not in chain or chain.index(version) >= nearest.get(target["id"], len(chain)):
+                continue
+            nearest[target["id"]] = chain.index(version)
         recorded = {"decision": item["decision"], "answer": item["answer"],
                     "related_decisions": item.get("related_decisions", [])}
         exact[candidate_id(item)] = recorded
@@ -84,13 +95,26 @@ def _late(connection, scope, identity):
                                                      *result.get("interview_resolved", ()))]
 
 
+def stage_history(connection, scope):
+    from .interviews import _exists
+
+    if not _exists(connection):
+        return
+    for row in connection.execute(
+        """SELECT data FROM interview WHERE workspace_id=? AND project_id=?
+           AND json_extract(data, '$.offer.task_id') IS NOT NULL AND json_extract(data, '$.source.id') IS NOT NULL""",
+        scope,
+    ):
+        yield json.loads(row["data"])
+
+
 def history(connection, scope, identity, before):
     if identity:
         record = _record(connection, scope, identity)
         return {"project_id": scope[1], "interview": record, "historical_results": _late(connection, scope, identity)}
     rows = connection.execute(
         """SELECT rowid AS cursor, data FROM interview WHERE workspace_id=? AND project_id=?
-           AND (? IS NULL OR rowid<?) ORDER BY rowid DESC LIMIT ?""", (*scope, before, before, _HISTORY_LIMIT + 1),
+           AND json_extract(data, '$.offer') IS NULL AND (? IS NULL OR rowid<?) ORDER BY rowid DESC LIMIT ?""", (*scope, before, before, _HISTORY_LIMIT + 1),
     ).fetchall()
     page = []
     for row in rows[:_HISTORY_LIMIT]:

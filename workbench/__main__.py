@@ -67,15 +67,15 @@ def main() -> int:
             if instance is None:
                 result = {"status": "stopped"}
             elif args.command == "stop":
-                result = instance.request("POST", STOP_ROUTE)
+                result = instance.command().request("POST", STOP_ROUTE)
             else:
                 result = {"status": "ready", "url": instance.url, "pid": instance.pid}
         elif args.command == handoff_export.COMMAND:
-            result = handoff_export_cli.run(ensure_instance(args.workspace), args)
+            result = handoff_export_cli.run(ensure_instance(args.workspace).command(observe=True), args)
         elif args.command in COMMANDS:
             result = run_execution_command(ensure_instance(args.workspace), args, pending_execution)
         elif args.command == "executor":
-            instance = ensure_instance(args.workspace)
+            instance = ensure_instance(args.workspace).command()
             project = instance.request("POST", OPEN_ROUTE, {"name": args.name})["project"]
             if project["status"] != "ready":
                 raise ProjectError("project_uninitialized", "Initialize the project before choosing an executor.")
@@ -91,7 +91,7 @@ def main() -> int:
             base = args.base_revision
             edit_source_id = getattr(args, "edit_source_id", None)
             submission = IntakeSubmission(operation_id, 0 if base is None else base, content, edit_source_id)
-            instance = ensure_instance(args.workspace)
+            instance = ensure_instance(args.workspace).command()
             project = instance.request("POST", OPEN_ROUTE, {"name": args.name})["project"]
             if project["status"] != "ready":
                 raise ProjectError("project_uninitialized", "Initialize the project before submitting input.")
@@ -109,7 +109,7 @@ def main() -> int:
                     or result["source"].get("edit_source_id") != submission.edit_source_id):
                 raise ValueError("The intake receipt did not match the submitted operation.")
         else:
-            instance = ensure_instance(args.workspace)
+            instance = ensure_instance(args.workspace).command(observe=args.command in ("list", "open"))
             if args.command == "list":
                 result = instance.request("GET", PROJECTS_ROUTE)
             else:

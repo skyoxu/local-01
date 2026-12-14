@@ -49,12 +49,22 @@
       get("toggle-sidebar").setAttribute("aria-expanded", String(open));
     });
     get("rescan").addEventListener("click", () => scan().catch(showError));
-    bindProjectCreation(document, name => select(name, true));
+    get("rescan").hidden = false;
     const identity = await api("/api/browser/identity");
-    if (identity.address !== location.origin) throw new Error("Unexpected invitation host.");
+    if (identity.address !== location.origin || !["operator", "observer"].includes(identity.role)) {
+      throw new Error("Unexpected invitation identity.");
+    }
+    const observer = identity.role === "observer";
+    get("new-project").disabled = get("create-project").disabled = observer;
+    if (observer) {
+      get("new-project").title = "只读观察期间无法新建项目。";
+      get("scope-note").textContent = "只读观察期间可浏览合成样本。只有主操作人可以新建临时项目。";
+    } else {
+      bindProjectCreation(document, name => select(name, true));
+    }
     const projects = await scan();
     get("address").textContent = identity.address;
-    get("connection").textContent = "仅合成数据 · 关闭后清除";
+    get("connection").textContent = (observer ? "只读观察" : "主操作人") + " · 仅合成数据 · 关闭后清除";
     get("workspace").hidden = false;
     const sample = projects.find(row => row.name === "Synthetic Harbor") || projects[0];
     if (sample) await select(sample.name, false);

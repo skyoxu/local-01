@@ -13,6 +13,7 @@ LOGIN_REQUIRED = "opencode_research_login_required"
 MODEL_UNAVAILABLE = "opencode_research_model_unavailable"
 CHAT_LOGIN_REQUIRED = "opencode_chat_login_required"
 CHAT_MODEL_UNAVAILABLE = "opencode_chat_model_unavailable"
+RESEARCH_AUTH_BLOCKERS = (LOGIN_REQUIRED, MODEL_UNAVAILABLE)
 CHAT_AUTH_BLOCKERS = (CHAT_LOGIN_REQUIRED, CHAT_MODEL_UNAVAILABLE)
 PROVIDER = "tinyfish"
 CHATGPT_MODEL = {"id": "gpt-6.2-sol", "providerID": "openai"}
@@ -44,13 +45,31 @@ def verify_chatgpt_response(messages):
         raise NativeOutcome("invalid_result", "executor_contract_unverified")
 
 
-def select_chatgpt(api, session_id, stop, is_available, native_http_error, *, research):
-    api.request("GET", "/api/location")
+def verify_binding(session, session_id):
+    if not isinstance(session, dict) or session.get("id") != session_id:
+        raise NativeOutcome("unavailable", "session_mismatch")
+    if not _matches_chatgpt(session.get("model")):
+        raise NativeOutcome("unavailable", "opencode_model_mismatch")
+
+
+def select_chatgpt(api, session_id, stop, is_available, native_http_error, *, research, existing=False, create_session=None):
+    def preflight(path):
+        # Read-only probes before a possible create/model POST have no native side effect.
+        try:
+            return api.request("GET", path)
+        except (HTTPException, OSError) as error:
+            raise NativeOutcome("paused", "dispatch_not_sent") from error
+        except native_http_error as error:
+            if error.status in (408, 500, 502, 503, 504):
+                raise NativeOutcome("paused", "dispatch_not_sent") from error
+            raise
+
+    preflight("/api/location")
     has_oauth = False
     deadline = monotonic() + 12
     while monotonic() < deadline and not stop.wait(0.4):
         try:
-            integration = api.request("GET", "/api/integration/openai")
+            integration = preflight("/api/integration/openai")
         except native_http_error as error:
             if error.status == 404:
                 continue
@@ -66,19 +85,21 @@ def select_chatgpt(api, session_id, stop, is_available, native_http_error, *, re
                 or connection.get("method") != "oauth" or connection.get("status")):
             continue
         has_oauth = True
-        models = api.request("GET", "/api/model")
+        models = preflight("/api/model")
         if not isinstance(models, list):
             raise NativeOutcome("unavailable", "executor_contract_unverified")
         if not any(is_available(model) and all(model.get(key) == value for key, value in CHATGPT_MODEL.items())
                    for model in models):
             continue
+        if session_id is None and not existing:
+            session_id = create_session()
         route = f"/api/session/{session_id}"
-        api.request("POST", route + "/model", {"model": CHATGPT_MODEL})
-        session = api.request("GET", route)
-        bound = session.get("model") if isinstance(session, dict) and session.get("id") == session_id else None
-        if not _matches_chatgpt(bound):
-            raise NativeOutcome("unavailable", "executor_contract_unverified")
-        return
+        # AD-8 / ADR-0034: never rebind an existing session to repair a mismatch.
+        if not existing:
+            api.request("POST", route + "/model", {"model": CHATGPT_MODEL})
+        session = preflight(route) if existing else api.request("GET", route)
+        verify_binding(session, session_id)
+        return session_id
     if stop.is_set():
         raise NativeOutcome("paused", "outcome_unknown")
     if research:
@@ -95,16 +116,39 @@ def model_prompt(workflow, task, schema, sources):
             + json.dumps(schema, ensure_ascii=False))
 
 
-def _search_request(api, stop, native_http_error, *args, **kwargs):
+class SearchFailure(NativeOutcome):
+    """Keep the retry checkpoint contract and record only a bounded, public reason."""
+
+    def __init__(self, status=None):
+        super().__init__("retryable", RESEARCH_UNAVAILABLE)
+        if status == 429:
+            self.reason = "Search provider rate or quota limit reached (HTTP 429)."
+        elif status in (401, 403):
+            self.reason = f"Search provider refused access (HTTP {status})."
+        else:
+            self.reason = "Search provider unavailable or returned no verifiable results."
+
+
+def _search_request(api, stop, native_http_error, *args, before_search=None, **kwargs):
+    from .operation_access import check_write
+    from .paths import ProjectError
+    try:
+        check_write()
+    except ProjectError as error:
+        raise NativeOutcome("paused", "dispatch_not_sent") from error
+    if before_search is not None:
+        before_search(running=True)
     try:
         return api.request(*args, **kwargs)
     except (native_http_error, HTTPException, OSError, ValueError) as error:
-        if stop.is_set():
+        # A gateway failure after POST does not prove the provider rejected the search.
+        rejected = isinstance(error, native_http_error) and error.status in (400, 401, 403, 404, 405, 413, 415, 422, 429)
+        if stop.is_set() or (before_search is not None and not rejected):
             raise NativeOutcome("paused", "outcome_unknown") from error
-        raise NativeOutcome("retryable", RESEARCH_UNAVAILABLE) from error
+        raise SearchFailure(error.status if isinstance(error, native_http_error) else None) from error
 
 
-def collect_public_sources(api, workflow, stop, native_http_error, *, intent_path=None):
+def collect_public_sources(api, workflow, stop, native_http_error, *, before_search, intent_path=None):
     if not research_topic(workflow.initial_prompt):
         raise NativeOutcome("unavailable", "restricted_request")
     deadline = monotonic() + 12
@@ -117,7 +161,7 @@ def collect_public_sources(api, workflow, stop, native_http_error, *, intent_pat
     else:
         if stop.is_set():
             raise NativeOutcome("paused", "outcome_unknown")
-        raise NativeOutcome("retryable", RESEARCH_UNAVAILABLE)
+        raise SearchFailure()
 
     phase = workflow.steps[0].rsplit("/", 1)[-1]
     goal = _STAGE_QUERIES.get(phase)
@@ -127,18 +171,18 @@ def collect_public_sources(api, workflow, stop, native_http_error, *, intent_pat
     query = f"{goal} for game topic {topic}" if phase == "step-04-regulatory-focus.md" else f"{topic} {goal}"
     if intent_path is not None and not stop.is_set():
         with intent_path.open("x", encoding="utf-8", newline="\n") as stream:
-            json.dump({"provider": PROVIDER, "phase": phase, "dispatch": "intent_recorded"}, stream)
+            json.dump({"provider": PROVIDER, "phase": phase, "dispatch": "intent_recorded", "guard": "before_send"}, stream)
     if stop.is_set():
         raise NativeOutcome("paused", "outcome_unknown")
     response = _search_request(api, stop, native_http_error, "POST", "/api/websearch",
-                               {"providerID": PROVIDER, "query": query}, timeout=30)
+                               {"providerID": PROVIDER, "query": query}, timeout=30, before_search=before_search)
     if stop.is_set():
         raise NativeOutcome("paused", "outcome_unknown")
     if not isinstance(response, dict) or response.get("providerID") != PROVIDER:
-        raise NativeOutcome("retryable", RESEARCH_UNAVAILABLE)
+        raise SearchFailure()
     results = response.get("results")
     if not isinstance(results, list):
-        raise NativeOutcome("retryable", RESEARCH_UNAVAILABLE)
+        raise SearchFailure()
     evidence = {}
     for item in results:
         if not isinstance(item, dict) or not is_public_https(item.get("url")):
@@ -151,5 +195,5 @@ def collect_public_sources(api, workflow, stop, native_http_error, *, intent_pat
         if len(evidence) == 12:
             break
     if not evidence:
-        raise NativeOutcome("retryable", RESEARCH_UNAVAILABLE)
+        raise SearchFailure()
     return list(evidence.values())

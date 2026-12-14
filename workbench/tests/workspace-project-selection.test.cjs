@@ -38,6 +38,7 @@ test("opening projects renders the main status and materials and updates the sid
     },
     bindWorkbenchRequest: () => async (route, input) => {
       if (route === "/api/opencode/login") return { workspace_id: "home", status: "connected" };
+      if (route === "/api/operation") return {role: "operator", can_confirm: false, storage_id:"c".repeat(64)};
       if (route === "/api/browser/identity") return { workspace_id: "home" };
       if (route === "/api/projects") return { root_id: "root", projects };
       assert.equal(route, "/api/projects/open");
@@ -49,7 +50,10 @@ test("opening projects renders the main status and materials and updates the sid
     bindHandoffReview: controller, bindProjectChat: controller,
     newerOptionState: () => null, mergeDesignInputs: () => [],
   });
-  for (const name of ["project-list.js", "workspace.js"]) {
+  const fixtureRequest = context.bindWorkbenchRequest;
+  vm.runInContext(readFileSync(path.join(__dirname, "../../workbench-ui/src/live/workspace-request.js"), "utf8"), context);
+  context.bindWorkbenchRequest = fixtureRequest;
+  for (const name of ["project-list.js", "conversation-dispatch.js", "conversation-state.js", "workspace.js"]) {
     vm.runInContext(readFileSync(path.join(__dirname, "../web", name), "utf8"), context, { filename: name });
   }
 
@@ -77,62 +81,95 @@ test("opening projects renders the main status and materials and updates the sid
   assert.equal(get("projects").children[1].children[0]["aria-current"], "true");
 });
 
-test("workflow slots distinguish optional, skipped, completed and in-progress work", () => {
+// AD-6/10, ADR-0031. A step is reported only for the selected, published root.
+function workflow() {
   const context = vm.createContext({});
   vm.runInContext(readFileSync(path.join(__dirname, "../web/project-list.js"), "utf8"), context);
-  const list = new Element("ol");
+  const list = new Element("ol"), summary = new Element("div");
   const select = context.bindProjectProgress({
-    getElementById: id => { assert.equal(id, "project-flow"); return list; },
+    getElementById: id => id === "project-flow" ? list : summary,
     createElement(tag) {
       const el = new Element(tag);
       el.setAttribute = (key, value) => { el[key] = value; };
       return el;
     },
   });
+  const drafts = ["A","B"].map(id => ({filename:"gdd.md", source_id:id, version_id:id+"v", sha256:id+"hash",
+    ready:id==="A", brief_verified:id==="A", direction_ready:id==="A", narrative_ready:id==="A"}));
+  const options = {project_id:"clock", revision:4, choices:{narrative:{choice:"undecided",generation:2}},
+    narrative_suggestion:{source:{source_id:"A"}}, guide_inputs:{drafts,briefs:[{version_id:"brief"}]}};
+  const project = {id:"clock",status:"ready",option_state:options};
+  select(project,4,1);
   const row = key => list.children.find(node => node.dataset.step === key);
-  const research = { current: true, status: "completed" };
-  const project = { id: "clock", status: "ready", option_state: { research_task: research } };
-  select(project, 2, 1);
-  assert.equal(list.children.length, 14);
-  for (const [i, item] of list.children.entries()) {
-    assert.equal(item.children[0].className, "flow-icon");
-    assert.equal(item.children[2].textContent, String(i + 1) + ".");
+  const pick = id => list.observe({designSource:id,draftVersion:id && id+"v"});
+  return {list,summary,row,project,options,select,pick};
+}
+
+test("workflow only inserts enabled narrative and numbers applicable steps without false running states", () => {
+  const {list,summary,row,options,pick,select} = workflow();
+  const order = () => list.children.map(item=>item.dataset.step);
+  assert.deepEqual(order(),["brief","draft","mechanics","direction","review","sign","export"]);
+  assert.equal(row("brief").dataset.status,"waiting");
+  assert.equal(row("draft").dataset.status,"waiting");
+  pick("A");
+  assert.equal(row("brief").dataset.status,"done");
+  assert.equal(row("draft").dataset.status,"done");
+  assert.equal(row("direction").dataset.status,"done");
+  assert.equal(row("mechanics").dataset.status,"waiting");
+  assert.equal(row("review").dataset.status,"blocked");
+  assert.ok(summary.children.slice(-3).every(item=>item.disabled));
+  options.choices.narrative.choice = "enabled";
+  list.observe({});
+  assert.deepEqual(order(),["brief","draft","mechanics","narrative","direction","review","sign","export"]);
+  assert.equal(row("narrative").dataset.status,"done");
+  for (const [i,item] of list.children.entries()) {
+    assert.equal(item.children[0].className,"flow-icon");
+    assert.equal(item.children[1].textContent,"*");
+    assert.equal(item.children[2].textContent,String(i+1)+".");
   }
-  assert.equal(row("research").children[1].textContent, "");
-  assert.equal(row("research").dataset.status, "done");
-  assert.equal(row("draft").children[1].textContent, "*");
-  assert.equal(row("draft").dataset.status, "active");
-  list.observe({ tasks: [{ base_revision: 2, gds: { workflow_id: "gds-create-narrative" }, status: "running" }] });
-  assert.equal(row("narrative").dataset.status, "active");
-  assert.equal(row("draft").dataset.status, "waiting");
-  select({ id: "harbor", status: "ready", option_state: { choices: { research: { choice: "skipped" } } } }, 0, 2);
-  assert.equal(row("research").dataset.status, "skipped");
-  assert.equal(row("narrative").dataset.status, "waiting");
-  assert.match(row("sign").children[3].textContent, /创作者签认（H1）/);
+  options.choices.narrative.choice = "declined";
+  list.observe({});
+  assert.equal(row("narrative"),undefined);
+  assert.equal(row("direction").children[2].textContent,"4.");
+  select({id:"harbor",status:"ready"},0,2);
+  assert.equal(row("direction").dataset.status,"waiting");
+  assert.doesNotMatch(summary.children[0].textContent,/gdd.md/);
 });
 
-test("current review evidence gates workflow completion and historic H1 cannot complete a changed version", () => {
-  const context = vm.createContext({});
-  vm.runInContext(readFileSync(path.join(__dirname, "../web/project-list.js"), "utf8"), context);
-  const project = { id: "clock", status: "ready" };
-  const baseline = { review_id: "saved", confirmation_id: "one" };
-  const review = { project_id: project.id, project_revision: 4, source: {}, review_id: "current",
-    combination: { mechanics: {}, pillars: {}, blockers: [{ code: "rule_evidence_required" }],
-      ready_for_review: false }, comparison: { baseline } };
-  const progress = (revision = 4, exported = "one") =>
-    context.projectProgress(project, { revision, review, exported });
-  assert.equal(progress().rules, "active");
-  assert.equal(progress().sign, undefined);
-  review.combination.blockers = [];
-  review.combination.ready_for_review = true;
-  assert.equal(progress().sign, "active");
-  assert.equal(progress().export, undefined);
-  baseline.review_id = review.review_id;
-  assert.equal(progress(4, "another").export, "active");
-  assert.equal(progress().sign, "done");
-  assert.equal(progress().export, "done");
-  assert.equal(progress(5).sign, undefined);
-  assert.equal(progress(5).export, undefined);
+test("review identity is not approval, historical H1 and same-revision evidence never transfer", () => {
+  const {list,row,pick,options} = workflow();
+  const source={id:"A",revision:4,sha256:"Ahash"};
+  const review={project_id:"clock",project_revision:4,source,review_id:"same",comparison:{
+    baseline:{review_id:"same",confirmation_id:"one"}},combination:{blockers:[],ready_for_review:true}};
+  const checks={project_id:"clock",project_revision:4,source,source_status:"current",save_evidence:{
+    version_id:"Av",mechanics_ready:true,mechanics:{result_id:"ok"},jobs:[{kind:"mechanics",state:"completed",result_id:"ok"}]}};
+  pick("A");
+  list.observe({review,checks,exported:"one"});
+  assert.equal(row("mechanics").dataset.status,"done");
+  for (const step of ["review","sign","export"]) assert.equal(row(step).dataset.status,"blocked");
+  checks.save_evidence.jobs[0].state="stale";
+  list.observe({});
+  assert.equal(row("mechanics").dataset.status,"waiting");
+  checks.save_evidence.jobs[0].state="completed";
+  options.choices.narrative.choice = "enabled";
+  const task = {project_id:"clock",base_revision:4,choice_window:{scope:"narrative",generation:2,revision:4},
+    status:"running",gds:{workflow_id:"gds-create-narrative",source_id:"B"}};
+  list.observe({tasks:[task]});
+  assert.equal(row("narrative").dataset.status,"done");
+  pick("B");
+  for (const key of ["brief","draft","mechanics","direction"]) assert.equal(row(key).dataset.status,"waiting");
+  assert.equal(row("narrative").dataset.status,"active");
+  for (const patch of [{project_id:"different"},{base_revision:3},{option_current:false},
+    {choice_window:{...task.choice_window,generation:1}},{status:"completed"}]) {
+    list.observe({tasks:[{...task,...patch}]});
+    assert.equal(row("narrative").dataset.status,"waiting");
+  }
+  list.observe({tasks:[{...task,status:"awaiting_answer"}]});
+  assert.equal(row("narrative").dataset.status,"answer");
+  pick(null);
+  assert.equal(row("narrative").dataset.status,"waiting");
+  list.observe({revision:5});
+  assert.equal(row("narrative"),undefined);
 });
 
 test("new project dialog keeps failures editable and opens research only after a successful close", async () => {
@@ -193,4 +230,121 @@ test("new project dialog keeps failures editable and opens research only after a
     assert.equal(dialog.open, false);
     assert.equal(research, 1);
   }
+});
+
+test("observer does not mount editors, probe login or restore prior selections (ADR-0035)", async () => {
+  const elements = new Map();
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, new Element(id));
+    return elements.get(id);
+  };
+  const reads = [], paths = [];
+  const context = vm.createContext({
+    document: {getElementById: get},
+    sessionStorage: {getItem(key) { reads.push(key); return "paired"; }},
+    fetch: async path => {
+      paths.push(path);
+      return {ok: true, json: async () => path === "/api/operation" ?
+        {role: "observer", can_confirm: false} : {workspace_id: "controlled"}};
+    },
+  });
+  for (const name of ["../../workbench-ui/src/live/workspace-request.js", "../web/workspace.js"]) {
+    vm.runInContext(readFileSync(path.join(__dirname, name), "utf8"), context);
+  }
+  await tick();
+  assert.deepEqual(paths, ["/api/browser/identity", "/api/operation"]);
+  assert.deepEqual(reads, ["local01.session"]);
+  assert.equal(get("workspace").dataset.operation, "observer");
+  assert.equal(get("connection").textContent, "只读观察");
+  assert.equal(get("operation-end").listeners.size, 0);
+  assert.equal(context.studioNavigation, undefined);
+});
+
+test("inspection follows a same-revision source without replacing the selected generation draft", () => {
+  const {pick,row,list,summary}=workflow();
+  pick("A");
+  const inspect=(id,current=true)=>list.observe({inspection:{projectId:"clock",id,revision:4,current}});
+  inspect("B");
+  assert.equal(row("draft").dataset.status,"waiting");
+  assert.match(summary.children[0].textContent,/Bv.*仅浏览/);
+  pick("A");
+  assert.match(summary.children[0].textContent,/Bv/);
+  inspect("A",false);
+  assert.match(summary.children[0].textContent,/历史核验/);
+  assert.equal(row("draft").dataset.status,"waiting");
+  inspect("A");
+  assert.equal(row("draft").dataset.status,"done");
+  assert.doesNotMatch(summary.children[0].textContent,/仅浏览/);
+});
+
+test("only an exact current review, matching saved H1 and its export finish delivery", () => {
+  const {list,row,pick,summary}=workflow();
+  pick("A");
+  const source={id:"A",revision:4,sha256:"Ahash"};
+  const review_id="c".repeat(64), confirmation_id="f".repeat(32);
+  const baseline={review_id,confirmation_id,project_revision:4,source_revision:4,
+    confirmed_utc:"2026-12-12T00:00:00Z",creator:"Fixture"};
+  const review={project_id:"clock",project_revision:4,source,review_id,comparison:{status:"unchanged",baseline},
+    combination:{mechanics:{},blockers:[],ready_for_review:true}};
+  const check=(count,change={},exported=confirmation_id)=>{
+    list.observe({review:change===null?null:{...review,...change},exported});
+    for (const [i,id] of ["review","sign","export"].entries())
+      assert.equal(row(id).dataset.status,i<count?"done":"blocked",id);
+    assert.ok(summary.children.slice(-3).every(item=>item.disabled));
+  };
+  // AD-11: a legacy local review, without a matching historical H1, grants no preflight.
+  check(0,{comparison:{status:"no_confirmation",baseline:null}});
+  check(0,{comparison:{status:"changed",baseline}});
+  check(0,{review_id:"d".repeat(64)});
+  check(0,{comparison:{status:"unchanged",baseline:{...baseline,source_revision:3}}});
+  check(2,{},"e".repeat(32));
+  check(3);
+  assert.match(summary.children[1].textContent,/已有签认和导出记录/);
+  assert.ok(summary.children.slice(-3).every(item=>item.textContent.includes("已有记录")));
+  check(0,null);
+  check(0,{project_id:"other"});
+  check(0,{project_revision:3});
+  check(0,{source:{...source,sha256:"wrong"}});
+  check(0,{source:{...source,id:"B"}});
+  check(0,{combination:{...review.combination,blockers:[{code:"stale"}]}});
+  pick("B");
+  check(0);
+  assert.match(summary.children[0].textContent,/项目最近签认/);
+});
+
+// AD-8/10/11, ADR-0031/32. Live feedback cannot confer eligibility.
+test("the selected delivery version keeps its own running and awaiting-answer states", () => {
+  const {list,row,pick} = workflow();
+  const status = key => row(key).dataset.status;
+  const tree = id => ({project_id:"clock",root_id:id+"v",root:{version_id:id+"v",filename:"gdd.md"},
+    source:{id,revision:4,sha256:id+"hash"},direction:{},gaps:[{location:"ux"},{location:"mechanics"}],
+    pins:{brief:{}},eligible:false,narrative:{choice:"enabled"}});
+  const base={project_id:"clock",base_revision:4};
+  const task={...base,mechanics:{source_id:"A"},status:"running"};
+  const ux={...base,gds:{workflow_id:"gds-ux",checkpoint:{branch_input:{source_id:"A"}}},status:"awaiting_answer"};
+  const narrative={...base,gds:{workflow_id:"gds-create-narrative",source_id:"B"},status:"running"};
+  pick("B");
+  list.observe({tasks:[task,ux,narrative],delivery:tree("A")});
+  assert.deepEqual(["mechanics","direction","narrative"].map(status),["active","answer","waiting"]);
+  assert.match(row("direction")["aria-label"],/待回复/);
+  for(const k of ["review","sign","export"])assert.equal(status(k),"blocked");
+  list.observe({delivery:tree("B")});
+  assert.deepEqual(["mechanics","direction","narrative"].map(status),["waiting","waiting","active"]);
+  for(const change of [{project_id:"other"},{base_revision:3},{option_current:false},{status:"completed"}]){
+    list.observe({delivery:tree("A"),tasks:[{...task,...change}]});
+    assert.equal(status("mechanics"),"waiting");
+  }
+  const checks={source:tree("A").source,project_id:"clock",project_revision:4,source_status:"current",
+    save_evidence:{version_id:"Av",jobs:[{kind:"mechanics",state:"running"}]}};
+  list.observe({checks});
+  assert.equal(status("mechanics"),"active");
+  for(const change of [{snapshot_id:"signed"},{gaps:[{location:"gdd"}]},{source:tree("B").source}]){
+    list.observe({delivery:{...tree("A"),...change},tasks:[task,ux]});
+    assert.equal(status("mechanics"),"waiting");
+    assert.equal(status("direction"),"waiting");
+  }
+  list.observe({delivery:undefined,tasks:[task,ux]});
+  assert.equal(status("mechanics"),"waiting");
+  pick("A");
+  assert.equal(status("mechanics"),"active");
 });

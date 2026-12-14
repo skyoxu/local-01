@@ -104,3 +104,26 @@ class PillarProjectionTests(unittest.TestCase):
                       observable_question="绕航通行之后玩家能否预知代价？")
         with self.assertRaises(NativeOutcome):
             source.project(self.task, json.dumps(raw))
+
+    def test_bound_fit_requires_current_fact_coverage_including_the_observable_term(self):
+        raw = fixture_result(mechanic_quote="先支付盐币并翻牌")
+        def source(quote, status="verified"):
+            start = GDD.index(quote)
+            ref = dict(source_id=self.source.id, revision=1, sha256=self.source.document.sha256, line=12,
+                       start=start, end=start+len(quote), excerpt=quote)
+            fact = dict(evidence_status=status, status="explicit", sources=[ref])
+            snapshot = dict(task_id="extract", result_id="extracted", input_scope={"kind":"revision_sections"},
+                            mechanisms=[dict(facts=[fact])])
+            return replace(self.source, event="pinned", mechanics=snapshot)
+
+        good = source("玩家先支付盐币并翻牌")
+        self.assertEqual(good.project(self.task, json.dumps(raw))["pillar_review"]["design_test"]["observable_term"], "翻牌")
+        for bound in (source("玩家先"), source("先支付盐币并翻"), source("揭示本次代价"),
+                      source("先支付盐币并翻牌", "needs_review"), source("先支付盐币并翻牌", "discarded")):
+            with self.assertRaises(NativeOutcome):
+                bound.project(self.task, json.dumps(raw))
+        raw["mechanic_fit"].update(outcome="insufficient", findings=[])
+        raw["design_test"] = None
+        result = source("揭示本次代价").project(self.task, json.dumps(raw))["pillar_review"]
+        self.assertIsNone(result["design_test"])
+        self.assertEqual(result["aspects"]["mechanic_fit"]["outcome"], "insufficient")

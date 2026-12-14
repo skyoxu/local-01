@@ -4,7 +4,7 @@ from io import BytesIO
 from socket import AF_INET
 from time import monotonic
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 from workbench import material_fetch as m
 from workbench.paths import ProjectError
 
@@ -30,6 +30,41 @@ class SourceTests(TestCase):
             rows.append((AF_INET, 1, 6, "", ("192.168.1.3", 443)))
             with self.assertRaises(ProjectError):
                 m.address("example.org")
+
+    def test_fetch_rechecks_access_after_resolution_and_tls(self):
+        endpoint = ("93.184.216.34", 443)
+        for stage in ("resolution", "tls"):
+            with (self.subTest(stage=stage), patch.object(m.socket, "getaddrinfo") as resolve,
+                  patch.object(m.socket, "socket") as socket, patch.object(m.ssl, "create_default_context") as context,
+                  patch.object(m, "HTTPSConnection") as https):
+                revoked = False
+
+                def revoke(*args, **kwargs):
+                    nonlocal revoked
+                    revoked = True
+                    return DEFAULT
+
+                def require_access():
+                    if revoked:
+                        raise ProjectError("access_expired", "Public access ended.")
+
+                resolve.return_value = [(AF_INET, 1, 6, "", endpoint)]
+                raw = socket.return_value.__enter__.return_value
+                wrap = context.return_value.wrap_socket
+                boundary = resolve if stage == "resolution" else wrap
+                boundary.side_effect = revoke
+                with self.assertRaises(ProjectError) as refusal:
+                    m.fetch("https://example.org/guide.txt", before_request=require_access)
+                self.assertEqual(refusal.exception.code, "access_expired")
+                resolve.assert_called_once_with("example.org", 443, type=m.socket.SOCK_STREAM)
+                if stage == "resolution":
+                    raw.connect.assert_not_called()
+                    wrap.assert_not_called()
+                else:
+                    raw.connect.assert_called_once_with(endpoint)
+                    wrap.assert_called_once_with(raw, server_hostname="example.org")
+                https.return_value.request.assert_not_called()
+                https.return_value.getresponse.assert_not_called()
 
     def test_content_and_mime_must_agree(self):
         for name, media, data in (("notes.txt", "text/plain", b"MZsample"),

@@ -178,7 +178,61 @@ def validate_fit(raw, documents, scope_lines, source_id, revision):
             "source": {**evidence, **metadata}, **{name + "_source": {**ref, **metadata} for name, ref in anchors.items()}}
 
 
-def suggestion(connection, scope, project, choice_generation):
+def _direct_fit(item, document):
+    """Reuse exact quote and causal checks. A topic word on its own never qualifies."""
+    documents = gds_source_lines((_source(item, document),))
+    for paragraph in _paragraphs(document.text):
+        for number, line in paragraph:
+            if len(line) > 4096:
+                continue
+            for sentence in _SENTENCE_END.split(line):
+                if not _CAUSE.search(sentence) or len(sentence) > 280 or _OTHER_CAUSE.search(sentence) and not _REVERSE.search(sentence):
+                    continue
+                for pattern in (_FORWARD, _REVERSE):
+                    for relation in pattern.finditer(sentence):
+                        left = _LIST.sub("", sentence[:relation.start()]).strip()
+                        right = sentence[relation.end():].strip()
+                        event, consequence = (left, right) if pattern is _FORWARD else (right, left)
+                        if not _CAUSE.search(event) or _OTHER_CAUSE.search(consequence):
+                            continue
+                        for effect, (match, _) in _EFFECTS.items():
+                            if not match.search(consequence):
+                                continue
+                            evidence = dict(effect=effect, event=event, consequence=consequence, line=number,
+                                            quote=sentence.strip())
+                            try:
+                                return validate_fit(evidence, documents, document.text, item["id"], item["revision"])
+                            except (ValueError, KeyError, TypeError):
+                                continue
+
+
+def draft_suggestions(connection, scope, project, choice_generation):
+    from .design_drafts import evidence
+
+    if json.loads(project["options"]).get("narrative", "undecided") != "undecided":
+        return []
+    suggestions = []
+    for group in design_edit_inputs(connection, scope[1], scope[0]):
+        for item in group:
+            document = select_design_input(connection, scope[1], item["revision"], item["id"], scope[0])[0]
+            if len(evidence(document.text)) != 3:
+                continue
+            fit = _direct_fit(item, document)
+            if fit:
+                suggestions.append(_suggestion(scope, choice_generation, item, None, None, fit))
+    return suggestions
+
+
+def suggestion(connection, scope, project, choice_generation, *, requested=None, candidates=None):
+    if json.loads(project["options"]).get("narrative", "undecided") != "undecided":
+        return None
+    if candidates is None:
+        candidates = draft_suggestions(connection, scope, project, choice_generation)
+    if candidates:
+        if requested:
+            return next((s for s in candidates if s["id"] == requested), None)
+        return candidates[0] if len(candidates) == 1 else None
+    # Retain earlier review evidence for pre-guide projects without a labelled draft.
     if not connection.execute(
         "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='executor_pillars'",
     ).fetchone():
@@ -194,8 +248,10 @@ def suggestion(connection, scope, project, choice_generation):
     join = "LEFT JOIN executor_choice_window AS choice USING (workspace_id, project_id, task_id)" if bound else ""
     generation = "COALESCE(choice.narrative_generation, 0)" if bound else "CAST(0 AS INTEGER)"
     registration = "COALESCE(choice.project_revision, task.base_revision)" if bound else "task.base_revision"
+    columns = {r[1] for r in connection.execute("PRAGMA table_info(executor_pillars)")}
+    event = "source.event_id" if "event_id" in columns else "NULL"
     matches = connection.execute(
-        f"""SELECT result.payload, task.task_id, source.source_id, source.revision,
+        f"""SELECT result.payload, task.task_id, source.source_id, source.revision, {event} AS pillar_event,
            {registration} AS registered_revision FROM executor_pillars AS source
            JOIN executor_task AS task USING (workspace_id, project_id, task_id)
            JOIN executor_parent_result AS result USING (workspace_id, project_id, task_id)
@@ -211,6 +267,14 @@ def suggestion(connection, scope, project, choice_generation):
         if item is not None:
             result = json.loads(saved["payload"])
             publication = result.get("narrative_publication")
+            if saved["pillar_event"] or "mechanics_revision" in result:
+                from . import pillars_state
+                binding = result.get("mechanics_revision")
+                if (not isinstance(binding, dict) or not saved["pillar_event"]
+                        or binding.get("event_id") != saved["pillar_event"]
+                        or not isinstance(publication, dict) or publication.get("eligible") is not True
+                        or not pillars_state.effective(connection, scope, result)["current_revision"]):
+                    continue
             if publication is None and not _legacy_publication(connection, scope, saved, project["revision"]):
                 continue
             if publication is not None and (publication["generation"] != choice_generation

@@ -2,20 +2,17 @@
 
 from hashlib import sha256
 import json
-import re
 
 from .design_projection import _result_id, gds_evidence_sources
-from .gds_execution_state import artifact_history
+from .gds_execution_state import artifact_history, candidate_identity as ux_artifact_identity
+from .gds_publications import ux_proof, verified_result_ids
 from .gds_sources import _present, current_design_inputs, select_design_input
-from .gds_workflow import GDS_ADAPTER
 from .portfolio_excerpts import direction
 
 
 PORTFOLIO_ROUTE = "/api/projects/execution/design-portfolio"
 PORTFOLIO_COMMAND = "design-portfolio"
 UX_ARTIFACT_NAMES = ("DESIGN.md", "EXPERIENCE.md")
-_PROOFS = {"codex": "codex_native_rollout", "opencode": "opencode_native_message"}
-_DIGEST = re.compile(r"[a-f0-9]{64}")
 
 
 def read(connection, scope, source_id, revision):
@@ -36,8 +33,9 @@ def bound_evidence(connection, scope, source, documents, *, selected_ux=None, ob
     options = []
     tables = ("executor_task", "executor_gds", "executor_parent_result", "executor_attempt", "executor_gds_candidate")
     if all(_present(connection, table) for table in tables):
+        publications = verified_result_ids(connection, scope)
         for task in _ux_tasks(connection, scope, source["source_id"], source["revision"]):
-            verified = _verified_pair(connection, scope, task, source["source_id"], documents)
+            verified = _verified_pair(connection, scope, task, source["source_id"], documents, publications)
             if verified is not None:
                 pair, originals = verified
                 options.append(pair)
@@ -54,13 +52,15 @@ def _ux_tasks(connection, scope, source_id, revision):
            JOIN executor_parent_result AS result USING (workspace_id, project_id, task_id)
            JOIN executor_attempt AS attempt USING (workspace_id, project_id, task_id, operation_id)
            WHERE workspace_id=? AND project_id=? AND request.workflow_id='gds-ux'
-             AND request.source_id=? AND request.mode='create' AND task.base_revision=?
+             AND request.source_id=? AND request.mode IN ('create','guided-ux') AND task.base_revision=?
              AND task.role='design-child' AND task.status='completed' AND length(task.session_id)>0
            ORDER BY result.sequence DESC""", (*scope, source_id, revision),
     )
 
 
-def _verified_pair(connection, scope, row, source_id, documents):
+def _verified_pair(connection, scope, row, source_id, documents, publications):
+    if (row["task_id"], row["result_id"]) not in publications:
+        return None
     task = {**dict(row), "gds": {"source_id": source_id}}
     expected_files = [{key: source[key] for key in ("source_id", "name", "sha256")}
                       for source in gds_evidence_sources(task, documents, None)]
@@ -88,20 +88,12 @@ def _verified_pair(connection, scope, row, source_id, documents):
 
 def _provenance(task, result, selected_source):
     native = result["invocation"]
-    proof = _PROOFS[task["executor"]]
+    proof = ux_proof(task["executor"], native)
     if (task["result_id"] == result["result_id"] == _result_id(task)
             and result["base_revision"] == task["base_revision"] and result.get("source_contract") == 1
-            and result["selected_source"] == selected_source
-            and native["entry_point"] == GDS_ADAPTER and native["workflow"] == "gds-ux"
-            and native["executor"] == task["executor"] and native["proof"] == proof
-            and isinstance(native["skill_sha256"], str) and _DIGEST.fullmatch(native["skill_sha256"])):
+            and result["selected_source"] == selected_source):
         return proof
     return None
-
-
-def ux_artifact_identity(scope, task_id, operation_id, name):
-    identity = f"{scope[0]}/{scope[1]}/{task_id}/{operation_id}/{name}"
-    return sha256(identity.encode("ascii")).hexdigest()
 
 
 def _artifact(scope, task, item):

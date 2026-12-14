@@ -40,7 +40,7 @@ function makeExecutionSessionHistory(document, api, request, isCurrent) {
   function retryKey(input) {
     const exact = [request.workspaceId, request.projectId, input.task_id, input.operation_id];
     if (input.previous_replacement_id) exact.push(input.previous_replacement_id, input.generation);
-    return "local01.replaceSession." + JSON.stringify(exact);
+    return "local01.replaceSession." + JSON.stringify(exact) + (api.cacheScope || "");
   }
 
   function clearRetry(key) {
@@ -132,7 +132,7 @@ function verifiedGap(task) {
 
 async function replaceProjectChatHistory(api, scope, workspaceId, task) {
   const { task_id, operation_id, session_id } = task;
-  const key = ["local01.chat.replace", workspaceId, scope.project_id, task_id, operation_id].join(".");
+  const key = ["local01.chat.replace", workspaceId, scope.project_id, task_id, operation_id].join(".") + (api.cacheScope || "");
   const replacement_id = sessionStorage.getItem(key) || crypto.randomUUID();
   sessionStorage.setItem(key, replacement_id);
   const receipt = await api("/api/projects/execution/replace-session", {

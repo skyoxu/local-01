@@ -1,0 +1,178 @@
+// AD-8/10, ADR-0031/35. Only scoped readback and explicit retries reach the paired controller.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { current } from './navigation.ts'
+import { chat, id } from './native.ts'
+import type { DeliveryView } from './Delivery.tsx'
+import './evidence.css'
+
+type Job = {kind:'layers'|'mechanics'|'pillars'; mechanics_result_id?:string
+  review?:{result_id:string;dispositions:unknown[]}; state:string; dispatches:number; retry?:boolean
+  event_id:string; diagnostic?:string; task_id?:string; rule_hash:string; input_hash:string}
+type Ref = {name:string; line:number; excerpt:string}
+type Fact = {id:string; kind:string; status:'explicit'|'inferred'|'open'; detail:string|null
+  sources:Ref[]; evidence_status:string; depends_on:string[]}
+type Evidence = {version_id:string; jobs:Job[]
+  comparison?:{changed?:string[];reused?:Record<string,{inputs:string;rule:string}>;parent_version?:string}
+  mechanics?:{mechanisms:{id:string;title:string;facts:Fact[]}[]
+    comparison?:{affected?:{id:string;reason:string;dependency?:string}[]}}}
+type Snapshot = {project_id:string; source?:{id:string;filename:string}; counts:{passed:number;applicable:number;unknown:number}
+  save_evidence?:Evidence}
+type Panel = HTMLDetailsElement & {selectSource:(id:string)=>boolean; evidence?:Snapshot; pillarReview:(job:Job, list:HTMLOListElement)=>void
+   retryEvidence?:(job:Job)=>Promise<void>}
+const panel=()=>id('rule-checks') as Panel
+const read=()=>panel()?.evidence
+const states:Record<string,string>={pending:'待检查',running:'进行中',completed:'已完成',unsent:'确认未派工',
+  cancelled:'已取消',cancelled_unknown:'已停止，结果待核对',unknown:'结果待核对',failed:'失败',
+  blocked:'原授权无效',historical:'历史记录',stale:'规约变化，待复查'}
+const reasons:Record<string,string>={invalid_pillar_result:'评审内容或出处无法核实',evidence_changed:'原机制或依据已变化',
+  pillar_source_too_large:'原稿和机制超出评审输入上限',invalid_executor:'原执行器不可用',
+  executor_unavailable:'执行器不可用',assessment_failed:'核验未完成',invalid_mechanics_result:'提取结果无法按原文核实',
+  provider_free_limit:'免费额度已达上限',model_call_failed:'模型调用失败',outcome_unknown:'请先核对原任务回执',
+  rules_changed:'核验规则已更新',save_interrupted:'保存后检查中断',access_expired:'原操作授权已失效'}
+const kinds:Record<string,string>={trigger:'触发',condition:'条件',result:'结果',constraint:'限制',exception:'例外',
+  feedback:'反馈',scope:'范围',pillar:'支柱',core_loop:'核心循环'}
+const labels={explicit:'原文',inferred:'推断',open:'未决'}
+
+// AD-10/11. Pin visible details to the same project, source and version as the delivery tree.
+function matches(tree:DeliveryView|undefined, view?:Snapshot){
+  if(!tree||tree.snapshot_id)return false
+  if(!tree.root_id)return true
+  return !!tree.root&&tree.root.version_id===tree.root_id&&tree.project_id===view?.project_id&&
+    !!tree.source&&tree.source.id===view?.source?.id&&
+    (!view.save_evidence||view.save_evidence.version_id===tree.root_id)
+}
+
+export function ScopedEvidence({tree,view,children}:{tree?:DeliveryView;view?:Snapshot;children:React.ReactNode}){
+  const [failure,report]=useState('')
+  useEffect(()=>report(''),[tree?.root_id,view?.source?.id])
+  const visible=matches(tree,view)
+  function inspect(){
+    if(!tree?.source||!panel()?.selectSource(tree.source.id))report('当前稿的核验记录暂不可用，请刷新选材或返回项目目录查看。')
+  }
+  return <>
+    {tree?.root_id&&tree.root&&tree.source&&!tree.snapshot_id&&!visible&&<>
+      <button type="button" onClick={inspect}>查看本稿核验</button>
+      {failure&&<p role="status">{failure}</p>}
+    </>}
+    <div hidden={!visible} data-bound-evidence={tree?.root_id||undefined}>
+      {visible&&<EvidenceSummary view={view}/>}
+      {children}
+    </div>
+  </>
+}
+
+export function useEvidence(tree?:DeliveryView){
+  const [view,update]=useState(read)
+  const [notice,notify]=useState<string>()
+  const [target,locate]=useState<string>()
+  const scope=useRef(tree)
+  function reveal(){
+    current().setRight(true)
+    locate(read()?.save_evidence?.version_id)
+  }
+  useLayoutEffect(()=>{
+    scope.current=tree
+    if(!target||target!==view?.save_evidence?.version_id||!matches(tree,view))return
+    const section=document.querySelector<HTMLElement>('.ls-summary .ls-evidence')
+    if(!section||section.dataset.version!==target||section.closest('[hidden]')||chat('').dataset.right!=='summary')return
+    panel().open=true
+    section.scrollIntoView({block:'start'})
+    locate(undefined)
+    notify(undefined)
+  })
+  useEffect(()=>{
+    function change(event:Event){
+      const next=read()
+      update(next)
+      const data=next?.save_evidence
+      if(!next || next.project_id!==current().active || !data?.version_id){notify(undefined);locate(undefined);return}
+      if(!(event as CustomEvent).detail?.newResult)return
+      const busy=document.activeElement?.matches('textarea,input,select,[contenteditable=true]') ||
+        document.querySelector('dialog[open],.ls-artifact-edit,.ls-pop,.ls-prompt')
+      notify(data.version_id)
+      if(!busy&&chat('').dataset.right!=='closed'&&(!scope.current?.root_id||matches(scope.current,next)))reveal()
+    }
+    update(read())
+    document.addEventListener('local01-evidence',change)
+    return ()=>document.removeEventListener('local01-evidence',change)
+  },[])
+  return {view:view?.project_id===current().active?view:undefined,notice,reveal}
+}
+
+function Advice({job}:{job:Job}){
+  const list=useRef<HTMLOListElement>(null)
+  useLayoutEffect(()=>{
+    if(list.current)panel().pillarReview(job,list.current)
+  },[job.event_id,job.review?.result_id,job.review?.dispositions.length])
+  return <details data-advice="">
+    <summary>查看六类支柱建议 · 已记录 {job.review?.dispositions.length} 次决定</summary>
+    <p>建议仅供参考。记录决定不会修改原稿，也不会重新评审。</p>
+    <ol ref={list}/>
+  </details>
+}
+
+function JobCard({job}:{job:Job}){
+  const [busy,wait]=useState(false),[error,fail]=useState('')
+  const title={layers:'分层核验',mechanics:'机制提取',pillars:'支柱评审'}[job.kind]
+  async function retry(){
+    wait(true);fail('')
+    try{await panel().retryEvidence!(job)}
+    catch{fail('重试未确认，请核对当前版本、操作权与原任务。')}
+    finally{wait(false)}
+  }
+  return <div data-job={job.kind} data-state={job.state}>
+    <b>{title}</b> · {states[job.state]??job.state} · 已派工 {job.dispatches} 次
+    {job.kind==='pillars'&&<>
+      {job.mechanics_result_id&&<div>对应机制 · {job.mechanics_result_id.slice(0,12)}</div>}
+      {!job.review&&job.state!=='historical'&&<div>本次评审未完成</div>}
+      {job.review&&<Advice job={job}/>}
+    </>}
+    {job.diagnostic&&<div>{reasons[job.diagnostic]??job.diagnostic}</div>}
+    {job.retry&&<button type="button" disabled={busy} onClick={retry}>仅重试{title}</button>}
+    {error&&<p role="alert">{error}</p>}
+    <details><summary>任务依据</summary>
+      <div>检查 {job.event_id}</div>{job.task_id&&<div>任务 {job.task_id}</div>}
+      {job.mechanics_result_id&&<div>机制结果 {job.mechanics_result_id}</div>}
+      <div>输入 {job.input_hash}</div><div>规约 {job.rule_hash}</div>
+    </details>
+  </div>
+}
+
+const inactive:Record<string,string>={needs_review:'待复核',discarded:'已弃用',withdrawn:'已撤回',historical:'历史记录'}
+function Mechanics({data}:{data:Evidence}){
+  const impact=data.mechanics?.comparison?.affected
+  if(!data.mechanics)return null
+  return <details data-mechanisms="">
+    <summary>玩家操作与规则 · {data.mechanics.mechanisms.length}</summary>
+    {!!impact?.length&&<p>上一稿受影响的条目 · {impact.map(row=>row.id+(row.dependency?' ← '+row.dependency:'')).join('、')}</p>}
+    {data.mechanics.mechanisms.map(entry=><section key={entry.id}>
+      <h4>{entry.title} · {entry.id}</h4>
+      {entry.facts.map(f=><div key={f.id} data-fact={f.id}>
+        <b>{kinds[f.kind]??f.kind} · {inactive[f.evidence_status]??labels[f.status]}</b> · {f.id}
+        {!inactive[f.evidence_status]&&f.detail&&<div>{f.detail}</div>}
+        {!!f.depends_on.length&&<div>依赖 {f.depends_on.join('、')}</div>}
+        {!inactive[f.evidence_status]&&f.sources.map((ref,i)=><blockquote key={i}>{ref.name} · 第 {ref.line} 行 · {ref.excerpt}</blockquote>)}
+      </div>)}
+      {['trigger','condition','result','constraint','exception'].filter(kind=>!entry.facts.some(f=>f.kind===kind&&!inactive[f.evidence_status]))
+        .map(kind=><div key={kind}>{kinds[kind]} · 未决，未提取到依据</div>)}
+    </section>)}
+  </details>
+}
+
+function EvidenceSummary({view}:{view?:Snapshot}){
+  const data=view?.save_evidence
+  if(!view?.source||!data?.version_id)return null
+  const comparison=data.comparison
+  return <section className="ls-evidence" data-version={data.version_id} aria-label="本版核验与机制">
+    <h3>本版核验与机制</h3>
+    <strong>{view.source.filename} · {data.version_id.slice(0,10)}</strong>
+    <div>通过 {view.counts.passed} / 适用 {view.counts.applicable} · 待判定 {view.counts.unknown}</div>
+    {data.jobs.map(job=><JobCard job={job} key={job.event_id}/>)}
+    {comparison?.parent_version&&<details><summary>与上版 {comparison.parent_version.slice(0,10)} 对照</summary>
+      {!!comparison.changed?.length&&<div>依据已变更 · {comparison.changed.join('、')}</div>}
+      {Object.entries(comparison.reused??{}).map(([name,row])=><p key={name}>
+        {name} 沿用依据 · 规约 {row.rule} · 未变输入 {row.inputs}</p>)}
+    </details>}
+    <Mechanics data={data}/>
+  </section>
+}

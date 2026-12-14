@@ -2,8 +2,9 @@
 
 from dataclasses import dataclass
 
+from . import brief_progress
 from .design_projection import delegation_history
-from .gds_workflow import RESEARCH_ID, WorkflowRequest, json_object, native_scope_json
+from .gds_workflow import PRD_ID, RESEARCH_ID, WorkflowRequest, json_object, native_scope_json
 from .native import NativeOutcome
 from .paths import ProjectError
 
@@ -22,11 +23,24 @@ class DesignFlowTurn:
     creator_context: dict | None = None
 
     @classmethod
-    def build(cls, task, sources, verified, workflows, creator_context=None):
+    def build(cls, task, sources, verified, workflows, creator_context=None, *, db=None, scope=None):
+        if (creator_context or {}).get("guide", {}).get("verify_public"):
+            from . import execution_runs
+            from .material_intent import PublicCheck
+            return PublicCheck.build(task, execution_runs.read(db, scope, task)["prompt"], creator_context)
         revision = task["base_revision"]
+        target = (creator_context or {}).get("guide", {}).get("target")
+        if target:
+            workflows = [(name, route) for name, route in workflows if name == target]
+        guide = (creator_context or {}).get("guide", {})
+        if guide.get("gdd_brief"):
+            sources = []
+        if guide.get("draft"):
+            sources = [{"id": guide["draft"]["source_id"], "revision": revision}]
+            verified = []
         return cls(task["project_id"], revision,
-                   tuple(item["id"] for item in sources if item["revision"] == revision),
-                   tuple((name, route) for name, route in workflows if name != RESEARCH_ID),
+                   tuple(item["id"] for item in sources if item["revision"] == revision and not item.get("edit_blocked")),
+                   tuple((name, route) for name, route in workflows if name not in (PRD_ID, RESEARCH_ID)),
                    delegation_history(verified), creator_context)
 
     @property
@@ -54,7 +68,11 @@ class DesignFlowTurn:
             "You are the local01-design-flow main assistant. Propose one design child for the creator's intent. "
             "Only return the exact project_id, base_revision, workflow_id, mode and source_id in one JSON object. "
             "Use one workflow from the catalog and a source ID from available_sources or an empty string. "
-            "GDS GDD supports draft, interactive and validate. Validation and external PRD require a source ID. "
+            "GDS GDD supports draft, interactive and validate. Validation requires a source ID. "
+            "For a selected draft use its exact source_id, create mode and guide target. "
+            "When gdd_brief is selected use gds-gdd, draft and empty source_id. The service supplies the brief. "
+            "For brief coaching choose gds-create-game-brief, create, and empty source_id. "
+            "For structured brainstorming use gds-brainstorm-game. Follow the requested guide target if present. "
             "Other workflows use create. Select the most applicable activity for the intent and existing records. "
             "Do not write, read files, execute tools, change project state or include arbitrary text. "
             "The service validates any proposed action and forwards the creator's original intent separately.\n"
@@ -71,9 +89,21 @@ class DesignFlowTurn:
                     or not isinstance(value["mode"], str) or value["source_id"] not in ("", *self.sources)):
                 raise ValueError("Delegation scope mismatch.")
             workflow_id = value["workflow_id"]
-            if workflow_id not in (name for name, _ in self.workflows):
+            if workflow_id == PRD_ID or workflow_id not in (name for name, _ in self.workflows):
                 raise ValueError("Workflow is outside this main assistant's catalog.")
             registry.require(workflow_id)
-            return WorkflowRequest.parse(workflow_id, value["mode"], value["source_id"] or None)
+            request = WorkflowRequest.parse(workflow_id, value["mode"], value["source_id"] or None)
+            guide = (self.creator_context or {}).get("guide", {})
+            if guide.get("draft") and request.source_id != guide["draft"]["source_id"]:
+                raise ValueError("The selected draft is required.")
+            if guide and not guide.get("draft") and workflow_id in ("gds-ux", "gds-create-narrative"):
+                raise ValueError("Select a design branch and draft first.")
+            if workflow_id == "gds-ux" and guide.get("draft"):
+                return WorkflowRequest(workflow_id, "guided-ux", request.source_id)
+            if workflow_id == brief_progress.ID and (self.creator_context or {}).get("guide"):
+                if request.source_id or request.mode != "create":
+                    raise ValueError("A guided brief uses only the creator-selected reference.")
+                return WorkflowRequest(workflow_id, "guided", None)
+            return request
         except (ProjectError, RecursionError, TypeError, UnicodeError, ValueError) as error:
             raise NativeOutcome("invalid_result", "main_proposal_denied") from error

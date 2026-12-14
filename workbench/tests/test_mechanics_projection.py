@@ -1,4 +1,4 @@
-"""Verify exact mechanics source alignment and rule fields (AD-1, AD-4)."""
+"""Verify exact mechanics source alignment and rule fields (AD-1, AD-4, ADR-0032)."""
 
 from copy import deepcopy
 from hashlib import sha256
@@ -61,6 +61,29 @@ class MechanicsProjectionTests(unittest.TestCase):
             self.source().project(TASK, '{"mechanisms":[],"mechanisms":[],"quantities":[]}')
         with self.assertRaisesRegex(ProjectError, "128 KiB"):
             self.source("x" * (129 * 1024)).prompt("")
+
+    def test_inferred_amount_needs_a_matching_cited_claim(self):
+        raw = native_result(SOURCE)
+        facts = raw["mechanisms"][0]["facts"]
+        facts[-1]["source_refs"] = facts[2]["source_refs"]
+        for claim in ("冷却为 10 秒", "等待十秒", "背包最多放十二件", "Delay 10 seconds", "上限两百",
+                      "等待一秒", "增加半小时", "消耗三枚金币", "限制为五", "等待陆回合", "下一步扣除两点"):
+            with self.subTest(claim=claim):
+                facts[-1]["detail"] = claim
+                fact = self.source().project(TASK, json.dumps(raw))["mechanisms"][0]["facts"][-1]
+                self.assertEqual(fact["status"], "open")
+                self.assertNotIn(claim, fact["detail"])
+        facts[-1]["detail"] = "背包最多放 10 件"
+        fact = self.source().project(TASK, json.dumps(raw))["mechanisms"][0]["facts"][-1]
+        self.assertEqual(fact["status"], "inferred")
+
+    def test_words_containing_numeral_characters_do_not_become_open_amounts(self):
+        raw = native_result(SOURCE)
+        for phrase in ("参与", "陆地", "下一步", "可能需要参与陆地的下一步探索", "可能需要先登陸港口"):
+            with self.subTest(phrase=phrase):
+                raw["mechanisms"][0]["facts"][-1]["detail"] = phrase
+                fact = self.source().project(TASK, json.dumps(raw))["mechanisms"][0]["facts"][-1]
+                self.assertEqual((fact["status"], fact["detail"]), ("inferred", phrase))
 
     def test_generated_open_details_require_a_question_ending(self):
         raw = native_result(SOURCE)

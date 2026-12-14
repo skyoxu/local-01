@@ -1,0 +1,175 @@
+// AD-8/9, ADR-0035. Exercise only the production Studio controls in an ephemeral Edge profile.
+const input = require("node:readline").createInterface({input:process.stdin});
+const messages = input[Symbol.asyncIterator]();
+const assert = require("node:assert/strict");
+const {chromium} = require("../../logs/local01/tooling/browser-test/node_modules/playwright-core");
+
+
+async function run() {
+  const sample = JSON.parse((await messages.next()).value);
+  let browser, page, child, inputBox;
+  const at = selector => page.locator(selector);
+  const chat = id => at("#project-chat" + id);
+  const errors = [], calls = [];
+  let stage = "pair";
+  const measure = async phase => {
+    process.stdout.write(phase+"\n");
+    return Number((await messages.next()).value);
+  };
+  async function launch() {
+    browser = await chromium.launchPersistentContext(sample.profile,{channel:"msedge",headless:true,
+      chromiumSandbox:true,viewport:{width:1540,height:980}});
+    page = await browser.newPage();
+    child = chat("-child-timeline");
+    inputBox = chat("-child-text");
+    page.setDefaultTimeout(12500);
+    page.on("pageerror", e => errors.push(e.message));
+    page.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith("/interview") && !request.postDataJSON()?.action) return;
+      if (/\/(send|resume|run|retry|control|replace|design-flow|gds-adapter|fork|hook|interview-next|interview-recovery|interview)$/.test(path)) calls.push(path);
+    });
+  }
+  const action = name => child.getByRole("button",{name});
+  const draft = async text => {
+    await page.waitForFunction(expected=>document.querySelector("#project-chat-child-text").value===expected,text);
+    await saved();
+  };
+  const question = text => child.getByText(text).first().waitFor();
+  const createBrief = async title => {
+    await send(title);
+    await question(/输入「采纳简报」/);
+    await send("采纳简报","-child");
+    await action(/^开始访谈/).waitFor();
+    assert.equal(await action(/^开始访谈/).count(),1);
+  };
+  const saved = async () => {
+    await page.waitForFunction(()=>!Object.keys(sessionStorage).some(k=>k.startsWith("local01.unsaved.")));
+    assert.equal(await chat("-discard-local").isVisible(),false);
+  };
+  const mode = async value => {
+    await chat("-mode-toggle").click();
+    await chat("-mode-"+value).click();
+    await saved();
+  };
+  const send = async (text, side="") => {
+    await chat(side+"-text").fill(text);
+    await saved();
+    await chat(side+"-send").click();
+  };
+
+  await launch();
+  try {
+    await page.goto(sample.bootstrap,{waitUntil:"commit"});
+    await at("#live-studio .ls-nav").waitFor();
+    const folder=at(".ls-folder button[title=Harbor]");
+    if (await folder.getAttribute("aria-expanded")==="true") await folder.click();
+    await folder.click();
+    await page.waitForFunction(id=>studioNavigation().active===id &&
+      !document.getElementById("project-chat-threads").disabled,sample.project);
+    await mode("design");
+    stage="first invitation";
+    await createBrief("Create brief A");
+    await action(/^开始访谈/).click();
+    await question(/哪类玩家/);
+    stage="empty reply and explicit close";
+    await draft("");
+    const empty = await measure("empty");
+    const noSends = calls.length;
+    await chat("-child-send").click();
+    await draft("");
+    const first = await child.getByText(/哪类玩家/).first().innerText();
+    assert.match(first,/影响 · .*教程/);
+    assert.match(first,/建议 · /);
+    await chat("-child-hide").click();
+    await at(".ls-summary").waitFor();
+    await saved();
+    stage="switch project";
+    const clock = at(".ls-folder button[title=Clock]");
+    if (await clock.getAttribute("aria-expanded")==="true") await clock.click();
+    await clock.click();
+    await page.waitForFunction(id=>studioNavigation().active===id,sample.foreign);
+    if (await folder.getAttribute("aria-expanded")==="true") await folder.click();
+    await folder.click();
+    await page.waitForFunction(id=>studioNavigation().active===id,sample.project);
+    await at(".ls-summary").waitFor();
+    assert.equal(await chat("-children").isVisible(),false);
+    await page.getByRole("button",{name:"设计流程 · Create brief A",exact:true}).click();
+    await question(/哪类玩家/);
+    assert.equal(await child.getByText(/哪类玩家/).first().innerText(),first);
+    await draft("");
+    assert.equal(await measure("returned"),empty);
+    assert.equal(calls.length,noSends);
+    await send("Puzzle veterans","-child");
+    await question(/Puzzle veterans/);
+    stage="second round";
+    await action("下一轮追问").click();
+    await question(/失败后/);
+    await inputBox.fill("Retry hint");
+    await saved();
+    await chat("-discussion").click();
+    await draft("");
+    stage="send actual discussion";
+    await send("Consider another dial","-child");
+    await question(/A separate design discussion/);
+    await draft("");
+    await inputBox.fill("Separate discussion");
+    await saved();
+    await chat("-discussion").click();
+    await draft("Retry hint");
+    await action("暂停并返回原步骤").click();
+    await action("继续访谈").waitFor();
+    await draft("Separate discussion");
+    stage="different instance";
+    await createBrief("Create brief B");
+    await action("跳过访谈").click();
+    await action(/^重新打开访谈/).waitFor();
+    await saved();
+    const cursor = await measure("before");
+    const old = calls.length;
+    stage="reload and reopen";
+    await page.reload();
+    await action(/^重新打开访谈/).waitFor();
+    assert.equal(await action(/^开始访谈/).count(),0);
+    await page.getByRole("tab",{name:/Create brief A/}).click();
+    await action("继续访谈").waitFor();
+    await question(/Puzzle veterans/);
+    await question(/失败后/);
+    await draft("Separate discussion");
+    assert.equal(await measure("after"),cursor);
+    stage="same-workspace service restart";
+    const second = await child.getByText(/失败后/).first().innerText();
+    await browser.close();
+    process.stdout.write("restart\n");
+    const url = (await messages.next()).value;
+    await launch();
+    await page.goto(url,{waitUntil:"commit"});
+    await action("继续访谈").waitFor();
+    await question(/Puzzle veterans/);
+    await question(/A separate design discussion/);
+    await question(/失败后/);
+    assert.equal(await child.getByText(/失败后/).first().innerText(),second);
+    await draft("Separate discussion");
+    assert.equal(await measure("reconnected"),cursor);
+    const restoreRequests = calls.length-old;
+    assert.equal(restoreRequests,0);
+    stage="resume";
+    await action("继续访谈").click();
+    await draft("Retry hint");
+    await send("Retry hint","-child");
+    await question(/Retry hint/);
+    stage="adopt";
+    await action(/^采纳此回答/).first().click();
+    await question(/已保存新修订/);
+    await draft("Separate discussion");
+    assert.deepEqual(errors,[]);
+    process.stdout.write(JSON.stringify({cursor,restoreRequests,operations:calls.length,emptyReply:true,closed:true,switchedProject:true,discussionSent:true,reconnected:true}));
+  } catch(error) {
+    const details=await Promise.all(["-note","-guide-note","-child-note","-child-timeline","-timeline"].map(
+      id=>chat(id).textContent({timeout:500}).catch(()=>"")));
+    throw new Error([stage,error,...errors,...details.map(d=>d.slice(-300))].join("\n"));
+  } finally {
+    await browser.close();
+  }
+}
+run().catch(e=>{console.error(e.message);process.exitCode=1;}).finally(()=>input.close());

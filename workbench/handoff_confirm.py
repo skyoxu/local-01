@@ -1,14 +1,11 @@
-"""Record an explicit creator H1 in one scoped project transaction (AD-1, AD-5, ADR-0032)."""
+"""Replay a verified historical H1 operation (AD-1, AD-5, ADR-0032)."""
 
-from contextlib import ExitStack
-from datetime import datetime, timezone
 import json
-from uuid import uuid4
 
 from . import handoff_frozen, handoff_prepare, handoff_snapshot
 from .execution_intent import _operation, _revision
 from .gds_sources import _present
-from .handoff_actions import _person
+from . import operation_access
 from .handoff_passages import source_lineage
 from .handoff_review import project_review
 from .paths import ProjectError
@@ -19,15 +16,6 @@ ROUTE = "/api/projects/handoff/confirm"
 RECEIPT_COMMAND = "confirmation-receipt"
 RECEIPT_ROUTE = "/api/projects/handoff/confirmation-receipt"
 _FIELDS = handoff_prepare.PROJECT_FIELDS | {"preparation_id", "review_id", "base_revision", "operation_id", "confirmed"}
-_RECEIPTS = """CREATE TABLE IF NOT EXISTS handoff_confirmation_receipt (
-    workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, confirmation_id TEXT NOT NULL, receipt TEXT NOT NULL,
-    PRIMARY KEY(workspace_id, project_id, confirmation_id)
-)"""
-_OPERATIONS = """CREATE TABLE IF NOT EXISTS handoff_confirmation_operation (
-    workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, operation_id TEXT NOT NULL,
-    preparation_id TEXT NOT NULL, confirmation_id TEXT NOT NULL,
-    PRIMARY KEY(workspace_id, project_id, operation_id)
-)"""
 
 
 def _saved_operation(connection, scope, operation):
@@ -37,15 +25,6 @@ def _saved_operation(connection, scope, operation):
         """SELECT preparation_id, confirmation_id FROM handoff_confirmation_operation
            WHERE workspace_id=? AND project_id=? AND operation_id=?""", (*scope, operation),
     ).fetchone()
-
-
-def _bind_operation(connection, scope, operation, preparation_id, confirmation_id):
-    connection.execute(_OPERATIONS)
-    connection.execute(
-        """INSERT INTO handoff_confirmation_operation
-           (workspace_id, project_id, operation_id, preparation_id, confirmation_id)
-           VALUES (?, ?, ?, ?, ?)""", (*scope, operation, preparation_id, confirmation_id),
-    )
 
 
 def _verified_receipt(connection, scope, row, snapshot):
@@ -171,6 +150,7 @@ def _current_review(connection, scope, project, path, preparation, material_pins
 
 
 def request(index, body):
+    operation_access.verified_owner()
     mandatory = _FIELDS - {"confirmed"}
     if not mandatory <= body.keys() <= _FIELDS:
         raise ProjectError("invalid_request", "Send the exact prepared review and its confirmation fields.")
@@ -180,11 +160,7 @@ def request(index, body):
     preparation_id = handoff_prepare.identity(body["preparation_id"], "preparation ID")
     review_id = handoff_prepare.identity(body["review_id"], "review ID")
     operation, base_revision = _operation(body), _revision(body)
-    # Bind material handles before entering SQLite so they remain open through commit or rollback.
-    with (
-        ExitStack() as material_pins,
-        index.project_transaction(body["name"], scope[1], include_path=True) as (connection, project, path),
-    ):
+    with index.project_observation(body["name"], scope[1]) as (connection, *_):
         earlier = _saved_operation(connection, scope, operation)
         if earlier is not None and earlier["preparation_id"] != preparation_id:
             raise ProjectError("operation_conflict", "This operation ID already belongs to another confirmation request.")
@@ -198,31 +174,4 @@ def request(index, body):
             if receipt is None or earlier["confirmation_id"] != receipt["confirmation_id"]:
                 raise ProjectError("invalid_confirmation_snapshot", "The saved operation has no matching confirmation.")
             return receipt
-        if receipt is not None:
-            _bind_operation(connection, scope, operation, preparation_id, receipt["confirmation_id"])
-            return receipt
-
-        originals, ux_originals = _current_review(connection, scope, project, path, prepared, material_pins)
-        confirmation_id = uuid4().hex
-        receipt = {
-            "status": "confirmed", "workspace_id": scope[0], "project_id": scope[1], "project_name": path.name,
-            "review_id": review_id, "project_revision": base_revision, "source": snapshot["source"],
-            "preparation_id": preparation_id, "operation_id": operation, "confirmation_id": confirmation_id,
-            "creator": _person(), "confirmed_utc": datetime.now(timezone.utc).isoformat(), "snapshot_id": review_id,
-        }
-        connection.execute(handoff_snapshot.CONFIRMATION_TABLE_SQL)
-        connection.execute(
-            """INSERT INTO handoff_confirmation (workspace_id, project_id, confirmation_id, review_id,
-                                                  creator, confirmed_utc, portfolio)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (*scope, confirmation_id, review_id, receipt["creator"], receipt["confirmed_utc"],
-             handoff_snapshot.canonical_portfolio(snapshot)),
-        )
-        handoff_frozen.save(connection, scope, confirmation_id, snapshot, originals, ux_originals)
-        connection.execute(_RECEIPTS)
-        connection.execute(
-            """INSERT INTO handoff_confirmation_receipt (workspace_id, project_id, confirmation_id, receipt)
-               VALUES (?, ?, ?, ?)""", (*scope, confirmation_id, handoff_snapshot.canonical_portfolio(receipt)),
-        )
-        _bind_operation(connection, scope, operation, preparation_id, confirmation_id)
-        return receipt
+        raise ProjectError("delivery_preflight_required", "Review the delivery tree before a new H1.")

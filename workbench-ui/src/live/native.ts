@@ -74,7 +74,7 @@ export function observe(refresh:()=>void){
       chat('-children-list'),chat('-new'),chat('-children'),chat('')]){
     const detail=![chat(''),chat('-children')].includes(node)
     observer.observe(node,{subtree:detail,childList:detail,characterData:detail,attributes:true,
-      attributeFilter:['hidden','disabled','aria-selected','aria-current']})
+      attributeFilter:['hidden','disabled','aria-selected','aria-current','data-right']})
   }
   return ()=>{observer.disconnect();cancelAnimationFrame(frame)}
 }

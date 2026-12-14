@@ -63,7 +63,7 @@ class OpenCodeResearchTests(unittest.TestCase):
             {"url": self.url, "title": "Public evidence", "content": "A description."},
             {"url": self.url, "title": "Duplicate"},
         ]}]
-        results = research.collect_public_sources(api, self.workflow, Event(), NativeHTTPError)
+        results = research.collect_public_sources(api, self.workflow, Event(), NativeHTTPError, before_search=Mock())
         self.assertEqual(results, [{"url": self.url, "title": "Public evidence", "excerpt": "A description."}])
         self.assertEqual(api.request.call_args_list, [
             call("GET", "/api/websearch/provider"),
@@ -81,14 +81,25 @@ class OpenCodeResearchTests(unittest.TestCase):
                 api = Mock()
                 api.request.side_effect = [[{"id": "tinyfish"}], response]
                 with self.assertRaises(NativeOutcome) as failure:
-                    research.collect_public_sources(api, self.workflow, Event(), NativeHTTPError)
+                    research.collect_public_sources(api, self.workflow, Event(), NativeHTTPError, before_search=Mock())
                 self.assertEqual(failure.exception.diagnostic, RESEARCH_UNAVAILABLE)
+
+    def test_search_http_refusal_is_distinct_from_uncertain_delivery(self):
+        for code in (403, 429, 408, 500, 502, 503, 504):
+            api, boundary = Mock(), Mock()
+            api.request.side_effect = [[{"id": "tinyfish"}], NativeHTTPError(code)]
+            with self.subTest(code=code), self.assertRaises(NativeOutcome) as failure:
+                research.collect_public_sources(api, self.workflow, Event(), NativeHTTPError, before_search=boundary)
+            boundary.assert_called_once_with(running=True)
+            self.assertEqual(api.request.call_count, 2)
+            expected = ("retryable", RESEARCH_UNAVAILABLE) if code in (403, 429) else ("paused", "outcome_unknown")
+            self.assertEqual((failure.exception.status, failure.exception.diagnostic), expected)
 
     def test_search_disconnect_keeps_public_research_retryable(self):
         api = Mock()
         api.request.side_effect = RemoteDisconnected()
         with self.assertRaises(NativeOutcome) as failure:
-            research.collect_public_sources(api, self.workflow, Event(), NativeHTTPError)
+            research.collect_public_sources(api, self.workflow, Event(), NativeHTTPError, before_search=Mock())
         self.assertEqual((failure.exception.status, failure.exception.diagnostic), ("retryable", RESEARCH_UNAVAILABLE))
 
     def test_stopping_during_provider_discovery_prevents_the_search(self):
@@ -101,7 +112,7 @@ class OpenCodeResearchTests(unittest.TestCase):
 
         api.request.side_effect = provider
         with self.assertRaises(NativeOutcome) as failure:
-            research.collect_public_sources(api, self.workflow, stop, NativeHTTPError)
+            research.collect_public_sources(api, self.workflow, stop, NativeHTTPError, before_search=Mock())
         self.assertEqual(failure.exception.status, "paused")
         api.request.assert_called_once_with("GET", "/api/websearch/provider")
 
@@ -112,7 +123,7 @@ class OpenCodeResearchTests(unittest.TestCase):
             {"url": "https://localhost.local/"}, {"url": "https://workstation/"},
         ]}]
         with self.assertRaises(NativeOutcome) as failure:
-            research.collect_public_sources(api, self.workflow, Event(), NativeHTTPError)
+            research.collect_public_sources(api, self.workflow, Event(), NativeHTTPError, before_search=Mock())
         self.assertEqual(failure.exception.diagnostic, RESEARCH_UNAVAILABLE)
 
     def test_verified_reply_must_belong_to_the_selected_chatgpt_model(self):
@@ -130,6 +141,24 @@ class OpenCodeResearchTests(unittest.TestCase):
         research.select_chatgpt(api, "session", Event(), _available, NativeHTTPError, research=True)
         api.request.assert_any_call("POST", "/api/session/session/model", {"model": research.CHATGPT_MODEL})
         self.assertNotIn(call("GET", "/api/model/default"), api.request.call_args_list)
+
+    def test_existing_binding_conflict_cannot_be_repaired_by_model_selection(self):
+        model = {**research.CHATGPT_MODEL, "status": "active", "enabled": True}
+        for binding, reason in (
+            ({"id": "other", "model": model}, "session_mismatch"),
+            ({"id": "saved"}, "opencode_model_mismatch"),
+            ({"id": "saved", "model": {**model, "variant": "changed"}}, "opencode_model_mismatch"),
+            ({"id": "saved", "model": {**model, "providerID": "another"}}, "opencode_model_mismatch"),
+        ):
+            api = Mock()
+            api.request.side_effect = [{}, {"id": "openai", "connections": [
+                {"type": "credential", "method": "oauth"}]}, [model], binding]
+            stop = Mock()
+            stop.wait.return_value = False
+            with self.subTest(binding=binding), self.assertRaises(NativeOutcome) as rejected:
+                research.select_chatgpt(api, "saved", stop, _available, NativeHTTPError, research=True, existing=True)
+            self.assertEqual(rejected.exception.diagnostic, reason)
+            self.assertTrue(all(args[0] == "GET" for args, _ in api.request.call_args_list))
 
     def test_missing_oauth_cannot_select_a_model(self):
         api = Mock()
@@ -180,16 +209,19 @@ class OpenCodeResearchTests(unittest.TestCase):
         model = {**research.CHATGPT_MODEL, "status": "active", "enabled": True}
         api = Mock()
         native_reply = {"type": "assistant", "finish": "stop", "model": research.CHATGPT_MODEL}
-        api.request.side_effect = [{}, oauth, [model], None, {"id": "owned", "model": research.CHATGPT_MODEL},
+        api.request.side_effect = [{}, oauth, [model], {"id": "owned", "model": research.CHATGPT_MODEL},
                                    [{"id": "opencode.config.policy"}], [],
                                    {"id": "queued-message", "sessionID": "owned"}]
         with patch("workbench.opencode_native._server", return_value=nullcontext(api)), patch(
             "workbench.opencode_native._native_session", return_value="owned",
         ) as session, patch("workbench.opencode_native._messages", return_value=[]), patch(
             "workbench.opencode_native._await_result", return_value={"text": "Reply", "messages": [native_reply]},
-        ) as result:
+        ) as result, patch("workbench.opencode_receipts.prepare"), patch("workbench.opencode_native.opencode_receipts.record", return_value="queued-message") as record:
             reply = run_opencode(work, Path("fixture"))
         self.assertEqual(reply["text"], "Reply")
+        record.assert_called_once_with(work, "queued-message", set(), None)
+        self.assertNotIn(call("POST", "/api/session/owned/model", {"model": research.CHATGPT_MODEL}),
+                         api.request.call_args_list)
         session.assert_called_once_with(api, Path("fixture"), "owned")
         work.before_send.assert_called_once_with(running=True)
         result.assert_called_once_with(api, work, "owned", set(), "queued-message")
@@ -214,7 +246,7 @@ class OpenCodeResearchTests(unittest.TestCase):
                                        stop=Event(), transition=Mock(), before_send=Mock(), check_stop=Mock(),
                                        model_prompt="A synthetic design task.", output_schema=schema)
                 api = Mock()
-                api.request.side_effect = [{}, oauth, [model], None, {"id": "saved", "model": research.CHATGPT_MODEL},
+                api.request.side_effect = [{}, oauth, [model], {"id": "saved", "model": research.CHATGPT_MODEL},
                                            {"id": "queued-message", "sessionID": "saved"}]
                 with patch("workbench.opencode_native._selected_skill", return_value=selected), patch(
                     "workbench.opencode_native._server", return_value=nullcontext(api),
@@ -222,12 +254,13 @@ class OpenCodeResearchTests(unittest.TestCase):
                     "workbench.opencode_native._ready_scope",
                 ) as scope, patch("workbench.opencode_native._messages", return_value=[{"id": "earlier"}]), patch(
                     "workbench.opencode_native._await_result", return_value={"text": "Controlled result", "messages": [reply]},
-                ) as result:
+                ) as result, patch("workbench.opencode_receipts.prepare"), patch("workbench.opencode_native.opencode_receipts.record", return_value="queued-message"):
                     scope.return_value = None
                     self.assertEqual(run_opencode(work, directory)["text"], "Controlled result")
                 server.assert_called_once_with(work, directory, selected)
                 work.transition.assert_called_once_with("session_ready", session_id="saved")
-                api.request.assert_any_call("POST", "/api/session/saved/model", {"model": research.CHATGPT_MODEL})
+                self.assertNotIn(call("POST", "/api/session/saved/model", {"model": research.CHATGPT_MODEL}),
+                                 api.request.call_args_list)
                 method, route, payload = api.request.call_args.args
                 expected = "A synthetic design task." if selected is None else "@gds-create-game-brief\nA synthetic design task."
                 self.assertEqual((method, route), ("POST", "/api/session/saved/prompt"))

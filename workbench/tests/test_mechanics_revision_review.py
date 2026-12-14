@@ -31,8 +31,9 @@ class TargetedRevisionTests(unittest.TestCase):
         self.initial = first["task_id"]
 
     def edit(self, revision, text):
+        parent = self.index.open("Harbor")["project"]["design_inputs"][-1]["id"] if revision else None
         self.index.submit_intake("Harbor", self.owner["project_id"], IntakeSubmission(
-            f"intake-{revision}", revision, IntakeContent.txt("design.txt", text.encode("utf-8"))))
+            f"intake-{revision}", revision, IntakeContent.txt("design.txt", text.encode("utf-8")), parent))
         return self.index.open("Harbor")["project"]["design_inputs"][-1]["id"]
 
     def register(self, source_id, revision, operation, **extra):
@@ -70,7 +71,23 @@ class TargetedRevisionTests(unittest.TestCase):
         self.assertIn(6, revised["review_lines"])
         self.assertEqual(facts["cap"]["sources"], [])
 
+    def assert_pinned(self, task_id):
+        from unittest.mock import patch
+        from workbench import handoff_evidence, save_evidence
+        result = self.result(task_id)
+        self.assertEqual(result["rule_hash"], save_evidence.rules("mechanics"))
+        source = dict(result["source"], id=result["source"]["source_id"])
+        with self.index.project_observation(**self.owner) as (db, *_):
+            choices = lambda: handoff_evidence._mechanics(db, self.store.scope, source)
+            self.assertIn(result["result_id"], choices())
+            with patch.dict(save_evidence.MECHANICS_RULES, anchors="new-anchors"):
+                self.assertFalse(choices())
+            from workbench import mechanics_state
+            result.pop("rule_hash")
+            self.assertFalse(mechanics_state.history(db, self.store.scope, result)["current_revision"])
+
     def test_targeted_recheck_merges_only_affected_facts_and_resolves_old_question(self):
+        self.assert_pinned(self.initial)
         revised = GDD.replace("10 件", "12 件") + "\r\n多出的战利品留在原地。\r\n"
         source_id = self.edit(1, revised)
         scope = {"review_task_id": self.initial}
@@ -97,6 +114,7 @@ class TargetedRevisionTests(unittest.TestCase):
         self.store.complete(task, source.project(task, json.dumps(raw)))
         result = self.result(task["task_id"])
         facts = self.facts(result)
+        self.assert_pinned(task["task_id"])
         self.assertEqual(result["review_of"]["task_id"], self.initial)
         self.assertEqual(result["review_lines"], [])
         self.assertEqual(facts["trigger"], old["trigger"])
@@ -118,6 +136,12 @@ class TargetedRevisionTests(unittest.TestCase):
             source = self.store.load_mechanics(task)
             self.store.complete(task, source.project(task, json.dumps(self.candidate(source_id))))
             self.assertEqual(self.result(task["task_id"])["current_revision"], valid)
+        # Only committed effective revisions register a review, never a carry or the losing race.
+        from workbench import save_evidence, pillar_feedback
+        with self.index.project_observation(**self.owner) as (db, *_):
+            jobs = [j for j in save_evidence.rows(db, self.store.scope) if j["kind"] == "pillars"]
+            self.assertEqual([pillar_feedback.read(db, self.store.scope, j["event_id"])["task_id"]
+                              for j in jobs], [self.initial, first["task_id"]])
         retired = self.result(self.initial)
         self.assertFalse(retired["current_revision"])
         self.assertEqual(retired["successor_task_id"], first["task_id"])

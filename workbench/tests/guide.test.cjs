@@ -1,0 +1,456 @@
+"use strict";
+
+// AD-8, AD-9, ADR-0035. No model, network, or filesystem inputs.
+const assert = require("node:assert/strict");
+const {test} = require("node:test");
+const {browser,turn,tick} = require("./project-chat-fixture.cjs");
+
+function choose(page, mode) {
+  page.get("-mode-toggle").trigger("click");
+  page.get("-mode-" + mode).trigger("click");
+}
+function write(page, text) {
+  page.get("-text").value = text;
+  page.get("-text").trigger("input");
+}
+test("Keywords stay ordinary until activated and ambiguous requests keep their draft", async () => {
+  const page = browser();
+  page.chat.update();
+  await page.response();
+  write(page, "研究和简报是什么？");
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls[0].body.kind, undefined);
+  await page.response({turn:turn("completed",{kind:"chat",text:"研究和简报是什么？"})});
+  choose(page, "design");
+  assert.match(page.get("-guide-text").textContent, /Harbor.*本次输入.*失败/);
+  for (const text of ["帮我设计", "生成", "请帮我创建一下", "create", "简报和头脑风暴哪个合适", "做点什么", "c", "continue", "下一步？"]) {
+    write(page,text);
+    page.get("-form").trigger("submit");
+    assert.ok(page.get("-guide-note").textContent);
+    assert.equal(page.calls.length,0);
+    assert.equal(page.get("-text").value,text);
+  }
+  for (const text of ["暂不创建简报","先别生成简报","Do not draft a brief"]) {
+    write(page,text);
+    page.get("-form").trigger("submit");
+    assert.equal(page.calls.length,0);
+    assert.equal(page.get("-text").value,text);
+    assert.match(page.get("-guide-note").textContent,/尚未派工/);
+  }
+  for (const text of ["先不要生成简报，只讨论核心循环","先讨论核心循环，不要生成简报","只讨论简报结构","Don't draft the brief, just discuss it"]) {
+    write(page,text);
+    page.get("-form").trigger("submit");
+    assert.equal(page.calls[0].body.kind,undefined);
+    await page.response({turn:turn("completed",{kind:"chat",text})});
+    assert.equal(page.get("-mode-name").textContent,"设计流程");
+  }
+  write(page,"讨论一次战斗");
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls[0].body.kind,undefined);
+  await page.response({turn:turn("completed",{kind:"chat",text:"讨论一次战斗"})});
+  assert.equal(page.get("-mode-name").textContent,"设计流程");
+  assert.equal(page.get("-text").value,"");
+  write(page,"创建简报");
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls[0].body.kind,"design");
+  await page.response({turn:turn("completed",{kind:"design",text:"创建简报"})});
+  assert.equal(page.get("-mode-name").textContent,"设计流程");
+  page.get("-mode-exit").trigger("click");
+  assert.equal(page.get("-mode-label").hidden,true);
+});
+test("Research never inherits private drafts, saved topics, or a design reference", async () => {
+  const page = browser();
+  page.chat.update();
+  await page.response({research:{choice:"enabled",generation:1}});
+  write(page,"Public topic PRIVATE");
+  page.chat.focusResearch("Public topic PRIVATE");
+  assert.equal(page.get("-text").value,"");
+  write(page,"Public topic");
+  page.get("-mode-exit").trigger("click");
+  assert.equal(page.get("-text").value,"Public topic PRIVATE");
+  choose(page,"design");
+  assert.equal(page.get("-next-action").textContent,"填写公开研究主题");
+  page.get("-next-action").trigger("click");
+  assert.equal(page.get("-text").value,"Public topic");
+  page.get("-form").trigger("submit");
+  await tick();
+  assert.equal(page.calls[0].body.kind,"research");
+  assert.doesNotMatch(JSON.stringify(page.calls[0].body), /PRIVATE|skill_reference|attachment/);
+});
+test("Reopening a previously offered project does not suggest research again", async () => {
+  const page = browser();
+  page.chat.update();
+  await page.response({research:{choice:"enabled",generation:1},research_suggested:true});
+  choose(page,"design");
+  assert.notEqual(page.get("-next-action").textContent,"填写公开研究主题");
+  assert.equal(page.get("-research-skip").hidden,true);
+});
+
+test("Exiting and immediately reopening cannot repeat an offer before the next history poll", async () => {
+  const page = browser();
+  page.chat.update();
+  await page.response({research:{choice:"enabled",generation:3}});
+  choose(page,"design");
+  assert.equal(page.get("-next-action").textContent,"填写公开研究主题");
+  page.get("-mode-exit").trigger("click");
+  choose(page,"design");
+  assert.notEqual(page.get("-next-action").textContent,"填写公开研究主题");
+  assert.equal(page.calls.length,0);
+});
+
+test("A TXT cannot stand in for the design intent and survives clarification", async () => {
+  const page = browser();
+  page.chat.update();
+  await page.response();
+  choose(page,"design");
+  const picker = page.get("-attachment-file");
+  picker.files = [{name:"draft.txt",size:3,arrayBuffer:async()=>new TextEncoder().encode("txt").buffer}];
+  await picker.trigger("change");
+  write(page,"帮我设计");
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls.length,0);
+  assert.equal(page.get("-text").value,"帮我设计");
+  assert.match(page.get("-attachment-name").textContent,/draft.txt/);
+  write(page,"头脑风暴：选择 red or blue");
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls[0].body.kind,"design");
+  assert.equal(page.calls[0].body.attachment.filename,"draft.txt");
+});
+
+test("Saving the brief supersedes the first research offer while design stays active", async () => {
+  const page = browser(), research = {choice:"enabled",generation:1};
+  page.chat.update();
+  await page.response({thread_id:"thread-a",research});
+  choose(page,"design");
+  assert.equal(page.get("-next-action").textContent,"填写公开研究主题");
+  const activity = {...turn("completed").task,gds:{workflow_id:"gds-create-game-brief"}};
+  await page.poll();
+  await page.response({thread_id:"thread-a",research,research_suggested:true,
+    turns:[turn("completed",{kind:"design",activity})]});
+  assert.equal(page.get("-mode-name").textContent,"设计流程");
+  assert.equal(page.get("-next-action").textContent,"继续设计");
+  assert.match(page.get("-guide-text").textContent,/简报已保存/);
+});
+test("A non-main design composer cannot offer or acknowledge project research", async () => {
+  const page = browser();
+  page.chat.update();
+  const threads = ["thread-a","other"].map((thread_id,i)=>({thread_id,sequence:i+1,title:thread_id}));
+  await page.response({thread_id:"thread-a",threads});
+  page.get("-threads").value="other";
+  page.get("-threads").trigger("change");
+  const away = {thread_id:"other",main_thread_id:"thread-a",threads};
+  await page.response({...away,research:{choice:"enabled",generation:1}});
+  choose(page,"design");
+  assert.notEqual(page.get("-next-action").textContent,"填写公开研究主题");
+  await page.poll();
+  await page.response({...away,research:{choice:"undecided",generation:0}});
+  assert.equal(page.get("-research-skip").hidden,true);
+  page.get("-research-skip").trigger("click");
+  assert.equal(page.calls.length,0);
+});
+
+test("GDD input uses one exact brief and keeps an explicit choice across refresh", async () => {
+  const page = browser(), a = {filename:"Tide.md",version_id:"a".repeat(64)}, b = {...a,version_id:"b".repeat(64)};
+  page.chat.update();
+  const respond = briefs => page.response({guide_inputs:{briefs}});
+  await respond([]);
+  choose(page,"design");
+  write(page,"生成 GDD");
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls.length,0);
+  assert.match(page.get("-guide-note").textContent,/简报/);
+  const picker = page.element("guide-brief");
+  await page.poll();
+  await respond([a,b]);
+  assert.equal(picker.value,"");
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls.length,0);
+  assert.equal(page.get("-text").value,"生成 GDD");
+  picker.value=b.version_id;
+  picker.trigger("change");
+  await page.poll();
+  await respond([b,a]);
+  assert.equal(picker.value,b.version_id);
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls[0].body.design_selection.brief,b.version_id);
+});
+
+test("Withdrawn displayed brief never silently switches to a different default", async () => {
+  const page=browser(), a={filename:"One.md",version_id:"a"}, b={filename:"Two.md",version_id:"b"};
+  page.chat.update();
+  await page.response({guide_inputs:{briefs:[a]}});
+  choose(page,"design");
+  assert.equal(page.element("guide-brief").value,"a");
+  await page.poll();
+  await page.response({guide_inputs:{briefs:[b]}});
+  assert.equal(page.element("guide-brief").value,"");
+});
+
+test("A second GDD invalidates an automatic branch default and incomplete choices never dispatch", async () => {
+  const page=browser(), a={filename:"A.md",version_id:"a",ready:true}, b={filename:"B.md",version_id:"b",ready:false};
+  page.chat.update();
+  await page.response({guide_inputs:{briefs:[],drafts:[a]}});
+  choose(page,"design");
+  const pick=page.element("guide-draft");
+  assert.equal(pick.value,"a");
+  await page.poll();
+  await page.response({guide_inputs:{briefs:[],drafts:[b,a]}});
+  assert.equal(pick.value,"");
+  write(page,"Create UX");
+  for (const id of ["","b"]) {
+    pick.value=id;
+    page.get("-form").trigger("submit");
+    assert.equal(page.calls.length,0);
+    assert.match(page.get("-guide-note").textContent,/GDD/);
+  }
+  pick.value="a";
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls[0].body.design_selection.draft,"a");
+});
+
+test("The requested document takes priority over descriptive branch terms", async () => {
+  for (const [text,key] of [["生成一份包含视觉反馈的 GDD","brief"],["创建带有叙事选择的设计稿","brief"],
+    ["Create a GDD with UX","brief"],["基于 GDD 创建叙事","draft"],["核对 GDD 的视觉与交互","draft"],
+    ["核对视觉与交互规范","draft"],["核对项目交互标准","draft"],["Check UX standard","draft"],
+    ["Create UX for the GDD","draft"],["根据简报生成 GDD","brief"],["基于简报创建叙事","draft"],
+    ["Create UX from the brief","draft"],["根据简报核对视觉","draft"]]) {
+    const page=browser(), input={filename:"Tide.md",version_id:"a".repeat(64),ready:true};
+    page.chat.update();
+    await page.response({guide_inputs:{briefs:[input],drafts:[input]}});
+    choose(page,"design");
+    write(page,text);
+    page.get("-form").trigger("submit");
+    assert.equal(page.calls[0].body.design_selection[key],input.version_id,text);
+  }
+});
+
+test("Switching GDD updates the next action without waiting for a project revision", async () => {
+  const page=browser();
+  page.chat.update();
+  const drafts=["A","B"].map(id=>({filename:id+".md",version_id:id,source_id:id,ready:true}));
+  const activity={...turn("awaiting_answer").task,task_id:"ux-a",base_revision:4,
+    gds:{workflow_id:"gds-ux",source_id:"A",checkpoint:{id:"first",question:"Action?",choices:[],branch_input:{source_id:"A"}}}};
+  await page.response({thread_id:"thread-a",guide_inputs:{briefs:[],drafts},
+    turns:[turn("completed",{kind:"design",activity})]});
+  choose(page,"design");
+  const picker=page.element("guide-draft");
+  for (const id of ["A","B","A"]) {
+    picker.value=id;
+    picker.trigger("change");
+    assert.equal(page.get("-next-action").textContent==="继续设计任务",id==="A");
+  }
+});
+
+test("An unlinked TXT asks for a verified brief instead of rewriting the original", async () => {
+  const page=browser();
+  page.chat.update();
+  const draft={filename:"Old.txt",version_id:"a",ready:false,brief_verified:false};
+  await page.response({guide_inputs:{briefs:[],drafts:[draft]}});
+  choose(page,"design");
+  write(page,"Create UX");
+  page.get("-form").trigger("submit");
+  assert.match(page.get("-guide-note").textContent,/复用简报/);
+  assert.equal(page.calls.length,0);
+});
+
+test("Explicit game briefs ignore design terms with or without an available draft", async () => {
+  const draft={filename:"Tide.md",version_id:"a".repeat(64),ready:true};
+  for (const drafts of [[],[draft]]) {
+    for (const text of ["创建一份叙事解谜游戏简报","创建简报，核心玩法是叙事解谜","创建视觉交互游戏简报",
+      "Create a game brief with UX and narrative","生成游戏简报，之后再讨论 GDD"]) {
+      const page=browser();
+      page.chat.update();
+      await page.response({guide_inputs:{briefs:[],drafts}});
+      choose(page,"design");
+      write(page,text);
+      page.get("-form").trigger("submit");
+      assert.equal(page.calls.length,1,text);
+      assert.equal(page.calls[0].body.kind,"design");
+      assert.equal(page.calls[0].body.design_selection,undefined);
+    }
+  }
+});
+
+test("Saved inputs survive switching projects and reject a missing version or changed digest", async () => {
+  const page=browser(new Map(),"workspace",null,true);
+  const a={filename:"A.md",version_id:"a".repeat(64),sha256:"1".repeat(64),ready:true};
+  const b={...a,filename:"B.md",version_id:"b".repeat(64)};
+  const pin={version_id:a.version_id,sha256:a.sha256};
+  const original={brief:pin,draft:pin};
+  async function load(project,choices,pins) {
+    page.select(project,project);
+    await page.response({thread_id:"t",guide_inputs:choices});
+    assert.equal(page.calls[0].route,"/api/projects/chat/view");
+    await page.response({...page.calls[0].body, revision:3, children:[],references:[],issues:[],
+      view:{mode:"design",discussion:false,right_open:false,panel:"summary",selected:null,
+        hidden:[],reference:null,drafts:[],...(pins && {design_inputs:pins})}});
+  }
+  const valid={briefs:[b,a],drafts:[b,a]};
+  for (const [project,pins,expected] of [["a",original,a.version_id],["b",null,""],["a",original,a.version_id]]) {
+    await load(project,valid,pins);
+    for (const id of ["brief","draft"]) assert.equal(page.element("guide-"+id).value,expected);
+    assert.equal(page.calls.length,0);
+  }
+  await load("b",{briefs:[b],drafts:[{...a,sha256:"2".repeat(64)}]},original);
+  for (const [slot,request] of [["brief","Create GDD"],["draft","Create UX"]]) {
+    const picker=page.element("guide-"+slot);
+    assert.equal(picker.value,"");
+    assert.match(picker.children[0].textContent,/重选/);
+    write(page,request);
+    page.get("-form").trigger("submit");
+    await tick();
+    assert.match(page.get("-guide-note").textContent,/请先选/);
+    assert.equal(page.calls.length,1);
+    assert.equal(page.calls[0].route,"/api/projects/chat/view");
+    assert.deepEqual(structuredClone(page.calls[0].body.view.design_inputs),original);
+    await page.response({...page.calls[0].body, revision:slot==="brief"?4:5});
+    assert.equal(page.calls.length,0);
+  }
+});
+
+test("The checks action refuses a missing source and reveals only the selected GDD", async () => {
+  const page=browser(), checks=page.element("rule-checks"), requested=[];
+  const drafts=["A","B"].map(id=>({version_id:"v"+id,filename:id+".md",source_id:id,ready:true}));
+  page.change({design_inputs:drafts.map(d=>({id:d.source_id,revision:4}))});
+  page.chat.update();
+  await page.response({guide_inputs:{drafts,briefs:[]}});
+  choose(page,"design");
+  checks.tagName="DETAILS";
+  checks.selectSource=id=>{ requested.push(id); return id==="B"; };
+  assert.equal(page.get("-next-action").textContent,"选择 GDD");
+  for (const id of ["A","B"]) {
+    const picker=page.element("guide-draft");
+    picker.value="v"+id;
+    picker.trigger("change");
+    assert.equal(page.get("-next-action").textContent,"查看 GDD 核验");
+    page.get("-next-action").trigger("click");
+    assert.equal(checks.open,id==="B");
+    if (id==="A") assert.match(page.get("-guide-note").textContent,/重选/);
+    else assert.equal(page.get("-guide-note").textContent,"");
+  }
+  assert.deepEqual(requested,["A","B"]);
+  assert.equal(page.calls.length,0);
+});
+
+test("only explicit guide choices replace the inspected source, including reselecting the same pin", async () => {
+  const page=browser(), calls=[];
+  const drafts=["A","B"].map(id=>({version_id:"v"+id,filename:id+".md",source_id:id,ready:true}));
+  page.element("project-flow").observe=()=>{};
+  page.element("rule-checks").selectSource=id=>{calls.push(id);return true;};
+  page.chat.update();
+  await page.response({guide_inputs:{drafts,briefs:[]}});
+  choose(page,"design");
+  const picker=page.element("guide-draft");
+  for (const id of ["A","A","B"]) {
+    picker.value="v"+id;
+    picker.trigger("change");
+    write(page,"Unsent");
+    assert.equal(picker.value,"v"+id);
+  }
+  assert.deepEqual(calls,["A","A","B"]);
+  assert.equal(page.calls.length,0);
+});
+
+test("public fact questions stay in design and only the corresponding service receipt is shown", async () => {
+  const text = "游戏交互中的潮钟周期是多少？请核实公开资料 https://example.org/tide.txt";
+  const page = browser();
+  page.chat.update();
+  await page.response({guide_inputs:{drafts:[],briefs:[]}});
+  choose(page,"design");
+  write(page,text);
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls.length,1);
+  assert.equal(page.calls[0].body.kind,"design");
+  assert.equal(page.calls[0].body.text,text);
+  assert.equal(page.calls[0].body.url,undefined);
+  assert.equal(page.calls[0].body.design_selection,undefined);
+  const material = {outcome:"read",source:"https://example.org/tide.txt",excerpt:"<b>Tide</b>"};
+  const receipt = turn("completed",{kind:"design",text,material});
+  await page.response({turn:receipt});
+  const row = page.get("-timeline").children[1];
+  assert.equal(row.dataset.materialOutcome,"read");
+  assert.match(row.children[1].textContent,/<b>Tide<\/b>.*\n来源 https:\/\/example.org\/tide.txt\n仅读取，未保存文件。/);
+  assert.equal(page.calls.length,0);
+});
+
+test("the service distinguishes failure, refusal, uncertainty and confirmed retention", async () => {
+  for (const [outcome, expected] of [["failed",/获取失败/],["refused",/查证被拒绝/],
+    ["unknown",/无法确认/],["saved",/已保存至项目 downloads\/actual.txt/]]) {
+    const page=browser();
+    page.chat.update();
+    const material={outcome,excerpt:"Quoted",source:"https://example.org/actual.txt",file:"actual.txt"};
+    await page.response({thread_id:"thread-a",turns:[turn("completed",{kind:"design",material})]});
+    const row=page.get("-timeline").children[1];
+    assert.equal(row.dataset.materialOutcome,outcome);
+    assert.match(row.children[1].textContent,expected);
+    if(outcome!=="saved") assert.doesNotMatch(row.children[1].textContent,/已保存|actual.txt|Quoted/);
+  }
+});
+
+test("using a public report for a GDD still requires its selected brief", async () => {
+  for (const text of ["根据公开研究报告生成 GDD","Create a GDD from a public report about how clocks work"]) {
+    const page = browser();
+    page.chat.update();
+    await page.response({guide_inputs:{drafts:[],briefs:[]}});
+    choose(page,"design");
+    write(page,text);
+    page.get("-form").trigger("submit");
+    assert.match(page.get("-guide-note").textContent,/还没有可用简报/);
+    assert.equal(page.calls.length,0);
+  }
+});
+
+test("Chinese restrictions following a URL survive normalization", async () => {
+  const page = browser();
+  page.chat.update();
+  await page.response();
+  choose(page,"design");
+  const goal = "请核实公开 tide 周期 https://example.org/tide.txt";
+  write(page,goal+"，禁止联网");
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls.length,0);
+  const text = goal+"，只读不要留档";
+  write(page,text);
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls[0].body.kind,"design");
+  assert.equal(page.calls[0].body.text,text);
+});
+
+test("explicit discussion takes precedence over public fact checking", async () => {
+  const page = browser();
+  page.chat.update();
+  await page.response();
+  choose(page,"design");
+  const text = "Let's talk about how to verify public tide facts https://example.org/tide.txt";
+  write(page,text);
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls.length,1);
+  assert.equal(page.calls[0].body.kind,undefined);
+  assert.equal(page.calls[0].body.text,text);
+});
+
+test("binary receipts report retention without claiming relevance", async () => {
+  const page = browser();
+  page.chat.update();
+  const material={outcome:"binary",focus:"tide",source:"https://example.org/chart.pdf",file:"chart.pdf",bytes:123};
+  await page.response({thread_id:"thread-a",turns:[turn("completed",{kind:"design",material})]});
+  const body=page.get("-timeline").children[1].children[1].textContent;
+  assert.match(body,/关联尚未核实/);
+  assert.match(body,/downloads\/chart.pdf/);
+  assert.doesNotMatch(body,/相关的资料|tide|相关原文/);
+});
+
+test("external standards and URL-first questions use the verification route", async () => {
+  for (const text of ["核对 WCAG 2.2 交互标准", "核实国家标准中的交互要求", "Check external UX standards",
+    "https://example.org/harbor.txt，核实交互中的 tide 周期是多少？"]) {
+    const page = browser();
+    page.chat.update();
+    await page.response({guide_inputs:{drafts:[],briefs:[]}});
+    choose(page,"design");
+    write(page,text);
+    page.get("-form").trigger("submit");
+    assert.equal(page.calls[0].body.kind,"design");
+    assert.equal(page.calls[0].body.design_selection,undefined);
+    assert.equal(page.calls[0].body.text,text);
+  }
+});

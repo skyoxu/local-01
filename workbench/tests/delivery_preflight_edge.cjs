@@ -1,0 +1,113 @@
+// AD-11, ADR-0031/35. A fresh paired Edge profile, isolated project and real summary controls.
+const {chromium}=require("../../logs/local01/tooling/browser-test/node_modules/playwright-core");
+const assert=require("node:assert/strict");
+const input=require("node:readline").createInterface({input:process.stdin});
+const stream=input[Symbol.asyncIterator]();
+async function next(stage){
+  if(stage)console.log(stage);
+  return JSON.parse((await stream.next()).value);
+}
+async function run(){
+  const sample=await next();
+  const context=await chromium.launchPersistentContext(sample.profile,{channel:"msedge",chromiumSandbox:true,
+    headless:true,viewport:{width:1560,height:970}});
+  const page=await context.newPage(),errors=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  page.on("response",r=>{if(r.status()>=400)errors.push([new URL(r.url()).pathname,r.status()])});
+  page.setDefaultTimeout(12000);
+  const at=s=>page.locator(s),button=name=>page.getByRole("button",{name,exact:true});
+  const review=at("#delivery-preflight"),summary=at("#flow-summary");
+  const click=name=>button(name).click();
+  const state=value=>at('[data-review="'+value+'"]').waitFor();
+  const ready=async()=>{
+    await at("#studio-summary-toggle").waitFor();
+    await page.waitForFunction(id=>studioNavigation()?.thread===id,sample.anchor);
+    await at("#project-chat-threads:enabled").waitFor({state:"attached"});
+  }
+  async function ask(pattern){
+    await at("#project-chat-text").fill("下一步？");
+    await page.waitForFunction(()=>!Object.keys(sessionStorage).some(k=>k.startsWith("local01.unsaved.")));
+    await at("#project-chat-send").click();
+    await at("#project-chat-guide-note").filter({hasText:pattern}).waitFor();
+    await at("#project-chat-text").fill("");
+  }
+  try{
+    await page.goto(sample.bootstrap,{waitUntil:"commit"});
+    await at('.ls-folder button[title="Harbor"]').click();
+    await ready();
+    await click("选择交付 GDD");
+    await at('[data-root-choice="'+sample.root+'"]').click();
+    await at('[data-option="'+sample.empty+'"]').click();
+    await click("一键匹配关联产物");
+    await state("incomplete");
+    await at('[data-eligible=true]').waitFor();
+    assert.match(await review.innerText(),/no_design_excerpt/);
+    assert.equal(await review.getByRole("button").count(),0);
+    await at('[data-option="'+sample.brief+'"]').click();
+    await state("ready");
+    await summary.getByRole("button",{name:/交付预审/}).click();
+    await click("跳过预审访谈");
+    await button("仅本地检查与复用").waitFor();
+    await next("ready");
+    await review.getByRole("checkbox").check();
+    await click("启动交付预审");
+    await state("conflict");
+    const conflict=at('[data-finding="conflict"]');
+    const original=await conflict.innerText();
+    assert.match(original,/single-player offline/);
+    assert.match(original,/two-player online/);
+    await ask(/Player count/);
+    await next("conflict");
+    await click("接受预审访谈");
+    await click("请求本轮追问");
+    await click("已确认未发送，重试原追问");
+    await button("核对追问回执").waitFor();
+    assert.equal(await button("已确认未发送，重试原追问").count(),0);
+    const checked=page.waitForResponse(r=>r.url().endsWith("/execution/control"));
+    await click("核对追问回执");
+    assert.ok((await checked).ok());
+    assert.ok(await button("关闭本次追问").isDisabled());
+    await review.getByLabel("关闭原因").fill("Unknown outcome verified, close this attempt.");
+    await click("关闭本次追问");
+    await click("请求本轮追问");
+    await review.getByLabel("你的决定").waitFor();
+    await click("暂停并返回预审");
+    await button("继续预审访谈").waitFor();
+    await page.reload();
+    await ready();
+    await click("继续预审访谈");
+    await review.getByLabel("你的决定").fill("Campaign and online demo use different modes.");
+    await click("记录回答");
+    await review.getByText(/已回答/).waitFor();
+    await click("结束访谈，返回预审");
+    await review.getByText(/已回到预审/).waitFor();
+    await conflict.locator("summary").click();
+    await conflict.getByLabel(/引文起始位置/).fill("410");
+    await conflict.getByLabel("说明排除理由").fill("The campaign rule explicitly excludes the separately scoped online demo.");
+    await click("记录依据，稍后复审");
+    await state("incomplete");
+    if(await button("跳过预审访谈").count())await click("跳过预审访谈");
+    await click("手动复审 · 复用有效证据");
+    await state("passed");
+    await ask(/已登录的用户/);
+    assert.ok(await summary.getByRole("button",{name:/签认.*H1|H1.*签认/}).first().isEnabled());
+    assert.ok(await summary.getByRole("button",{name:/导出交付包/}).isDisabled());
+    assert.ok(await button("确认所见版本并签认 H1").isDisabled());
+    assert.equal(await at("#delivery-owner").getByRole("checkbox").isChecked(),false);
+    await next("passed");
+    await page.reload();
+    await ready();
+    await state("passed");
+    assert.equal(await at('#project-flow [data-step="review"]').getAttribute("data-status"),"done");
+    assert.deepEqual(errors,[]);
+    console.log(JSON.stringify({browser:context.browser().version(),skipped:true,conflict:original,returned:true,
+      retry_unsent:true,reconciled_unknown:true,closed:true,anchor:sample.anchor,restored:true,explicit_recheck:true,manual_consent_required:true,unsigned_export_blocked:true}));
+  }catch(error){
+    console.error(error,errors,(await review.innerText({timeout:800}).catch(()=>"Missing preflight")).slice(0,930));
+    process.exitCode=1;
+  }finally{
+    await context.close();
+    input.close();
+  }
+}
+run().catch(e=>{console.error(e);input.close();process.exitCode=1});

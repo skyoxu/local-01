@@ -7,10 +7,7 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
   const lookup = document.getElementById("execution-lookup");
   const receipt = document.getElementById("execution-receipt");
   const pageSize = 50;
-  let request;
-  let visibleCount;
-  let cards;
-  let revealedTaskId;
+  let request, visibleCount, cards, revealedTaskId;
 
   function reset(current) {
     request = current;
@@ -83,10 +80,8 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
     const recovery = bindExecutionResultRecovery(document, api, current, isCurrent, () => render(current));
     row.append(title, document.createElement("br"), id, document.createElement("br"), operation, workflow,
       diagnostic, login.button, loginFeedback, sessionHistory.panel, stop.panel, recovery.panel, slot, continueInChat, reply.details, result.details);
-    let latest;
+    let latest, actionable, wasResearchUnsupported;
     let checkpointKey = null;
-    let actionable;
-    let wasResearchUnsupported;
 
     function update(task, answer) {
       reply.update(answer);
@@ -154,16 +149,9 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
     const picker = task.mechanics ? mechanicsHistoryPicker(document, () => readResult()) : null;
     details.append(summary, ...(picker ? [picker.field] : []), output, audit, more);
     const owner = { name: current.name, project_id: current.projectId, task_id: task.task_id };
-    let cursor = 0;
-    let hasMore = false;
-    let paging = false;
-    let retryPage = false;
-    let resultRead = 0;
-    let resultVersion;
-    let dispositionCount = 0;
-    let displayedPillar;
-    let verificationPending = false;
-    let readInFlight = 0;
+    let cursor = 0, hasMore = false, paging = false, retryPage = false;
+    let resultRead = 0, resultVersion, readInFlight = 0;
+    let dispositionCount = 0, displayedPillar, verificationPending = false;
 
     function item(text) {
       const row = document.createElement("li");
@@ -223,26 +211,7 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
           if (expected || wasPending) showStatus();
           return acknowledged();
         }
-        const rows = (last?.records || []).map(record => {
-          const locations = record.sources.map(source => (source.name ? source.name + " · " : "") + "第 " + source.line + " 行");
-          return item(record.conclusion + " " + record.creator_action + " " + locations.join("、"));
-        });
-        if (typeof result.research_topic === "string") rows.unshift(item("公开研究主题：" + result.research_topic));
-        if (last?.delegation) {
-          rows.push(item("已派工 " + last.delegation.workflow_id + " · " + last.delegation.child_task_id));
-        }
-        for (const artifact of result.artifacts || []) {
-          const row = document.createElement("li");
-          const heading = document.createElement("strong");
-          const publication = artifact.publication === "late" ? " · 迟到候选" : "";
-          heading.textContent = artifact.name + " · v" + artifact.base_revision + publication;
-          const text = document.createElement("pre");
-          text.className = "source-text";
-          text.textContent = artifact.markdown;
-          row.append(heading, text);
-          rows.push(row);
-        }
-        output.replaceChildren(...rows);
+        output.replaceChildren(...executionResultRows(document, result, { ...owner, workspace_id: task.workspace_id }));
       } catch (error) {
         if (isCurrent(current) && version === resultRead) showStatus(error.message);
         return acknowledged();
@@ -254,7 +223,7 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
     async function discard(result, fact_id, reason) {
       if (!isCurrent(current)) return;
       const input = { result_id: result.result_id, source_id: result.source.source_id, fact_id, reason };
-      const key = "local01.discardMechanics." + JSON.stringify([owner.project_id, input]);
+      const key = "local01.discardMechanics." + JSON.stringify([owner.project_id, input]) + (api.cacheScope || "");
       try {
         const operation_id = sessionStorage.getItem(key) || crypto.randomUUID();
         sessionStorage.setItem(key, operation_id);

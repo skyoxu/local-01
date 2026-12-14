@@ -2,7 +2,7 @@
 
 from . import gds_execution_state as gds_state
 from . import execution_choice, execution_results, execution_runs, mechanics_state, pillars_decisions, pillars_state
-from . import session_replacement
+from . import opencode_receipts, session_replacement
 
 
 def initialize(connection) -> None:
@@ -10,6 +10,7 @@ def initialize(connection) -> None:
     execution_choice.initialize(connection)
     execution_runs.initialize(connection)
     execution_results.initialize(connection)
+    opencode_receipts.initialize(connection)
     session_replacement.initialize(connection)
     connection.execute(
         """CREATE TABLE IF NOT EXISTS executor_task (

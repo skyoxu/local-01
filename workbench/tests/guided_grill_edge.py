@@ -1,0 +1,159 @@
+"""AD-6/8/9, ADR-0031/35. Paired Windows Edge and isolated synthetic model replies."""
+
+from collections import Counter
+from contextlib import ExitStack
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+from threading import Timer
+from uuid import uuid4
+
+from workbench import artifact_catalog, brief_progress, interviews
+from workbench.browser import TICKET_ROUTE, bootstrap_form
+from workbench.gds_registry import GDSRegistry
+from workbench.instance import PROJECTS_ROUTE, Workspace
+from workbench.tests.resume_edge import ROOT, service, snapshot
+from workbench.tests.test_guide_brief import DATA, envelope, review
+
+
+def run_sample(stack, server, counts):
+    calls, briefs = [], {}
+
+    def respond(work, _):
+        run = work.workflow
+        role = run.workflow.id if run else work.task["role"]
+        task = work.task["task_id"]
+        calls.append(role)
+        work.transition("session_ready", session_id=work.task["session_id"] or "ses_" + task)
+        work.before_send(running=True)
+        if work.design_flow:
+            return {"text": json.dumps(dict(project_id=work.store.project_id, base_revision=0,
+                    workflow_id=brief_progress.ID, mode="create", source_id=""))}
+        if role == brief_progress.ID:
+            data = briefs.setdefault(task, dict(DATA, scope="One room" if not briefs else "Two rooms"))
+            if work.prompt == "采纳简报":
+                return {"text": envelope(brief_progress.REVIEW, data, "", state="completed", stage_output="")}
+            return {"text": envelope(brief_progress.REVIEW, data)}
+        if role == "project-chat":
+            return {"text": "A separate design discussion.", "messages": [
+                {"type": "idle", "id": "msg_" + work.task["operation_id"], "outcome": "succeeded"}]}
+        assert role == interviews.COMMAND
+        question, = work.interview["candidates"]
+        assert question["sources"][0]["excerpt"] in work.model_prompt
+        return {"text": json.dumps({"recommendations": [{"candidate_id": question["id"], "recommendation": "first"}]})}
+
+    api = server.instance
+    server.execution.adapters = {"opencode": respond}
+    server.execution.gds = GDSRegistry()
+    server.execution.login.status = lambda: {"workspace_id": server.workspace.id, "status": "unknown"}
+    project = api.request("POST", PROJECTS_ROUTE, dict(name="Harbor", skip_research=True))["project"]
+    scope = dict(name="Harbor", project_id=project["id"])
+    ticket = api.request("POST", TICKET_ROUTE, {"source": "launcher"})["ticket"]
+    file = server.workspace.path / "pair.html"
+    file.write_text(bootstrap_form(server.instance.url, ticket), encoding="utf-8", newline="\n")
+    foreign = api.request("POST", PROJECTS_ROUTE, dict(name="Clock", skip_research=True))["project"]
+    browser = dict(bootstrap=file.as_uri(), project=project["id"], foreign=foreign["id"],
+                   profile=str(server.workspace.path / "private" / "isolated-edge"))
+    # Pause only the test driver at each boundary. No monitoring endpoint or production state changes.
+    measurements = {}
+    with subprocess.Popen(["node", str(Path(__file__).with_suffix(".cjs"))], cwd=ROOT, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8") as run:
+        timer = Timer(170, run.kill)
+        timer.start()
+        try:
+            print(json.dumps(browser), file=run.stdin, flush=True)
+            for phase in ("empty", "returned", "before", "after", "restart", "reconnected"):
+                if run.stdout.readline().strip() != phase:
+                    raise AssertionError(phase + " " + run.stderr.read()[-2800:] + str(calls))
+                if phase == "restart":
+                    assert server.browser_sessions.used(ticket)
+                    workspace, port, identity = server.workspace, server.server_port, api.instance_id
+                    stack.close()
+                    server = stack.enter_context(service(workspace, counts, port))
+                    api = server.instance
+                    assert identity != api.instance_id and server.server_port == port
+                    server.execution.adapters = {"opencode": respond}
+                    server.execution.gds = GDSRegistry()
+                    ticket = api.request("POST", TICKET_ROUTE, {"source": "launcher"})["ticket"]
+                    second_file = workspace.path / "second.html"
+                    second_file.write_text(bootstrap_form(api.url, ticket), encoding="utf-8", newline="\n")
+                    print(second_file.as_uri(), file=run.stdin, flush=True)
+                    continue
+                state = snapshot(server, [scope], counts)
+                state["counts"]["adapter_requests"] = len(calls)
+                state["sessions"] = {}
+                for task in briefs:
+                    session = api.request("POST", interviews.ROUTE, dict(**scope, stage_task=task))
+                    state["sessions"][task] = {k: session[k] for k in ("status", "version", "id", "offer", "round", "asked") if k in session}
+                measurements[phase] = state
+                print(state["projects"]["Harbor"]["cursor"], file=run.stdin, flush=True)
+            stdout, stderr = run.communicate()
+            if run.returncode:
+                raise AssertionError(stderr[-2800:] + " " + str(calls))
+        finally:
+            timer.cancel()
+            timer.join()
+    assert server.browser_sessions.used(ticket)
+    view = json.loads(stdout)
+    empty, returned, before, after, reconnected = measurements.values()
+    assert empty == returned and before == reconnected
+    initial, = empty["sessions"].values()
+    assert initial["round"] == 1 and initial["asked"][0]["status"] == "awaiting_answer"
+    assert initial["asked"][0]["id"] == before["sessions"][next(iter(briefs))]["asked"][0]["id"]
+    assert set(before["counts"]) == {"dispatches", "publication_hooks", "result_writes", "adapter_requests"}
+    delta = {key: after["counts"][key] - value for key, value in before["counts"].items()}
+    assert before == after and not any(delta.values()) and view["restoreRequests"] == 0
+    first, second = briefs
+    first_state = before["sessions"][first]
+    assert first_state["status"] == "paused" and first_state["round"] == 2
+    answered, pending = first_state["asked"]
+    assert answered["answer"] == "Puzzle veterans" and pending["status"] == "awaiting_answer"
+    assert before["sessions"][second]["status"] == "declined"
+    assert before["projects"]["Harbor"]["cursor"] == view["cursor"]
+    items = api.request("POST", artifact_catalog.LIST_ROUTE, scope)["artifacts"]
+    assert len(items) == 3
+    originals = {}
+    for item in items:
+        version = item["version_id"]
+        original = api.request("POST", artifact_catalog.READ_ROUTE, dict(**scope, version_id=version))["artifact"]
+        if item["publication"] == "manual":
+            assert item["parent"]["version_id"] == first_state["offer"]["materials"][0]["version_id"]
+            assert "Puzzle veterans" in original["markdown"] and "Retry hint" not in original["markdown"]
+            assert original["markdown"].startswith(review(briefs[first]))
+        else:
+            assert original["markdown"] == review(briefs[item["task_id"]])
+        originals[version] = dict(task=item["task_id"], sha256=item["sha256"], parent=item["parent"])
+    state = api.request("POST", interviews.ROUTE, dict(**scope, stage_task=first))
+    assert state["adoption"]["question_id"] == answered["id"]
+    assert state["asked"][1]["answer"] == "Retry hint"
+    assert all(counts[key] == len(calls) for key in ("dispatches", "publication_hooks", "result_writes"))
+    assert calls.count(interviews.COMMAND) == 2 and calls.count("project-chat") == 1 and len(calls) == 9
+    return dict(browser=view, originals=originals, adoption=state["adoption"], counts=dict(counts),
+                controlled_requests=dict(Counter(calls)), same_workspace_new_service=True, reload={**measurements, "delta": delta})
+
+
+def main():
+    run = uuid4().hex
+    counts = Counter()
+    with TemporaryDirectory(dir=ROOT / "logs", prefix="guided-grill-edge-") as tmp:
+        root = Path(tmp).resolve()
+        private = root / "private"
+        private.mkdir()
+        with ExitStack() as stack:
+            server = stack.enter_context(service(Workspace(root, run, private / "service.json"), counts))
+            evidence = run_sample(stack, server, counts)
+    output = ROOT / "logs/local01/workflow-build/checks" / f"8.3-edge-{run}.json"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    report = dict(run_id=run, story="8.3", finished_utc=datetime.now(timezone.utc).isoformat(),
+                  real="Windows Edge, pairing, Studio, service, SQLite, installed GDS manifests",
+                  controlled="Synthetic projects, isolated login status, synthetic adapter and replies",
+                  live_login_tested=False, external_search_requests=0,
+                  live_model_requests=0, launcher_tested=False, **evidence)
+    output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
+    print(output.relative_to(ROOT))
+
+
+if __name__ == "__main__":
+    main()

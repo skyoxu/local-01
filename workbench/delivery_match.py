@@ -1,0 +1,201 @@
+"""Deterministic delivery composition, independent of review authority (AD-6/10/11, ADR-0031/32/35)."""
+
+from . import artifact_mentions, artifact_revisions, delivery_tree, design_drafts, design_portfolio
+from . import gds_sources, handoff_actions, handoff_evidence as evidence, handoff_review, project_options
+from . import rule_check_lineage, rule_checks, save_evidence
+from .paths import ProjectError
+
+
+def gap(place, expected, actual, action, **detail):
+    return dict(location=place, expected=expected, actual=actual, action=action, **detail)
+
+
+def _resolve(kind, options, pins, gaps, required, match, *, db=None, scope=None):
+    selected = pins.get(kind)
+    if selected:
+        if selected == options.get(selected["id"]):
+            return selected
+        missing = delivery_tree.damaged_pair(db, scope, selected) if kind == "ux" else []
+        gaps.append(gap(kind, selected["id"], "missing_members" if missing else "selection_changed",
+                        "replace_or_clear", files=missing))
+        return None
+    if not required:
+        return None
+    if match and len(options) == 1:
+        selected, = options.values()
+        pins[kind] = selected
+        return selected
+    if options:
+        gaps.append(gap(kind, "one_version", "ambiguous" if len(options) > 1 else "unselected", "select"))
+    else:
+        gaps.append(gap(kind, "verified_version", "unavailable", "complete_stage"))
+    return None
+
+
+def _rules(db, scope, source, docs, path, material_pins):
+    prior = rule_check_lineage.current_record(db, scope, source)
+    originals, pending = [], {}
+    rules = rule_checks.evidence_view(path, docs, source, prior, current=True, observe_inventory=originals.extend,
+                                     material_pins=material_pins, observe_pending=pending.update)
+    rules["receipt"] = handoff_review._receipt(prior)
+    return rules, originals, pending
+
+
+def _mechanics(db, scope, source, document, pins, options, gaps, match):
+    extractions, details = {}, {}
+    for key, result in evidence._mechanics(db, scope, source).items():
+        ids = sorted(i["id"] for i in result["mechanisms"])
+        projection, issues = evidence._selected_mechanics(result, ids, source, document)
+        if result.get("input_scope", {}).get("kind") not in ("complete_gdd", "revision_sections") or result.get("focused_rule"):
+            issues.append({"code": "full_extraction_required"})
+        if issues:
+            details[key] = issues
+            continue
+        extractions[key] = result, projection
+        options["mechanics"][key] = dict(id=key, task_id=result["task_id"], ids=ids,
+                                         digest=save_evidence.digest(projection))
+    selected = _resolve("mechanics", options["mechanics"], pins, gaps, True, match)
+    if not selected:
+        for key, issues in details.items():
+            if not options["mechanics"] or key == pins.get("mechanics", {}).get("id"):
+                for issue in issues:
+                    gaps.append(gap("mechanics", key, issue["code"], "review_evidence", detail=issue))
+        if "pillars" in pins:
+            gaps.append(gap("pillars", pins["pillars"]["id"], "mechanics_required", "replace_or_clear"))
+        return None, None
+    extraction, projection = extractions[selected["id"]]
+    reports = {}
+    for key, candidate in evidence._pillars(db, scope, source).items():
+        binding = candidate["mechanics_revision"]
+        if evidence._identity(binding) != evidence._identity(extraction):
+            continue
+        report, issues = evidence._selected_pillars(candidate, document.text, extraction)
+        if issues:
+            for issue in issues:
+                gaps.append(gap("gdd", issue["evidence_kind"], issue["code"], "complete_stage"))
+            continue
+        reports[key] = report
+        options["pillars"][key] = dict(id=key, task_id=report["task_id"], mechanics=selected["id"],
+                                       digest=save_evidence.digest(report["evaluation"]))
+    reviewed = _resolve("pillars", options["pillars"], pins, gaps, True, match)
+    return projection, reports.get(reviewed["id"]) if reviewed else None
+
+
+def _materials(db, scope, items, root, source, docs, narrative, pins, gaps, match):
+    portfolio = design_portfolio.bound_evidence(db, scope, evidence._pillar_source(source), docs)
+    fixed, options, pairs, damaged = delivery_tree.graph(db, scope, items, root, portfolio, narrative)
+    chosen = _resolve("brief", options["brief"], pins, gaps, True, match)
+    for key in damaged:
+        if chosen and key != chosen["id"] and delivery_tree.is_brief(db, scope, items, key):
+            continue
+        gaps.append(gap("source", key, "reuse_unverified", "verify_source"))
+    body = portfolio["gdd"]
+    required = {"ux": bool(evidence._direction_blockers(body, None)), "narrative": narrative["choice"] == "enabled"}
+    members = dict(fixed)
+    if chosen:
+        members.update((ref["version_id"], ref) for ref in chosen["files"])
+    ux = None
+    for kind, needed in required.items():
+        allowed = {k: v for k, v in options[kind].items() if chosen and v["brief"] == chosen["id"]}
+        if kind == "ux":
+            # Only sufficient pairs can be matched. A complete optional pair is still checked on selection.
+            allowed = {k: v for k, v in allowed.items() if not evidence._direction_blockers(body, pairs[k])}
+        options[kind] = allowed
+        if kind == "ux" and chosen and needed and not allowed and not pins.get("ux"):
+            damaged_pairs = list(delivery_tree.incomplete_pairs(db, scope, root, chosen))
+            if damaged_pairs:
+                gaps.extend(gap("ux", group, "missing_members", "prepare_ux", files=missing)
+                            for group, missing in damaged_pairs)
+                continue
+        current = _resolve(kind, allowed, pins, gaps, needed, match, db=db, scope=scope)
+        if current:
+            members.update((ref["version_id"], ref) for ref in current["files"])
+            if kind == "ux":
+                ux = pairs[current["id"]]
+    for issue in evidence._direction_blockers(body, ux):
+        gaps.append(gap("ux", issue["code"], "insufficient_direction", "complete_stage"))
+    files = dict(members)
+    for group in options.values():
+        for option in group.values():
+            files.update((ref["version_id"], ref) for ref in option["files"])
+    return files, members, options, {"gdd": body, "ux": ux}
+
+
+def _decisions(db, scope, source, rules, originals, pending, direction, mechanics, pillars):
+    ux = direction["ux"]
+    selection = dict(mechanic_ids=sorted(i["id"] for i in (mechanics or {}).get("mechanisms", [])),
+                     mechanics_result_id=(mechanics or {}).get("result_id"), pillar_result_id=(pillars or {}).get("result_id"),
+                     ux_result_id=(ux or {}).get("result_id"))
+    combination = dict(selection=selection, direction=direction, mechanics=mechanics, pillars=pillars, blockers=[])
+    report = dict(source=source, rule_evidence=rules, combination=combination,
+                  documents=[handoff_review._document(doc, primary=not n) for n, doc in enumerate(originals)])
+    handoff_actions.apply_decisions(db, scope, report, originals, pending)
+    return report
+
+
+def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_pins=None):
+    """Reconstruct the exact combination inside the caller's observation or write transaction."""
+    items, _ = artifact_revisions.history(db, scope, project)
+    roots = delivery_tree.roots(scope, items)
+    pins = dict(saved)
+    view = dict(root_id=root_id, pins=pins, eligible=False, files=[], members=[], options={}, gaps=[],
+                roots=[] if root_id else [delivery_tree.member(i) for i in roots.values()])
+    gaps = view["gaps"]
+    if root_id not in roots:
+        gaps.append(gap("gdd", root_id or "saved_version", "root_changed" if root_id else "unselected", "choose_root"))
+        return view, None
+    root = roots[root_id]
+    view["root"] = delivery_tree.member(root)
+    identity = artifact_mentions._design(scope, root)
+    ref = dict(source_id=identity, source_revision=root["base_revision"])
+    docs, source = rule_checks.load_source(db, scope, ref)
+    view["source"] = source
+    current = any(i["id"] == identity and i["revision"] == root["base_revision"]
+                  for i in gds_sources.current_design_inputs(db, scope[1], scope[0]))
+    if not current:
+        gaps.append(gap("gdd", root_id, "historical", "choose_root"))
+    body = design_drafts.evidence(docs[0].text)
+    for field in sorted({"loop", "mechanics", "experience"} - body.keys()):
+        gaps.append(gap("gdd", field, "incomplete", "complete_stage"))
+    narrative = project_options.choices(db, project, scope)["choices"]["narrative"]
+    files, members, options, direction = _materials(db, scope, items, root, source, docs, narrative, pins, gaps, match)
+    view.update(files=list(files.values()), members=list(members.values()), narrative=narrative,
+                direction={key: not any(b["code"] == key + "_evidence_required" for b in
+                                      evidence._direction_blockers(direction["gdd"], direction["ux"]))
+                           for key in ("visual", "interaction")})
+    options.update(mechanics={}, pillars={})
+    if not current:
+        view["options"] = {k: list(v.values()) for k, v in options.items()}
+        return view, None
+    rules, originals, pending = _rules(db, scope, source, docs, path, material_pins)
+    mechanics, pillars = _mechanics(db, scope, source, docs[0], pins, options, gaps, match)
+    report = _decisions(db, scope, source, rules, originals, pending, direction, mechanics, pillars)
+    for issue in evidence._rule_blockers(rules):
+        findings = [f for f in rules["layers"][issue["layer"]]["findings"]
+                    if f["status"] not in ("pass", "not_applicable")]
+        gaps.append(gap(issue["layer"], "applicable_pass_or_exclusion", issue["status"], "review_evidence",
+                        detail=issue, findings=findings))
+    for issue in report["combination"]["blockers"]:
+        gaps.append(gap("decision", issue.get("item_id"), issue["code"], "review_evidence", detail=issue))
+    view.update(options={k: list(v.values()) for k, v in options.items()}, eligible=not gaps,
+                layers={k: v["status"] for k, v in rules["layers"].items()})
+    if gaps:
+        if all(g["location"] == "decision" for g in gaps):
+            view["blocked_decisions"] = report["decisions"]
+        return view, None
+    # Show upstream originals for signing without adding them to the editable catalog.
+    view["members"].extend(delivery_tree.provenance(db, scope, items, root))
+    # Deliberately omit project head, timestamps of unrelated work and unselected alternatives.
+    binding = dict(scope=scope, root=root_id, source=source, pins=pins, narrative=narrative,
+                   members=sorted(view["members"], key=lambda ref: ref["version_id"]),
+                   layers=rules["layers"], receipt=rules["receipt"], decisions=report["decisions"],
+                   contracts={k: save_evidence.rules(k) for k in ("layers", "mechanics", "pillars")})
+    view["combination_id"] = save_evidence.digest(binding)
+    return view, dict(binding=binding, report=report, originals=originals)
+
+
+def require_eligible(result):
+    view, composition = result
+    if not view["eligible"] or composition is None:
+        raise ProjectError("delivery_incomplete", "Check the current delivery tree and its missing evidence.")
+    return composition

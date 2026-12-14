@@ -8,6 +8,7 @@ from workbench.execution import ExecutionIntent, ExecutionStore
 from workbench.gds_workflow import checkpoint
 from workbench.paths import ProjectError
 from workbench.projects import ProjectIndex
+from workbench.tests.gds_publication_fixture import publish_brief
 
 
 class GDSBlockedReplyTests(unittest.TestCase):
@@ -18,6 +19,7 @@ class GDSBlockedReplyTests(unittest.TestCase):
         project = index.create("Fixture")["project"]
         self.scope = {"name": project["name"], "project_id": project["id"]}
         self.store = ExecutionStore(index, project["name"], project["id"], "workspace", root / "private", "worker")
+        publish_brief(self.store, 0)
         intent = {**self.scope, "operation_id": "start", "prompt": "Fictional puzzle.", "base_revision": 0,
                   "workflow_id": "gds-gdd", "mode": "interactive"}
         task, _ = self.store.register(ExecutionIntent.from_payload(intent, resume=False))
@@ -36,7 +38,7 @@ class GDSBlockedReplyTests(unittest.TestCase):
         attempt = self.store.transition(self.resume(pending, "reply", "Readable tide clock"), "running")
         blocked_point = checkpoint(self.task["task_id"], "reply", "core-loop", "I need the tide timing to proceed.")
         blocked = self.store.save_checkpoint(attempt, "retryable", "gds_workflow_blocked", blocked_point)
-        self.assertEqual(blocked["gds"]["checkpoint"], question)
+        self.assertEqual(blocked["gds"]["checkpoint"], dict(question, gdd_brief=self.task["gds"]["checkpoint"]["gdd_brief"]))
         self.assertEqual(blocked["gds"]["pending_reply"], "Readable tide clock")
         self.assertEqual(blocked["gds"]["blocker_message"], "I need the tide timing to proceed.")
         with self.assertRaises(ProjectError):
@@ -48,6 +50,6 @@ class GDSBlockedReplyTests(unittest.TestCase):
     def test_initial_block_without_a_pending_answer_keeps_its_own_question(self):
         blocker = checkpoint(self.task["task_id"], "start", "discovery", "Describe the fictional map.")
         task = self.store.save_checkpoint(self.task, "retryable", "gds_workflow_blocked", blocker)
-        self.assertEqual(task["gds"]["checkpoint"], blocker)
+        self.assertEqual(task["gds"]["checkpoint"], dict(blocker, gdd_brief=self.task["gds"]["checkpoint"]["gdd_brief"]))
         self.assertNotIn("pending_reply", task["gds"])
         self.assertEqual(self.resume(task, "new-input", "One harbor.")["status"], "queued")

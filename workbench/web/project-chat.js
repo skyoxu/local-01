@@ -2,46 +2,41 @@
 
 // Project timeline and composer follow the OpenBot message conventions. See OPENBOT.md.
 function bindProjectChat(document, api, selectedProject, revision, workspaceIdentity, openTask,
-    navigation = () => null, onConversationChange = () => {}) {
+    navigation = () => null, onConversationChange = () => {}, root) {
   const get = id => document.getElementById("project-chat" + id);
   const panel = get("");
-  const form = get("-form");
-  const timeline = get("-timeline");
-  const selector = get("-threads");
   const input = get("-text");
-  const sendButton = get("-send");
-  const newButton = get("-new");
-  const more = get("-more");
-  const moreThreads = get("-more-threads");
-  const referenceLabel = get("-reference");
-  const referenceTitle = get("-reference-title");
-  const checkButton = get("-check");
-  const replaceButton = get("-replace");
+  const timeline = get("-timeline");
   const composer = bindProjectChatComposer(document, focusMode, () => attachments.pick());
   const setNote = composer.setNote;
   let view;
   let timer;
-  const active = state => view === state && selectedProject()?.id === state.project.id;
+  api.onClose?.(() => clearTimeout(timer));
+  const active = state => !api.closed && view === state && selectedProject()?.id === state.project.id;
   const attachments = bindProjectChatAttachment(document, () => view, active, render);
   const scope = state => ({ name: state.project.name, project_id: state.project.id });
-  const materials = bindMaterials(document, api, () => view, active, scope, composer);
-  const key = state => "local01.chat.pending." + state.workspace + "." + state.project.id;
+  const key = state => "local01.chat.pending." + state.workspace + "." + state.project.id + (api.cacheScope || "");
   const latest = state => state.turns.at(-1);
   const running = task => ["queued", "starting", "session_ready", "running", "stopping"].includes(task?.status);
   const uncertain = task => task?.status === "paused";
-  const canContinue = task => task?.session_id && task.status !== "missing_session";
+  const canContinue = task => (task?.session_id && task.status !== "missing_session") || cancelledUnsentChat(task);
   const visibleTask = turn => turn?.activity || turn?.task;
   const guide = bindProjectChatGuide(document, api, active, scope, state => refreshSoon(state, 0),
     openTask, focusMode, focusActivity);
   const activity = bindProjectChatActivities(document, api, active, scope, state => refreshSoon(state, 0));
-  const message = (label, text, role) => projectChatMessage(document, label, text, role);
   const childChat = bindProjectChildChat(document, api, () => view, active, scope,
-    activity, state => refreshSoon(state, 0), render, openChild, openTask, () => revision(selectedProject()), materials);
+    activity, state => refreshSoon(state, 0), render, openChild, openTask, () => revision(selectedProject()));
 
   const branches = bindChatBranches(document, api, active, scope, validate, open, render, refreshSoon);
-  const drafts = projectChatDrafts(input, setNote);
-  input.addEventListener("input", () => drafts.save(view));
-  const branchKey = state => "local01.chat.branch." + state.workspace + "." + state.project.id;
+  const drafts = projectChatDrafts(input, setNote, conversationViews(api, root, input, active, setNote));
+  function edited() {
+    if (view && !view.loaded) (view.earlyInput ??= new Map()).set(view.mode, input.value);
+    if (view?.nameError) { view.nameError = ""; setNote(); }
+    drafts.save(view);
+  }
+  input.addEventListener("input", edited);
+  bindArtifactMentions(document, api, () => view, active, render);
+  const branchKey = state => "local01.chat.branch." + state.workspace + "." + state.project.id + (api.cacheScope || "");
 
   function validate(state, result) {
     if (!result || result.workspace_id !== state.workspace || result.project_id !== state.project.id) {
@@ -53,146 +48,19 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     return running(task) || uncertain(task) || verifiedGap(task);
   }
 
-  function clearDraft(state, mode, prompt) {
-    const current = mode === state.mode;
-    if ((current ? input.value : state.drafts.get(mode)) !== prompt) return;
-    state.drafts.delete(mode);
-    if (current) input.value = "";
-  }
-
-  function render(state, { keepPosition = false } = {}) {
-    if (!active(state)) return;
-    const tail = latest(state)?.task;
-    state.navigation = navigation(state.project);
-    branches.update(state);
-    if (state.loaded && state.threadId) {
-      const reply = state.turns.findLast(turn => turn.reply && !turn.inherited);
-      const signature = JSON.stringify([state.threadId, state.threads[0]?.thread_id, reply?.operation_id]);
-      if (signature !== state.navSignature) {
-        const info = navigation(state.project);
-        const listed = info?.threads.find(item => item.thread_id === state.threadId);
-        if (info && ((!listed && !info.hidden.includes(state.threadId)) ||
-            (reply && Date.parse(reply.task.updated_utc) > (Date.parse(listed?.last_reply) || 0)) ||
-            state.navSignature)) onConversationChange();
-        state.navSignature = signature;
-      }
-    }
-    const pending = state.request;
-    const sourceRows = state.turns.map(turn => [turn.operation_id, turn.text, turn.reply, turn.preview,
-      turn.task.status, turn.task.diagnostic, turn.task.executor, turn.task.run?.generation, turn.kind,
-      turn.activity?.status, turn.activity?.diagnostic, turn.original_task, turn.skill_reference, turn.attachment]);
-    const display = JSON.stringify([sourceRows, state.forking, pending?.operation_id, pending?.text, pending?.attachment?.filename]);
-    if (display !== state.display) {
-      const previousTop = timeline.scrollTop;
-      const previousHeight = timeline.scrollHeight;
-      const atEnd = previousHeight - previousTop - timeline.clientHeight < 56;
-      const rows = [];
-      for (const turn of state.turns) {
-        const creator = message("创作者", turn.text, "creator");
-        creator.dataset.operationId = turn.operation_id;
-        creator.dataset.sourceId = turn.source_id;
-        appendChatAttachment(document, creator, turn.attachment, Boolean(turn.text));
-        rows.push(creator);
-        if (turn.kind === "design" || turn.kind === "research") {
-          const task = visibleTask(turn);
-          const status = projectChatStatuses[task.status] || task.status;
-          const diagnostic = projectChatDiagnostics[task.diagnostic] || task.diagnostic;
-          const handoff = message(projectChildLabel(turn.kind),
-            ["已交给右侧子会话", status, diagnostic].filter(Boolean).join(" · "), "status");
-          const link = document.createElement("button");
-          link.type = "button";
-          link.className = "quiet project-chat-reference-link";
-          link.textContent = "打开子会话";
-          link.addEventListener("click", () => openChild(state, turn));
-          handoff.append(link);
-          rows.push(handoff);
-          continue;
-        }
-        if (turn.original_task) {
-          const recovery = message("会话恢复", "已关联替代会话，保留原会话记录。", "status");
-          recovery.dataset.originalTaskId = turn.original_task.task_id;
-          rows.push(recovery);
-        }
-        const text = turn.reply ?? turn.preview;
-        if (text || turn.skill_reference) {
-          const row = text ? message("助手", text, "assistant") : message("助手", "已读取子会话", "status");
-          if (turn.skill_reference) {
-            const link = document.createElement("button");
-            link.type = "button";
-            link.className = "quiet project-chat-reference-link";
-            link.textContent = "来源 · " + turn.skill_reference.title;
-            link.addEventListener("click", () => openChild(state, turn.skill_reference));
-            row.append(link);
-          }
-          if (turn.reply && turn.task.status === "completed") branches.actions(state, turn, row);
-          rows.push(row);
-        }
-        const task = turn.task;
-        if (task.status !== "completed") {
-          const diagnostic = projectChatDiagnostics[task.diagnostic] || task.diagnostic;
-          const status = [projectChatStatuses[task.status] || task.status, diagnostic].filter(Boolean).join(" · ");
-          const row = message("助手", status, "status");
-          const currentTask = () => active(state) && state.nativeTask?.operation_id === task.operation_id;
-          if (currentTask()) addProjectChatGPTActions(document, api, row, task, scope(state),
-            currentTask, () => refreshSoon(state, 0));
-          rows.push(row);
-        }
-      }
-      if (pending && !state.turns.some(turn => turn.operation_id === pending.operation_id)) {
-        const creator = message("创作者", pending.text, "creator");
-        appendChatAttachment(document, creator, pending.attachment, Boolean(pending.text));
-        rows.push(creator);
-      }
-      reconcileProjectChatRows(timeline, rows);
-      get("-empty").hidden = rows.length > 0;
-      if (keepPosition) timeline.scrollTop = previousTop + timeline.scrollHeight - previousHeight;
-      else if (atEnd || state.scrollToEnd) timeline.scrollTop = timeline.scrollHeight;
-      state.scrollToEnd = false;
-      state.display = display;
-    }
-    const threads = JSON.stringify([state.threadId, state.mainThreadId, state.threads, state.navigation]);
-    if (threads !== state.threadDisplay) {
-      selector.replaceChildren(...chatThreadOptions(state));
-      selector.value = state.branch ? state.threadId : state.isMain ? state.mainThreadId || "main" : state.threadId || "";
-      state.threadDisplay = threads;
-    }
-    get("-heading").textContent = state.branch ? "分支 · " + state.branch.title.slice(0, 24) : state.isMain ? "项目主对话" : "项目历史对话";
-    childChat.render(state);
-    const referenced = state.referenceChoice && state.mode !== "research";
-    referenceLabel.hidden = !referenced;
-    referenceTitle.textContent = referenced
-      ? (state.mode === "design" ? "设计参考 · " : "引用 · ") + state.referenceChoice.title : "";
-    selector.disabled = !state.loaded || Boolean(pending || state.forking);
-    newButton.disabled = selector.disabled || !state.threadId;
-    more.hidden = !state.before;
-    moreThreads.hidden = !state.threadsBefore;
-    const blocked = selector.disabled || Boolean(state.replacing);
-    const modeBlocked = blockedTask(state.mode === "chat" ? state.nativeTask : tail);
-    const choicePending = guide.render(state, blocked || modeBlocked);
-    const allowsAttachment = projectChatAllowsAttachment(state);
-    const readingAttachment = allowsAttachment && state.attachmentReading;
-    input.required = !(allowsAttachment && state.attachment);
-    attachments.update(state, allowsAttachment);
-    input.readOnly = !state.loaded || Boolean(pending && (pending.kind || "chat") === state.mode) || modeBlocked;
-    const unavailable = state.mode === "chat" ? state.nativeTask && !canContinue(state.nativeTask)
-      : state.mode === "research" && (!state.isMain || !state.research || choicePending);
-    composer.update(state.mode, state.isMain, state.loaded, Boolean(blocked || modeBlocked || unavailable || readingAttachment),
-      Boolean(allowsAttachment && state.loaded && !pending && !readingAttachment));
-    checkButton.hidden = !state.check;
-    get("-recovery").hidden = !uncertain(state.nativeTask) || canRetryChatGPTMessage(state.nativeTask);
-    replaceButton.hidden = !verifiedGap(tail);
-    replaceButton.disabled = Boolean(state.replacing);
-  }
-
   async function readChild(state, operation, kind) {
     const { turn } = validate(state, await api("/api/projects/chat/history", { ...scope(state), operation_id: operation }));
     if (!turn || turn.thread_id !== state.threadId || turn.operation_id !== operation || turn.kind !== kind) {
       throw new Error("子会话不属于当前对话。");
     }
-    return turn;
+    return mergeChatTurn(state, state.turns.find(item => item.operation_id === operation) || state.detachedTurn, turn);
   }
 
   function selectChild(state, turn) {
+    if (!state.loaded) state.earlyChild = true;
+    if (projectChildId(projectChatSkillTurn(state)) !== projectChildId(turn)) state.discussion = false;
+    state.hiddenChildren.delete(projectChildId(turn));
+    state.rightOpen = true;
     state.childrenOpen = true;
     state.skillOperation = turn.operation_id;
     state.childKind = turn.kind;
@@ -215,16 +83,26 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     }
   }
 
-  function accept(state, turn) {
+  function accept(state, turn, revision) {
     const request = state.request;
-    if (!turn || turn.operation_id !== request.operation_id || turn.text !== request.text
+    if (!turn || turn.operation_id !== request.operation_id || !matchesProjectArtifactRequest(request, turn) || !sameMentions(request.view_guard,turn)
         || (turn.kind || "chat") !== (request.kind || "chat")
         || request.attachment?.filename !== turn.attachment?.filename
         || (request.thread_id && turn.thread_id !== request.thread_id)
         || turn.task.project_id !== state.project.id || turn.task.workspace_id !== state.workspace) {
       throw new Error("发送收据与原消息不匹配。");
     }
+    const staged = drafts.release(state, request, turn);
+    if (state.record && request.view_guard) {
+      if (!staged && Number.isSafeInteger(revision) && state.record.address.thread_id === turn.thread_id)
+        state.record.revision = revision;
+      else {
+        state.loaded = false;
+        state.record = null;
+      }
+    }
     state.threadId = turn.thread_id;
+    if (state.receiptThread) restoreLoadingInput(state, api.cacheScope);
     if (state.isMain && !state.branch) state.mainThreadId = turn.thread_id;
     if (!state.turns.some(item => item.operation_id === turn.operation_id)) state.turns.push(turn);
     if ((turn.kind || "chat") === "chat") state.nativeTask = turn.task;
@@ -232,51 +110,19 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     state.check = false;
     state.scrollToEnd = true;
     sessionStorage.removeItem(key(state));
-    clearDraft(state, request.kind || "chat", request.text);
+    clearSentDraft(state, request, input);
     if (request.attachment && state.attachment === request.attachment) state.attachment = null;
     if (request.skill_reference && state.referenceChoice?.operation_id === request.skill_reference) state.referenceChoice = null;
-    if (turn.kind === "research" || turn.kind === "design") {
+    if (!staged && (turn.kind === "research" || turn.kind === "design")) {
       state.childSelection++;
       selectChild(state, turn);
-      if (state.mode === turn.kind) switchMode(state, "chat");
+      if (state.mode === "research" && turn.kind === "research") switchMode(state, "chat");
     }
     setNote();
   }
   function refreshSoon(state, delay) {
     clearTimeout(timer);
-    timer = setTimeout(() => refresh(state), delay);
-  }
-
-  function applyHistory(state, result, older = false) {
-    if (older) {
-      const turns = new Map(result.turns.map(turn => [turn.sequence, turn]));
-      for (const turn of state.turns) turns.set(turn.sequence, turn);
-      state.turns = [...turns.values()].sort((left, right) => left.sequence - right.sequence);
-      state.before = result.before;
-      return;
-    }
-    state.mainThreadId = result.main_thread_id;
-    state.branch = state.threadId ? result.branch : null;
-    if (state.branch) sessionStorage.setItem(branchKey(state), state.threadId);
-    else sessionStorage.removeItem(branchKey(state));
-    if (result.research && result.research.generation >= (state.research?.generation ?? 0)) state.research = result.research;
-    if (state.threadId !== null && result.thread_id) {
-      state.nativeTask = result.native_task || result.turns.findLast(turn => !turn.inherited && (turn.kind || "chat") === "chat")?.task;
-      const first = result.turns[0]?.sequence ?? 0;
-      const olderTurns = state.turns.filter(turn => turn.sequence < first);
-      state.turns = [...olderTurns, ...result.turns];
-      if (!olderTurns.length) state.before = result.before;
-    }
-    if (result.skills) {
-      const skills = new Map(result.skills.map(skill => [skill.operation_id, skill]));
-      for (const skill of state.skills) if (!skills.has(skill.operation_id)) skills.set(skill.operation_id, skill);
-      state.skills = [...skills.values()];
-      if (!state.skillsPaged) state.skillsBefore = result.skills_before;
-    }
-    const threads = new Map(result.threads.map(thread => [thread.thread_id, thread]));
-    for (const thread of state.threads) if (!threads.has(thread.thread_id)) threads.set(thread.thread_id, thread);
-    state.threads = [...threads.values()].sort((left, right) => right.sequence - left.sequence);
-    if (!state.threadsPaged) state.threadsBefore = result.threads_before;
+    if (!api.closed) timer = setTimeout(() => refresh(state), delay);
   }
 
   async function refresh(state) {
@@ -306,9 +152,15 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
         state.isMain = Boolean(result.branch) || (result.main_thread_id === state.threadId) || state.isMain;
       }
       applyHistory(state, result);
+      if (!state.loaded || state.record && state.threadId !== state.record.address.thread_id) {
+        await drafts.load(state);
+        if (!active(state)) return;
+      }
+      retireUnboundRequest(state, key, input);
       if (state.restoreChild) {
         const child = projectChildEntries(state).find(item => item.operation_id === state.restoreChild);
         if (child && !state.skillOperation) {
+          state.rightOpen = true;
           state.childrenOpen = true;
           state.skillOperation = child.operation_id;
           state.childKind = child.kind;
@@ -316,7 +168,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
         state.restoreChild = null;
       }
       const { skillOperation, childKind } = state;
-      if (state.childrenOpen && skillOperation && !result.turns.some(turn => turn.operation_id === skillOperation)) {
+      if (skillOperation && (state.childrenOpen || !state.detachedTurn) && !result.turns.some(turn => turn.operation_id === skillOperation)) {
         const detail = await readChild(state, skillOperation, childKind);
         if (active(state) && state.skillOperation === skillOperation) {
           const index = state.turns.findIndex(turn => turn.operation_id === skillOperation);
@@ -329,17 +181,19 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
       childChat.confirm(state);
       const tail = state.nativeTask;
       if (!state.request) {
-        if (uncertain(tail) && !canRetryChatGPTMessage(tail)) setNote("请在任务区核对原发送后再继续。");
+        if (canRetryStoppedTask(tail)) setNote("已确认未发送，可在原消息下重试原任务。");
+        else if (uncertain(tail) && !canRetryChatGPTMessage(tail)) setNote("请核对原发送后再继续。");
         else if (verifiedGap(tail)) setNote("原生会话历史不可读。可确认在此对话中恢复尚未发出的原消息。");
         else if (tail && !canContinue(tail) && !running(tail)) {
           setNote("原生会话不可用。可检查执行器状态后新建对话。");
         }
-        else setNote();
+        else setNote(state.nameError);
       }
       state.loaded = true;
       render(state);
     } catch (error) {
-      if (active(state)) setNote(error.message);
+      if (active(state)) setNote(error.code === "unknown_chat_thread"
+        ? "原会话已失效，请核对项目后自行选择其他会话。未自动重发。" : error.message);
     } finally {
       state.busy = false;
       if (active(state)) {
@@ -358,23 +212,35 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     setNote("正在发送…");
     render(state);
     try {
-      const { research_choice, ...payload } = request;
-      if (research_choice) await guide.enable(state, request);
+      drafts.hold(state, request);
+      if (state.record?.saving) await state.record.saving;
+      if (!active(state)) return;
+      if (api.operation) drafts.bind(state, request, key);
+      const { research_choice, discussionSlot, ...payload } = projectArtifactRequest(request);
+      if (research_choice && research_choice.choice !== "enabled") {
+        // Register the choice, topic and references in one transaction.
+        payload.research_choice = { choice: research_choice.choice, generation: research_choice.generation };
+      }
       if (!active(state)) return;
       const result = validate(state, await api("/api/projects/chat/send", { ...scope(state), ...payload }));
       if (!active(state)) return;
-      accept(state, result.turn);
+      accept(state, result.turn, result.view_revision);
     } catch (error) {
       if (!active(state)) return;
       if (error.status === 401 || error.status === 403) {
         state.check = false;
         setNote("请用 Windows 启动器重新连接后核对原发送。");
       } else if (error.code && error.status >= 400 && error.status < 500) {
+        drafts.release(state, request);
         state.request = null;
         sessionStorage.removeItem(key(state));
+        if (error.code === "operation_conflict" && state.record) {
+          state.record.halted = true;
+          state.viewError = "发送冲突。已保留本页未发输入，请先复制，再刷新核对。";
+        }
         const attachmentError = request.attachment && projectChatAttachmentErrors[error.code];
         if (attachmentError) state.attachmentNote = attachmentError;
-        else setNote(error.message);
+        else setNote((state.nameError = projectArtifactMessage(error)) || error.message);
       } else {
         state.check = true;
         setNote("未收到发送确认。请核对原操作。");
@@ -383,7 +249,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
       state.inFlight = false;
       if (active(state)) {
         render(state);
-        if (!state.request) input.focus();
+        if (!state.request && (!document.activeElement || document.activeElement === get("-send"))) input.focus();
         refreshSoon(state, 400);
       }
     }
@@ -391,7 +257,6 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
 
   function open(project, threadId, request = null) {
     clearTimeout(timer);
-    materials.close();
     composer.close();
     drafts.save(view);
     const sameProject = view?.project.id === project.id && view.workspace === workspaceIdentity();
@@ -400,24 +265,26 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     view = {
       project, workspace: workspaceIdentity(), threadId, request, turns: [], threads: [], mode: "chat",
       isMain: request?.main ?? threadId === undefined, activities: new Map(), drafts: new Map(), skills: [],
+      pins: new Map(), hiddenChildren: new Set(), earlierDrafts: [], rightOpen:true,
       loaded: false, busy: false, scrollToEnd: true, attachment: request?.attachment || null,
       childReplies: new Map(), childSelection: 0, saveDraft: drafts.save, navigation: navigation(project),
     };
     const owner = main || pendingMain || threadId === undefined ? view.navigation?.main_thread_id : threadId;
     drafts.restore(view, owner);
+    restoreLoadingInput(view, api.cacheScope);
     timeline.replaceChildren();
-    if (request) view.drafts.set(request.kind || "chat", request.text);
+    if (request) view.drafts.set(request.discussionSlot || request.kind || "chat", request.text);
     input.value = view.drafts.get(view.mode) || "";
     setNote("正在读取对话…");
     render(view);
-    refresh(view);
+    return refresh(view);
   }
 
   function update() {
+    if (api.closed) return;
     const project = selectedProject();
     panel.hidden = !project;
     if (!project) {
-      materials.close();
       drafts.save(view);
       clearTimeout(timer);
       get("-children").hidden = true;
@@ -435,186 +302,27 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
       drafts.selected(state, sessionStorage.getItem(branchKey(state)) || undefined);
     const info = navigation(project);
     const hidden = info?.hidden.includes(thread);
-    open(project, hidden && !request ? undefined : thread, request);
+    return open(project, hidden && !request ? undefined : thread, request);
   }
 
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    const state = view;
-    if (!state || !active(state) || sendButton.disabled) return;
-    const kind = state.mode;
-    const attachment = projectChatAllowsAttachment(state) ? state.attachment : null;
-    const prompt = input.value;
-    if (!attachment && materials.command(prompt)) return;
-    if (!prompt.trim() && !attachment) {
-      setNote(kind === "research" ? "请填写一个公开研究主题。" : "请先写下你的创意或消息。");
-      input.focus();
-      return;
-    }
-    if (state.busy || guide.busy()) {
-      setNote("正在刷新对话，请稍后发送。");
-      return;
-    }
-    if (new TextEncoder().encode(prompt).byteLength > 8192) {
-      setNote("消息不能超过 8 KiB。");
-      return;
-    }
-    const tail = latest(state);
-    if (attachment && !prompt.trim()) input.value = "";
-    state.request = {
-      thread_id: state.threadId || null, previous_operation: tail?.operation_id,
-      base_revision: revision(selectedProject()), operation_id: crypto.randomUUID(), text: input.value,
-      ...(state.isMain && { main: true }), ...(kind !== "chat" && { kind }),
-      ...(attachment && { attachment }),
-      ...(kind === "research" && { research_choice: state.research }),
-      ...((kind === "chat" || kind === "design") && state.referenceChoice &&
-        { skill_reference: state.referenceChoice.operation_id }),
-    };
-    try {
-      sessionStorage.setItem(key(state), JSON.stringify(state.request));
-    } catch {
-      state.request = null;
-      setNote("暂时无法保存待发送的消息。请释放浏览器会话存储空间后重试。");
-      return;
-    }
-    state.attachmentNote = "";
-    state.scrollToEnd = true;
-    submit(state);
+  const {render:draw, applyHistory} = bindChatView({
+    current:() => view, document, api, selectedProject, revision, navigation, onConversationChange, branchKey,
+    get, composer, setNote, active, attachments, scope, key, latest, uncertain, canContinue, visibleTask,
+    guide, childChat, branches, validate, blockedTask, openChild, refreshSoon, open, submit, focusMode,
   });
-
-  checkButton.addEventListener("click", () => { if (view?.request) submit(view); });
-  replaceButton.addEventListener("click", async () => {
-    const state = view;
-    const task = state && latest(state)?.task;
-    if (!state || !active(state) || state.replacing || !verifiedGap(task)) return;
-    state.replacing = true;
-    render(state);
-    try {
-      await replaceProjectChatHistory(api, scope(state), state.workspace, task);
-      if (active(state)) setNote("正在接续原发送…");
-    } catch (error) {
-      if (active(state)) setNote(error.message);
-    } finally {
-      state.replacing = false;
-      if (active(state)) {
-        render(state);
-        refreshSoon(state, 350);
-      }
-    }
-  });
-  selector.addEventListener("change", () => {
-    if (!view || !active(view) || view.request || view.forking) return;
-    const id = selector.value;
-    open(view.project, id === "main" || id === view.mainThreadId ? undefined : id || null);
-  });
-  newButton.addEventListener("click", () => {
-    if (!view || !active(view) || view.request) return;
-    open(view.project, null);
-    input.focus();
-  });
-  more.addEventListener("click", async () => {
-    const state = view;
-    if (!state?.before || !active(state) || state.busy) return;
-    state.busy = true;
-    try {
-      const result = validate(state, await api("/api/projects/chat/history", {
-        ...scope(state), thread_id: state.threadId, before: state.before,
-      }));
-      if (!active(state) || result.thread_id !== state.threadId) return;
-      applyHistory(state, result, true);
-      render(state, { keepPosition: true });
-    } catch (error) {
-      if (active(state)) setNote(error.message);
-    } finally {
-      state.busy = false;
-      if (active(state)) refreshSoon(state, 650);
-    }
-  });
-  moreThreads.addEventListener("click", async () => {
-    const state = view;
-    if (!state?.threadsBefore || !active(state) || state.busy) return;
-    state.busy = true;
-    try {
-      const result = validate(state, await api("/api/projects/chat/history", {
-        ...scope(state), threads_before: state.threadsBefore,
-      }));
-      if (!active(state)) return;
-      state.threadsPaged = true;
-      state.threadsBefore = result.threads_before;
-      state.threads.push(...result.threads);
-      render(state);
-    } catch (error) {
-      if (active(state)) setNote(error.message);
-    } finally {
-      state.busy = false;
-      if (active(state)) refreshSoon(state, 650);
-    }
-  });
-
-  get("-ask-child").addEventListener("click", () => {
-    if (!view || !active(view) || !view.isMain) return;
-    const skill = projectChatSkillTurn(view);
-    if (!skill?.operation_id) return;
-    view.referenceChoice = { operation_id: skill.operation_id, title: (skill.text || skill.attachment?.filename || "").trim().replace(/\s+/g, " ").slice(0, 96) };
-    focusMode("chat");
-  });
-  get("-reference-clear").addEventListener("click", () => {
-    if (!view || !active(view)) return;
-    view.referenceChoice = null;
-    render(view);
-    input.focus();
-  });
-  function closeChildren(state) {
-    state.childSelection++;
-    state.childrenOpen = false;
-    render(state);
-    get("-children-toggle").focus();
+  function render(state, options) {
+    draw(state, options);
+    if (active(state) && state.viewError) setNote(state.viewError);
   }
 
-  get("-children-close").addEventListener("click", () => {
-    if (view && active(view)) closeChildren(view);
-  });
-  get("-children-toggle").addEventListener("click", () => {
-    const state = view;
-    if (!state || !active(state)) return;
-    if (state.childrenOpen) {
-      closeChildren(state);
-      return;
-    }
-    const turn = projectChatSkillTurn(state);
-    const first = projectChildEntries(state)[0];
-    if (turn) {
-      state.childrenOpen = true;
-      render(state);
-    } else if (first) openChild(state, first);
-  });
-  get("-more-children").addEventListener("click", async () => {
-    const state = view;
-    if (!state?.skillsBefore || !state.threadId || !active(state) || state.childrenLoading) return;
-    state.childrenLoading = true;
-    try {
-      const result = validate(state, await api("/api/projects/chat/history", {
-        ...scope(state), thread_id: state.threadId, skills_before: state.skillsBefore,
-      }));
-      if (!active(state) || result.thread_id !== state.threadId) return;
-      state.skillsPaged = true;
-      state.skillsBefore = result.skills_before;
-      const skills = new Map([...state.skills, ...result.skills].map(skill => [skill.operation_id, skill]));
-      state.skills = [...skills.values()];
-      childChat.render(state);
-    } catch (error) {
-      if (active(state)) setNote(error.message);
-    } finally {
-      state.childrenLoading = false;
-    }
-  });
-
-  function focusResearch(topic) {
+  function focusResearch() {
     const project = selectedProject();
     if (!project || !view || view.request) return false;
+    const saved = project.option_state?.research_task;
+    const known = saved?.current && view.turns.find(t => t.kind === "research" && t.activity?.task_id === saved.task_id);
+    if (known) { openChild(view, known); return true; }
     if (!view.isMain) open(project, undefined);
     if (!focusMode("research")) return false;
-    if (!view.branch && topic && !input.value) input.value = topic;
     drafts.save(view);
     return true;
   }
@@ -622,16 +330,20 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
   function switchMode(state, mode) {
     const previous = state.mode;
     if (previous === mode) return;
-    const carry = previous === "chat" && !state.request && !state.drafts.has(mode);
+    const carry = mode === "design" && previous === "chat" && !state.request && !state.pins.get(previous)?.length && !state.drafts.has(mode);
+    if (carry && state.earlyInput?.has(previous)) {
+      state.earlyInput.delete(previous);
+      state.earlyInput.set(mode, input.value);
+    }
     if (carry) state.drafts.delete(previous);
     else state.drafts.set(previous, input.value);
     if (!carry) input.value = state.drafts.get(mode) || "";
     state.mode = mode;
-    if (!state.request) setNote();
+    if (!state.request) { state.nameError = ""; setNote(); }
   }
-
   function focusMode(mode) {
     if (!view || !active(view)) return false;
+    if (!view.loaded) view.earlyMode = true;
     switchMode(view, mode);
     render(view);
     input.focus();
@@ -640,19 +352,15 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
 
   function focusActivity(task) {
     if (!view || !active(view) || task.project_id !== view.project.id || task.workspace_id !== view.workspace) return false;
-    let turn = view.turns.find(item => item.activity?.task_id === task.task_id);
-    if (!turn) {
-      if (!canAnswerGDSCheckpoint(task)) return false;
-      const kind = task.gds.workflow_id === "gds-domain-research" ? "research" : "design";
-      turn = view.externalActivity = { kind, activity: task };
-    }
-    view.childSelection++;
-    selectChild(view, turn);
-    render(view);
-    childChat.focus();
+    const choose = turn => { selectChild(view, turn); render(view); childChat.focus(); };
+    const known = [...view.turns, view.detachedTurn].find(item => item?.activity?.task_id === task.task_id);
+    if (known) { view.childSelection++; choose(known); return true; }
+    if (!canAnswerGDSCheckpoint(task)) return false;
+    if (view.record) locateConversationTask(view, task, api, active, readChild, choose, setNote);
+    else if (api.operation || view.branch || !view.isMain) return false;
+    else choose(view.externalActivity = {kind:task.gds.workflow_id === "gds-domain-research" ? "research" : "design", activity:task});
     return true;
   }
-
   function focusCheckpoint(task) {
     return canAnswerGDSCheckpoint(task) && focusActivity(task);
   }
@@ -663,7 +371,8 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     const info = navigation(view.project);
     if (thread && info && !info.threads.some(item => item.thread_id === thread)) return false;
     const main = info?.main_thread_id || view.mainThreadId;
-    const target = thread === main || (!main && !thread && !view.threadId) ? undefined : thread;
+    // Studio also passes null before this project's first conversation exists.
+    const target = (thread && thread === main) || (!main && thread === null && view.isMain) ? undefined : thread;
     if (target !== view.threadId && thread !== view.threadId) open(view.project, target);
     input.dataset.pointerFocus = "";
     input.focus({ preventScroll: true });
@@ -676,6 +385,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     if (info.hidden.includes(view.threadId)) open(view.project, info.main_thread_id ? null : undefined);
     else if (view.loaded) render(view);
   }
-  return { update, focusResearch, focusCheckpoint, navigate, canNavigate, syncNavigation,
+  const setRight = bindConversationPanels(get, () => view, active, render);
+  return { setRight, update, focusResearch, focusCheckpoint, navigate, canNavigate, syncNavigation,
     selectedThread: () => view?.threadId };
 }

@@ -43,6 +43,15 @@ function bindProjectOptions(document, api, selectedProject, selectionToken, open
     note.textContent = message;
   }
 
+  const draftPicker = document.getElementById("guide-draft");
+  const visibleSuggestion = state => {
+    if (!state?.draft_narratives?.length) return state?.narrative_suggestion;
+    const draft = state.guide_inputs?.drafts?.find(d => d.version_id === draftPicker?.value);
+    return draft ? state.draft_narratives.find(s => s.source.source_id === draft.source_id)
+      : state.guide_inputs?.drafts?.length === 1 ? state.narrative_suggestion : null;
+  };
+  draftPicker?.addEventListener("change", () => update());
+
   function update() {
     const project = selectedProject();
     const state = project?.option_state;
@@ -64,7 +73,7 @@ function bindProjectOptions(document, api, selectedProject, selectionToken, open
     start.textContent = choice === "skipped" ? "重启研究" : "选择研究主题";
     document.getElementById("project-flow")?.observe?.({});
     const choiceNarrative = state?.choices.narrative.choice;
-    const suggestion = state?.narrative_suggestion;
+    const suggestion = visibleSuggestion(state);
     narrative.hidden = !suggestion;
     narrativeStart.hidden = !state || Boolean(suggestion);
     narrativeStart.textContent = choiceNarrative === "declined" ? "重新开启叙事" :
@@ -144,7 +153,7 @@ function bindProjectOptions(document, api, selectedProject, selectionToken, open
     const request = { projectId: project.id, selection: selectionToken() };
     const current = () => selectedProject()?.id === request.projectId && selectionToken() === request.selection;
     const observed = project.option_state.choices[option];
-    const key = ["local01.option", project.id, option, action, suggestionId || ""].join(".");
+    const key = ["local01.option", project.id, option, action, suggestionId || ""].join(".") + (api.cacheScope || "");
     const scope = { name: project.name, project_id: project.id };
     pending = request;
     update();
@@ -249,8 +258,8 @@ function bindProjectOptions(document, api, selectedProject, selectionToken, open
 
   for (const [button, action] of [[accept, "accept"], [decline, "decline"]]) {
     button.addEventListener("click", () => {
-      const suggestion = selectedProject()?.option_state.narrative_suggestion;
-      if (suggestion) choose("narrative", action, suggestion.id);
+      const suggestion = visibleSuggestion(selectedProject()?.option_state);
+      if (suggestion && suggestion.id === lastSuggestionId) choose("narrative", action, suggestion.id);
     });
   }
   narrativeStart.addEventListener("click", () => {

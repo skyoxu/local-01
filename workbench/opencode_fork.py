@@ -60,6 +60,8 @@ def _body(message):
 
 
 def fork(store, task, anchor, thread_id, stop):
+    from .operation_access import check_write
+    check_write()
     # Both temporary servers are loopback-only and closed by _server on every exit.
     work = SimpleNamespace(store=store, task=task, stop=stop, artifact_key="fork-" + uuid4().hex,
                            track_native=lambda process: None)
@@ -78,12 +80,15 @@ def fork(store, task, anchor, thread_id, stop):
         data["messages"] = messages[:positions[0] + 1]
         data["info"].pop("fork", None)
         data["info"].pop("parentID", None)
+    check_write()
     with task_directory(store.private_root, target, create=True) as directory, _server(work, directory, None) as api:
         _ready_scope(api, None, stop)
+        check_write()
         imported = api.request("POST", "/api/experimental/session/import", data, timeout=20)
         if imported["id"] != session or stop.is_set():
             raise mismatch()
         _native_session(api, directory, session)
+        check_write()
         child = api.request("POST", f"/api/session/{session}/fork", {}, timeout=20)
         if (child["id"] == session or not child["id"] or child["fork"]["sessionID"] != session
                 or child["fork"]["boundary"] != {"type": "through", "messageID": anchor}):

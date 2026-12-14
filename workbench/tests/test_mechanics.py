@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import unittest
 from uuid import uuid4
 
+from workbench.tests.gds_publication_fixture import publish_brief, publish_draft
 from workbench.execution import ExecutionIntent, ExecutionStore
 from workbench.execution_runtime import ExecutionRuntime, NativeTask
 from workbench.intake import IntakeContent, IntakeSubmission
@@ -152,7 +153,7 @@ class MechanicsExecutionTests(unittest.TestCase):
         receipt = self.store.discard_mechanics(discard)
         self.assertEqual(receipt["origin"], "creator")
         self.assertEqual(self.store.discard_mechanics(discard), receipt)
-        self.import_txt(self.harbor, "accepted-edit", GDD.replace("10", "12"), revision=1)
+        self.import_txt(self.harbor, "accepted-edit", GDD.replace("10", "12"), 1, edit_source_id=self.source_id)
         self.complete(earlier)
         delayed = self.store.parent_history(self.body(task_id=earlier["task_id"]))["history"][0]
         self.assertEqual(delayed["evidence_status"], "historical")
@@ -189,7 +190,7 @@ class MechanicsExecutionTests(unittest.TestCase):
         history = lambda: self.store.parent_history(self.body(task_id=accepted["task_id"]))["history"][0]
         original = history()
         title = GDD.replace("港口", "𠮷港口的新标题")
-        self.import_txt(self.harbor, "title-edit", title, revision=1)
+        self.import_txt(self.harbor, "title-edit", title, 1, edit_source_id=self.source_id)
         rebased = history()
         self.assertEqual(rebased["verified_fact_count"], original["verified_fact_count"])
         self.assertEqual(rebased["source"]["revision"], 2)
@@ -200,9 +201,10 @@ class MechanicsExecutionTests(unittest.TestCase):
         self.assertEqual(title[source["start"]:source["end"]], source["excerpt"])
 
         cap = title.replace("10 件", "12 件")
-        self.import_txt(self.harbor, "cap-edit", cap, revision=2)
+        parent = rebased["source"]["source_id"]
+        self.import_txt(self.harbor, "cap-edit", cap, 2, edit_source_id=parent)
         changed = history()
-        again = self.import_txt(self.harbor, "cap-edit", cap, revision=2)
+        again = self.import_txt(self.harbor, "cap-edit", cap, 2, edit_source_id=parent)
         self.assertEqual(again["revision"], 3)
         self.assertEqual(history(), changed)
         self.assertEqual([item["revision"] for item in changed["revision_history"]], [2, 3])
@@ -319,8 +321,9 @@ class MechanicsExecutionTests(unittest.TestCase):
         task, _ = self.store.register(self.intent())
         self.complete(task)
         text = GDD + "\r\n背包最多放 10 件。\r\n"
-        self.import_txt(self.harbor, "ambiguous", text, revision=1)
-        self.import_txt(self.harbor, "withdrawn", text.replace("按 M 打开地图。\r\n", ""), revision=2)
+        self.import_txt(self.harbor, "ambiguous", text, 1, edit_source_id=self.source_id)
+        parent = self.index.open("Harbor")["project"]["design_inputs"][-1]["id"]
+        self.import_txt(self.harbor, "withdrawn", text.replace("按 M 打开地图。\r\n", ""), 2, edit_source_id=parent)
         current = self.store.parent_history(self.body(task_id=task["task_id"]))["history"][0]
         facts = {fact["id"]: fact for mechanism in current["mechanisms"] for fact in mechanism["facts"]}
         self.assertEqual([item["changes"] for item in current["revision_history"]],
@@ -328,7 +331,7 @@ class MechanicsExecutionTests(unittest.TestCase):
                           {"added_lines": 0, "edited_lines": 0, "withdrawn_lines": 1}])
         self.assertEqual(facts["cap"]["review_reason"], "anchor_ambiguous")
         self.assertEqual(facts["map"]["evidence_status"], "withdrawn")
-        self.import_txt(self.harbor, "restore-text", GDD, revision=3)
+        self.import_txt(self.harbor, "restore-text", GDD, 3, edit_source_id=current["source"]["source_id"])
         current = self.store.parent_history(self.body(task_id=task["task_id"]))["history"][0]
         facts = {fact["id"]: fact for mechanism in current["mechanisms"] for fact in mechanism["facts"]}
         self.assertEqual(facts["cap"]["evidence_status"], "needs_review")
@@ -340,7 +343,7 @@ class MechanicsExecutionTests(unittest.TestCase):
         self.complete(task)
         edits = [("title", GDD.replace("港口", "标题")), ("cap", GDD.replace("10", "12"))]
         with ThreadPoolExecutor(2) as workers:
-            replies = list(workers.map(lambda edit: self.import_txt(self.harbor, *edit, revision=1), edits))
+            replies = list(workers.map(lambda edit: self.import_txt(self.harbor, *edit, 1, edit_source_id=self.source_id), edits))
         accepted = next(reply for reply in replies if reply["status"] == "current")
         competing = next(reply for reply in replies if reply["status"] == "competing")
         self.assertEqual(accepted["revision"], competing["revision"])
@@ -368,12 +371,13 @@ class MechanicsExecutionTests(unittest.TestCase):
                 project = self.index.create("Draft " + str(explicit))["project"]
                 owner = {"name": project["name"], "project_id": project["id"]}
                 store = self.store_for(project)
+                publish_brief(store, 0)
                 request = {**owner, "operation_id": "draft", "base_revision": 0,
                            "prompt": "Prepare a fictional design.", "workflow_id": "gds-gdd"}
                 draft, _ = store.register(ExecutionIntent.from_payload(request, resume=False))
                 draft = store.transition(draft, "running", session_id="gds-native")
                 materials = (("gdd.md", GDD), ("epics.md", "Unrelated companion."), ("decision-log.md", "Companion."))
-                store.complete(draft, {"result_id": "draft-result", "base_revision": 0, "workflow_step": "SKILL.md"}, materials)
+                publish_draft(store, draft, materials)
                 source_id = self.index.open(project["name"])["project"]["design_inputs"][0]["id"]
                 request = {**owner, "operation_id": "extract", "base_revision": 0, "source_id": source_id}
                 task, _ = store.register(ExecutionIntent.from_payload(request, resume=False, mechanics=True))

@@ -69,13 +69,25 @@ function bindExecution(document, api, selectedProject, selectionToken, observeOp
     openWorkflow: tasks.openWorkflow, openTask: tasks.openTask };
 }
 
+// AD-6, ADR-0035. Imports can update the project before polling observes the new revision.
+function artifactInvalidation(document) {
+  let previous;
+  return (selection, revision, choices, published = false, inputs = []) => {
+    const version = JSON.stringify([revision, choices?.research?.generation, choices?.narrative?.generation, inputs]);
+    const changed = previous?.selection === selection && previous.version !== version;
+    previous = { selection, version };
+    if (published || changed) document.dispatchEvent?.(new CustomEvent("local01-artifacts"));
+  };
+}
+
 function bindTasks(document, api, selectedProject, selectionToken, gds, observeOptions, observeReviewInputs, focusCheckpoint) {
+  const invalidate = artifactInvalidation(document);
   const form = document.getElementById("execution-form");
   const input = document.getElementById("execution-prompt");
   const note = document.getElementById("execution-note");
   const statuses = {
     queued: "已登记", starting: "正在启动执行器", session_ready: "已确认原生会话", running: "正在执行",
-    stopping: "正在停止", paused: "已暂停", unavailable: "当前无法执行", missing_session: "原生会话不可用",
+    stopping: "正在停止", paused: "已暂停", cancelled: "已取消", unavailable: "当前无法执行", missing_session: "原生会话不可用",
     completed: "执行完成", invalid_result: "回包需重试",
     awaiting_answer: "等待创作者回答", retryable: "可在当前步骤重试",
   };
@@ -87,11 +99,8 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
     executor_auth_unverified: "无法确认 OpenCode 服务鉴权。", executor_version_unverified: "无法确认 OpenCode 版本。",
     executor_contract_unverified: "无法确认 OpenCode 的接口响应。", executor_unavailable: "此执行器暂不可用。",
     restricted_request: "此操作超出工作台权限，未提交给模型。",
-    executor_scope_unverified: "无法确认执行器的任务权限范围。", session_mismatch: "原生会话与任务归属不匹配。",
-    stop_requested: "已登记停止请求，正在等待原执行器停止。",
-    stopped_outcome_unknown: "原请求可能已发送，结果待核对。",
-    write_outcome_review: "结果待核对。",
-    dispatch_not_sent: "已确认原请求未发送。",
+    executor_scope_unverified: "无法确认执行器的任务权限范围。",
+    ...executionRecoveryDiagnostics,
     outcome_unknown: "请求结果待核对。", session_unavailable: "找不到已登记的原生会话。",
     codex_not_installed: "找不到支持的 Codex CLI。", codex_turn_failed: "Codex 任务执行失败。",
     codex_scope_unverified: "无法确认 Codex 的工具和输入范围。",
@@ -109,6 +118,7 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
     gds_workflow_blocked: "当前工作流需要补充信息。",
     gds_package_missing: "找不到锁定的本地 GDS 安装包。",
     gds_package_invalid: "本地 GDS 安装包未通过校验。",
+    gds_original_changed: "原件或配套文件已变化。请刷新成果目录，重新核对原文。",
     codex_native_skill_unverified: "无法核对 Codex 当前任务的原生技能调用。",
     opencode_native_skill_unverified: "无法核对 OpenCode 当前任务的原生技能调用。",
     main_proposal_denied: "助理提出的任务超出当前项目、修订或允许的工作流范围。",
@@ -116,6 +126,7 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
   };
   let scope = null;
   let timer;
+  api.onClose?.(() => clearTimeout(timer));
   const history = bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, showStatus, focusCheckpoint,
     (request, result, taskId) => mechanics.review(request, result, taskId), canResumeWorkflow,
     () => gds.supportsOpenCodeResearch?.() === true);
@@ -134,7 +145,7 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
   }
 
   function isCurrent(request) {
-    return scope === request && selectionToken() === request.selection && selectedProject()?.id === request.projectId;
+    return !api.closed && scope === request && selectionToken() === request.selection && selectedProject()?.id === request.projectId;
   }
 
   function canResumeWorkflow(task) {
@@ -155,6 +166,7 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
     if (!isCurrent(request)) return;
     let nextDelay = 1250;
     try {
+      const read = beginDesignRead();
       const updates = request.workspaceId
         ? await replayExecutionEvents(api, request, isCurrent)
         : await loadExecutionSnapshot(api, request, isCurrent);
@@ -166,13 +178,13 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
         request.projectRevision = Math.max(request.projectRevision ?? 0, updates.project_revision);
         document.getElementById("summary-revision").textContent = "v" + observedRevision(selectedProject());
       }
-      if (Array.isArray(updates.design_inputs)) {
+      if (updates.design_inputs_complete === true && Array.isArray(updates.design_inputs)) {
         const project = selectedProject();
-        project.design_inputs = mergeDesignInputs(project, { id: updates.project_id, design_inputs: updates.design_inputs });
+        project.design_inputs = mergeDesignInputs(project, { id: updates.project_id,
+          revision: updates.project_revision, cursor: updates.cursor,
+          design_inputs: updates.design_inputs, design_inputs_complete: true }, read, observedRevision(project));
+        request.mechanicsInputs = project.design_inputs;
         gds.update(project);
-        if (updates.project_revision === request.projectRevision && updates.project_revision >= project.revision) {
-          request.mechanicsInputs = updates.design_inputs;
-        }
         sourcesChanged = mechanics.update();
         pillars.update();
       }
@@ -182,6 +194,8 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
       document.getElementById("project-flow")?.observe?.({
         revision: observedRevision(selectedProject()), tasks: [...request.tasks.values()],
       });
+      invalidate(request.selection, observedRevision(selectedProject()), selectedProject().option_state?.choices,
+        (updates.events ?? updates.tasks)?.some(({ task }) => task.gds && task.status === "completed"), selectedProject().design_inputs);
       history.retryPillars(request);
       portfolio.update();
       ruleChecks.update();
@@ -219,13 +233,12 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
     const project = selectedProject();
     const selection = selectionToken();
     form.hidden = !project;
+    if (project) invalidate(selection, observedRevision(project), project.option_state?.choices, false, project.design_inputs);
     gds.update(project);
     if (scope?.projectId === project?.id && scope?.selection === selection) {
       const revisionAdvanced = scope && project.revision > scope.projectRevision;
-      if (revisionAdvanced) {
-        scope.projectRevision = project.revision;
-        scope.mechanicsInputs = project.design_inputs;
-      }
+      if (revisionAdvanced) scope.projectRevision = project.revision;
+      if (scope) scope.mechanicsInputs = project.design_inputs;
       const sourcesChanged = mechanics.update();
       if (sourcesChanged || revisionAdvanced) history.refreshSources(scope, !sourcesChanged);
       pillars.update();
@@ -265,14 +278,27 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
         showStatus(OPENCODE_RESEARCH_NOTICE);
         return;
       }
-      const identity = { prompt, main, workflow_id: scope.workflow_id, mode: scope.mode, source_id: scope.source_id };
+      const identity = { prompt, main, workflow_id: scope.workflow_id, mode: scope.mode, source_id: scope.source_id,
+        validation_sha256: scope.validation_sha256, brief_version: scope.brief_version };
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(identity)));
       const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
       if (!isCurrent(request)) return;
-      retryKey = "local01.executionRetry." + request.projectId + "." + hash;
-      const receipt = JSON.parse(sessionStorage.getItem(retryKey)) || {
-        operation_id: crypto.randomUUID(), ...scope,
-      };
+      const key = "local01.executionRetry." + request.projectId + "." + hash + (api.cacheScope || "");
+      const receipt = JSON.parse(sessionStorage.getItem(key)) || { operation_id: crypto.randomUUID(), ...scope };
+      // Recheck the exact source after the asynchronous digest, including saved retry metadata (AD-6).
+      const current = (scope.source_id || scope.brief_version) && gds.request(observedRevision(selectedProject()));
+      if (receipt.brief_version !== scope.brief_version || current && current.brief_version !== scope.brief_version) {
+        throw new Error("简报版本已变化，请重新核对后提交。");
+      }
+      if (receipt.validation_sha256 !== scope.validation_sha256 ||
+          (current && current.validation_sha256 !== scope.validation_sha256)) {
+        throw new Error(diagnostics.gds_original_changed);
+      }
+      if (receipt.source_id !== scope.source_id || (scope.source_id && (current.source_id !== scope.source_id ||
+          current.base_revision !== scope.base_revision || receipt.base_revision !== scope.base_revision))) {
+        throw new Error("GDD 来源已变化，请重新核对后提交。");
+      }
+      retryKey = key;
       sessionStorage.setItem(retryKey, JSON.stringify(receipt));
       const endpoint = main ? "design-flow" : adapted ? "gds-adapter" : "run";
       const task = await api("/api/projects/execution/" + endpoint, {
@@ -296,10 +322,10 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
     }
   });
 
-  async function openWorkflow(workflow, topic, sourceId) {
+  async function openWorkflow(workflow, topic, sourceId, validationDigest) {
     const request = scope;
     if (!request || !isCurrent(request)) return false;
-    if (!await gds.select(workflow, () => isCurrent(request), sourceId)) return false;
+    if (!await gds.select(workflow, () => isCurrent(request), sourceId, validationDigest)) return false;
     if (topic) input.value = topic;
     input.focus();
     return true;

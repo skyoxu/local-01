@@ -87,8 +87,8 @@ function bindProjectChatComposer(document, selectMode, chooseAttachment) {
   const exit = get("mode-exit");
   const note = get("note");
   const modes = {
-    design: { button: get("mode-design"), label: "设计流程", placeholder: "写下想交给设计流程的任务" },
-    research: { button: get("mode-research"), label: "公开研究", placeholder: "输入一个可公开检索的研究主题" },
+    design: { button: get("mode-design"), label: "设计流程", placeholder: "写下设计任务。可另起一行写「文件名：方案.md」" },
+    research: { button: get("mode-research"), label: "公开研究", placeholder: "输入公开研究主题。可另起一行写「文件名：报告.md」" },
   };
   let selected = "chat";
 
@@ -165,8 +165,44 @@ function bindProjectChatComposer(document, selectMode, chooseAttachment) {
   };
 }
 
-function appendProjectCheckpointRows(document, rows, card, task) {
-  for (const reply of task.replies || []) {
+// AD-8. Older answers are a read-only timeline projection. Never append them to task or model input.
+function appendProjectCheckpointRows(document, rows, card, task, state, api, active, scope, render) {
+  const cache = state.answerPages ??= new Map();
+  const replies = [...(task.replies || [])];
+  const key = cursor => JSON.stringify([task.task_id,cursor]);
+  let before = task.replies_before;
+  const seen = new Set();
+  while (before && cache.has(key(before)) && !seen.has(before)) {
+    seen.add(before);
+    const page = cache.get(key(before));
+    replies.unshift(...page.replies);
+    before = page.replies_before;
+  }
+  if (before) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "quiet";
+    button.textContent = "查看更早的回答";
+    button.addEventListener("click", async () => {
+      if (!active(state) || button.disabled) return;
+      button.disabled = true;
+      try {
+        const page = await api(executionEventsRoute, {...scope(state),task_id:task.task_id,answers_before:before});
+        if (!active(state) || projectChatSkillTurn(state)?.activity?.task_id !== task.task_id) return;
+        if (page.workspace_id !== state.workspace || page.project_id !== state.project.id ||
+            page.task_id !== task.task_id || page.answers_before !== before || !Array.isArray(page.replies) ||
+            page.replies.length > 12 || page.replies.some(r=>typeof r.text !== "string" || !r.operation_id) ||
+            page.replies_before !== null && page.replies_before !== page.replies[0]?.operation_id) throw new Error();
+        cache.set(key(before),page);
+        state.answerPage = (state.answerPage || 0) + 1;
+        render(state);
+      } catch {
+        button.textContent = "无法核对更早的回答，点击重试";
+      } finally { button.disabled = false; }
+    });
+    rows.push(button);
+  }
+  for (const reply of replies) {
     const row = projectChatMessage(document, "创作者", reply.text, "creator");
     row.dataset.operationId = reply.operation_id;
     rows.push(row);
@@ -186,8 +222,9 @@ async function refreshProjectExternalCheckpoint(api, state, active, scope, valid
       observed.project_id !== task.project_id || observed.workspace_id !== task.workspace_id) {
     throw new Error("步骤状态与对话任务不匹配。");
   }
-  current.activity = { ...observed, replies: task.replies };
-  current.discussion = response.discussion || [];
+  if (keepChatReceipt(state, current.activity, observed)) return;
+  current.activity = { ...observed, replies: observed.replies ?? task.replies };
+  current.discussion = mergeDiscussions(state, current.discussion, response.discussion || []);
 }
 
 // OpenCode branches are independent conversations with their own skill tabs (AD-3, AD-4).
@@ -213,7 +250,7 @@ function chatThreadOptions(state) {
     for (const thread of children.get(id) || []) {
       if (visited.has(thread.thread_id)) continue;
       visited.add(thread.thread_id);
-      const prefix = thread.parent_thread_id ? "　".repeat(Math.min(depth, 8)) + "└ 分支 · " : "";
+      const prefix = thread.parent_thread_id ? "　".repeat(Math.min(depth, 8)) + "└ " : "";
       const title = (visibleTitles.get(thread.thread_id) || thread.title)?.trim().replace(/\s+/g, " ") || "项目对话";
       options.push(new Option(prefix + title, thread.thread_id));
       append(thread.thread_id, depth + 1);
@@ -275,12 +312,13 @@ function bindChatBranches(document, api, active, scope, validate, open, render, 
   async function branch(state, turn) {
     if (!active(state) || !state.loaded || state.forking || state.request || state.inFlight) return;
     if (state.attachmentReading) return feedback("请等 TXT 读取完成后再创建分支。");
-    const key = ["local01.fork", state.workspace, state.project.id, state.threadId, turn.operation_id].join(".");
+    const key = ["local01.fork", state.workspace, state.project.id, state.threadId, turn.operation_id].join(".") + (api.cacheScope || "");
     state.forking = true;
     feedback("正在核对回复并创建独立分支…");
     render(state);
     try {
-      const operation = sessionStorage.getItem(key) || crypto.randomUUID();
+      const prior = sessionStorage.getItem(key);
+      const operation = prior || crypto.randomUUID();
       sessionStorage.setItem(key, operation);
       const result = validate(state, await api("/api/projects/chat/fork", {
         ...scope(state), thread_id: state.threadId, anchor_operation: turn.operation_id, operation_id: operation,
@@ -290,6 +328,21 @@ function bindChatBranches(document, api, active, scope, validate, open, render, 
         throw new Error("分支回执与选择的回复不匹配。");
       }
       sessionStorage.removeItem(key);
+      // A running desktop may still return only the fork IDs. Never rename a replayed receipt.
+      if (!prior && !result.title && active(state) && typeof studioNavigation === "function") {
+        const nav = studioNavigation();
+        const row = nav.projects.find(p => p.navigation?.project_id === state.project.id);
+        const source = row?.navigation.threads.find(t => t.thread_id === state.threadId);
+        if (source && !row.navigation.threads.some(t => t.thread_id === result.thread_id)) {
+          const label = source.title?.trim().replace(/\s+/g, " ") ||
+            (state.threadId === row.navigation.main_thread_id ? "项目主对话" : "新对话");
+          try {
+            await nav.edit(row, result.thread_id, "rename", Array.from("分支-" + label).slice(0, 100).join(""));
+          } catch {
+            if (active(state)) feedback("分支已创建，未能保存名称。可在会话菜单中重命名。");
+          }
+        }
+      }
       if (active(state)) open(state.project, result.thread_id);
     } catch (error) {
       if (!active(state)) return;
@@ -329,83 +382,11 @@ function bindChatBranches(document, api, active, scope, validate, open, render, 
       }
     });
     if (turn.task.executor === "opencode") {
-      const fork = button("从此处分支", () => branch(state, turn));
+      const fork = button("在新聊天中创建分支", () => branch(state, turn));
       fork.disabled = Boolean(state.forking || state.request);
-      fork.title = "从此处分支 · 包含这条回复，不带入原子会话。项目文件仍由各分支共用。";
     }
     appendReplyTime(document, bar, turn);
     row.append(bar);
   }
   return { update, actions };
-}
-
-// Keep unsent edits in this tab only. Receipt reconciliation stays in the chat controller.
-function projectChatDrafts(input, setNote) {
-  const base = state => "local01.chat.draft." + JSON.stringify([state.workspace, state.project.id]);
-  const slot = id => id === undefined ? "main" : id === null ? "new" : "thread." + id;
-  const modes = ["chat", "design", "research"];
-
-  function selected(state, fallback) {
-    try {
-      const id = JSON.parse(sessionStorage.getItem(base(state)) || "false");
-      if (id === null || typeof id === "string") return id;
-    } catch { /* Ignore a damaged selection. */ }
-    return fallback;
-  }
-
-  function restore(state, id) {
-    state.draftKey = base(state) + "." + slot(id);
-    try {
-      const legacy = base(state) + ".main";
-      if (id && id === state.navigation?.main_thread_id && !state.navigation.hidden.length &&
-          !sessionStorage.getItem(state.draftKey) && sessionStorage.getItem(legacy)) state.draftKey = legacy;
-      const data = JSON.parse(sessionStorage.getItem(state.draftKey));
-      if (!data || !modes.includes(data.mode)) return;
-      const drafts = new Map(data.drafts);
-      const childReplies = new Map(data.children);
-      for (const [mode, text] of drafts) {
-        if (!modes.includes(mode) || typeof text !== "string") return;
-      }
-      for (const [child, entry] of childReplies) {
-        if (!child || typeof entry.text !== "string" || !Number.isInteger(entry.edit)) return;
-        if (entry.request && entry.request.project_id !== state.project.id) return;
-        if (entry.pending && !entry.pending.storageKey.startsWith("local01.gdsResume.")) return;
-        if (entry.request?.attachment) entry.attachment = entry.request.attachment;
-      }
-      Object.assign(state, { mode: data.mode, drafts, childReplies, referenceChoice: data.referenceChoice,
-        attachment: state.request?.attachment || data.attachment, restoreChild: data.child });
-    } catch { /* A broken draft must not prevent loading history. */ }
-  }
-
-  function save(state) {
-    if (!state?.loaded) return;
-    const prefix = base(state);
-    const id = !state.navigation && state.isMain && !state.branch ? undefined : state.threadId;
-    const key = prefix + "." + slot(id);
-    const drafts = new Map(state.drafts).set(state.mode, input.value);
-    const children = [];
-    for (const [child, entry] of state.childReplies) {
-      const { text, edit, key, attachment, pending, request, requestEdit } = entry;
-      if (text || attachment || pending || request) {
-        children.push([child, { text, edit, key, attachment, pending, request, requestEdit }]);
-      }
-    }
-    const hasDraft = children.length || state.attachment || [...drafts.values()].some(Boolean);
-    const child = state.childrenOpen && state.skillOperation;
-    const raw = hasDraft ? JSON.stringify({ mode: state.mode, drafts: [...drafts], children, child,
-      attachment: state.attachment, referenceChoice: state.referenceChoice }) : null;
-    if (state.draftKey === key && raw === state.savedDraft) return;
-    try {
-      if (raw) sessionStorage.setItem(key, raw);
-      else sessionStorage.removeItem(key);
-      if (hasDraft && id !== undefined) sessionStorage.setItem(prefix, JSON.stringify(id));
-      else sessionStorage.removeItem(prefix);
-      if (state.draftKey !== key) sessionStorage.removeItem(state.draftKey);
-      state.draftKey = key;
-      state.savedDraft = raw;
-    } catch {
-      setNote("浏览器未能保存最新草稿，请在切换或刷新前复制输入内容。");
-    }
-  }
-  return { save, restore, selected };
 }

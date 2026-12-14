@@ -3,6 +3,7 @@
 from . import execution_choice, execution_history, project_chat_context, session_memory
 from .design_projection import delegation_history
 from .execution_intent import _ROLE
+from .gds_sources import design_edit_inputs
 from .paths import ProjectError
 
 
@@ -15,16 +16,26 @@ def _original(connection, scope, proof):
     return turn
 
 
+def main_materials(connection, project, scope):
+    """AD-8: ordinary and replacement conversations share the same child boundary."""
+    children = project_chat_context.child_task_ids(connection, scope)
+    inputs = design_edit_inputs(connection, scope[1], scope[0], project["revision"])
+    sources = [item for group in inputs for item in group if item.get("task_id") not in children]
+    records = execution_choice.main_records(connection, scope, project, project["revision"], _ROLE)
+    return sources[-4:], delegation_history((key, value) for key, value in records if key not in children)
+
+
 def memory(connection, project, scope, proof):
     turn = _original(connection, scope, proof)
+    sources, records = main_materials(connection, project, scope)
     snapshot = session_memory.collect(connection, project, scope, proof["last_checkpoint"],
+                                      allowed_sources={item["id"] for item in sources},
                                       include_source_text=False, exact_interview_source=True)
     snapshot["pillar_decisions"] = [
         {field: item[field] for field in ("source_id", "finding_id", "choice", "reason")}
         for item in snapshot["pillar_decisions"]
     ]
-    records = execution_choice.main_records(connection, scope, project, project["revision"], _ROLE)
-    snapshot["verified_design_records"] = delegation_history(records)
+    snapshot["verified_design_records"] = records
     snapshot["conversation"] = {"creator_inputs": project_chat_context.creator_inputs(connection, scope, turn)}
     return snapshot
 

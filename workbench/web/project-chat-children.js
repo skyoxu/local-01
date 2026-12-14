@@ -11,32 +11,7 @@ function projectChildId(turn) {
   return turn?.operation_id || turn?.activity?.task_id;
 }
 
-function projectChildLabel(kind) {
-  return kind === "research" ? "公开研究" : "设计流程";
-}
-
-function projectChildCheckpoint(turn) {
-  const task = turn?.activity;
-  if (!canAnswerGDSCheckpoint(task)) return null;
-  const id = task.gds.checkpoint.id;
-  return { task, id, key: [task.task_id, id, task.operation_id, task.run?.generation].join(".") };
-}
-
-function projectChildEntries(state) {
-  const entries = state.turns.filter(turn => turn.kind === "design" || turn.kind === "research").map(turn => ({
-    operation_id: turn.operation_id, kind: turn.kind, sequence: turn.sequence,
-    title: turn.text || turn.attachment?.filename || "",
-  }));
-  const ordered = [...new Map([...entries, ...state.skills].map(skill => [skill.operation_id, skill])).values()]
-    .sort((left, right) => right.sequence - left.sequence);
-  if (state.externalActivity) {
-    const task = state.externalActivity.activity;
-    ordered.push({ external: task, kind: state.externalActivity.kind, title: "已保存的任务" });
-  }
-  return ordered;
-}
-
-function bindProjectChildChat(document, api, current, active, scope, activity, refresh, redraw, open, openTask, revision, materials) {
+function bindProjectChildChat(document, api, current, active, scope, activity, refresh, redraw, open, openTask, revision) {
   const get = id => document.getElementById("project-chat-" + id);
   const panel = get("children");
   const tabs = get("children-list");
@@ -46,19 +21,14 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
   const send = get("child-send");
   const retry = get("child-retry");
   const note = get("child-note");
+  const thread = childDraftEntry;
+  const grill = bindStageInterview(document, api, active, scope, render, refresh, redraw);
   let shown;
   let tabsDisplay;
   let timelineDisplay;
   const upload = get("child-upload");
-  const attachments = bindProjectChatAttachment(document, () => shown?.entry,
-    entry => active(shown.state) && shown.entry === entry, () => render(shown.state), "project-chat-child");
+  const attachments = bindChildFiles(document, () => shown, active, render);
   upload.addEventListener("click", () => attachments.pick());
-
-  function thread(state, turn) {
-    const id = projectChildId(turn);
-    if (!state.childReplies.has(id)) state.childReplies.set(id, { text: "", edit: 0 });
-    return state.childReplies.get(id);
-  }
 
   function blocked(entry, target) {
     return !target || entry.inFlight || entry.submitted === target.key ||
@@ -69,12 +39,10 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     return entry?.pending?.prompt ?? target?.task.gds.pending_reply;
   }
 
-  function message(label, text, role) {
-    return projectChatMessage(document, label, text, role);
-  }
+  const message = (label, text, role) => projectChatMessage(document, label, text, role);
 
   function renderTabs(state, entries, selected) {
-    const display = JSON.stringify([entries.map(({ external, ...item }) => [external?.task_id, item]), selected]);
+    const display = JSON.stringify([entries.map(({ external, ...item }) => [external?.task_id, item]), selected, [...state.hiddenChildren]]);
     if (display === tabsDisplay && shown?.state === state) return;
     const items = entries.map(item => {
       const id = item.operation_id || item.external.task_id;
@@ -84,6 +52,9 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       const label = projectChildLabel(item.kind);
       const subject = item.title.trim().replace(/\s+/g, " ").slice(0, 96);
       button.textContent = subject ? label + " · " + subject : label;
+      if (entries.filter(other => other.kind === item.kind && other.title === item.title).length > 1)
+        button.textContent += " · " + (item.sequence || id.slice(0, 8));
+      button.hidden = state.hiddenChildren.has(id);
       button.title = button.textContent;
       button.setAttribute("role", "tab");
       button.setAttribute("aria-selected", String(id === selected));
@@ -101,13 +72,15 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     const entries = projectChildEntries(state);
     const toggle = get("children-toggle");
     toggle.hidden = !entries.length;
-    panel.hidden = !state.childrenOpen || !entries.length;
+    panel.hidden = !state.rightOpen || !state.childrenOpen || !entries.length;
     toggle.setAttribute("aria-expanded", String(!panel.hidden));
     get("more-children").hidden = !state.skillsBefore;
     get("ask-child").hidden = !state.isMain || !turn?.operation_id;
     renderTabs(state, entries, selected);
     const entry = turn && thread(state, turn);
-    if (shown?.entry !== entry || shown?.state !== state) input.value = entry?.text || "";
+    displayResume(document, state, redraw, turn, entry);
+    if ((shown?.entry !== entry || shown?.state !== state) && input.value !== (entry?.text || ""))
+      input.value = entry?.text || "";
     shown = { state, entry };
 
     const task = turn?.activity || turn?.task;
@@ -115,20 +88,25 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     const subject = turn?.text?.trim() || turn?.attachment?.filename;
     if (subject) title.textContent += " · " + subject.replace(/\s+/g, " ").slice(0, 96);
 
+    get("ask-child").textContent = state.mode === "design" ? "用作设计参考" : "在主对话提问";
     const discussion = turn?.discussion || [];
     const last = discussion.at(-1);
-    const display = JSON.stringify([state.project.id, state.threadId, turn, entry?.pending?.operationId,
-      entry?.request?.operation_id, panel.hidden]);
+    const session = stageInterview(state, turn);
+    const display = JSON.stringify([state.project.id, state.threadId, turn, session, state.grillNote, state.grillBusy, entry?.pending?.operationId,
+      entry?.request?.operation_id, panel.hidden, state.answerPage]);
     if (display !== timelineDisplay) {
       const rows = [];
       if (turn?.operation_id) {
         const creator = message("创作者", turn.text, "creator");
         appendChatAttachment(document, creator, turn.attachment, Boolean(turn.text));
+        showMentionIssue(document, creator, turn);
         rows.push(creator);
       }
-      if (turn?.activity && !panel.hidden) {
+      if (turn?.material) {
+        rows.push(projectMaterialReceipt(document, turn));
+      } else if (turn?.activity && !panel.hidden) {
         const card = activity(state, turn.kind, task, true);
-        if (card) appendProjectCheckpointRows(document, rows, card, task);
+        if (card) appendProjectCheckpointRows(document, rows, card, task, state, api, active, scope, render);
       } else if (turn?.delegation) {
         const receipt = message("设计流程", "已委派 " + turn.delegation.workflow_id, "status");
         const link = delegatedTaskLink(document, turn.delegation, async (child, workflow) => {
@@ -143,12 +121,8 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
         if (link) receipt.append(link);
         rows.push(receipt);
       } else if (task && !turn?.activity) {
-        const diagnostic = projectChatDiagnostics[task.diagnostic] || task.diagnostic;
-        const feedback = message(projectChildLabel(turn.kind),
-          [projectChatStatuses[task.status] || task.status, diagnostic].filter(Boolean).join(" · "), "status");
-        const authorized = () => active(state) && projectChatSkillTurn(state)?.task?.operation_id === task.operation_id;
-        addProjectChatGPTActions(document, api, feedback, task, scope(state), authorized, () => refresh(state));
-        rows.push(feedback);
+        rows.push(childAttemptRow(document, api, state, turn, task, projectChildLabel(turn.kind),
+          active, scope, refresh, false));
       }
       if (entry?.pending && !task?.replies?.some(reply => reply.operation_id === entry.pending.operationId)) {
         rows.push(message("创作者", entry.pending.prompt, "creator"));
@@ -156,19 +130,21 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       for (const item of discussion) {
         const creator = message("创作者", item.text, "creator");
         appendChatAttachment(document, creator, item.attachment, Boolean(item.text));
+        showMentionIssue(document, creator, item);
         rows.push(creator);
-        const status = projectChatStatuses[item.task.status] || item.task.status;
-        const diagnostic = projectChatDiagnostics[item.task.diagnostic] || item.task.diagnostic;
         const body = item.reply || item.preview;
-        const row = message("助手", body || [status, diagnostic].filter(Boolean).join(" · "), body ? "assistant" : "status");
-        if (item.reply && item.task.status === "completed") appendReplyTime(document, row, item);
-        if (item === last && !item.reply) {
-          addProjectChatGPTActions(document, api, row, item.task, scope(state), () =>
-            active(state) && projectChatSkillTurn(state)?.discussion?.at(-1)?.operation_id === item.operation_id,
-          () => refresh(state));
+        if (body) {
+          const row = message("助手", body, "assistant");
+          if (item.reply && item.task.status === "completed") appendReplyTime(document, row, item);
+          rows.push(row);
         }
-        rows.push(row);
+        if (item === last && !item.reply) {
+          rows.push(childAttemptRow(document, api, state, turn, item.task, "讨论", active, scope, refresh, true));
+        } else if (!body) {
+          rows.push(message("讨论", projectChatStatuses[item.task.status] || item.task.status, "status"));
+        }
       }
+      if (session && !panel.hidden) grill.append(state, session, rows);
       const distance = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
       reconcileProjectChatRows(timeline, rows);
       if (distance < 56 || state.scrolledChild !== selected || entry?.scroll) timeline.scrollTop = timeline.scrollHeight;
@@ -177,31 +153,51 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       timelineDisplay = display;
     }
 
-    const target = projectChildCheckpoint(turn);
+    const target = state.discussion ? null : projectChildCheckpoint(turn);
     const saved = savedReply(entry, target);
     const locked = !entry || blocked(entry, target);
     input.disabled = panel.hidden || !entry;
     attachments.update(entry || {}, Boolean(entry));
     input.required = !entry?.attachment && !entry?.request;
-    upload.disabled = input.disabled || Boolean(entry?.attachmentReading || entry?.request);
-    const discussing = !target || saved !== undefined || entry?.attachment || entry?.request || locked;
-    const busy = ["queued", "starting", "session_ready", "running", "stopping"].includes(last?.task.status);
-    send.disabled = input.disabled || Boolean(entry?.inFlight || entry?.attachmentReading || (discussing && busy));
+    upload.disabled = input.disabled || Boolean(entry?.attachmentReading || entry?.request || entry?.pending || entry?.inFlight);
+    const asking = !state.discussion && stageQuestion(state, turn);
+    const discussing = !asking && (!target || saved !== undefined || entry?.attachment || entry?.request || locked);
+    const busy = ["queued", "starting", "session_ready", "running", "stopping", "paused"].includes(last?.task.status);
+    const unavailable = last?.task && !busy && !cancelledUnsentChat(last.task) &&
+      (last.task.status === "missing_session" || !last.task.session_id);
+    send.disabled = input.disabled || Boolean(state.record?.restricted || entry?.inFlight || entry?.attachmentReading || (discussing && (busy || unavailable)));
     send.textContent = entry?.request && !entry.inFlight ? "重试原消息" : "发送";
     retry.hidden = saved === undefined || Boolean(entry?.inFlight);
-    retry.disabled = panel.hidden || locked;
+    retry.disabled = panel.hidden || locked || Boolean(state.record?.restricted);
     input.placeholder = discussing ? "在此子会话中提问" : "回复当前步骤";
+    // AD-6. A bound checkpoint takes feedback on its own work in progress.
+    const workflow = target?.task.gds;
+    input.dataset.checkpointReply = String(!discussing && Boolean(workflow &&
+      (!workflow.checkpoint.choices?.length || workflow.stage_draft || workflow.stage_review)));
     const guidance = entry?.attachment ? "TXT 仅用于本次子会话讨论，不推进流程。" :
       saved !== undefined ? "新消息用于讨论，重试会发送原回复。" : "";
-    note.textContent = entry?.note || guidance || "";
+    if (asking) {
+      input.placeholder = "回答当前访谈问题，采纳后才会修订";
+      upload.disabled = true;
+      send.disabled ||= Boolean(state.grillBusy || entry.checkpoint !== asking.id || entry.pending || entry.request ||
+        entry.attachment || api.operation?.role === "observer");
+    }
+    input.readOnly = api.operation?.role === "observer";
+    const limit = state.record?.restricted ? "草稿含受限内容，修改后再发送。" :
+      entry?.inFlight ? "请等待原消息回执，可继续编辑。" : unavailable ? "原讨论会话不可用。请核对原任务，草稿已保留。" :
+      busy && last.task.status === "paused" ? "请先核对原讨论任务，可继续编辑草稿。" :
+      busy ? "讨论正在处理，可继续编辑下一条。" : "";
+    note.textContent = entry?.note || ((discussing || entry?.inFlight || state.record?.restricted) && limit) || guidance || "";
     note.hidden = !note.textContent;
     state.saveDraft(state);
   }
 
-  function accepted(state, entry) {
+  function accepted(state, entry, revision) {
+    finishChildDispatch(state, entry, revision);
     const pending = entry.pending;
     sessionStorage.removeItem(pending.storageKey);
     if (pending.draftEdit === entry.edit) {
+      entry.versions = [];
       entry.text = "";
       if (shown?.state === state && shown.entry === entry) input.value = "";
     }
@@ -212,11 +208,12 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
   }
 
   function confirm(state) {
+    state.record?.dispatch?.confirmInterview?.();
     const children = [...state.turns, state.detachedTurn, state.externalActivity];
     for (const [id, entry] of state.childReplies) {
       const turn = children.find(item => projectChildId(item) === id);
-      if (entry.request && turn?.discussion?.some(item => item.operation_id === entry.request.operation_id)) {
-        received(entry);
+      if (entry.request && turn?.discussion?.some(item => item.operation_id === entry.request.operation_id && sameMentions(entry.request.view_guard,item))) {
+        received(state, entry);
       }
       const task = turn?.activity;
       if (!task) continue;
@@ -235,8 +232,9 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     if (!turn || panel.hidden) return;
     const entry = thread(state, turn);
     entry.text = input.value;
+    if (!entry.inFlight && !entry.request && !entry.pending) entry.checkpoint = draftPoint(state, turn);
     entry.edit++;
-    const target = projectChildCheckpoint(turn);
+    const target = state.discussion ? null : projectChildCheckpoint(turn);
     if (!blocked(entry, target) && savedReply(entry, target) === undefined) {
       entry.key = target.key;
       entry.note = "";
@@ -246,8 +244,10 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     render(state);
   });
 
-  function received(entry) {
+  function received(state, entry, revision) {
+    finishChildDispatch(state, entry, revision);
     if (entry.requestEdit === entry.edit) {
+      entry.versions = [];
       entry.text = "";
       if (shown?.entry === entry) input.value = "";
     }
@@ -264,12 +264,13 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       entry.requestEdit = entry.edit;
       entry.request = {
         ...scope(state), thread_id: turn.operation_id ? state.threadId : null, child_task_id: parent,
-        operation_id: crypto.randomUUID(), base_revision: revision(),
+        operation_id: crypto.randomUUID(), base_revision: revision(), view_guard:childGuard(state, turn, entry),
         previous_operation: turn.discussion?.at(-1)?.operation_id ?? null,
         text: input.value.trim() ? input.value : "", ...(entry.attachment && { attachment: entry.attachment }),
       };
     }
     const request = entry.request;
+    if (state.record) state.record.dispatch = entry;
     entry.inFlight = true;
     entry.note = "正在发送子会话消息…";
     render(state);
@@ -278,9 +279,9 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       const item = result.turn;
       if (result.workspace_id !== state.workspace || result.project_id !== state.project.id ||
           item?.thread_id !== "child:" + parent || item.kind !== "child_chat" ||
-          item.operation_id !== request.operation_id || item.text !== request.text ||
+          item.operation_id !== request.operation_id || item.text !== request.text || !sameMentions(request.view_guard,item) ||
           item.attachment?.filename !== request.attachment?.filename) throw new Error("子会话回执不匹配。");
-      if (entry.request === request) received(entry);
+      if (entry.request === request) received(state, entry, result.view_revision);
       const selected = projectChatSkillTurn(state);
       const owner = projectChildId(selected) === projectChildId(turn) ? selected : turn;
       if (!owner.discussion?.some(row => row.operation_id === item.operation_id)) {
@@ -289,6 +290,8 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     } catch (error) {
       if (entry.request !== request) return;
       if (error.status >= 400 && error.status < 500) {
+        if (state.record) delete state.record.dispatch;
+        if (error.code === "operation_conflict") childConflict(state);
         entry.request = null;
         entry.note = projectChatAttachmentErrors[error.code] || error.message;
       } else {
@@ -308,8 +311,12 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     const turn = state && projectChatSkillTurn(state);
     if (!turn || !active(state) || (isRetry ? retry.disabled : send.disabled)) return;
     const entry = thread(state, turn);
-    if (!isRetry && !entry.attachment && materials.command(input.value)) return;
-    const target = projectChildCheckpoint(turn);
+    const unchanged = watchChildDraft(state, entry, active);
+    if (state.record && !await childDraftReady(state, entry, active, render, unchanged)) return;
+    if (!isRetry && !state.discussion && stageQuestion(state, turn)) {
+      return grill.answer(state, turn, entry, input);
+    }
+    const target = state.discussion ? null : projectChildCheckpoint(turn);
     const saved = savedReply(entry, target);
     if (!isRetry && (entry.attachment || entry.request || blocked(entry, target) || saved !== undefined)) {
       return discuss(state, turn, entry);
@@ -317,8 +324,13 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     if (blocked(entry, target)) return;
     if (isRetry !== (saved !== undefined)) return;
     const prompt = isRetry ? saved : input.value;
-    if (!isRetry && entry.key && entry.key !== target.key) {
+    if (!isRetry && (entry.key && entry.key !== target.key || entry.checkpoint && entry.checkpoint !== target.id)) {
       entry.note = "步骤已更新，请核对问题并编辑草稿后再发送。";
+      render(state);
+      return;
+    }
+    if (!isRetry && target.task.gds.mode === "guided" && target.task.gds.stage_review && /^(c|continue|继续)$/i.test(prompt.trim())) {
+      entry.note = "请明确输入「采纳简报」或修改意见。";
       render(state);
       return;
     }
@@ -329,35 +341,38 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       return;
     }
     const draftEdit = isRetry ? entry.pending?.draftEdit : entry.edit;
+    const view_guard = entry.pending?.view_guard || childGuard(state, turn, entry, target.id);
+    if (isRetry && !entry.pending && view_guard) delete view_guard.mentions;
     entry.inFlight = true;
     entry.note = "正在发送步骤回复…";
     render(state);
     let storageKey;
     try {
       const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-      if (!active(state)) return;
-      storageKey = "local01.gdsResume." + target.id + "." + Array.from(hash).join(".");
+      if (!unchanged()) return;
+      storageKey = "local01.gdsResume." + target.id + "." + Array.from(hash).join(".") + (api.cacheScope || "");
       const operationId = sessionStorage.getItem(storageKey) || crypto.randomUUID();
       sessionStorage.setItem(storageKey, operationId);
-      entry.pending = { storageKey, operationId, key: target.key, prompt, draftEdit };
+      entry.pending = { storageKey, operationId, key: target.key, prompt, draftEdit, view_guard };
+      if (state.record) state.record.dispatch = entry;
       state.saveDraft(state);
       const task = target.task;
       const fields = ["workspace_id", "task_id", "role", "executor", "directory", "session_id"];
       const receipt = await api("/api/projects/execution/resume", {
-        ...scope(state), operation_id: operationId, checkpoint_id: target.id, prompt,
+        ...scope(state), operation_id: operationId, checkpoint_id: target.id, prompt, view_guard,
         ...Object.fromEntries(fields.map(field => [field, task[field]])),
       });
       if (receipt.workspace_id !== state.workspace || receipt.project_id !== state.project.id ||
           receipt.task_id !== task.task_id || receipt.operation_id !== operationId) {
         throw new Error("步骤收据与子会话不匹配。");
       }
-      if (state.externalActivity === turn) {
-        turn.activity = { ...receipt, replies: [...(task.replies || []), { operation_id: operationId, text: prompt }] };
-      }
-      if (entry.pending) accepted(state, entry);
+      if (entry.pending) applyChildReceipt(state, turn, task, receipt, prompt);
+      if (entry.pending) accepted(state, entry, receipt.view_revision);
     } catch (error) {
       const rejected = error.status >= 400 && error.status < 500;
       if (storageKey && rejected) {
+        if (state.record) delete state.record.dispatch;
+        if (error.code === "operation_conflict") childConflict(state);
         sessionStorage.removeItem(storageKey);
         entry.pending = null;
       }

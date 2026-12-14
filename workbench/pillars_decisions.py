@@ -157,27 +157,3 @@ def history(connection, scope, task_id, projection):
     current = effective(connection, scope, projection)
     return {**current, "can_dispose": current["current_revision"] and _has_current_contract(projection),
             "dispositions": [json.loads(row["receipt"]) for row in rows]}
-
-
-def resolves_finding(result, aspect, finding, receipt):
-    """Interpret a saved creator receipt according to the current disposition contract."""
-    if (receipt.get("origin") != "creator" or receipt.get("source") != result["source"]
-            or receipt.get("task_id") != result["task_id"] or receipt.get("result_id") != result["result_id"]
-            or receipt.get("original_finding") != {"aspect": aspect, **finding}):
-        return False
-    try:
-        _text(receipt.get("reason"), maximum=1600)
-        choice = receipt.get("choice")
-        after = receipt["after"]
-        if not isinstance(after, dict):
-            return False
-        if choice == "retain_tension":
-            return _tension(result, aspect, finding) and bool(_text(after.get("tension_scope"), maximum=1600))
-        if choice == "modify":
-            return bool(_text(after.get("wording"), maximum=1600))
-        if choice == "adopt":
-            wording = _candidates(result, finding).get(after.get("option_id"))
-            return wording is not None and wording == after.get("wording")
-        return choice == "reject"
-    except (KeyError, ValueError):
-        return False

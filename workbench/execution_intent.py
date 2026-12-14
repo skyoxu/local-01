@@ -49,6 +49,11 @@ class ExecutionIntent:
     review_task_id: str | None = None
     pillar_source: str | None = None
     interview_window: tuple[str, int] | None = None
+    validation_sha256: str | None = None
+    view_guard: dict | None = None
+    brief_version: str | None = None
+    pillar_event: str | None = None
+    mechanics_event: str | None = None  # Internal publication binding only (ADR-0035).
 
     @classmethod
     def from_payload(cls, body: dict, *, resume: bool, main: bool = False, mechanics: bool = False,
@@ -74,7 +79,8 @@ class ExecutionIntent:
             return cls(_operation(body), focus, _revision(body), None, role=MECHANICS_ROLE,
                        mechanics_source=source_id, review_task_id=review)
         fields = {"name", "project_id", "operation_id", "prompt"}
-        extra = {"checkpoint_id"} if resume else set() if main else {"workflow_id", "mode", "source_id"}
+        extra = {"checkpoint_id", "view_guard"} if resume else set() if main else {
+            "workflow_id", "mode", "source_id", "validation_sha256", "brief_version"}
         _check_request(body, fields | (set(_OWNER) if resume else {"base_revision"}),
                        extra)
         operation = _operation(body)
@@ -87,12 +93,23 @@ class ExecutionIntent:
             mandatory = owner[:-1] if checkpoint_id is not None and owner[-1] is None else owner
             if any(not isinstance(value, str) or not value or len(value) > 1024 for value in mandatory):
                 raise ProjectError("session_mismatch", "Check the saved task ownership before resuming.")
-            return cls(operation, prompt, None, owner, checkpoint_id=checkpoint_id)
+            if "view_guard" in body and (not checkpoint_id or not isinstance(body["view_guard"], dict)):
+                raise ProjectError("invalid_request", "Use the original checkpoint with its conversation view.")
+            return cls(operation, prompt, None, owner, checkpoint_id=checkpoint_id, view_guard=body.get("view_guard"))
         revision = _revision(body)
         requested = body.keys() & {"workflow_id", "mode", "source_id"}
         workflow = WorkflowRequest.parse(body.get("workflow_id"), body.get("mode"), body.get("source_id")) \
             if requested else None
-        return cls(operation, prompt, revision, None, workflow, role=DESIGN_FLOW_ROLE if main else _ROLE)
+        version = body.get("brief_version")
+        if "brief_version" in body and (not workflow or workflow.id != "gds-gdd" or workflow.mode == "validate"
+                                        or not isinstance(version, str) or not re.fullmatch("[a-f0-9]{64}", version)):
+            raise ProjectError("gdd_brief_changed", "Select a brief version only for GDD creation.")
+        digest = body.get("validation_sha256")
+        if "validation_sha256" in body and (not workflow or workflow.mode != "validate"
+                or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+            raise ProjectError("gds_original_changed", "Please refresh and select the original group again.")
+        return cls(operation, prompt, revision, None, workflow, role=DESIGN_FLOW_ROLE if main else _ROLE,
+                   validation_sha256=digest, brief_version=version)
 
     @property
     def request_role(self) -> str:
@@ -103,14 +120,24 @@ class ExecutionIntent:
         identity = (self.base_revision, self.ownership, self.prompt)
         if self.workflow is not None:
             identity += (self.workflow.id, self.workflow.mode, self.workflow.source_id)
+        if self.brief_version is not None:
+            identity += ("brief_version", self.brief_version)
+        if self.validation_sha256 is not None:
+            identity += (self.validation_sha256,)
         if self.checkpoint_id is not None:
             identity += (self.checkpoint_id,)
+        if self.view_guard and "mentions" in self.view_guard:
+            identity += ("mentions", self.view_guard)
         if self.role in (DESIGN_FLOW_ROLE, CHAT_ROLE):
             identity += (self.role,)
         if self.mechanics_source is not None:
             identity += (self.role, self.mechanics_source)
+        if self.mechanics_event is not None:
+            identity += (self.mechanics_event,)
         if self.pillar_source is not None:
             identity += (self.role, self.pillar_source)
+        if self.pillar_event is not None:
+            identity += (self.pillar_event,)
         if self.review_task_id is not None:
             identity += (self.review_task_id,)
         if self.interview_window is not None:

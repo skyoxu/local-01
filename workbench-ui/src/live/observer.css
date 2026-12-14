@@ -1,0 +1,17 @@
+/* ADR-0035. The observer does not mount editor controls. */
+.ls-observe{display:grid;grid-template-columns:minmax(180px,19%) minmax(300px,1fr) minmax(280px,32%);height:100%;font-size:12px}
+.ls-observe :is(nav,main,aside){overflow:auto;padding:16px;overflow-wrap:anywhere}
+.ls-observe nav{background:var(--pale)}
+.ls-observe aside{border-left:1px solid var(--line)}
+.ls-observe main{padding:20px clamp(18px,4vw,80px)}
+.ls-observe :is(h2,h3){margin:10px 0;font-size:14px}
+.ls-observe :is(p,pre){white-space:pre-wrap;font:inherit;line-height:1.7}
+.ls-observe button{display:flex;align-items:center;gap:6px;border:0;background:transparent;border-radius:7px;padding:7px 9px;text-align:left;color:var(--ink)}
+.ls-observe nav section button{width:100%}
+.ls-observe nav .ls-observe-thread{padding-left:30px}
+.ls-observe button:is([aria-current=true],[aria-pressed=true],:enabled:hover){background:var(--hover)}
+.ls-observe article,.ls-observe footer{padding:14px 0;border-top:1px solid var(--line)}
+.ls-observe footer{margin-top:20px}
+.ls-observe small{font-size:12px;color:var(--muted)}
+.ls-observe svg{width:16px;height:16px;flex:none}
+@media(max-width:800px){.ls-observe{display:block;overflow:auto}.ls-observe nav{max-height:30vh}}

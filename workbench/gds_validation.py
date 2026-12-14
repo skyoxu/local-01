@@ -2,6 +2,7 @@
 
 from collections import Counter
 from datetime import datetime, timezone
+import json
 import re
 
 from .design_projection import gds_reference, gds_source_lines
@@ -47,12 +48,7 @@ def _grade(status, fails):
     return "Excellent"
 
 
-def validation_report(checklist, sources, validation):
-    identifiers = dict(_IDS.findall(checklist))
-    if not isinstance(validation, dict) or set(validation) != {"synthesis", "findings"}:
-        raise ValueError("Invalid native GDD validation report.")
-    synthesis = _paragraph(validation["synthesis"])
-    findings = validation["findings"]
+def _verified_findings(identifiers, sources, findings, *, stored=False):
     if not isinstance(findings, list) or not 1 <= len(findings) <= len(identifiers):
         raise ValueError("A GDD validation report needs verified checklist findings.")
     selected = [source for source in sources if source["kind"] == "design_file"]
@@ -66,13 +62,38 @@ def validation_report(checklist, sources, validation):
         if identifier not in identifiers or identifier in seen or status not in _STATUSES or severity not in _SEVERITY:
             raise ValueError("Invalid or repeated GDD checklist disposition.")
         seen.add(identifier)
-        location = gds_reference(lines, finding["location"])
+        ref = finding["location"]
+        if stored:
+            ref = {"source_id": ref["source_id"], "line": ref["line"], "quote": ref["excerpt"]}
+        location = gds_reference(lines, ref)
         verified.append({"id": identifier, "status": status, "severity": severity, "location": location,
                          "note": _paragraph(finding["note"]),
                          "suggested_fix": _paragraph(finding["suggested_fix"], optional=True)})
     statuses = Counter(item["status"] for item in verified)
     if statuses["n/a"] == len(verified):
         raise ValueError("A GDD validation report needs at least one applicable result.")
+    return verified, statuses, seen
+
+
+def check_saved_findings(markdown, sources, findings):
+    """Recheck frozen checklist entries against the exact report, independent of later registry updates."""
+    section = "\n## Findings by severity\n"
+    headings = re.findall(r"^### \[[A-Z/]+\] ([A-Z]+-\d+) — (.+?) _\(severity: \w+\)_$",
+                          markdown.partition(section)[2], flags=re.MULTILINE)
+    identifiers = dict(headings)
+    verified, _, _ = _verified_findings(identifiers, sources, findings, stored=True)
+    if (len(verified) != len(headings) or json.dumps(verified, sort_keys=True) != json.dumps(findings, sort_keys=True)
+            or markdown.partition(section)[2] != "\n".join(_finding_lines(verified, identifiers)) + "\n"):
+        raise ValueError("The findings differ from the original report.")
+
+
+def validation_report(checklist, sources, validation):
+    identifiers = dict(_IDS.findall(checklist))
+    if not isinstance(validation, dict) or set(validation) != {"synthesis", "findings"}:
+        raise ValueError("Invalid native GDD validation report.")
+    synthesis = _paragraph(validation["synthesis"])
+    selected = [source for source in sources if source["kind"] == "design_file"]
+    verified, statuses, seen = _verified_findings(identifiers, selected, validation["findings"])
     fails = Counter(item["severity"] for item in verified if item["status"] == "fail")
     unassessed = [identifier for identifier in identifiers if identifier not in seen]
     coverage = f"**Coverage:** {len(verified)} of {len(identifiers)} checklist items assessed."
@@ -87,6 +108,12 @@ def validation_report(checklist, sources, validation):
         + f' (total {len(verified)}; critical fails: {fails["critical"]}, high fails: {fails["high"]})',
         coverage, "", "## Overall synthesis", "", synthesis, "", "## Findings by severity",
     ]
+    report.extend(_finding_lines(verified, identifiers))
+    return "\n".join(report) + "\n", verified
+
+
+def _finding_lines(verified, identifiers):
+    report = []
     for severity in _SEVERITY:
         matching = [item for item in verified if item["severity"] == severity]
         if matching:
@@ -100,4 +127,4 @@ def validation_report(checklist, sources, validation):
             ))
             if item["suggested_fix"]:
                 report.append(f'- **Suggested fix:** {item["suggested_fix"]}')
-    return "\n".join(report) + "\n", verified
+    return report

@@ -1,13 +1,38 @@
 """Project-scoped GDS task receipts shown in the conversation (AD-3, AD-4)."""
 
 from dataclasses import replace
+import json
+from uuid import uuid4
+
+from . import chat_inputs, execution_runs, project_chat_branch as branches, session_replacement
+from .execution_intent import CHAT_ROLE as ROLE
+from .projects import DEFAULT_EXECUTOR, EXECUTORS
 
 from . import execution_choice, project_options
-from .execution_intent import _ROLE
+from .execution_intent import _ROLE, _operation
 from .gds_registry import GDSRegistry
 from .gds_research import RESEARCH_ID
 from .gds_workflow import WorkflowRequest
 from .paths import ProjectError
+
+
+def enable_research(connection, project, scope, body, replay):
+    """Reserve and register in the same chat transaction as the observed start or restart."""
+    observed = body["research_choice"]
+    if (body.get("kind") != "research" or not body.get("main")
+            or not isinstance(observed, dict) or observed.keys() != {"choice", "generation"}
+            or observed["choice"] not in ("undecided", "skipped") or type(observed["generation"]) is not int
+            or not 0 <= observed["generation"] < 2**63 - 1):
+        raise ProjectError("invalid_option", "Use the observed research choice for this topic.")
+    operation = _operation({"operation_id": body["operation_id"] + ".research-choice"})
+    if project_options._receipt(connection, scope, operation) is None:
+        if replay:
+            raise ProjectError("operation_conflict", "The original message had no research choice.")
+        if project_options.choices(connection, project, scope)["choices"]["research"] != observed:
+            raise ProjectError("option_changed", "Refresh the project before starting research.")
+    action = "restart" if observed["choice"] == "skipped" else "start"
+    project_options.decide(connection, project, scope, "research", action, operation, observed["generation"])
+    return connection.execute("SELECT * FROM project WHERE singleton=1").fetchone()
 
 
 def research_intent(connection, project, scope, intent):
@@ -25,7 +50,7 @@ def is_research_checkpoint(connection, scope, task_id, checkpoint_id):
     ).fetchone() is not None
 
 
-def receipt(store, connection, kind, task, delegation):
+def receipt(store, connection, kind, task, delegation, previews=None):
     if kind == "research":
         task_id, workflow_id = task["task_id"], RESEARCH_ID
     elif delegation is not None:
@@ -39,12 +64,126 @@ def receipt(store, connection, kind, task, delegation):
     project = connection.execute("SELECT revision, options FROM project WHERE singleton=1").fetchone()
     state = project_options.choices(connection, project, store.scope)
     card = execution_choice.mark_card(connection, store.scope, card, state)
-    replies = connection.execute(
-        """SELECT operation_id, prompt FROM executor_run WHERE workspace_id=? AND project_id=? AND task_id=?
-           AND rowid > (SELECT MIN(rowid) FROM executor_run WHERE workspace_id=? AND project_id=? AND task_id=?)
-           ORDER BY rowid DESC LIMIT 12""",
-        (*store.scope, task_id, *store.scope, task_id),
-    ).fetchall()
-    if replies:
-        card["replies"] = [{"operation_id": item["operation_id"], "text": item["prompt"]} for item in reversed(replies)]
+    page = answers(connection, store.scope, task_id)
+    if previews is not None and card["status"] == "running":
+        card["question_preview"] = previews.current(store.scope, card)
+    if page["replies"]:
+        card.update(page)
     return card
+
+
+def answers(connection, scope, task_id, before=None):
+    """AD-8. Page by dispatched operation, never by the bootstrap or another task's cursor."""
+    limit = 12
+    owner = (*scope, task_id)
+    start = connection.execute(
+        "SELECT MIN(rowid) FROM executor_run WHERE workspace_id=? AND project_id=? AND task_id=?", owner,
+    ).fetchone()[0]
+    anchor = None
+    if before is not None:
+        row = connection.execute(
+            """SELECT rowid FROM executor_run WHERE workspace_id=? AND project_id=? AND task_id=?
+               AND operation_id=? AND uncertain=1 AND rowid>?""", (*owner, before, start),
+        ).fetchone()
+        if not row:
+            raise ProjectError("invalid_cursor", "Reopen this workflow's original answer history.")
+        anchor = row[0]
+    rows = connection.execute(
+        """SELECT operation_id, prompt FROM executor_run WHERE workspace_id=? AND project_id=? AND task_id=?
+           AND uncertain=1 AND rowid>? AND (? IS NULL OR rowid<?) ORDER BY rowid DESC LIMIT ?""",
+        (*owner, start, anchor, anchor, limit + 1),
+    ).fetchall()
+    replies = [{"operation_id": item["operation_id"], "text": item["prompt"]} for item in reversed(rows[:limit])]
+    return {"replies": replies, "replies_before": replies[0]["operation_id"] if len(rows) > limit else None}
+
+
+def guidance(db, project, scope, *, entered=False):
+    """AD-9. Record the offer once per explicit project decision, never on a history read."""
+    choice = project_options.choices(db, project, scope)["choices"]["research"]
+    if choice["choice"] != "enabled":
+        return False
+    generation = choice["generation"]
+    if project_options._exists(db, "research_offer") and db.execute(
+            "SELECT 1 FROM research_offer WHERE workspace_id=? AND project_id=? AND generation=?",
+            (*scope, generation)).fetchone():
+        return True
+    if project_options._exists(db, "executor_gds") and db.execute(
+            """SELECT 1 FROM executor_gds JOIN executor_task USING (workspace_id, project_id, task_id)
+               WHERE workspace_id=? AND project_id=? AND workflow_id=? AND status='completed'""",
+            (*scope, RESEARCH_ID)).fetchone():
+        from .gds_publications import verified_groups
+        if any(task["workflow_id"] == RESEARCH_ID and result and result["current_revision"]
+               for task, result, _, _ in verified_groups(db, scope)):
+            return True
+    if entered:
+        db.execute("""CREATE TABLE IF NOT EXISTS research_offer (
+            workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, generation INTEGER NOT NULL,
+            PRIMARY KEY(workspace_id, project_id, generation))""")
+        db.execute("INSERT OR IGNORE INTO research_offer VALUES(?,?,?)", (*scope, generation))
+    return False
+
+
+_ACTIVE = {*execution_runs.ACTIVE, "paused"}
+
+
+def register_task(store, connection, project, thread_id, previous, intent):
+    from .project_chat import _latest, _read_thread, _receipt, _turn
+
+    standalone = intent.role != ROLE
+    if thread_id is None:
+        if previous is not None:
+            raise ProjectError("session_mismatch", "A new conversation does not have a previous operation.")
+        thread_id = uuid4().hex
+        task_id = _new_task(store, connection, project, intent)
+        connection.execute(
+            "INSERT INTO project_chat_thread (workspace_id, project_id, thread_id, task_id) VALUES (?, ?, ?, ?)",
+            (*store.scope, thread_id, None if standalone else task_id),
+        )
+        return thread_id, task_id
+    native_task_id = _read_thread(connection, store.scope, thread_id)["task_id"]
+    saved_branch = branches.branch(connection, store.scope, thread_id)
+    latest = _latest(connection, store.scope, thread_id)
+    if latest is None and saved_branch:
+        latest = {"operation_id": saved_branch["anchor_operation"]}
+    if latest is None or latest["operation_id"] != previous:
+        raise ProjectError("session_mismatch", "Refresh the conversation before continuing it.")
+    previous_turn = _turn(connection, store.scope, previous)
+    if standalone or previous_turn["kind"] == "chat":
+        current = _receipt(store, connection, previous_turn)["task"]
+        if current["status"] in _ACTIVE or (current["status"] == "missing_session" and current.get("history_gap")):
+            raise ProjectError("task_pending", "Check the prior outcome before sending another message.")
+    if standalone:
+        return thread_id, _new_task(store, connection, project, intent)
+    if native_task_id is None:
+        if saved_branch:
+            native_task_id = store._insert_task(connection, intent, "opencode", project, reserved_id=thread_id)
+            store._update(connection, native_task_id, session_id=saved_branch["session_id"])
+        else:
+            native_task_id = _new_task(store, connection, project, intent)
+        connection.execute(
+            "UPDATE project_chat_thread SET task_id=? WHERE workspace_id=? AND project_id=? AND thread_id=?",
+            (native_task_id, *store.scope, thread_id),
+        )
+    else:
+        _resume_task(store, connection, native_task_id, intent)
+    return thread_id, native_task_id
+
+
+def _new_task(store, connection, project, intent):
+    executor = json.loads(project["options"]).get("executor", DEFAULT_EXECUTOR)
+    if executor not in EXECUTORS:
+        raise ProjectError("invalid_executor", "Set the project's executor to OpenCode or Codex.")
+    return store._insert_task(connection, intent, executor, project)
+
+
+def _resume_task(store, connection, task_id, intent):
+    task = store._reconcile(connection, store._task(connection, task_id))
+    if task["role"] != ROLE or task["executor"] not in EXECUTORS:
+        raise ProjectError("session_mismatch", "Refresh the conversation before continuing it.")
+    if task["status"] in _ACTIVE:
+        raise ProjectError("task_pending", "Check the prior outcome before sending another message.")
+    if not chat_inputs.can_continue(task):
+        raise ProjectError("session_unavailable", "This conversation's native session is unavailable.")
+    session_replacement.require_initial_receipt(connection, store.scope, task)
+    store._update(connection, task_id, base_revision=intent.base_revision, status="queued", diagnostic=None,
+                  operation_id=intent.operation_id, worker_id=store.worker_id)

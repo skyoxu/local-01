@@ -82,22 +82,21 @@ class SharedTests(invited_tests.GatewayFixture, unittest.TestCase):
             sleep(0.03)
         self.fail("The synthetic permitted turn did not finish.")
 
-    def test_material_actions_stay_in_invited_project(self):
+    def test_retired_material_actions_never_fetch_or_write(self):
         from unittest.mock import patch
-        from .materials import ROUTE
         headers = self.browser()
         root_id = json.loads(self.request(PROJECTS_ROUTE, **headers))["root_id"]
         created = json.loads(self.request(PROJECTS_ROUTE, body=dict(
             name="Sources", root_id=root_id, project_id=None), **headers))
-        scope = dict(name="Sources", project_id=created["project"]["id"], action="save")
+        scope = dict(name="Sources", project_id=created["project"]["id"])
         folder = self.workspace.path / "gdd-projects" / "Sources" / "downloads"
-        for url in ("https://example.org/run.ps1", "https://example.org/data.zip", "https://github.com/a.txt"):
-            self.request(ROUTE, 400, dict(**scope, url=url), **headers)
+        self.assertNotIn(b"material-dialog", self.request("/"))
+        with patch("workbench.material_fetch.fetch") as fetch:
+            for action in ("read", "save", "replace"):
+                body = dict(**scope, action=action, url="https://example.org/notes.md")
+                self.request("/api/projects/materials", 404, body, **headers)
+            fetch.assert_not_called()
         self.assertFalse(folder.exists())
-        with patch("workbench.material_fetch.fetch", return_value=("notes.md", b"# Notes")):
-            reply = json.loads(self.request(ROUTE, body=dict(**scope, url="https://example.org/notes.md"), **headers))
-            self.assertEqual(reply["file"], "notes.md")
-            self.assertEqual((folder / "notes.md").read_bytes(), b"# Notes")
 
     def test_remote_policy_precedes_registration_and_adapter(self):
         from base64 import b64encode

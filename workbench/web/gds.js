@@ -3,15 +3,142 @@
 // The approved public research route uses Codex cached search (AD-4, ADR-0031).
 const OPENCODE_RESEARCH_NOTICE = "当前 OpenCode 无法运行公开领域研究。请在“项目执行器”选择 Codex，再提交研究主题。";
 
-function mergeDesignInputs(current, incoming) {
-  const received = incoming.design_inputs || [];
-  if (!current?.id || current.id !== incoming.id) return received;
-  // Polls and project snapshots can arrive out of order, but source IDs are immutable.
-  const known = new Map((current.design_inputs || []).map(item => [item.id, item]));
-  for (const item of received) {
-    if (!known.has(item.id)) known.set(item.id, item);
+// AD-6, ADR-0031. A fresh inspection can withdraw a file without a project edit or a task event.
+// Order the reads when they start. Keep the observation with the list across project object copies.
+let designReadOrder = 0;
+const designObservations = new WeakMap();
+function beginDesignRead() { return ++designReadOrder; }
+
+function mergeDesignInputs(current, incoming, order = beginDesignRead(), minimumRevision = 0) {
+  const same = current?.id && current.id === incoming.id;
+  const saved = same ? current.design_inputs ?? [] : [];
+  const previous = designObservations.get(saved);
+  const received = incoming.design_inputs;
+  if (!Array.isArray(received)) return saved;
+  if (incoming.design_inputs_complete !== true) {
+    // A legacy partial update can refine legacy choices, never overwrite a verified snapshot.
+    if (previous || incoming.design_inputs_complete === false) return saved;
+    const known = new Map(saved.map(item => [item.id, item]));
+    for (const item of received) if (item?.id) known.set(item.id, item);
+    return [...known.values()];
   }
-  return [...known.values()];
+  const { revision, cursor } = incoming;
+  if (!incoming.id || !Number.isSafeInteger(revision) ||
+      revision < Math.max(minimumRevision, same ? current.revision ?? 0 : 0, previous?.revision ?? 0) ||
+      order <= (previous?.order ?? 0) ||
+      (cursor !== undefined && (!Number.isSafeInteger(cursor) || cursor < (previous?.cursor ?? 0)))) return saved;
+  if (received.some(item => !item?.id || !item.filename || !Number.isSafeInteger(item.revision) ||
+      item.revision < 0 || item.revision > revision || !["generated", "intake", "recovered"].includes(item.kind) ||
+      (item.kind === "generated" && typeof item.task_id !== "string")) ||
+      new Set(received.map(item => item.id)).size !== received.length) return saved;
+  const next = [...received];
+  designObservations.set(next, { revision, cursor: cursor ?? previous?.cursor, order });
+  return next;
+}
+
+// Keep the audit and the conversation on the same read-only publication labels (AD-6, ADR-0031).
+function executionResultRows(document, result, owner, chat = false) {
+  const last = result.history?.at(-1);
+  const artifacts = result.artifacts || [];
+  const unverified = last?.publication === "unverified" || artifacts.some(a => a.publication === "unverified");
+  const rows = [];
+  function label(value) {
+    const node = document.createElement(chat ? "p" : "li");
+    node.textContent = value;
+    rows.push(node);
+  }
+  if (unverified) label("待核对。请在项目摘要中核对原件、来源和配套文件，确认前仅供查阅。");
+  if (!chat && typeof result.research_topic === "string") label("公开研究主题：" + result.research_topic);
+  if (!chat && last?.delegation) label("已派工 " + last.delegation.workflow_id + " · " + last.delegation.child_task_id);
+  for (const artifact of artifacts) {
+    if (artifact.workspace_id !== owner.workspace_id || artifact.project_id !== owner.project_id ||
+        artifact.task_id !== owner.task_id) throw new Error("报告归属与对话任务不匹配。");
+    const heading = document.createElement(chat ? "h4" : "strong");
+    const state = artifact.publication === "late" ? " · 迟到候选" :
+      artifact.publication === "unverified" ? " · 待核对" : "";
+    heading.textContent = artifact.name + " · v" + artifact.base_revision + state;
+    const body = document.createElement("pre");
+    body.className = "source-text";
+    body.textContent = artifact.markdown;
+    if (chat) rows.push(heading, body);
+    else {
+      const row = document.createElement("li");
+      row.append(heading, body);
+      rows.push(row);
+    }
+  }
+  for (const record of Array.isArray(last?.records) ? last.records : []) {
+    if (!record?.conclusion) continue;
+    const locations = !chat && Array.isArray(record.sources) ? record.sources.filter(Boolean).map(source =>
+      (source.name ? source.name + " · " : "") + "第 " + source.line + " 行") : [];
+    label([record.conclusion, record.creator_action, locations.join("、")].filter(Boolean).join(" "));
+  }
+  if (chat && !unverified && Array.isArray(last?.citations)) {
+    for (const url of last.citations) if (typeof url === "string" && /^https:\/\//.test(url)) label(url);
+  }
+  return rows;
+}
+
+// AD-6, ADR-0031. Retain only a previously chosen exact input. Never silently replace a withdrawn version.
+// Keep the object of a creation request aligned with guide_inputs.creates_gdd.
+function guideCreatesGDD(text) {
+  if (/头脑风暴|创意发散|brainstorm|核验|验证|validate|prd/i.test(text)) return false;
+  const target = text.search(/设计稿|设计文档|gdd/i);
+  if (target < 0) return false;
+  const branch = text.search(/叙事|视觉|交互|\bnarrative\b|\bux\b/i);
+  if (branch < 0) return true;
+  const prefix = text.slice(0, target).trim();
+  return /(?:新建|创建|生成|编写|制作|修改|完善|create|draft|write|generate)\s*(?:一份|一个|a|the)?$/i.test(prefix) ||
+    (branch < target && !/(?:基于|根据|参考|针对|使用|围绕|for|from|based on|using)\s*(?:这份|该|the|a)?$/i.test(prefix) &&
+      /包含|包括|带有|加入|含有|涵盖|with|including|containing|的\s*$/i.test(prefix));
+}
+
+function guidePicker(document, id, project, items, active, disabled, title, state, changed) {
+  const row = document.getElementById(id + "-row");
+  const picker = document.getElementById(id);
+  if (!row || !picker) return;
+  row.hidden = !active;
+  picker.disabled = !active || disabled;
+  const slot = id.slice("guide-".length);
+  const pin = state?.designInputs?.[slot];
+  const scoped = pin !== undefined;
+  const owner = state ? JSON.stringify([state.workspace, project, state.threadId === undefined ? "" : state.threadId]) : project;
+  const key = JSON.stringify([owner, items, pin, scoped]);
+  picker.saveGuide = state && (item => {
+    state.designInputs = {...state.designInputs, [slot]:item ? {version_id:item.version_id, sha256:item.sha256} : null};
+    state.saveDraft(state);
+    changed();
+  });
+  if (picker.dataset.choices === key) return;
+  const same = picker.dataset.owner === owner;
+  const old = scoped ? pin?.version_id : same && picker.value;
+  const retained = old && items.find(i => i.version_id === old &&
+    (scoped ? i.sha256 === pin.sha256 : !i.sha256 || picker.dataset.digest === i.sha256));
+  const retainExact = retained && (scoped || items.length === 1 || picker.dataset.explicit === old);
+  const option = (value, label) => {
+    const node = document.createElement("option");
+    node.value = value;
+    node.textContent = label;
+    return node;
+  };
+  const withdrawn = scoped ? pin && !retained : same && (old && !retained || !old && picker.dataset.withdrawn === "true");
+  const text = withdrawn ? "原版本失效，请重选" : items.length ? "请选择" + title + "版本" : "请先整理" + title;
+  picker.replaceChildren(option("", text), ...items.map(item =>
+    option(item.version_id, item.filename + " · " + item.version_id.slice(0, 12))));
+  picker.value = retainExact ? old : !scoped && !withdrawn && items.length === 1 ? items[0].version_id : "";
+  if (!same || !picker.value) picker.dataset.explicit = "";
+  const digest = () => { picker.dataset.digest = items.find(i => i.version_id === picker.value)?.sha256 || ""; };
+  digest();
+  if (!picker.dataset.listening) {
+    picker.addEventListener("change", () => {
+      picker.dataset.explicit = picker.value;
+      const item = JSON.parse(picker.dataset.choices)[1].find(i => i.version_id === picker.value);
+      picker.dataset.digest = item?.sha256 || "";
+      picker.saveGuide?.(item);
+    });
+    picker.dataset.listening = "1";
+  }
+  Object.assign(picker.dataset, {choices:key, owner, withdrawn:String(Boolean(withdrawn))});
 }
 
 function bindGDSControls(document, api) {
@@ -23,6 +150,8 @@ function bindGDSControls(document, api) {
   const source = document.getElementById("gds-source");
   let project;
   let sourceSignature;
+  let preview, withdrawn = false;
+  source.addEventListener("change", () => { preview = undefined; withdrawn = false; });
   let loading;
   let loaded = false;
   let opencodePublicResearch = false;
@@ -46,7 +175,10 @@ function bindGDSControls(document, api) {
     }
     const isGDD = workflows.value === "gds-gdd";
     const research = workflows.value === "gds-domain-research";
-    const needsSource = workflows.value === "gds-prd" || isGDD && mode.value === "validate";
+    guidePicker(document, "gds-brief", project?.id, project?.option_state?.guide_inputs?.briefs || [],
+      isGDD && mode.value !== "validate", false, "简报");
+    const needsSource = ["gds-prd", "gds-ux", "gds-create-narrative"].includes(workflows.value) ||
+      isGDD && mode.value === "validate";
     document.getElementById("gds-mode-row").hidden = !isGDD;
     document.getElementById("gds-source-row").hidden = !workflows.value || workflows.value === "local01-design-flow" || research;
     document.querySelector('label[for="execution-prompt"]').textContent = research ? "公开领域研究主题" : "设计任务";
@@ -94,49 +226,72 @@ function bindGDSControls(document, api) {
   }
 
   details.addEventListener("toggle", () => { if (details.open) loadCatalog(); });
-  workflows.addEventListener("change", updateSelection);
+  workflows.addEventListener("change", () => { withdrawn = false; updateSelection(); });
   mode.addEventListener("change", updateSelection);
 
   return {
     update(current) {
-      const previous = project?.id === current?.id ? source.value : "";
+      const sameProject = project?.id === current?.id;
       project = current;
       if (project && !loaded) loadCatalog();
       const saved = project?.design_inputs || [];
       const signature = JSON.stringify([project?.id, saved]);
       if (signature !== sourceSignature) {
+        // AD-6. A renamed original may keep its row ID. Reuse only the exact displayed choice.
+        const previous = sameProject ? retainedGddChoice(source, saved) : "";
+        withdrawn = sameProject && (withdrawn || Boolean(source.value && !previous));
         sourceSignature = signature;
         source.replaceChildren(option("", "未选择"), ...saved.map(item => {
           const origin = item.kind === "generated" ? ` · 候选 ${item.task_id.slice(0, 8)}` :
             item.kind === "recovered" ? " · 原件捕获" : "";
-          return option(item.id, `v${item.revision} · ${item.filename}${origin}`);
+          const choice = option(item.id, `v${item.revision} · ${item.filename}${origin}`);
+          choice.dataset.choice = gddChoiceKey(item);
+          return choice;
         }));
-        source.value = saved.some(item => item.id === previous) ? previous : "";
+        source.value = previous;
+        if (!source.value) preview = undefined;
       }
       updateSelection();
     },
-    async select(workflow, current, sourceId) {
+    async select(workflow, current, sourceId, validationDigest) {
       if (!loaded) await loadCatalog();
       if (!current()) return false;
       updateSelection();
       if (!Array.from(workflows.options).some(choice => choice.value === workflow && !choice.disabled)) return false;
       workflows.value = workflow;
-      if (sourceId && project.design_inputs.some(item => item.id === sourceId)) source.value = sourceId;
+      source.value = sourceId && project.design_inputs.some(item => item.id === sourceId) ? sourceId : "";
+      withdrawn = Boolean(sourceId && !source.value);
+      preview = source.value && validationDigest ? { sourceId, digest: validationDigest } : undefined;
       updateSelection();
-      return true;
+      return !sourceId || source.value === sourceId;
     },
     request(revision) {
       if (!workflows.value) return { base_revision: revision };
       if (workflows.value === "local01-design-flow") return { base_revision: revision, main: true };
-      const saved = workflows.value !== "gds-domain-research" && project.design_inputs.find(item => item.id === source.value);
+      const needsInput = workflows.value !== "gds-domain-research";
+      const saved = needsInput && project.design_inputs.find(item => item.id === source.value);
+      if (needsInput && (withdrawn || source.required || source.value) && !saved) {
+        source.value = "";
+        throw new Error("请重新核对并选择可用的 GDD 来源。");
+      }
       const body = { workflow_id: workflows.value, base_revision: saved?.revision ?? revision };
       if (workflows.selectedOptions[0].dataset.route === "adapted") body.adapted = true;
       if (workflows.value === "gds-gdd") body.mode = mode.value;
+      if (workflows.value === "gds-ux") body.mode = "guided-ux";
+      if (body.workflow_id === "gds-gdd" && body.mode !== "validate" && project.option_state?.guide_inputs) {
+        const selected = document.getElementById("gds-brief").value;
+        if (!selected) throw new Error("请先整理简报或选定简报版本。");
+        body.brief_version = selected;
+      }
       if (saved) body.source_id = saved.id;
+      if (preview && body.mode === "validate") {
+        if (body.source_id !== preview.sourceId) throw new Error("请刷新目录，重新核对 GDD 原件。");
+        body.validation_sha256 = preview.digest;
+      }
       return body;
     },
     supportsOpenCodeResearch: () => opencodePublicResearch,
-    reset: updateSelection,
+    reset() { preview = undefined; updateSelection(); },
   };
 }
 
@@ -189,14 +344,14 @@ function canResumeResearchWithoutSession(task) {
 }
 
 function canAnswerGDSCheckpoint(task) {
-  return Boolean(task?.gds?.checkpoint && task.option_current !== false &&
+  return Boolean(task?.gds?.checkpoint && task.option_current !== false && !canRetryOpenCodeAuth(task) &&
     (canResumeResearchWithoutSession(task) ||
       task.session_id && ["awaiting_answer", "retryable", "invalid_result"].includes(task.status)));
 }
 
 function gdsCheckpointLabel(checkpoint) {
   const modes = { express: "快速起草", facilitative: "引导式" };
-  const sections = { discovery: "需求探索", pillars: "设计支柱", "core-loop": "核心循环",
+  const sections = { actions:"核心操作", hierarchy:"信息层级", states:"状态", feedback:"反馈", players:"目标玩家", loop:"核心循环", scope:"范围", "brief-review":"简报确认", discovery: "需求探索", pillars: "设计支柱", "core-loop": "核心循环",
     mechanics: "游戏机制", genre: "类型设计", finalize: "定稿" };
   const step = sections[checkpoint.step] || checkpoint.step;
   return checkpoint.working_mode ? modes[checkpoint.working_mode] + " · " + step : step;
@@ -213,6 +368,13 @@ function gdsCheckpointInfo(document, task) {
     nodes.push(node);
     return node;
   };
+  if (canRetryOpenCodeAuth(task)) add("p", "原请求未发送。请使用「重试原任务」继续同一操作。");
+  if (gds.mode === "guided" && !gds.stage_review) {
+    const names = {players:"目标玩家", loop:"核心循环", scope:"范围", pillars:"设计支柱"};
+    for (const [key, value] of Object.entries(gds.checkpoint.brief || {})) if (value) add("p", names[key] + " · " + value);
+  }
+  const brief = gds.checkpoint.gdd_brief;
+  if (brief) add("p", "来源简报 · " + brief.filename + " · " + brief.version_id.slice(0, 12));
   const draft = gds.stage_review ?? gds.stage_draft;
   const preview = add("pre", draft, gds.stage_review ? "已保存的评审预览" : "本步骤草稿");
   if (preview) preview.className = "source-text";

@@ -111,7 +111,9 @@ function bindHandoffConfirmation(document, api, getScope, isCurrent, refresh) {
     const exact = saved && eligible(view) && sameHandoffPreparation(saved, handoffPreparation(view));
     const verified = saved && saved.preparation_id === entry.verified;
     prepare.disabled = blocked || !eligible(view) || Boolean(saved || pending || entry.stale);
-    confirm.disabled = blocked || !exact || !verified || Boolean(pending || entry.stale);
+    const unverified = api.operation?.can_confirm !== true;
+    document.getElementById("owner-proof-note").hidden = !unverified;
+    confirm.disabled = unverified || blocked || !exact || !verified || Boolean(pending || entry.stale);
     reopen.hidden = !saved || verified || Boolean(pending);
     reopen.disabled = blocked;
     recover.hidden = !lookup;

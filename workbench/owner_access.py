@@ -78,6 +78,7 @@ class OwnerWindow:
         self.registry = Registry(directory, config)
         self.gateway = DesktopGateway(GuestAccess(config, self.registry), Workspace.select(DEFAULT_WORKSPACE),
                                       self.lease.active)
+        self.gateway.lease = self.lease
         root.title("Local 01 - Owner access")
         root.geometry("510x268")
         self.status = tk.StringVar(value="Offline. Verified running desktop.")
@@ -162,6 +163,7 @@ class OwnerWindow:
 
     def stop(self):
         self.lease.closed = True
+        self.gateway.sharing.close()
         if self.process and self.process.poll() is None:
             self.process.terminate()
         if self.server is not None:

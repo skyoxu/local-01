@@ -56,7 +56,8 @@ def reconcile(connection, scope, project_path, predecessor, project_revision, lo
         "source_id": selected["id"], "source_revision": selected["revision"],
     })
     fresh = evaluate(project_path, successor, inputs)
-    payload = {"workspace_id": scope[0], "project_id": scope[1], "project_revision": project_revision,
+    from .save_evidence import layer_rules
+    payload = {"rule_versions": layer_rules(), "workspace_id": scope[0], "project_id": scope[1], "project_revision": project_revision,
                "source": successor, "layers": compare(previous, successor, fresh, edited=True)}
     connection.execute(
         """CREATE TABLE IF NOT EXISTS local_gdd_check_edit (
@@ -139,8 +140,16 @@ def compare(previous, source, fresh, *, edited=False):
     old_name = previous["source"]["filename"] if previous["source"] is not None else None
     name = source["filename"] if source is not None else None
     origin = _origin(previous) if "result_id" in previous else None
+    from .save_evidence import layer_rules
+    versions = layer_rules()
     reports = {}
     for layer, report in fresh.items():
+        if previous.get("rule_versions", {}).get(layer) != versions[layer]:
+            applicable = "applicable" if layer == "G1" else "unknown"
+            reports[layer] = {**_stale(report, "Rule contract changed. Run this layer again."),
+                              "applicability": applicable,
+                              "findings": [_stale(f) if f["status"] == "pass" else f for f in report["findings"]]}
+            continue
         old = previous["layers"].get(layer)
         if old is None:
             reports[layer] = {**report, "status": "pending", "reason": "Run this layer on the selected GDD.",

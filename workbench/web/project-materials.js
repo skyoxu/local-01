@@ -1,111 +1,67 @@
 "use strict";
 
-// Only an explicit user action can fetch a URL. Never parse model output or uploaded text.
-function bindMaterials(document, api, current, active, scope, composer) {
-  const get = key => document.getElementById("material-" + key);
-  const dialog = get("dialog");
-  const input = get("url");
-  const result = get("result");
-  const preview = get("preview");
-  const conflict = get("conflict");
-  let operation;
-  const errors = {
-    material_type: "格式不支持或内容与类型不符。程序、脚本和压缩包不能下载。",
-    material_url: "请使用公开 HTTPS 直链。工作台不访问 GitHub、内网、程序或压缩包。",
-    material_fetch: "无法读取该链接。请检查网址、网络及站点访问限制。",
-    material_redirect: "该网址需要跳转，请直接填写最终的公开 HTTPS 地址。",
-    material_size: "文件超出上限。阅读限 2 MiB，下载限 10 MiB。",
-    material_changed: "文件已变化或确认已过期，请先检查项目中的两份文件。",
-    invalid_name: "请使用文件名有效的资料直链。",
-    unsafe_path: "资料目录或文件无法安全访问。",
+// AD-6, ADR-0035. Keep the exact browser draft until acknowledged. Never mix its label into a public topic.
+function projectArtifactRequest(request) {
+  if (!["design", "research"].includes(request.kind)) return request;
+  const lines = request.text.split("\n");
+  const isName = line => /^\s*(?:文件名|filename)\s*[:：]/i.test(line);
+  const names = lines.filter(isName);
+  if (!names.length) return request;
+  const filename = names.length === 1 ? names[0].replace(/^[^:：]*[:：]/, "").trim() : "";
+  const text = lines.filter(line => !isName(line)).join("\n");
+  if (!filename || (!text.trim() && !request.attachment)) {
+    throw Object.assign(new Error("请写下任务正文，并只用一行指定 .md 文件名。"),
+      { status: 400, code: "invalid_artifact_request" });
+  }
+  return { ...request, text, artifact_filename: filename };
+}
+
+function matchesProjectArtifactRequest(request, turn) {
+  const payload = projectArtifactRequest(request);
+  return turn.text === payload.text && turn.artifact_filename === payload.artifact_filename;
+}
+
+function projectArtifactMessage(error) {
+  if (error.code === "brief_topic_required") return "请在简报请求中指出报告里的具体主题，或取消这条引用。";
+  if (error.code === "artifact_name_conflict") return "文件名已被占用或保留，请换一个 .md 文件名。尚未派工。";
+  if (error.code === "invalid_name") return "请填写有效的 .md 文件名，不要包含路径。尚未派工。";
+  return error.code === "invalid_artifact_request" ? error.message : "";
+}
+
+// AD-9, ADR-0035. This only selects the existing design route. The service checks the original turn.
+function projectMaterialQuestion(text) {
+  const question = text.replace(/https?:\/\/[^\s<>"'，。！？；、）】]+/gi, " ").normalize("NFKC").trim().replace(/^[,;:、。]+\s*/u, "");
+  return question.length >= 6 &&
+    !/下[载載]|另存为|打开网页|保存链接|执行命令|^(?:讨论|聊聊|先聊|先讨论|let['’]s\s+talk\b)|\b(?:download|wget|curl|discuss|save as|open url)\b/i.test(question) &&
+    !/(?:不要|无需|不能|禁止|并非|不需|不用|别|不必|不得|不)[^。！？\n]{0,16}(?:查|访问|核|上网|读取|联网|获取)|\b(?:never|do not|don['’]t|no need to)\s+(?:look|check|read|fetch|verify|access)/i.test(question) &&
+    /公开|公共资料|官方|权威|(?:国际|行业|国家|外部)标准|https?:\/\/|\b(?:public|official|published|external)\b|(?<![a-z0-9])(?:wcag|rfc|iso)(?![a-z])/i.test(text) &&
+    /查证|核实|核对|查阅|查找|查一下|[?？]|\b(?:verify|check|confirm|compare)\b|^(?:请问|什么|如何|哪[一项些种]|(?:what|which|how|does|is|are)\b)|(?:多少|是什么|是否适用|有哪些)[。！.\s]*$/i.test(question);
+}
+
+// Only display service receipts, never interpret a URL in a creator message, native response or excerpt.
+function projectMaterialReceipt(document, turn) {
+  const item = turn.material;
+  const refusal = {
+    no_authorized_source: "没有可用于这项查证的来源。请说明要核实的事实和对应的公开出处。",
+    material_url: "该来源不在允许访问的公开 HTTPS 范围内。",
+    material_size: "资料超过大小限制。阅读上限为 2 MiB，留档上限为 10 MiB。",
+    material_redirect: "该来源需要跳转，工作台不会跟随跳转。",
+    material_type: "来源内容或文件类型不符合资料限制。",
+    invalid_name: "来源没有可安全留档的文件名。",
   };
-
-  function busy(value) {
-    input.disabled = value;
-    for (const key of ["save", "read", "replace", "keep"]) get(key).disabled = value;
+  let text = "无法确认查证或保存结果。请核对原任务与项目的 downloads 目录，未重新获取。";
+  if (item.outcome === "refused") text = "查证被拒绝。" + (refusal[item.reason] || "请检查公开来源。") + "未保存文件。";
+  else if (item.outcome === "failed") text = "获取失败。公开来源暂时无法读取，请核对网址和网络。未保存文件。";
+  else if (item.outcome === "unverified") text = "在可读范围内没有找到相关依据。未保存文件。\n来源 " + item.source;
+  else if (item.outcome === "read" || item.outcome === "saved") {
+    const result = item.outcome === "read" ? "仅读取，未保存文件。" : "已保存至项目 downloads/" + item.file;
+    text = "相关原文「" + item.excerpt + "」\n来源 " + item.source + "\n" + result;
+  } else if (item.outcome === "binary") {
+    text = "已留档，文件内容及其与问题的关联尚未核实。\n来源 " + item.source +
+      "\n已保存至项目 downloads/" + item.file + "（" + item.bytes + " 字节）";
   }
-  function show(message) {
-    result.textContent = message;
-    result.hidden = !message;
-  }
-  function reset() {
-    preview.hidden = conflict.hidden = true;
-    preview.textContent = "";
-    if (operation) operation.proof = null;
-    show("");
-  }
-  function close() {
-    operation = undefined;
-    if (dialog.open) dialog.close();
-  }
-  function open(url = "") {
-    const state = current();
-    if (!state || !active(state) || dialog.open) return;
-    composer.close();
-    operation = { state, scope: scope(state) };
-    reset();
-    busy(false);
-    get("project").textContent = state.project.name + " / downloads";
-    input.value = url;
-    dialog.showModal();
-    input.focus();
-  }
-
-  async function run(action) {
-    const op = operation;
-    if (!op || !active(op.state) || input.disabled) return;
-    const url = input.value.trim();
-    if (!/^https:\/\/\S+$/i.test(url)) {
-      show("请粘贴一个公开 HTTPS 链接。");
-      return;
-    }
-    const confirmation = op.proof;
-    if (action === "replace" && (!confirmation || !document.defaultView.confirm(
-      "确认覆盖「" + confirmation.original + "」？原文件将保留为带 previous 编号的旧版。"))) return;
-    reset();
-    busy(true);
-    show(action === "read" ? "正在读取网页正文…" : "正在处理资料…");
-    try {
-      const body = { ...op.scope, action, ...(action === "replace" ? { confirmation } : { url }) };
-      const reply = await api("/api/projects/materials", body);
-      if (operation !== op || !active(op.state)) return;
-      if (reply.project_id !== op.scope.project_id) throw new Error("资料回执与当前项目不匹配。");
-      if (action === "read") {
-        show(reply.truncated ? "仅展示前 24,000 字，未保存文件。" : "已读取，未保存文件。");
-        preview.textContent = reply.text;
-        preview.hidden = false;
-      } else {
-        const receipt = "已保存至 downloads/" + reply.file + (reply.previous ? "，旧版为 " + reply.previous : "");
-        show(receipt);
-        composer.setNote(receipt);
-        if (reply.confirmation) {
-          op.proof = reply.confirmation;
-          get("original").textContent = "原文件「" + op.proof.original + "」未改动。5 分钟内可确认替换。";
-          conflict.hidden = false;
-          get("keep").focus();
-        }
-      }
-    } catch (error) {
-      if (operation === op && active(op.state)) show(errors[error.code] || error.message || "无法确认操作，请先核对下载目录。");
-    } finally {
-      if (operation === op) busy(false);
-    }
-  }
-
-  input.addEventListener("input", reset);
-  dialog.addEventListener("cancel", close);
-  get("close").addEventListener("click", close);
-  get("keep").addEventListener("click", close);
-  for (const action of ["read", "save", "replace"]) get(action).addEventListener("click", () => run(action));
-  document.getElementById("project-chat-mode-material").addEventListener("click", () => open());
-  document.getElementById("project-chat-child-material").addEventListener("click", () => open());
-  return {
-    close,
-    command(text) {
-      const match = text.trim().match(/^(?:请(?:帮我)?|帮我)?(?:下载|阅读(?:网页)?|打开网页|download|read)\s*[:：]?\s*(https:\/\/\S+)$/i);
-      if (!match) return false;
-      open(match[1]);
-      return true;
-    },
-  };
+  const row = projectChatMessage(document, "公开资料核对", text, "assistant");
+  row.dataset.materialOutcome = item.outcome;
+  appendReplyTime(document, row, turn);
+  return row;
 }

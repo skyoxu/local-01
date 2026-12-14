@@ -5,25 +5,26 @@ from os.path import normcase
 import sys
 from uuid import uuid4
 
-from . import handoff_confirm, handoff_prepare
+from . import handoff_confirm, handoff_prepare, delivery_cli
 from .handoff_actions import DEFER_COMMAND, DEFER_ROUTE, RETURN_COMMAND, RETURN_ROUTE
 from .handoff_evidence import RESULT_FIELDS
 from .handoff_review import COMMAND as REVIEW_COMMAND, ROUTE as REVIEW_ROUTE
 from .paths import ProjectError
 
 
-COMMANDS = (REVIEW_COMMAND, RETURN_COMMAND, DEFER_COMMAND, handoff_prepare.PREPARE_COMMAND,
+COMMANDS = (*delivery_cli.COMMANDS, REVIEW_COMMAND, RETURN_COMMAND, DEFER_COMMAND, handoff_prepare.PREPARE_COMMAND,
             handoff_prepare.PREPARED_COMMAND, handoff_confirm.COMMAND, handoff_confirm.RECEIPT_COMMAND)
 
 
 def add_commands(commands):
+    delivery_cli.add_commands(commands)
     review = commands.add_parser(REVIEW_COMMAND, help="Review a current GDD and explicitly selected design evidence.")
     review.add_argument("name")
     _add_selection(review)
 
     preparation = commands.add_parser(handoff_prepare.PREPARE_COMMAND, help="Save the exact review you have seen.")
     prepared = commands.add_parser(handoff_prepare.PREPARED_COMMAND, help="Reopen a saved review reference.")
-    confirm = commands.add_parser(handoff_confirm.COMMAND, help="Record H1 after explicit interactive confirmation.")
+    confirm = commands.add_parser(handoff_confirm.COMMAND, help="Replay an existing legacy H1 operation.")
     receipt = commands.add_parser(handoff_confirm.RECEIPT_COMMAND, help="Look up a confirmation operation without signing.")
     for command in (preparation, prepared, confirm, receipt):
         command.add_argument("name")
@@ -137,6 +138,8 @@ def _receipt(instance, args):
 
 
 def run(instance, args, pending):
+    if args.command in delivery_cli.COMMANDS:
+        return delivery_cli.run(instance, args)
     if args.command == handoff_confirm.COMMAND:
         return _confirm(instance, args)
     if args.command == handoff_confirm.RECEIPT_COMMAND:

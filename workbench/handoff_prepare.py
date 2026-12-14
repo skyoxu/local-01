@@ -1,13 +1,11 @@
-"""Keep a durable reference to an observed handoff review (AD-1, AD-5, ADR-0032)."""
+"""Replay a historical handoff preparation (AD-1, AD-5, ADR-0032)."""
 
-from datetime import datetime, timezone
 from hashlib import sha256
 import re
 
 from . import handoff_evidence, handoff_snapshot
 from .execution_intent import _revision
 from .gds_sources import _present
-from .handoff_review import project_review
 from .paths import ProjectError
 
 
@@ -20,12 +18,6 @@ _REFERENCE_FIELDS = PROJECT_FIELDS | {"preparation_id"}
 _PREPARE_FIELDS = PROJECT_FIELDS | {"source_id", "source_revision", "review_id", "base_revision"}
 _ID = re.compile(r"[a-f0-9]{64}")
 _BASELINE_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
-_TABLE = """CREATE TABLE IF NOT EXISTS handoff_preparation (
-    workspace_id TEXT NOT NULL, project_id TEXT NOT NULL,
-    preparation_id TEXT NOT NULL, review_id TEXT NOT NULL, baseline_confirmation_id TEXT,
-    prepared_utc TEXT NOT NULL, portfolio TEXT NOT NULL,
-    PRIMARY KEY(workspace_id, project_id, preparation_id)
-)"""
 
 
 def identity(value, field):
@@ -105,7 +97,7 @@ def prepare(index, body):
     if type(fields[1]) is not int or not 0 <= fields[1] < 2**63:
         raise ProjectError("invalid_revision", "Use the source revision shown by review.")
     preparation_id = _reference(scope, review_id, baseline_id)
-    with index.project_transaction(body["name"], scope[1], include_path=True) as (connection, project, path):
+    with index.project_observation(body["name"], scope[1]) as (connection, _, path, _):
         existing = load(connection, scope, preparation_id)
         if existing is not None:
             snapshot = existing["portfolio"]
@@ -114,22 +106,4 @@ def prepare(index, body):
                 raise ProjectError("review_changed", "The source, revision or selection does not match the prepared review.")
             return _receipt(scope, path.name, existing)
 
-        report, _ = project_review(connection, scope, project, path, body)
-        baseline = report["comparison"]["baseline"]
-        if (project["revision"] != base_revision or report["review_id"] != review_id
-                or (baseline["confirmation_id"] if baseline else None) != baseline_id):
-            raise ProjectError("review_changed", "The observed review changed. Open the current review before preparing it.")
-        if not report["combination"]["ready_for_review"]:
-            raise ProjectError("review_ineligible", "Resolve the remaining review blockers before preparing H1.")
-        snapshot = handoff_snapshot.review_portfolio(report)
-        prepared = {"preparation_id": preparation_id, "review_id": review_id, "baseline_confirmation_id": baseline_id,
-                    "prepared_utc": datetime.now(timezone.utc).isoformat(), "portfolio": snapshot}
-        connection.execute(_TABLE)
-        connection.execute(
-            """INSERT INTO handoff_preparation
-               (workspace_id, project_id, preparation_id, review_id, baseline_confirmation_id, prepared_utc, portfolio)
-               VALUES (?, ?, ?, ?, ?, ?, ?)""",
-            (*scope, preparation_id, review_id, baseline_id, prepared["prepared_utc"],
-             handoff_snapshot.canonical_portfolio(snapshot)),
-        )
-        return _receipt(scope, path.name, prepared)
+        raise ProjectError("delivery_preflight_required", "Use the delivery tree for manual preflight.")

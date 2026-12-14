@@ -1,30 +1,39 @@
 "use strict";
 
-function currentGddSources(inputs) {
-  const accepted = inputs.filter(item => item.kind !== "generated");
-  const highest = items => items.reduce((current, item) => Math.max(current, item.revision), -1);
-  const lastAccepted = highest(accepted);
-  const latest = highest(inputs);
-  return inputs.filter(item => item.revision === (item.kind === "generated" ? latest : lastAccepted));
+function currentGddSources(history) {
+  // AD-6, ADR-0031. A late recovery may be newer than an accepted TXT but is still history.
+  return history.filter(item => !item.edit_blocked);
+}
+
+function gddChoiceKey(item) {
+  return JSON.stringify([item.id, item.revision, item.filename, item.kind, item.task_id]);
+}
+
+function gddChoiceOption(document, item, candidate = "生成候选 ") {
+  const option = document.createElement("option");
+  option.value = item.id;
+  option.dataset.choice = gddChoiceKey(item);
+  option.textContent = "v" + item.revision + " · " + item.filename +
+    (item.kind === "generated" ? " · " + candidate + item.task_id.slice(0, 8) : "");
+  return option;
+}
+
+function retainedGddChoice(field, choices) {
+  const key = field.selectedOptions[0]?.dataset.choice;
+  return choices.find(item => gddChoiceKey(item) === key)?.id || "";
 }
 
 function renderGddEditSources(document, request, choices) {
   const row = document.getElementById("gdd-edit-source-row");
   const field = document.getElementById("gdd-edit-source");
   const owner = request ? JSON.stringify([request.projectId, request.selection]) : "";
-  const signature = choices.map(item => item.id).join("/");
+  const signature = JSON.stringify(choices.map(gddChoiceKey));
   if (field.dataset.owner === owner && field.dataset.sources === signature) return;
-  const selected = field.dataset.owner === owner ? field.value : "";
+  const selected = field.dataset.owner === owner ? retainedGddChoice(field, choices) : "";
   field.dataset.owner = owner;
   field.dataset.sources = signature;
-  field.replaceChildren(field.options[0], ...choices.map(item => {
-    const option = document.createElement("option");
-    option.value = item.id;
-    option.textContent = "v" + item.revision + " · " + item.filename +
-      (item.kind === "generated" ? " · 生成候选 " + item.task_id.slice(0, 8) : "");
-    return option;
-  }));
-  field.value = choices.some(item => item.id === selected) ? selected : "";
+  field.replaceChildren(field.options[0], ...choices.map(item => gddChoiceOption(document, item)));
+  field.value = selected;
   row.hidden = !choices.length;
 }
 
@@ -120,19 +129,14 @@ function bindMechanicsControls(document, api, selectedProject, currentRequest, i
     const inputs = request?.mechanicsInputs || project?.design_inputs || [];
     const current = currentGddSources(inputs);
     renderGddEditSources(document, request, current);
-    const signature = current.map(item => item.id).join("/");
+    const signature = JSON.stringify(current.map(gddChoiceKey));
     const changed = signature !== sourceSignature;
     if (changed) {
-      const selected = source.value;
+      const existing = source.options.length;
+      const selected = retainedGddChoice(source, current);
       sourceSignature = signature;
-      source.replaceChildren(...current.map(item => {
-        const option = document.createElement("option");
-        option.value = item.id;
-        const origin = item.kind === "generated" ? " · " + item.task_id.slice(0, 8) : "";
-        option.textContent = "v" + item.revision + " · " + item.filename + origin;
-        return option;
-      }));
-      if (current.some(item => item.id === selected)) source.value = selected;
+      source.replaceChildren(...current.map(item => gddChoiceOption(document, item, "")));
+      if (existing) source.value = selected;
     }
     form.hidden = !request || !current.length;
     submit.disabled = !source.value || Boolean(request?.submittingMechanics);
@@ -142,6 +146,10 @@ function bindMechanicsControls(document, api, selectedProject, currentRequest, i
   async function dispatch(request, selection) {
     const project = selectedProject();
     if (!request || !isCurrent(request) || !selection.source_id || request.submittingMechanics) return;
+    if (!currentGddSources(project.design_inputs).some(item => item.id === selection.source_id)) {
+      show("GDD 来源已变化，请重新核对后提取。");
+      return;
+    }
     request.submittingMechanics = true;
     update();
     const key = "local01.mechanics." + JSON.stringify([request.projectId, selection]);
@@ -171,6 +179,7 @@ function bindMechanicsControls(document, api, selectedProject, currentRequest, i
       if (isCurrent(request)) update();
     }
   }
+  source.addEventListener("change", update);
   form.addEventListener("submit", event => {
     event.preventDefault();
     dispatch(currentRequest(), { source_id: source.value, focus: focus.value.trim() });

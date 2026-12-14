@@ -95,8 +95,7 @@ def _matches(pattern, value):
     return isinstance(value, str) and pattern.fullmatch(value) is not None
 
 
-def _manifest(archive):
-    manifest = _json(archive, package.MANIFEST, "manifest")
+def _manifest(archive, manifest):
     if (not _compatible(manifest) or manifest.keys() != {"version", "confirmation_id", "snapshot_id", "members"}
             or not _matches(_CONFIRMATION_ID, manifest["confirmation_id"]) or not _matches(_SHA256, manifest["snapshot_id"])
             or not isinstance(manifest["members"], dict)):
@@ -279,7 +278,11 @@ def _relative_links(portfolio, source_members):
 
 def _inspect(archive, member):
     _check_entries(archive)
-    manifest = _manifest(archive)
+    from . import delivery_package
+    manifest = _json(archive, package.MANIFEST, "manifest")
+    if manifest.get("version") == delivery_package.VERSION:
+        return delivery_package.inspect(archive, manifest, member)
+    manifest = _manifest(archive, manifest)
     members = manifest["members"]
     decision, portfolio = _records(archive, manifest)
     sources, gdd_path = _original_paths(portfolio, members)

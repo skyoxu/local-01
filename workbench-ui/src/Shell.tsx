@@ -113,7 +113,7 @@ export function Workbench({product,exchange}:Props){
     return ()=>clearInterval(timer)
   },[play])
   const view:View={product,chat,panel,refresh,play,identity:project+'-'+space.index,jump,
-    branch:at=>{if(fork(space,at)){space.threads[space.index].note=chat.note;space.threads[space.index].title='分支 · '+chat.title;go(project,space.index)}},
+    branch:at=>{if(fork(space,at)){space.threads[space.index].note=chat.note;space.threads[space.index].title='分支-'+chat.title;go(project,space.index)}},
     send:key=>{
       const mode=chat.main.mode,first=!chat.main.messages.length
       const roomId=key??mode

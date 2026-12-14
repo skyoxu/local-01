@@ -1,0 +1,157 @@
+// AD-11 and ADR-0031/35. Local test service with genuine one-time pairing and no public network.
+const {chromium}=require("../../logs/local01/tooling/browser-test/node_modules/playwright-core");
+const assert=require("node:assert/strict");
+const input=require("node:readline").createInterface({input:process.stdin});
+const stream=input[Symbol.asyncIterator]();
+async function next(stage){
+  if(stage)console.log(stage);
+  return JSON.parse((await stream.next()).value);
+}
+async function run(){
+  const sample=await next();
+  const context=await chromium.launchPersistentContext(sample.profile,{channel:"msedge",chromiumSandbox:true,
+    headless:true,viewport:{width:1560,height:970}});
+  const page=await context.newPage(),errors=[],graphs=[];
+  page.on("pageerror",e=>errors.push(e.message));
+  page.setDefaultTimeout(10000);
+  const at=s=>page.locator(s),button=name=>page.getByRole("button",{name,exact:true});
+  const section=at(".ls-delivery"),field=at("#project-chat-text");
+  const search=section.getByRole("searchbox");
+  let phase="pair";
+  const settled=()=>page.waitForFunction(()=>!Object.keys(sessionStorage).some(k=>k.startsWith("local01.unsaved.")));
+  async function choose(item){
+    const reply=page.waitForResponse(r=>r.url().endsWith("/delivery/select"));
+    await item.click();
+    const receipt=await (await reply).json();
+    assert.ok(receipt.generation,JSON.stringify(receipt.error));
+    await at('.ls-delivery[data-generation="'+receipt.generation+'"]').waitFor();
+    return receipt;
+  }
+  async function select(data){
+    await button("选择交付 GDD").click();
+    await choose(at('[data-root-choice="'+data.root+'"]'));
+    assert.equal(await at(".ls-artifacts:visible").count(),0);
+    assert.equal(await at("[data-root-choice]").count(),0);
+    const report=await choose(button("一键匹配关联产物"));
+    assert.equal(report.root_id,data.root);
+    const actual=await at("[data-file]").evaluateAll(nodes=>nodes.map(n=>n.dataset.file).sort());
+    assert.deepEqual(actual,Object.keys(data.files).sort());
+    const options=await at("[data-option]").evaluateAll(nodes=>nodes.map(n=>n.dataset.option).sort());
+    const brief=actual.find(id=>data.files[id]==="brief.md");
+    assert.deepEqual(options,[brief,data.mechanics,data.pillars,...data.ux].sort());
+    await search.fill(data.root.slice(0,14));
+    assert.equal(await at("[data-file]").count(),1);
+    await search.fill(data===sample.a?sample.b.root:sample.a.root);
+    assert.equal(await at("[data-file]").count(),0);
+    assert.equal(await at("[data-option]").count(),0);
+    await search.fill("");
+    await field.fill("Discuss this design @");
+    await at("#project-chat-mentions [role=option]").first().waitFor();
+    const mentions=await at("#project-chat-mentions [role=option]").evaluateAll(nodes=>nodes.map(n=>n.dataset.version).sort());
+    assert.deepEqual(mentions,actual);
+    graphs.push({root:data.root,files:actual,options,mentions,foreign_search:0,cross_tree:0});
+    return report;
+  }
+  async function ask(pattern){
+    await field.fill("下一步？");
+    await settled();
+    const response=page.waitForResponse(r=>r.url().endsWith("/delivery/tree"));
+    await at("#project-chat-send").click();
+    await response;
+    await at("#project-chat-guide-note").filter({hasText:pattern}).waitFor();
+    const ready=await at('#project-flow [data-step="review"]').getAttribute("data-status")==="ready";
+    assert.equal(await at("#flow-summary button:disabled").count(),ready?2:3);
+    assert.equal(await at("#flow-summary button:enabled").count(),Number(ready));
+    await field.fill("");
+    await settled();
+  }
+  try{
+    await page.goto(sample.bootstrap,{waitUntil:"commit"});
+    await at('.ls-folder button[title="Harbor"]').click();
+    await page.waitForFunction(id=>studioNavigation()?.thread===id,sample.anchor);
+    await at("#project-chat-threads:enabled").waitFor({state:"attached"});
+    phase="first tree";
+    assert.equal((await select(sample.a)).eligible,true);
+    const cited=Object.keys(sample.a.files).find(id=>sample.a.files[id]==="DESIGN.md");
+    await at('#project-chat-mentions [data-version="'+cited+'"]').click();
+    await at("#project-chat-pins button").waitFor();
+    await settled();
+    await next("before");
+    phase="same-root reference";
+    const response=page.waitForResponse(r=>r.url().endsWith("/chat/send"));
+    await at("#project-chat-send").click();
+    const receipt=await (await response).json();
+    assert.equal(receipt.turn?.mentions?.[0]?.version_id,cited,JSON.stringify(receipt.error));
+    await at("#project-chat-pins button").waitFor({state:"hidden"});
+    await next("sent");
+    phase="optional selected group";
+    await choose(at('[data-option="'+sample.a.ux[0]+'"]'));
+    await next("damage");
+    await button("刷新选材").click();
+    await at('[data-eligible=false]').filter({hasText:"EXPERIENCE.md"}).waitFor();
+    await ask(/EXPERIENCE.md/);
+    phase="explicit deselection";
+    assert.equal((await choose(section.getByRole("button",{name:/取消选择视觉与交互/}))).eligible,true);
+    await next("cleared");
+    await ask(/交付预审未完成/);
+    assert.equal(await at('#project-flow [data-step="review"]').getAttribute("data-status"),"blocked");
+    assert.equal(await at('#flow-summary button:disabled').count(),3);
+    assert.equal(await section.locator("small").filter({hasText:"no_design_excerpt"}).count(),2);
+    await choose(button("返回项目目录"));
+    phase="missing pair before first selection";
+    await button("选择交付 GDD").click();
+    await choose(at('[data-root-choice="'+sample.incomplete.root+'"]'));
+    const missing=await choose(button("一键匹配关联产物"));
+    const gap=missing.gaps.find(g=>g.actual==="missing_members");
+    assert.equal(gap.expected,sample.incomplete.group);
+    assert.deepEqual(gap.files,["EXPERIENCE.md"]);
+    assert.equal(await at('[data-kind="ux"] [data-option]').count(),0);
+    await at('[data-eligible=false]').filter({hasText:"EXPERIENCE.md"}).waitFor();
+    await button("准备补齐本稿的视觉与交互").click();
+    assert.equal(await field.inputValue(),"核对视觉与交互");
+    assert.equal(await at("#project-chat-mode-name").innerText(),"设计流程");
+    await field.fill("");
+    await at("#project-chat-mode-exit").click();
+    await settled();
+    await choose(button("返回项目目录"));
+    phase="second tree";
+    const pending=await select(sample.b);
+    assert.equal(pending.eligible,false);
+    assert.ok(pending.gaps.some(g=>g.location==="ux"&&g.actual==="ambiguous"));
+    await field.press("Escape");
+    await ask(/有多版/);
+    phase="complete last group";
+    const ready=await choose(at('[data-option="'+sample.b.ux[1]+'"]'));
+    assert.equal(ready.eligible,true,JSON.stringify(ready.gaps));
+    await ask(/手动启动交付预审/);
+    assert.equal(await at('#project-flow [data-step="review"]').getAttribute("data-status"),"ready");
+    phase="closed summary";
+    await button("关闭摘要").click();
+    await section.waitFor({state:"detached"});
+    await ask(/手动启动交付预审/);
+    phase="reopen with closed summary";
+    await page.reload();
+    // startOperator installs studioNavigation only after asynchronous identity verification.
+    await at("#studio-summary-toggle").waitFor({state:"visible"});
+    await page.waitForFunction(id=>studioNavigation()?.thread===id,sample.anchor);
+    await at("#project-chat-threads:enabled").waitFor({state:"attached"});
+    await page.waitForFunction(id=>document.getElementById("project-flow")?.delivery?.root_id===id,sample.b.root);
+    assert.equal(await section.count(),0);
+    await ask(/手动启动交付预审/);
+    assert.equal(await section.count(),0);
+    const refreshing=page.waitForResponse(r=>r.url().endsWith("/delivery/tree"));
+    await at("#studio-summary-toggle").click();
+    await (await refreshing).finished();
+    await at('.ls-delivery[data-root="'+sample.b.root+'"] [data-eligible=true]').waitFor();
+    assert.deepEqual(errors,[]);
+    console.log(JSON.stringify({browser:context.browser().version(),graphs,selected:ready.pins.ux.id,
+      original_thread:sample.anchor,stale:"EXPERIENCE.md",explicit_deselection:true,blocked_empty:true,manual_next:true,reopened:true,closed_reload_next:true,unselected_missing:gap.files,prepared_only:true}));
+  }catch(error){
+    console.error(phase,error,errors,(await section.innerText({timeout:800}).catch(()=>"No delivery panel")).slice(0,960));
+    process.exitCode=1;
+  }finally{
+    await context.close();
+    input.close();
+  }
+}
+run().catch(e=>{console.error(e);input.close();process.exitCode=1});

@@ -13,7 +13,8 @@ from workbench.gds_sources import select_design_input
 from workbench.handoff_review import ROUTE
 from workbench.intake import IntakeContent, IntakeSubmission
 from workbench.projects import DATABASE
-from workbench.tests import pillar_fixtures
+from workbench.tests import pillar_fixtures, pillar_receipts
+from workbench.tests.gds_publication_fixture import link_brief, publish_brief
 from workbench.tests.test_handoff_review import HandoffReviewFixture, NAME
 
 
@@ -50,11 +51,13 @@ def extraction(source_id, *, pending=False):
 
 
 class HandoffCombinationFixture(HandoffReviewFixture):
-    gdd = pillar_fixtures.GDD + RULES + DIRECTION
+    gdd = (pillar_fixtures.GDD + RULES +
+           "核心循环：翻牌、选择航线、探索\r\n主要机制：翻牌揭晓代价\r\n目标体验：权衡冒险\r\n" + DIRECTION)
 
     def setUp(self):
         super().setUp()
         self.index = self.server.project_index()
+        pillar_receipts.isolate(self)
 
     def store_for(self, project):
         return ExecutionStore(self.index, project["name"], project["id"], self.instance.workspace_id,
@@ -74,6 +77,8 @@ class HandoffCombinationFixture(HandoffReviewFixture):
         project, source = project or self.opened, source or self.source
         store = self.store_for(project)
         base = self.index.open(project["name"])["project"]["revision"]
+        if options.get("workflow_id") == "gds-gdd":
+            publish_brief(store, base)
         intent = ExecutionIntent.from_payload(
             {"name": project["name"], "project_id": project["id"], "operation_id": operation,
              "base_revision": base, "source_id": source["id"], **options},
@@ -90,10 +95,7 @@ class HandoffCombinationFixture(HandoffReviewFixture):
         return result
 
     def save_pillars(self, operation="pillars", *, source=None, raw=None):
-        store, task = self.start(operation, "pillars", source=source)
-        result = store.load_pillars(task).project(task, json.dumps(raw if raw is not None else pillar_fixtures.fixture_result()))
-        store.complete(task, result)
-        return task, result
+        return pillar_receipts.publish(self, source or self.source, raw)
 
     def dispose(self, task, result, aspect, finding, *, choice="reject", suffix="", **details):
         source = result["source"]
@@ -115,6 +117,7 @@ class HandoffCombinationFixture(HandoffReviewFixture):
 
     def save_ux(self, operation="ux", *, source=None, late=False):
         source = source or self.source
+        link_brief(self.store_for(self.opened), source)
         self.index.set_executor(NAME, self.opened["id"], "codex")
         store, task = self.start(operation, "ux", source=source, workflow_id="gds-ux", prompt="Synthetic UX counterpart.")
         with self.index.project_observation(NAME, self.opened["id"]) as (db, _, _, identity):
@@ -191,7 +194,7 @@ class HandoffCombinationTests(HandoffCombinationFixture, unittest.TestCase):
                 self.assertEqual((ref["excerpt"], ref["sha256"]),
                                  (self.gdd[ref["start"]:ref["end"]], selected["source"]["sha256"]))
 
-    def test_rules_alone_unresolved_facts_and_unhandled_pillars_stay_ineligible(self):
+    def test_rules_and_unresolved_facts_block_but_unhandled_pillars_do_not(self):
         database = self.project / DATABASE
         before = database.read_bytes()
         initial = self.selected("review")
@@ -205,7 +208,7 @@ class HandoffCombinationTests(HandoffCombinationFixture, unittest.TestCase):
                          {"mechanics_result_required", "pillar_review_required"})
 
         mechanics = self.save_mechanics(pending=True)
-        raw = pillar_fixtures.fixture_result()
+        raw = pillar_fixtures.fixture_result(mechanic_quote="先支付盐币并翻牌")
         raw["whole_set_coverage"] = {"outcome": "insufficient", "reason": "Premise coverage is unresolved.", "findings": []}
         _, pillars = self.save_pillars(raw=raw)
         no_mechanic = self.selected("review", *self.selection(mechanics, pillars))
@@ -213,9 +216,11 @@ class HandoffCombinationTests(HandoffCombinationFixture, unittest.TestCase):
         selected = self.selected("review", *self.selection(mechanics, pillars, "flip"))
         blockers = self.blockers(selected)
         self.assertEqual({b["status"] for b in blockers if b["code"] == "mechanic_fact_pending"}, {"open", "inferred"})
-        self.assertEqual({b["aspect"] for b in blockers if b["code"] == "pillar_aspect_insufficient"},
-                         {"whole_set_coverage"})
-        self.assertTrue(any(b["code"] == "pillar_disposition_required" and b["finding_id"] for b in blockers))
+        self.assertEqual({b["code"] for b in blockers}, {"mechanic_fact_pending"})
+        optional = self.selected("review", *self.selection(mechanics, pillars, "clue"))
+        self.assertTrue(optional["combination"]["ready_for_review"], self.blockers(optional))
+        self.assertEqual(self.blockers(optional), [])
+        self.assertFalse(optional["combination"]["pillars"]["dispositions"])
         mechanism, = selected["combination"]["mechanics"]["mechanisms"]
         self.assertEqual([item["id"] for item in mechanism["facts"]], ["pay", "reveal"])
         self.assertTrue(all("sources" not in item for item in mechanism["pending_facts"]))
@@ -297,10 +302,14 @@ class HandoffCombinationTests(HandoffCombinationFixture, unittest.TestCase):
         origin = self.source
         edited = self.gdd.replace("# 𠮷雾港", "# 𠮷雾港 revision")
         self.source = self.edit(edited)
-        task, pillars = self.save_pillars("current-pillars", source=self.source)
-        self.resolve_pillars(task, pillars)
-        chosen = self.selected("review", *self.selection(mechanics, pillars, "clue"))
-        self.assertTrue(chosen["combination"]["ready_for_review"], self.blockers(chosen))
+        chosen = self.selected("review", "--mechanics-result-id", mechanics["result_id"], "--mechanic-id", "clue")
+        self.assertEqual([b["code"] for b in self.blockers(chosen)], ["pillar_review_required"])
+        revised = self.save_mechanics("current-mechanics")
+        _, pillars = self.save_pillars("current-pillars", source=self.source)
+        exact = self.selected("review", *self.selection(revised, pillars, "clue"))
+        self.assertTrue(exact["combination"]["ready_for_review"], self.blockers(exact))
+        wrong = self.selected("review", *self.selection(mechanics, pillars, "clue"))
+        self.assertEqual([b["code"] for b in self.blockers(wrong)], ["pillar_revision_mismatch"])
         self.assertEqual(chosen["rule_evidence"]["receipt"]["kind"], "carried")
         current = chosen["combination"]["mechanics"]
         self.assertEqual((current["origin_source"]["source_id"], current["source"]["source_id"]),

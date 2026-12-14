@@ -14,7 +14,7 @@ import secrets
 import subprocess
 from time import monotonic
 
-from . import opencode_research, opencode_shared_auth
+from . import opencode_receipts, opencode_research, opencode_shared_auth
 from .gds_native_scope import stage_skill
 from .gds_research import RESEARCH_ID
 from .native import NativeOutcome
@@ -259,30 +259,53 @@ def _await_result(api, work, session_id, previous, prompt_id):
         except TimeoutError:
             continue
         messages = _messages(api, session_id)
-        fresh = [message for message in messages if message["id"] not in previous]
-        idle = [message for message in fresh if message.get("type") == "idle"]
-        if idle:
-            if [message["id"] for message in fresh if message.get("type") == "user"] != [prompt_id]:
-                raise NativeOutcome("paused", "outcome_unknown")
-            if idle[0].get("outcome") != "succeeded":
-                error = idle[0].get("error")
-                category = error.get("type") if isinstance(error, dict) else None
-                diagnostics = {"provider.free-limit": "provider_free_limit", "provider.content-filter": "provider_content_filtered"}
-                raise NativeOutcome("unavailable", diagnostics.get(category, "model_call_failed"))
-            answers = []
-            for message in reversed(fresh):
-                if message.get("type") != "assistant" or message.get("finish") != "stop":
-                    continue
-                content = message.get("content")
-                if not isinstance(content, list) or any(
-                    not isinstance(part, dict) or not isinstance(part.get("type"), str)
-                    or (part["type"] == "text" and not isinstance(part.get("text"), str)) for part in content
-                ):
-                    raise NativeOutcome("paused", "executor_contract_unverified")
-                answers.extend(part["text"] for part in content if part["type"] == "text")
-            return {"text": "\n".join(answers), "messages": fresh}
+        result = _parse_messages(messages, session_id, previous, prompt_id)
+        if result is not None:
+            return result
         work.stop.wait(0.3)
     raise NativeOutcome("paused", "outcome_unknown")
+
+
+def _parse_messages(messages, session_id, previous, prompt_id):
+    fresh = [message for message in messages if message["id"] not in previous]
+    idle = [message for message in fresh if message.get("type") == "idle"]
+    if not idle:
+        return None
+    if isinstance(prompt_id, opencode_receipts.Acknowledged):
+        prompt_id = prompt_id.identify(fresh)
+    if (len(idle) != 1 or len({m["id"] for m in messages}) != len(messages)
+            or messages[:len(fresh)] != fresh or any(not m["id"] for m in fresh)
+            or any(m.get("sessionID", session_id) != session_id for m in fresh)
+            or [m["id"] for m in fresh if m.get("type") == "user"] != [prompt_id]):
+        raise NativeOutcome("paused", "outcome_unknown")
+    outcome = idle[0].get("outcome")
+    answers = [m for m in fresh if m.get("type") == "assistant"]
+    finals = [m for m in answers if m.get("finish") == "stop"]
+    if (len(finals) != int(outcome == "succeeded")
+            or any(m.get("parentID", prompt_id) != prompt_id for m in answers)):
+        raise NativeOutcome("paused", "outcome_unknown")
+    if finals:
+        content = finals[0].get("content")
+        if not isinstance(content, list) or any(
+            not isinstance(part, dict) or not isinstance(part.get("type"), str)
+            or (part["type"] == "text" and not isinstance(part.get("text"), str)) for part in content
+        ):
+            raise NativeOutcome("paused", "executor_contract_unverified")
+        if finals[0] is not answers[0]:
+            raise NativeOutcome("paused", "outcome_unknown")
+    # A two-record failure may be returned user-first. Never infer order for a reply.
+    if (len(fresh) > 2 and (fresh[0] is not idle[0] or fresh[-1]["id"] != prompt_id)):
+        raise NativeOutcome("paused", "outcome_unknown")
+    if outcome in ("cancelled", "canceled"):
+        raise NativeOutcome("cancelled", "native_cancelled")
+    if outcome == "failed":
+        error = idle[0].get("error")
+        category = error.get("type") if isinstance(error, dict) else None
+        diagnostics = {"provider.free-limit": "provider_free_limit", "provider.content-filter": "provider_content_filtered"}
+        raise NativeOutcome("unavailable", diagnostics.get(category, "model_call_failed"))
+    if outcome != "succeeded":
+        raise NativeOutcome("paused", "outcome_unknown")
+    return {"text": "\n".join(part["text"] for part in content if part["type"] == "text"), "messages": fresh}
 
 
 def _messages(api, session_id):
@@ -294,6 +317,21 @@ def _messages(api, session_id):
     return messages
 
 
+def _verified_result(work, result, skill_body, urls):
+    if skill_body is not None:
+        if not any(_loaded_body(message, skill_body) for message in result["messages"]
+                   if message.get("type") in ("user", "skill", "synthetic")):
+            raise NativeOutcome("paused", "opencode_native_skill_unverified")
+        result["native_invocation"] = {"proof": "opencode_native_message",
+                                       "skill_sha256": sha256(work.workflow.files["SKILL.md"]).hexdigest()}
+    opencode_research.verify_chatgpt_response(result["messages"])
+    if urls is not None:
+        result["research_urls"] = urls
+        if urls:
+            result["research_provider"] = opencode_research.PROVIDER
+    return result
+
+
 def run_opencode(work, directory):
     phase = "starting"
     try:
@@ -301,15 +339,20 @@ def run_opencode(work, directory):
         research = work.workflow is not None and work.workflow.workflow.id == RESEARCH_ID
         with _server(work, directory, selected) as api:
             phase = "native_session"
-            session_id = _native_session(api, directory, work.task["session_id"])
-            work.transition("session_ready", session_id=session_id)
+            existing = work.task["session_id"]
+            if existing is not None:
+                _native_session(api, directory, existing)
             phase = "model_check"
-            opencode_research.select_chatgpt(api, session_id, work.stop, _available, NativeHTTPError, research=research)
+            session_id = opencode_research.select_chatgpt(
+                api, existing, work.stop, _available, NativeHTTPError, research=research,
+                existing=existing is not None, create_session=lambda: _native_session(api, directory, None),
+            )
+            work.transition("session_ready", session_id=session_id)
             skill_body = _ready_scope(api, selected, work.stop)
             sources = None
             if research:
                 sources = (opencode_research.collect_public_sources(
-                    api, work.workflow, work.stop, NativeHTTPError,
+                    api, work.workflow, work.stop, NativeHTTPError, before_search=work.before_send,
                     intent_path=directory / f"{work.artifact_key}.research-query.json",
                 ) if work.workflow.research_search else [])
                 text = opencode_research.model_prompt(work.workflow, work.task, work.output_schema, sources)
@@ -321,6 +364,7 @@ def run_opencode(work, directory):
                              "Keep prose in the designated text fields.\n" + json.dumps(schema, ensure_ascii=False))
             if selected is not None:
                 text = "@" + selected.parent.name + "\n" + text
+            phase = "history"
             previous = {message["id"] for message in _messages(api, session_id)}
             payload = {"text": text, "resume": True}
             if selected is not None:
@@ -329,6 +373,7 @@ def run_opencode(work, directory):
             emit = getattr(work, "reply_delta", None)
             work.check_stop()
             with reply_stream(_HOST, api.port, api.headers, session_id, emit) if emit else nullcontext():
+                opencode_receipts.prepare(work, text, previous, sources)
                 work.before_send(running=True)
                 phase = "prompt"
                 prompt = api.request("POST", f"/api/session/{session_id}/prompt", payload)
@@ -337,19 +382,10 @@ def run_opencode(work, directory):
                 prompt_id = prompt.get("id")
                 if not isinstance(prompt_id, str) or not _SESSION.fullmatch(prompt_id):
                     raise NativeOutcome("paused", "outcome_unknown")
+                prompt_id = opencode_receipts.record(work, prompt_id, previous, sources)
                 result = _await_result(api, work, session_id, previous, prompt_id)
-            if skill_body is not None:
-                if not any(_loaded_body(message, skill_body) for message in result["messages"]
-                           if message.get("type") in ("user", "skill", "synthetic")):
-                    raise NativeOutcome("paused", "opencode_native_skill_unverified")
-                result["native_invocation"] = {"proof": "opencode_native_message",
-                                               "skill_sha256": sha256(work.workflow.files["SKILL.md"]).hexdigest()}
-            opencode_research.verify_chatgpt_response(result["messages"])
-            if sources is not None:
-                result["research_urls"] = [source["url"] for source in sources]
-                if sources:
-                    result["research_provider"] = opencode_research.PROVIDER
-            return result
+            urls = None if sources is None else [source["url"] for source in sources]
+            return _verified_result(work, result, skill_body, urls)
     except NativeOutcome:
         if phase != "prompt":
             work.check_stop()
@@ -357,6 +393,8 @@ def run_opencode(work, directory):
     except (NativeHTTPError, HTTPException, OSError, ValueError, KeyError, TypeError) as error:
         if phase != "prompt":
             work.check_stop()
-        if phase in ("native_session", "prompt"):
+        if (phase == "history" or phase == "native_session" and existing) and work.task.get("run", {}).get("dispatch_state") == "not_sent":
+            raise NativeOutcome("paused", "dispatch_not_sent") from error
+        if phase in ("native_session", "prompt") or work.task.get("run", {}).get("dispatch_state") == "uncertain":
             raise NativeOutcome("paused", "outcome_unknown") from error
         raise NativeOutcome("unavailable", "executor_connection_failed") from error

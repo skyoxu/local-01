@@ -2,7 +2,7 @@
 
 from uuid import uuid4
 
-from . import opencode_fork, project_chat_attachment
+from . import navigation, operation_access, opencode_fork, project_chat_attachment
 from .execution_intent import CHAT_ROLE, _check_request, _operation
 from .paths import ProjectError
 
@@ -39,7 +39,7 @@ def allowed(connection, scope, thread):
 
 def _receipt(store, saved):
     return {"workspace_id": store.workspace_id, "project_id": store.project_id,
-            **{k: saved[k] for k in ("thread_id", "parent_thread_id", "anchor_operation", "operation_id")}}
+            **{k: saved[k] for k in ("thread_id", "parent_thread_id", "anchor_operation", "operation_id", "title")}}
 
 
 def _existing(store, connection, operation, parent, anchor):
@@ -53,7 +53,8 @@ def _existing(store, connection, operation, parent, anchor):
 
 
 def _source(store, connection, parent, anchor):
-    from .project_chat import _read_thread, _turn, _receipt, _ACTIVE
+    from .project_chat import _read_thread, _turn, _receipt
+    from .project_chat_activity import _ACTIVE
     _read_thread(connection, store.scope, parent)
     turn = _turn(connection, store.scope, anchor)
     if (not turn or turn["kind"] != "chat" or not turn["reply"] or
@@ -73,6 +74,16 @@ def _source(store, connection, parent, anchor):
     return turn, task
 
 
+def _branch_title(connection, scope, parent):
+    # ADR-0031, ADR-0034. Snapshot the parent's visible title, independent of the chosen reply.
+    nav = navigation.read(connection, scope)
+    source = next((row for row in nav["threads"] if row["thread_id"] == parent), None)
+    if source is None:
+        raise ProjectError("chat_fork_scope", "Choose a visible source conversation.")
+    label = " ".join((source["title"] or "").split())
+    return "分支-" + (label or ("项目主对话" if parent == nav.get("main_thread_id") else "新对话"))
+
+
 def create(store, body, stop):
     from .project_chat import _initialize, _thread_parameter
     _check_request(body, {"name", "project_id", "thread_id", "anchor_operation", "operation_id"})
@@ -81,15 +92,17 @@ def create(store, body, stop):
     anchor = _operation({"operation_id": body["anchor_operation"]})
     thread = uuid4().hex
     try:
-        with store.index.project_transaction(store.name, store.project_id) as (connection, _):
+        with operation_access.commit(), store.index.project_transaction(store.name, store.project_id) as (connection, _):
             _initialize(connection)
             existing = _existing(store, connection, operation, parent, anchor)
             if existing:
                 return existing
             turn, task = _source(store, connection, parent, anchor)
+            title = _branch_title(connection, store.scope, parent)
             marker = opencode_fork.boundary(store, connection, task, turn["reply"])
+        operation_access.check_write()
         session = opencode_fork.fork(store, task, marker, thread, stop)
-        with store.index.project_transaction(store.name, store.project_id) as (connection, _):
+        with operation_access.commit(), store.index.project_transaction(store.name, store.project_id) as (connection, _):
             existing = _existing(store, connection, operation, parent, anchor)
             if existing:
                 return existing
@@ -97,7 +110,6 @@ def create(store, body, stop):
             if (stop.is_set() or current["sequence"] != turn["sequence"] or owner["task_id"] != task["task_id"]
                     or opencode_fork.boundary(store, connection, owner, current["reply"]) != marker):
                 raise opencode_fork.mismatch()
-            title = " ".join((turn["text"] or turn["reply"]).split())[:48]
             connection.execute(
                 "INSERT INTO project_chat_thread (workspace_id, project_id, thread_id) VALUES (?, ?, ?)",
                 (*store.scope, thread),

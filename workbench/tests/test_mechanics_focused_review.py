@@ -39,8 +39,9 @@ class FocusedRevisionTests(unittest.TestCase):
         self.store = ExecutionStore(self.index, "Modes", self.pid, workspace, root, "worker")
 
     def edit(self, text, revision):
+        parent = self.index.open("Modes")["project"]["design_inputs"][-1]["id"] if revision else None
         self.index.submit_intake("Modes", self.pid, IntakeSubmission(
-            f"intake-{revision}", revision, IntakeContent.txt("rules.txt", text.encode())))
+            f"intake-{revision}", revision, IntakeContent.txt("rules.txt", text.encode()), parent))
         return self.index.open("Modes")["project"]["design_inputs"][-1]["id"]
 
     def start(self, source_id, revision, operation, **fields):

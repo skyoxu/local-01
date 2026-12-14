@@ -1,0 +1,215 @@
+// AD-6/8/11, ADR-0031/32/35. The paired service owns selection and eligibility.
+import {useEffect,useMemo,useState} from 'react'
+import {ArrowLeft,RefreshCw} from 'lucide-react'
+import {current} from './navigation.ts'
+import {Preflight,nextStep,type Change,type Report,type Interview} from './Preflight.tsx'
+import {DeliveryOwner,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
+import {exportFailure,exportNotice,type ExportNotice} from './exportFeedback.ts'
+import './delivery.css'
+
+type FileRef={filename:string;native_name:string;version_id:string;group_id?:string;revision:number}
+type Option={id:string;files?:FileRef[];ids?:string[];task_id?:string;relation_id?:string}
+type Gap={location:string;expected:string;actual:string;action:string;files?:string[]
+  detail?:{mechanic_id?:string;fact_id?:string;reason?:string}}
+export type DeliveryView={root_id:string|null;generation:number;workspace_id:string;project_id:string
+  owner?:Owner;snapshot_id?:string;preflight?:Report;combination_id?:string;interview?:Interview
+  root?:FileRef;roots:FileRef[];files:FileRef[];members:FileRef[];eligible:boolean;gaps:Gap[]
+  options:Record<string,Option[]>;pins:Record<string,Option>;layers?:Record<string,string>
+  source?:{id:string};operation_id?:string;applied_generation?:number}
+type Flow=HTMLElement&{observe:(fields:{delivery?:DeliveryView})=>void;refreshDelivery?:()=>Promise<DeliveryView|undefined>
+  changedDelivery?:()=>void;delivery?:DeliveryView;prepareDelivery?:()=>boolean}
+type Action={action:string;snapshot_id?:string;kind?:string;id?:string;version_id?:string}
+declare function saveHandoffZip(document:Document, blob:Blob, confirmationId:string):void
+const short=(id:string)=>id?.slice(0,12)
+const words:Record<string,string>={
+  gdd:'设计稿',brief:'简报',mechanics:'机制与规则',pillars:'支柱评审',narrative:'叙事设计',ux:'视觉与交互',
+  source:'引用来源',decision:'退回项',unavailable:'缺少可用版本',ambiguous:'有多版，请选一版',unselected:'待选',
+  missing_members:'缺件或内容变化',selection_changed:'失效或组别不符',root_changed:'原稿失效',historical:'历史版本',
+  loop:'核心循环',experience:'目标体验',incomplete:'未写全',verified_version:'本稿的有效材料',one_version:'一个版本',
+  reuse_unverified:'复用关系未核实',mechanics_required:'须先核对机制',insufficient_direction:'证据不足',
+  interaction_evidence_required:'交互反馈',visual_evidence_required:'视觉方向',mechanic:'机制原文',
+  applicable_pass_or_exclusion:'适用层通过或有依据地排除',pillar:'设计支柱',premise:'设计前提',
+  pillar_source_insufficient:'缺少支柱评审原文',mechanic_fact_pending:'未决事实',mechanic_evidence_required:'缺少机制出处',
+  full_extraction_required:'缺少完整机制提取',pass:'通过',not_applicable:'有据排除',stale:'待复查',issue:'存在问题',pending:'待检查',
+}
+const label=(value:string)=>words[value]||(/^[a-f0-9]{64}$/.test(value)?short(value):value)
+const describe=(file:FileRef)=>file.filename+' · '+short(file.version_id)
+const gaps=(view:DeliveryView)=>view.gaps.map(g=>[label(g.location),'需要 '+label(g.expected),label(g.actual),
+  ...g.files||[],g.detail?.mechanic_id,g.detail?.fact_id,g.detail?.reason].filter(Boolean).join(' · '))
+const reason=(view:DeliveryView)=>view.owner?.current?'已签认修订 '+view.owner.current.revision+' · '+short(view.owner.current.snapshot_id)+
+  (view.owner.can_export?'。请在摘要点击「导出此快照并下载」，单独导出交付包。':'。请重新登录并核对签认快照。'):
+  view.snapshot_id?'快照无法核实，请返回项目目录。':view.eligible?nextStep(view.preflight):
+  '待补齐 '+gaps(view).join('。')+'。请在摘要中核对选材。'
+
+// Keep the paired read available to the main composer while the right panel is closed or showing a child.
+export function useDelivery(visible:boolean){
+  const nav=current()
+  const owner=useMemo(()=>({nav,alive:false,pending:false}),[nav.workspace,nav.active,nav.generation])
+  const [saved,show]=useState<DeliveryView>(),[busy,wait]=useState(false),[error,fail]=useState('')
+  const [recovery,report]=useState('')
+  const [notice,notify]=useState<ExportNotice>()
+  const view=saved?.project_id===nav.active&&saved?.workspace_id===nav.workspace?saved:undefined
+  const flow=document.getElementById('project-flow') as Flow
+  const active=()=>owner.alive&&owner.nav.active===current().active&&owner.nav.generation===current().generation
+  async function download(){
+    const signed=view?.owner?.current
+    if(!active()||!view?.owner?.can_export||!signed||owner.pending||flow.delivery!==view)return
+    owner.pending=true
+    wait(true)
+    const operation_id=crypto.randomUUID()
+    const attempt={workspace:nav.workspace,journalWorkspace:nav.journalWorkspace,active:nav.active,
+      generation:nav.generation,snapshot:signed.snapshot_id,operation:operation_id}
+    notify(attempt)
+    try{
+      const api=owner.nav.artifacts
+      const blob=await api('export',{operation_id,generation:view.generation,signed})
+      if(!active())return
+      const latest=await api('tree')
+      if(!active())return
+      if(latest.generation!==view.generation||latest.owner?.current?.snapshot_id!==signed.snapshot_id||
+         !latest.owner.can_export||!latest.owner.exports.some(row=>row.operation_id===operation_id))throw new Error()
+      saveHandoffZip(document,blob,signed.confirmation_id)
+      notify({...attempt,message:'已生成并核验交付包，已请求浏览器下载。请在下载列表核对保存结果。'})
+    }catch(error){
+      if(active())notify({...attempt,message:exportFailure(error)})
+    }finally{
+      owner.pending=false
+      if(active())await update()
+    }
+  }
+  async function update(fields?:Action,command?:Change|Confirmation){
+    if(!active()||owner.pending||!nav.active||(fields&&!view))return
+    owner.pending=true
+    wait(true)
+    fail('')
+    try{
+      const op=crypto.randomUUID(),api=owner.nav.artifacts
+      if(command&&view){
+        const authority=command.route==='preflight'?{generation:view.generation,combination_id:view.combination_id}:{}
+        if(command.route==='confirm')await submitConfirmation(api,view,command,op)
+        else await api(command.route,{operation_id:op,...authority,...command.body})
+        if(!active())return
+      }
+      const data=fields?await api('select',{...fields,generation:view!.generation,operation_id:op}):await api('tree')
+      if(!active())return
+      if(fields&&(data.operation_id!==op||data.applied_generation!==view!.generation+1||
+          data.generation!==data.applied_generation))throw new Error()
+      const recovered=await recoverConfirmation(api,data)
+      if(!active())return
+      report(recovered)
+      show(data)
+      flow.delivery=Object.assign(data,{reason:data.root_id?reason(data):""})
+      flow.observe({delivery:data})
+      flow.changedDelivery?.()
+      return data
+    }catch{
+      if(active()){
+        fail(command?.route==='confirm'?'未核实签认回执。请刷新选材核对登录状态、版本差异和签认历史。未自动重发。':'交付选择可能已变更。请刷新选材后核对，未自动重试。')
+        flow.delivery=undefined
+        flow.observe({delivery:undefined})
+        flow.changedDelivery?.()
+      }
+    }finally{owner.pending=false;if(active())wait(false)}
+  }
+  useEffect(()=>{
+    if(!nav.active)return
+    owner.alive=true
+    flow.refreshDelivery=()=>update()
+    void update()
+    return ()=>{owner.alive=false;delete flow.refreshDelivery}
+  },[owner])
+  useEffect(()=>{if(visible)void update()},[visible])
+  useEffect(()=>{
+    if(view?.preflight?.status!=='running'&&!['queued','starting','session_ready','running','stopping'].includes(view?.interview?.in_flight?.status||''))return
+    const timer=setInterval(()=>void update(),900)
+    return ()=>clearInterval(timer)
+  },[view,owner])
+  const feedback=exportNotice(notice,nav,error?undefined:view?.owner?.current?.snapshot_id)
+  return {view,busy,error,update,recovery,download,feedback,catalog:()=>nav.artifacts}
+}
+
+export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>}){
+  const {view,busy,error,update,recovery}=controller
+  const [query,search]=useState(''),[choosing,choose]=useState(false)
+  useEffect(()=>{choose(false);search('')},[view?.root_id])
+  const locked=busy||!!error
+  const matches=(value:string)=>value.toLowerCase().includes(query.trim().toLowerCase())
+  const selected=new Set(view?.members.map(f=>f.version_id))
+  const [message,note]=useState('')
+  useEffect(()=>note(''),[view])
+  function prepare(command:string){
+    const flow=document.getElementById('project-flow') as Flow
+    if(!flow.prepareDelivery?.()){note('主会话暂不可用，请等当前操作完成后重试。');return}
+    const input=document.getElementById('project-chat-text') as HTMLTextAreaElement
+    if(!input.value){
+      input.value=command
+      input.dispatchEvent(new Event('input',{bubbles:true}))
+      note('已填入设计流程。请核对后手动发送。')
+    }else note('已保留原输入。请在设计流程单独输入「'+command+'」并发送。')
+    if(innerWidth<850)current().setRight(false)
+    input.focus()
+  }
+  const actions=(kind:string,options:Option[])=>{
+    const pin=view?.pins[kind]
+    if(!options.length&&!pin)return null
+    return <div className="delivery-options" key={kind} data-kind={kind}>
+      <b>{label(kind)}</b>
+      {pin&&<button type="button" disabled={locked} onClick={()=>void update({action:'clear',kind})}>
+        取消选择{label(kind)} · {short(pin.id)}</button>}
+      {options.filter(item=>matches([label(kind),item.id,...item.ids||[],...item.files?.map(f=>f.version_id+describe(f)+f.native_name)||[]].join(' ')))
+        .map(item=><button type="button" key={item.id} data-option={item.id} aria-pressed={pin?.id===item.id}
+          disabled={locked||pin?.id===item.id} onClick={()=>void update({action:'select',kind,id:item.id})}>
+          {pin?.id===item.id?'已选':'选择'} · {short(item.id)} {item.relation_id?'已核实复用':''}
+          {item.files?.map(file=><small key={file.version_id}>{describe(file)}</small>)}
+          {item.ids&&<small>{item.ids.join('、')}</small>}
+          {item.task_id&&<small>任务 {short(item.task_id)}</small>}
+        </button>)}
+    </div>
+  }
+  return <>
+    <section className="ls-delivery" aria-label="交付选材" data-generation={view?.generation} data-root={view?.root_id||''}>
+      <div className="ls-row"><b>交付选材</b>
+        <button type="button" disabled={busy} onClick={()=>void update()}><RefreshCw/>刷新选材</button></div>
+      {recovery&&<p role="status">{recovery}</p>}
+      {error&&<p role="alert">{error}</p>}
+      {controller.feedback.summary&&<p role="status">{controller.feedback.summary}</p>}
+      {!view&&!error&&<small>正在读取交付树…</small>}
+      {view&&!view.root_id&&<>
+        {!choosing?<button type="button" disabled={locked} onClick={()=>choose(true)}>选择交付 GDD</button>:
+        <><button type="button" onClick={()=>choose(false)}>收起选稿</button>
+          {!view.roots.length&&<p>请先保存或导入一份设计稿。</p>}
+          {view.roots.map(f=><button type="button" key={f.version_id} data-root-choice={f.version_id}
+            disabled={locked} onClick={()=>void update({action:'root',version_id:f.version_id})}>{describe(f)}</button>)}</>}
+      </>}
+      {view?.snapshot_id&&<button type="button" disabled={locked} onClick={()=>void update({action:'directory'})}>返回项目目录</button>}
+      {view&&!error&&(view.root_id||view.owner?.history.length)?<DeliveryOwner catalog={controller.catalog} key={view.owner?.seen||view.generation}
+        view={view} locked={locked} feedback={controller.feedback.inline} download={()=>void controller.download()} confirm={command=>void update(undefined,command)}
+        open={snapshot_id=>void update({action:'snapshot',snapshot_id})}/>:null}
+      {view?.root_id&&!view.snapshot_id&&<>
+        <button type="button" disabled={locked} onClick={()=>void update({action:'directory'})}><ArrowLeft/>返回项目目录</button>
+        <h3>{view.root?describe(view.root):'原稿已失效 · '+short(view.root_id)}</h3>
+        <button type="button" className="primary" disabled={locked||!view.root}
+          onClick={()=>void update({action:'match'})}>一键匹配关联产物</button>
+        {!error&&<p role="status" data-eligible={String(view.eligible)}>{reason(view)}</p>}
+        {!error&&<Preflight key={view.generation+'-'+view.combination_id+'-'+view.preflight?.operation_id}
+          view={view} locked={locked} submit={command=>void update(undefined,command)}/>}
+        {view.gaps.length>0&&<small>在下方选材或取消失效选择。缺原件请返回项目目录补齐，再选回本稿。核验问题请查看本版核验记录。</small>}
+        {view.pins.brief&&!view.gaps.some(g=>['gdd','brief'].includes(g.location))&&<>
+          {view.gaps.some(g=>g.location==='ux'&&['prepare_ux','complete_stage','replace_or_clear'].includes(g.action))&&
+            <button type="button" disabled={locked} onClick={()=>prepare('核对视觉与交互')}>准备补齐本稿的视觉与交互</button>}
+          {view.gaps.some(g=>g.location==='narrative'&&['complete_stage','replace_or_clear'].includes(g.action))&&
+            <button type="button" disabled={locked} onClick={()=>prepare('创建叙事')}>准备补齐本稿的叙事</button>}
+          {message&&<small role="status">{message}</small>}
+        </>}
+        {view.layers&&<p>{Object.entries(view.layers).map(([k,v])=>k+' '+label(v)).join(' · ')}</p>}
+        <label>搜索本树<input type="search" value={query} onChange={e=>search(e.target.value)} placeholder="文件名、类型或版本"/></label>
+        {view.files.filter(f=>matches(f.filename+' '+f.version_id+' '+f.native_name)).map(f=>
+          <div key={f.version_id} data-file={f.version_id} className="delivery-file">
+            {selected.has(f.version_id)?'已采用':'候选'} · {describe(f)}
+            <small>{f.native_name} · 修订 {f.revision}{f.group_id&&' · 组 '+short(f.group_id)}</small>
+          </div>)}
+        {Object.entries(view.options).map(([k,v])=>actions(k,v))}
+      </>}
+    </section>
+  </>
+}

@@ -37,6 +37,11 @@ class ResearchTests(unittest.TestCase):
             Transcript().consume(SimpleNamespace(), json.dumps(record))
         report = [("domain-research.md", "A source [about the puzzle](" + allowed + ").")]
         self.assertEqual(verify_research_citations([allowed], report, transcript.research_urls), [allowed])
+        for mark in ".,;:":
+            with self.assertRaises(ValueError):
+                verify_research_citations([allowed], [(report[0][0], f"[different]({allowed}{mark})")], {allowed})
+        plain = [(report[0][0], f"Source {allowed}.")]
+        self.assertEqual(verify_research_citations([allowed], plain, {allowed}), [allowed])
         with self.assertRaises(ValueError):
             verify_research_citations(["https://example.com/fabricated"], report, transcript.research_urls)
         with self.assertRaises(ValueError):

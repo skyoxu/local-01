@@ -111,3 +111,96 @@ collisions. A second explicit user confirmation can promote a numbered copy
 within five minutes. Bind it to the session, project, both names and hashes.
 Keep the previous version. Content checks do not certify that a document is
 safe to open. No sandbox, account or network configuration change is implied.
+
+## Project artifact API contract (E06.1, 2026-12-13)
+
+Implementation scope record only. This adds no grant, deployment or change
+to the accepted invitation, session or sharing policy above.
+
+The normal project browser API includes three same-origin POST operations
+under `/api/projects/artifacts/`. All bind the selected visible project by
+`name` and `project_id` inside the authenticated workspace. `list` returns
+verified version metadata and a rejected-group count. `read` takes an exact
+`version_id` and returns that verified Markdown original. Neither operation
+adopts a version or dispatches work. `revise` binds `operation_id`, displayed
+`filename`, `version_id`, original `sha256`, revised `markdown` (64 KiB)
+and optional `new_filename`. It appends a draft plus receipt atomically.
+An identical replay returns that version. A changed replay or conflicting
+name fails. No route accepts a host path, overwrites an original, approves
+a draft, signs H1 or exports a package.
+
+The paired desktop and any already authorized explicit desktop gateway
+inherit the normal browser route set with existing authentication, project
+checks and login exclusions. The isolated invitation gateway retains its
+narrow allowlist. This record does not start a gateway or introduce the
+future operator and observer roles.
+
+## Project artifact lineage (E06.2, 2026-12-13)
+
+Scope record under the same paired browser contract. Existing permissions,
+login exclusions, project visibility and gateway restrictions are unchanged.
+The catalog includes captured originals. Exact reads verify the original
+bytes separately from decoded preview text. They show the original group,
+fixed source versions and distinct subsequent reuse receipts for that
+target only. An unknown historical source remains unverified.
+
+The additional same-origin POST `/api/projects/artifacts/reuse` requires
+the project, operation ID, literal `verified: true` and exact target and
+source references (artifact and version IDs, filename and original SHA-256).
+It records a verified brief or research version for the specified design.
+Replaying an identical operation returns the original receipt. Browsing,
+previewing and saving a draft never create this link. Explicit reuse grants
+no adoption, publication, signature, export or execution privileges.
+
+## One operator per workspace (E07.1, 2026-12-13)
+
+This amendment supersedes equal write privileges in explicit desktop mode.
+It grants no invitation, new network exposure, account change or lease extension.
+
+- The first authenticated participant reserves the round. Paired local tabs
+  and authorized CLI requests represent the local workspace participant.
+  Bind an invited session separately to its verified issuer, audience,
+  subject and mailbox. Never accept client role fields. Reject legacy
+  gateway pairing without trusted provenance. Health, tickets and static
+  assets do not elect an operator. Keep isolated mode's smaller route set.
+- Persist the round and an opaque subject digest in private workspace state.
+  A disconnect, expiry, revocation or service restart does not reassign it.
+  Require fresh valid access to resume. Only an authenticated operator's
+  explicit POST to /api/operation/end can release it. Invalidate the old
+  round for every session. GET /api/operation exposes role and restrictions.
+- Recheck access and round at the write boundary, before each new dispatch
+  and before registering delegated work. Serialize release with these
+  decisions. Keep network calls outside that boundary. Preserve receipts
+  for work already sent. No automatic replay or takeover.
+- Observers may read published progress, sent messages and verified project
+  artifacts. No drafts, login probes, preference writes, project initialization,
+  reconciliation, control actions, exports or model calls. Invitation management
+  stays on its separate local interface. Keep ADR-0034 login isolation.
+- Operation rights never prove creator identity. Require separate current
+  proof of the fixed owner before H1 on every entrance, including CLI.
+  Fail closed pending real identity binding. Neither host username nor
+  pairing nor first login counts. Controlled fixtures are separate from
+  real acceptance. Preserve historical records.
+
+## Shared Local 01 delivery decisions (OQ-5, 2026-12-14)
+
+The user explicitly chose shared H1 and export for every signed-in participant.
+This replaces the fixed-owner and operator-only delivery conditions of the
+preceding amendment, including the corresponding E07 and E11 acceptance cases.
+No project ACL, owner key, operating-system account lookup or extra identity
+enrollment is involved. No changes to the invitation list, gateway, login or lease.
+
+- Use the trusted paired local participant, live invited subject (including an
+  active guest) or authenticated local command session. The opaque participant
+  in a receipt identifies a login, not a verified natural person. Local sessions
+  share the local participant. The viewed-version token is session-specific.
+- An observer may inspect the reviewed combination, explicitly confirm it,
+  read decision and generation receipts, and request an exact signed ZIP,
+  including historical handoffs signed by somebody else. Recheck live access
+  and round at commit and before returning bytes. Keep all other observer
+  restrictions, including no selection, preflight, model work or takeover.
+- Preserve explicit human consent, passing preflight, current evidence,
+  combination and session checks. Never sign on login, restore or model output.
+  Keep a single decision per combination. Never relabel the original signer or
+  regenerate a snapshot from newer materials. This supersedes the fixed-owner
+  language only for Local 01 H1 and delivery exports.

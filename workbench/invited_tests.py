@@ -94,21 +94,25 @@ class GatewayFixture:
 
     def test_only_browser_operations_are_reachable(self):
         headers = self.browser()
+        issued = dict(self.gateway.sessions)
         for path in (TICKET_ROUTE, TICKET_STATUS_ROUTE, STOP_ROUTE, CONNECT_ROUTE):
             self.request(path, 404, {}, **headers)
         self.request(HEALTH_ROUTE, 404, **headers)
         self.request(IDENTITY_ROUTE, 403)
         self.request(IDENTITY_ROUTE, 403, Authorization="Bearer irrelevant")
         self.request(IDENTITY_ROUTE, 403, **headers, **{"Cf-Access-Jwt-Assertion": self.signed(sub="changed")})
-        self.assertFalse(self.gateway.sessions)
+        self.assertEqual(self.gateway.sessions, issued)
+        self.assertIsNone(self.desktop.rounds.operator)
 
     def test_origin_and_host_boundaries(self):
         headers = self.browser()
+        issued = dict(self.gateway.sessions)
         for change in ({"Origin": "null"}, {"Origin": "https://wrong.example.com"},
                        {"Host": "localhost"}, {"X-Local01-Public-Host": "app.other.workers.dev"},
                        {"Sec-Fetch-Site": "cross-site"}, {"Content-Type": "text/plain"}):
             self.request(PROJECTS_ROUTE, 403, {}, **headers, **change)
-        self.assertFalse(self.gateway.sessions)
+        self.assertEqual(self.gateway.sessions, issued)
+        self.assertIsNone(self.desktop.rounds.operator)
 
     def test_empty_or_broad_acl_fails_at_startup(self):
         for entry in ([], ["*@example.com"], ["example.com"], ["*"]):
@@ -154,6 +158,23 @@ class InvitedTests(GatewayFixture, unittest.TestCase):
         self.assertFalse(self.desktop.workspace.record.exists())
         self.request(PROJECTS_ROUTE, 403, dict(name="Research", start_research=True, **base), **headers)
         self.request(REMOVE_PROJECT_ROUTE, 404, {}, **headers)
+
+    def test_second_participant_can_read_only_the_seed_on_original_routes(self):
+        operator = self.browser()
+        self.assertEqual(json.loads(self.request(IDENTITY_ROUTE, **operator))["role"], "operator")
+        listing = json.loads(self.request(PROJECTS_ROUTE, **operator))
+        base = dict(project_id=None, root_id=listing["root_id"])
+        self.request(PROJECTS_ROUTE, body=dict(name="Empty", **base), **operator)
+        self.token = self.signed(sub="second")
+        observer = self.browser()
+        self.assertEqual(json.loads(self.request(IDENTITY_ROUTE, **observer))["role"], "observer")
+        for name, sources in ((SAMPLE, [{"text": SAMPLE_TEXT}]), ("Empty", [])):
+            opened = json.loads(self.request(OPEN_ROUTE, body=dict(name=name, **base), **observer))
+            self.assertEqual(opened["project"]["sources"], sources)
+        self.request("/api/operation", 404, **observer)
+        denied = json.loads(self.request(PROJECTS_ROUTE, 403, dict(name="Denied", **base), **observer))
+        self.assertEqual(denied["error"]["code"], "observer_only")
+        self.assertEqual({row["name"] for row in self.desktop.project_index().scan()}, {SAMPLE, "Empty"})
 
     def test_unrelated_desktop_is_never_used_even_when_running(self):
         root = Path(self.enterContext(TemporaryDirectory(prefix="canary-"))).resolve()

@@ -252,10 +252,12 @@ test("the rule sidebar count follows its own named GDD and source revision", asy
   const project = { status: "ready", revision: 4, design_inputs: [first, second] };
   h.get("rule-check-form").append(new Element("button"));
   const scripts = vm.createContext({ document: h.document, api: h.api, project: () => project,
-    request: () => request, isCurrent: item => item === request, currentGddSources: list => list });
+    request: () => request, isCurrent: item => item === request, currentGddSources: list => list.filter(item=>!item.edit_blocked) });
   vm.runInContext(fs.readFileSync(path.join(__dirname, "../web/rule-checks.js"), "utf8"), scripts);
   const controller = vm.runInContext("bindRuleChecks(document, api, project, request, isCurrent)", scripts);
   const summary = h.get("summary-check-counts");
+  let inspection;
+  h.get("project-flow").observe=state=>{inspection=state.inspection;};
   const result = (source, passed) => ({ project_id: "one", source, project_revision: 4,
     source_status: "current", counts: { passed, applicable: 4, unknown: 0 }, layers: {} });
   controller.update();
@@ -267,8 +269,26 @@ test("the rule sidebar count follows its own named GDD and source revision", asy
   const picker = h.get("rule-check-source");
   picker.value = "gdd";
   picker.trigger("change");
+  assert.equal(inspection.id,first.id);
+  assert.equal(inspection.projectId,"one");
   assert.match(summary.textContent, /design\.md · 原稿 v2 · 读取中/);
   h.requests.at(-1).resolve(result(first, 2));
   await new Promise(setImmediate);
   assert.match(summary.textContent, /design\.md · 原稿 v2 · 2 \/ 4/);
+  const third={id:"new",revision:3,filename:"new.md"};
+  project.design_inputs.push(third);
+  controller.update();
+  assert.equal(inspection.id,third.id);
+  assert.equal(h.get("rule-checks").selectSource(second.id),true);
+  assert.equal(inspection.id,second.id);
+  assert.equal(picker.value,second.id);
+  first.edit_blocked=true;
+  controller.update();
+  picker.value=first.id;
+  picker.trigger("change");
+  assert.equal(inspection.current,false);
+  project.design_inputs.push({id:"newer",revision:3,filename:"newer.md"});
+  controller.update();
+  assert.equal(picker.value,first.id);
+  assert.equal(inspection.id,first.id);
 });

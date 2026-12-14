@@ -57,7 +57,7 @@ class RequestPolicyTests(unittest.TestCase):
             api = Mock()
             flow = SimpleNamespace(initial_prompt=topic)
             with self.assertRaises(NativeOutcome) as fail:
-                collect_public_sources(api, flow, Event(), NativeHTTPError)
+                collect_public_sources(api, flow, Event(), NativeHTTPError, before_search=Mock())
             self.assertEqual(fail.exception.diagnostic, "restricted_request")
             api.request.assert_not_called()
 

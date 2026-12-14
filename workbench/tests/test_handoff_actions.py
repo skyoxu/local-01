@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from workbench import handoff_snapshot
+from workbench.tests.gds_publication_fixture import publish_draft
 from workbench.paths import ProjectError
 from workbench.projects import DATABASE
 from workbench.tests.test_handoff_combination import HandoffCombinationFixture
@@ -211,9 +212,7 @@ class HandoffActionsTests(HandoffCombinationFixture, unittest.TestCase):
         heading = self.gdd.replace("# 𠮷雾港", "# 𠮷雾港 with a different heading")
         self.edit_through_cli(heading)
         self.selected("local01-check-gdd", "--operation-id", "heading-rules")
-        task, pillars = self.save_pillars("heading-pillars")
-        self.resolve_pillars(task, pillars)
-        heading_selection = self.selection(mechanics, pillars, "clue")
+        heading_selection = ("--mechanics-result-id", mechanics["result_id"], "--mechanic-id", "clue")
         reopened = self.selected("review", *heading_selection)
         rebound = reopened["combination"]["mechanics"]["mechanisms"][0]["facts"][0]["sources"][0]
         self.assertEqual(rebound["excerpt"], evidence["excerpt"])
@@ -222,16 +221,14 @@ class HandoffActionsTests(HandoffCombinationFixture, unittest.TestCase):
         self.assertEqual(self.item(reopened, "clue"), target)
         self.assertEqual(reopened["decisions"], [receipt])
         self.assertFalse(reopened["combination"]["ready_for_review"])
-        self.assertEqual([(blocker["code"], blocker["item_id"]) for blocker in self.blockers(reopened)],
-                         [("review_item_returned", target["item_id"])])
+        self.assertEqual([(blocker["code"], blocker.get("item_id")) for blocker in self.blockers(reopened)],
+                         [("pillar_review_required", None), ("review_item_returned", target["item_id"])])
 
         gameplay = heading.replace("一条下次可用的线索", "两条下次可用的线索")
         self.assertNotEqual(gameplay, heading)
         self.edit_through_cli(gameplay)
         self.selected("local01-check-gdd", "--operation-id", "gameplay-rules")
-        task, pillars = self.save_pillars("gameplay-pillars")
-        self.resolve_pillars(task, pillars)
-        updated = self.selected("review", *self.selection(mechanics, pillars, "clue"))
+        updated = self.selected("review", *heading_selection)
         self.assertNotEqual(self.item(updated, "clue")["item_id"], target["item_id"])
         self.assertEqual(updated["decisions"], [])
         self.assertFalse(updated["combination"]["ready_for_review"])
@@ -249,8 +246,7 @@ class HandoffActionsTests(HandoffCombinationFixture, unittest.TestCase):
         accepted = self.source
         store, draft = self.start("parallel-gdd", "draft", workflow_id="gds-gdd", prompt="Prepare parallel material.")
         artifacts = (("gdd.md", self.gdd), ("epics.md", "# Epics"), ("decision-log.md", "# Decisions"))
-        store.complete(draft, {"result_id": "parallel-gdd", "base_revision": draft["base_revision"],
-                               "workflow_step": "SKILL.md"}, artifacts)
+        publish_draft(store, draft, artifacts)
         candidate, = (source for source in self.cli("open", NAME)["project"]["design_inputs"]
                       if source["kind"] == "generated")
         accepted_review = self.selected("review")
@@ -275,6 +271,12 @@ class HandoffActionsTests(HandoffCombinationFixture, unittest.TestCase):
         self.assertCountEqual(successor["decisions"], [deferred, returned, direction_return])
         self.assertEqual({blocker["item_id"] for blocker in self.blockers(successor)
                           if blocker["code"] == "review_item_returned"}, {rule["item_id"], direction["item_id"]})
+
+        self.assertEqual(self.item(successor, "G2"), rule)
+        self.edit_through_cli(self.gdd.replace("No shared values.", "No shared prices or limits."))
+        changed = self.selected("review")
+        self.assertNotEqual(self.item(changed, "G2"), rule)
+        self.assertNotIn(returned, changed["decisions"])
 
     def test_replay_ignores_mechanic_argument_order_with_the_same_operation(self):
         original, options = test_handoff_snapshots.HandoffSnapshotTests.version_three(self, "flip", "clue")

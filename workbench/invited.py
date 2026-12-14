@@ -18,6 +18,7 @@ from uuid import UUID, uuid4
 import jwt
 from waitress import serve
 
+from .gateway_binding import PROOF, Sharing, proof as origin_proof
 from .browser import CONNECT_ROUTE, IDENTITY_ROUTE, PAGE_POLICY, TICKET_ROUTE
 from .instance import LOOPBACK, OPEN_ROUTE, PROJECTS_ROUTE, Workspace
 from .intake import IntakeContent, IntakeSubmission
@@ -84,6 +85,9 @@ class Access:
             email = claims["email"]
             if (claims["type"] == "app" and claims["sub"] and isinstance(email, str)
                     and email.isascii() and isinstance(claims["sub"], str)):
+                if type(claims["exp"]) is not int:
+                    return None
+                environ["local01.times"] = {"exp": claims["exp"], "iat": claims["iat"]}
                 return self.member(email.lower(), claims)
         except (jwt.PyJWTError, ValueError, OSError, TypeError, OverflowError):
             pass
@@ -98,22 +102,19 @@ def exchange(instance, method, path, headers, body=None):
                                      if k.lower() in ALLOWED_HEADERS], response.read()
 
 
-def pair(instance):
+def pair(instance, binding):
     """Consume the launch ticket locally. Only the gateway holds this browser session."""
-    ticket = instance.request("POST", TICKET_ROUTE)["ticket"]
+    issued = instance.request("POST", TICKET_ROUTE, {"source": "gateway", "binding": binding})
+    if issued["workspace_id"] != instance.workspace_id or issued["instance_id"] != instance.instance_id:
+        raise ValueError("Desktop identity changed.")
+    ticket = issued["ticket"]
     status, _, html = exchange(instance, "POST", CONNECT_ROUTE, {
         "Content-Type": "application/x-www-form-urlencoded", "Origin": "null",
     }, b"ticket=" + ticket.encode("ascii"))
     found = re.search(rb'sessionStorage.setItem\("local01.session", "([a-zA-Z0-9_-]{43}\.[a-f0-9]{64})"\);', html)
     if status != 200 or not found:
         raise ValueError("Desktop pairing failed.")
-    session = "Local01Browser " + found[1].decode("ascii")
-    status, _, reply = exchange(instance, "GET", IDENTITY_ROUTE, {"Authorization": session})
-    if status != 200 or json.loads(reply) != {
-        "address": instance.url, "instance_id": instance.instance_id, "workspace_id": instance.workspace_id,
-    }:
-        raise ValueError("Desktop identity changed.")
-    return session
+    return found[1].decode("ascii")
 
 
 class _AcceptanceHandler(WorkspaceHandler):
@@ -122,7 +123,19 @@ class _AcceptanceHandler(WorkspaceHandler):
         if route not in ROUTES and route != ("POST", TICKET_ROUTE):
             self._error(HTTPStatus.NOT_FOUND, "acceptance_only", "This operation is disabled in acceptance.")
             return None
-        return super()._route()
+        result = super()._route()
+        if self.path == IDENTITY_ROUTE:
+            result["role"] = "observer" if self.observing else "operator"
+        elif self.path == OPEN_ROUTE and self.observing:
+            # Only this disposable server publishes its own known seed. Never project arbitrary intake.
+            project = result["project"]
+            project["sources"] = []
+            if project["name"] == SAMPLE:
+                with self.server.project_index().project_observation(SAMPLE, project["id"]) as (db, *_):
+                    if db.execute("SELECT 1 FROM intake_source WHERE operation_id=? AND text=?",
+                                  ("synthetic-source", SAMPLE_TEXT)).fetchone():
+                        project["sources"].append({"text": SAMPLE_TEXT})
+        return result
 
 
 class _AcceptanceServer(WorkspaceServer):
@@ -185,12 +198,17 @@ class BrowserGateway:
         self.lock = Lock()
         self.sessions = {}
 
-    def session(self, identity):
+        self.sharing = Sharing()
+        self.lease = None
+
+    def new_session(self, user, env, nonce):
+        self.check_target()
+        binding = self.sharing.binding(self.access, user, env["local01.times"], self.lease)
+        session = pair(self.instance, binding)
         with self.lock:
-            if identity not in self.sessions:
-                instance = self.instance
-                self.sessions[identity] = (instance, pair(instance))
-            return self.sessions[identity]
+            if len(self.sessions) >= 1024:
+                self.sessions.pop(next(iter(self.sessions)))
+            self.sessions[nonce] = session
 
     def __call__(self, env, start_response):
         def reply(status, data=b"", headers=()):
@@ -224,6 +242,10 @@ class BrowserGateway:
             nonce = secrets.token_urlsafe(32)
             signature = hmac.digest(self.key, subject + nonce.encode(), "sha256").hex()
             marker = nonce + "." + signature
+            try:
+                self.new_session(user, env, nonce)
+            except (ValueError, KeyError, OSError, ProjectError, http.client.HTTPException):
+                return reply(503)
             script = (
                 '"use strict";\n'
                 'const previousIdentity = sessionStorage.getItem("local01.access");\n'
@@ -254,13 +276,15 @@ class BrowserGateway:
             headers["Content-Type"] = "application/json"
         try:
             self.check_target()
-            instance, session = self.session(user)
+            instance = self.instance
             if not asset:
-                headers.update({"Authorization": session, "Origin": instance.url})
-            status, outgoing, data = exchange(instance, method, path, headers, body)
-            if status == 401:
                 with self.lock:
-                    self.sessions.pop(user, None)
+                    session = self.sessions.get(match[1])
+                if session is None:
+                    return reply(401)
+                headers.update({"Authorization": "Local01Browser " + session, "Origin": instance.url,
+                                PROOF: origin_proof(instance, session, method, path)})
+            status, outgoing, data = exchange(instance, method, path, headers, body)
             if status == 200 and asset:
                 data = self.render(path, data)
             if status == 200 and path == IDENTITY_ROUTE:
@@ -269,8 +293,6 @@ class BrowserGateway:
                 data = json.dumps(identity).encode()
             return reply(status, data, outgoing)
         except (ValueError, KeyError, OSError, ProjectError, http.client.HTTPException):
-            with self.lock:
-                self.sessions.pop(user, None)
             return reply(503)
 
 

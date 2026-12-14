@@ -7,7 +7,6 @@ from datetime import datetime, timedelta
 from hashlib import sha256
 from io import StringIO
 import json
-import os
 from sqlite3 import IntegrityError
 from threading import Barrier
 from types import SimpleNamespace
@@ -15,6 +14,7 @@ import unittest
 from unittest.mock import patch
 
 from workbench import handoff_cli, handoff_confirm, handoff_frozen, handoff_snapshot
+from workbench.tests.gds_publication_fixture import publish_draft
 from workbench.design_projection import _result_id
 from workbench.execution import EXECUTION_ROUTES
 from workbench.paths import ProjectError
@@ -31,6 +31,11 @@ class TerminalOutput(StringIO):
 
 class HandoffConfirmationTests(PreparedReviewFixture, unittest.TestCase):
     gdd = HandoffCombinationFixture.gdd + "\r\n[Notes](assets/notes.txt)\r\n"
+
+    def setUp(self):
+        super().setUp()
+        # ADR-0035. Only this controlled fixture supplies separate owner proof.
+        self.enterContext(patch("workbench.operation_access.verified_owner", return_value="fixture-owner"))
 
     def request_body(self, prepared, operation):
         return {"name": NAME, "project_id": self.opened["id"], "preparation_id": prepared["preparation_id"],
@@ -99,7 +104,7 @@ class HandoffConfirmationTests(PreparedReviewFixture, unittest.TestCase):
             receipt = handoff_cli.run(self.instance, parsed, pending)
         self.assertIn(f"CONFIRM {review['review_id']}", terminal.getvalue())
         self.assertEqual((receipt["creator"], receipt["status"], receipt["snapshot_id"]),
-                         (os.getlogin(), "confirmed", review["review_id"]))
+                         ("fixture-owner", "confirmed", review["review_id"]))
         self.assertEqual(datetime.fromisoformat(receipt["confirmed_utc"]).utcoffset(), timedelta(0))
         self.assertEqual(receipt["project_revision"], review["project_revision"])
         self.assertEqual(len(self.confirmed_rows()), 1)
@@ -200,8 +205,7 @@ class HandoffConfirmationTests(PreparedReviewFixture, unittest.TestCase):
     def test_obsolete_candidate_without_verified_successor_waits_for_source_selection(self):
         store, task = self.start("fixture-gdd-candidate", "gdd", workflow_id="gds-gdd", prompt="Fixture GDD variant.")
         materials = (("gdd.md", self.gdd), ("epics.md", "# Candidate epics\n"), ("decision-log.md", "# Decisions\n"))
-        store.complete(task, {"result_id": _result_id(task), "base_revision": task["base_revision"],
-                              "workflow_step": "SKILL.md"}, materials)
+        publish_draft(store, task, materials)
         self.source = next(item for item in self.index.open(NAME)["project"]["design_inputs"] if item["kind"] == "generated")
         review, options = self.seen_review()
         prepared = self.prepare_cli(review, *options)
@@ -359,7 +363,7 @@ class HandoffConfirmationTests(PreparedReviewFixture, unittest.TestCase):
         prepared = self.prepare_cli(review, *options)
         operation = "fixture-commit-fault"
         before = (self.project / DATABASE).read_bytes()
-        with patch.object(handoff_confirm, "_bind_operation", side_effect=IntegrityError("Fixture write failure.")):
+        with patch("workbench.tests.historical_handoff._bind_operation", side_effect=IntegrityError("Fixture write failure.")):
             self.reject(self.request_body(prepared, operation), "project_io")
         self.assertEqual((self.project / DATABASE).read_bytes(), before)
         for table in ("handoff_confirmation", "handoff_confirmation_original", "handoff_confirmation_receipt",

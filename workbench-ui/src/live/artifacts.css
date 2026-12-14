@@ -1,0 +1,37 @@
+/* Project versions in the paired Studio summary (AD-6, ADR-0031). */
+.ls .ls-artifacts{font-size:12px;line-height:1.55;overflow-wrap:anywhere;padding-bottom:16px;margin:10px 0 18px;
+  border-bottom:1px solid var(--line)}
+.ls-artifacts h3,.ls-artifacts h4{margin:8px 0;font-size:13px}
+.ls .ls-artifact{display:block;width:100%;text-align:left;padding:10px 8px;margin:3px 0;background:var(--pale)}
+.ls-artifact strong{flex:1;min-width:0;font-size:12px}
+.ls-artifact-meta{color:var(--muted);font-size:11.5px;line-height:1.65;margin-top:5px}
+.ls-artifact-meta span{display:inline-block;padding:0 6px;border-radius:5px;color:var(--accent);background:#e4eaf5;margin-right:7px}
+.ls-artifact-meta [data-state=draft]{background:#eee9f7;color:#69408e}
+.ls-artifact-meta [data-state=review]{background:#faedd6;color:#795117}
+.ls-artifact-meta :is([data-state=signed],[data-state=adopted]){background:#d6f0e6;color:#19674d}
+.ls .ls-artifacts details{margin:10px 0;padding:8px;border-radius:6px;background:var(--pale);color:var(--muted)}
+.ls-artifacts summary{cursor:pointer;color:var(--ink)}
+.ls [data-original] pre,.ls .ls-artifacts pre{font:inherit;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);margin:12px 0}
+.ls-artifact-edit label{display:block;margin:10px 0}
+.ls .ls-artifact-edit :is(input,textarea){display:block;box-sizing:border-box;margin-top:5px;width:100%;font:inherit;
+  min-height:32px;border:1px solid var(--line);border-radius:7px;padding:8px}
+.ls-artifact-edit textarea{min-height:210px;resize:vertical}
+.ls .ls-summary .ls-artifacts button.primary:hover{background:var(--accent)}
+.ls .ls-version-prompt,.ls .ls-artifacts [role=alert]{font-size:12px;color:#904614;line-height:1.5;margin:5px 0}
+.ls .ls-artifacts [role=status]{font-size:12px;color:#225e58}
+.ls .ls-artifacts article>pre,.ls .ls-source-preview pre{max-height:34vh;overflow:auto;scrollbar-width:thin;
+  padding:8px;background:var(--pale);border-radius:6px}
+.ls .ls-lineage{font-size:12px;overflow-wrap:anywhere}
+.ls .ls-lineage h5{margin:11px 0 5px;color:var(--ink);font-size:12px}
+.ls .ls-lineage-member,.ls .ls-reuse-record{margin:5px 0;padding:6px 0;border-top:1px solid var(--line);
+  color:var(--muted);font-size:11.5px}
+.ls .ls-lineage :is(strong,button){color:var(--ink);overflow-wrap:anywhere;text-align:left}
+.ls .ls-lineage button:not(.primary){color:#225a8e;padding:4px}
+.ls .ls-lineage button:disabled{opacity:.55;cursor:default}
+.ls .ls-lineage .primary{color:white}
+.ls .ls-lineage-warning{color:#815018}
+.ls .ls-lineage label{display:block;margin:9px 0 5px}
+.ls .ls-lineage select{display:block;margin-top:5px;width:100%;font:inherit;padding:7px;min-width:0;
+  background:white;color:var(--ink);border-radius:7px;border:1px solid var(--line)}
+.ls .ls-source-preview{padding:8px;margin:10px 0;border:1px solid var(--line);border-radius:8px}
+.ls .ls-source-preview input{vertical-align:middle;margin:0 5px 0 0}

@@ -22,7 +22,7 @@ from .pillars import PILLAR_COMMAND, PILLAR_ROUTE
 from .pillars_decisions import CHOICES, DECISION_COMMAND, DECISION_ROUTE, OPTIONAL_FIELDS, REQUEST_FIELDS
 
 
-COMMANDS = ("run", "events", "stop-task", "recover-task", "replace-session", "resume", "parent-result", "gds-catalog", "design-flow", GDS_ADAPTER,
+COMMANDS = ("run", "events", "stop-task", "recover-task", "cancel-unsent", "replace-session", "resume", "parent-result", "gds-catalog", "design-flow", GDS_ADAPTER,
             MECHANICS_COMMAND, "discard-mechanic-fact", PILLAR_COMMAND, DECISION_COMMAND, PORTFOLIO_COMMAND,
             CHECK_COMMAND, CHECK_VIEW_COMMAND, *handoff_cli.COMMANDS, "options", "option-source", "option-history",
             interview_cli.COMMAND, opencode_research_login.COMMAND, opencode_research_login.CHAT_COMMAND,
@@ -130,8 +130,14 @@ def add_execution_commands(commands):
     event_mode.add_argument("--operation-id", help="Read the exact receipt for a saved execution operation.")
     events.add_argument("--task-id", help="Limit event replay to the specified task.")
     for command, label in (("stop-task", "Stop the exact running execution attempt."),
+                           ("cancel-unsent", "Cancel a verified unsent chat message without resending."),
                            ("recover-task", "Check an original attempt and resume only a proven unsent dispatch.")):
         control = commands.add_parser(command, help=label)
+        if command == "recover-task":
+            intent = control.add_mutually_exclusive_group()
+            intent.add_argument("--check-only", action="store_true", help="Reconcile without dispatch, even on replay.")
+            intent.add_argument("--retry-unsent", action="store_true",
+                                help="Explicitly retry a verified unsent attempt. Required after a write review.")
         control.add_argument("name")
         control.add_argument("task_id")
         control.add_argument("operation_id")
@@ -198,10 +204,16 @@ def _execution_base(instance, args, scope, default):
 
 
 def run_execution_command(instance, args, pending):
+    login = opencode_research_login
+    observe = (args.command in handoff_cli.delivery_cli.COMMANDS
+               or (args.command == "chat-history" and args.operation_id is None)
+               or (args.command == "events" and args.snapshot and args.task_id is None))
+    expected = login.inherited_round() if args.command == login.WORKSPACE_COMMAND else None
+    instance = instance.command(observe=observe, expected=expected)
     if args.command == "gds-catalog":
         return instance.request("GET", CATALOG_ROUTE)
-    if args.command == opencode_research_login.WORKSPACE_COMMAND:
-        return opencode_research_login.open_workspace_login(instance.workspace_id)
+    if args.command == login.WORKSPACE_COMMAND:
+        return login.open_workspace_login(instance)
     if args.command in handoff_cli.COMMANDS:
         return handoff_cli.run(instance, args, pending)
     project = instance.request("POST", OPEN_ROUTE, {"name": args.name})["project"]
@@ -210,7 +222,7 @@ def run_execution_command(instance, args, pending):
     scope = {"name": project["name"], "project_id": project["id"]}
     if args.command in (opencode_research_login.COMMAND, opencode_research_login.CHAT_COMMAND):
         task = _execution_events(instance, scope, task_id=args.task_id, cursor=0)["task"]
-        return opencode_research_login.open_login(task, chat=args.command == opencode_research_login.CHAT_COMMAND)
+        return login.open_login(instance, task, chat=args.command == login.CHAT_COMMAND)
     if args.command == "chat-history":
         fields = {name: getattr(args, name) for name in ("thread_id", "operation_id", "before")
                   if getattr(args, name) is not None}
@@ -280,10 +292,15 @@ def run_execution_command(instance, args, pending):
             if args.task_id is not None:
                 selection["task_id"] = args.task_id
         return _execution_events(instance, scope, **selection)
-    if args.command in ("stop-task", "recover-task"):
+    controls = {"stop-task": "stop", "recover-task": "recover", "cancel-unsent": "cancel_unsent"}
+    if args.command in controls:
         match = {"task_id": args.task_id, "operation_id": args.operation_id}
-        stopping = args.command == "stop-task"
-        request = {**scope, **match, "action": "stop" if stopping else "recover"}
+        request = {**scope, **match, "action": controls[args.command]}
+        if args.command == "recover-task":
+            if args.check_only:
+                request["action"] = "reconcile"
+            elif args.retry_unsent:
+                request["action"] = "retry_unsent"
         generation = args.generation
         if generation is None:
             observed = _execution_events(instance, scope, cursor=0, task_id=args.task_id)["task"]

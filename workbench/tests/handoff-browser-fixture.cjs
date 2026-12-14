@@ -73,6 +73,7 @@ function harness() {
   let now = 0;
   const deadlines = new Map();
   const api = (route, body, options) => new Promise((resolve, reject) => requests.push({ route, body, options, resolve, reject }));
+  api.operation = {role: "operator", can_confirm: true}; // Controlled owner proof only (ADR-0035).
   const context = vm.createContext({
     document, api, project: () => project, selection: () => generation, workspace: () => "workspace-1",
     revision: item => item.revision,

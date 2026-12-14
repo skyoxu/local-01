@@ -1,0 +1,333 @@
+// 10.1. Real Studio in an isolated, ticket-paired Edge profile. Native replies are controlled.
+const {chromium}=require("../../logs/local01/tooling/browser-test/node_modules/playwright-core");
+const assert=require("node:assert/strict");
+const input=require("node:readline").createInterface({input:process.stdin});
+const stream=input[Symbol.asyncIterator]();
+const next=async phase=>{
+  if(phase)process.stdout.write(phase+"\n");
+  return JSON.parse((await stream.next()).value);
+};
+
+async function run(){
+  const sample=await next();
+  const context=await chromium.launchPersistentContext(sample.profile,{
+    channel:"msedge",headless:true,chromiumSandbox:true,viewport:{width:1540,height:960}});
+  const page=await context.newPage();
+  const at=selector=>page.locator(selector);
+  const button=name=>page.getByRole("button",{name,exact:true});
+  const text=(where,content)=>at(where).getByText(content,{exact:false}).last().waitFor();
+  const folder=name=>at('.ls-folder button[title="'+name+'"]');
+  const thread=name=>at('.ls-inside button[title="'+name+'"]');
+  const selected=id=>page.waitForFunction(id=>studioNavigation().thread===id &&
+    !document.querySelector("#project-chat-threads").disabled,id);
+  const settled=()=>page.waitForFunction(()=>!Object.keys(sessionStorage).some(k=>k.startsWith("local01.unsaved.")));
+  const main="#project-chat",child=main+"-child";
+  const errors=[],controls=[];
+  page.setDefaultTimeout(10000);
+  page.on("pageerror",e=>errors.push(e.message));
+  page.on("request",req=>{
+    if(req.url().endsWith("/execution/control"))controls.push(req.postDataJSON());
+  });
+  async function open(){
+    await folder("Harbor").click();
+    await at("#project-chat-threads:enabled").waitFor({state:"attached"});
+    await at(".ls-artifacts").waitFor();
+    await at(".ls-summary").waitFor();
+  }
+  async function navigation(){
+    const action=async(name,item,rename)=>{
+      await button(name).click();
+      await page.getByRole("menuitem",{name:item,exact:true}).click();
+      if(rename){
+        await page.getByLabel("新名称").fill(rename);
+        await at('.ls-prompt button[type=submit]').click();
+      }
+    };
+    await button("新聊天").click();
+    await at("#new-project-dialog").waitFor();
+    const offsets=await at(".research-options label").evaluateAll(rows=>rows.map(row=>{
+      const center=node=>{const rect=node.getBoundingClientRect();return rect.y+rect.height/2};
+      return Math.abs(center(row.firstElementChild)-center(row.lastElementChild));
+    }));
+    assert.equal(offsets.length,2);
+    assert.ok(offsets.every(n=>n<=1));
+    const font=await at(".ls-nav").evaluate(el=>getComputedStyle(el).fontSize);
+    assert.equal(font,"12px");
+    await at("#project-name").fill("Sample");
+    await at("#project-skip-research").check();
+    await at("#create-project").click();
+    await folder("Sample").waitFor();
+    await button("收起侧栏").click();
+    await button("展开侧栏").click();
+    const handle=at('.ls-split[aria-label="调整侧栏宽度"]');
+    const pos=await handle.boundingBox();
+    await page.mouse.move(pos.x+pos.width/2,pos.y+50);
+    await page.mouse.down();
+    await page.mouse.move(pos.x+35,pos.y+50,{steps:5});
+    await page.mouse.up();
+    assert.ok((await handle.boundingBox()).x>pos.x+15);
+    await action("项目菜单 · Sample","置顶");
+    await folder("Sample").locator(".ls-mark").waitFor();
+    await action("项目菜单 · Sample","重命名","Sample renamed");
+    await action("项目菜单 · Sample renamed","删除");
+    await at("#remove-project-dialog").waitFor();
+    assert.match(await at("#remove-project-note").innerText(),/文件|目录/);
+    await at("#confirm-remove-project").click();
+    await button("项目菜单 · Sample renamed").waitFor({state:"hidden"});
+    await button("新聊天").click();
+    await at("#cancel-project").click();
+    const {main:id}=await next("removed");
+    await page.reload();
+    await folder("Harbor").waitFor();
+    const recent=await at(".ls-recent button").allInnerTexts();
+    assert.deepEqual(recent,["Recent","Anchor"]);
+    await button("新聊天").click();
+    await at('.ls-pick button[title=Harbor]').click();
+    await thread("Anchor").waitFor();
+    await folder("Harbor").click();
+    await thread("Anchor").waitFor({state:"hidden"});
+    await folder("Harbor").click();
+    await thread("Anchor").click();
+    await selected(id);
+    await text(main+"-timeline","Later text");
+    for(const region of [".ls-nav",main+"-timeline",".ls-summary"])await at(region).waitFor();
+    await page.keyboard.press("Control+k");
+    await at(".ls-find input").fill("Recent");
+    await text(".ls-find","Recent");
+    await at(".ls-find input").fill("Later text");
+    await text(".ls-find","Later text");
+    await page.keyboard.press("Escape");
+    await action("会话菜单 · Anchor","置顶");
+    await at('.ls-inside button[aria-pressed=true]').waitFor();
+    await action("会话菜单 · Anchor","重命名","Original");
+    await thread("Original").waitFor();
+    const actions=at(".chat-reply-actions").first();
+    await actions.locator("time").waitFor();
+    await actions.locator('button[title=复制]').waitFor();
+    await actions.locator('button[title="在新聊天中创建分支"]').click();
+    const fork=thread("分支-Original");
+    await fork.locator('svg:first-child[aria-label="分支会话"]').waitFor();
+    await text(main+"-timeline","Stored answer");
+    assert.doesNotMatch(await at(main+"-timeline").innerText(),/Later text|Public scope/);
+    assert.equal(await at(".ls-inside .ls-item").count(),2);
+    assert.equal(await button("子智能体").count(),0);
+    await next("forked");
+    await action("会话菜单 · 分支-Original","删除");
+    await at('.ls-prompt button[type=submit]').click();
+    await fork.waitFor({state:"hidden"});
+    return {font,offsets,recent,projectRemovedFilesPreserved:true,branchAnchor:"seed-A",inherited:1};
+  }
+  async function evidence(){
+    await open();
+    const steps=()=>at("#project-flow li").evaluateAll(items=>items.map(el=>({
+      step:el.dataset.step,number:el.querySelector(".flow-number").textContent,
+      width:el.querySelector(".flow-icon").getBoundingClientRect().width,
+      required:el.querySelector(".flow-required").textContent,status:el.dataset.status})));
+    const check=async keys=>{
+      const items=await steps();
+      assert.deepEqual(items.map(x=>x.step),keys);
+      assert.ok(items.every((x,i)=>x.number===i+1+"." && x.required==="*" && x.width===12));
+      return items;
+    };
+    const base=["brief","draft","mechanics","direction","review","sign","export"];
+    const initial=await check(base);
+    assert.ok(initial.every(row=>row.status==="waiting"||row.status==="blocked"));
+    assert.equal(await at("#flow-summary button:disabled").count(),3);
+    assert.match(await at("#flow-summary").innerText(),/下一步/);
+    const displayed=v=>at('.ls-evidence[data-version="'+v+'"] [data-job=mechanics][data-state=completed]').waitFor();
+    const alert=v=>at('.ls-evidence-note[data-result="'+v+'"]').waitFor();
+    await at(".ls-summary .ls-row").first().click({position:{x:9,y:9}});
+    const first=await next("idle");
+    await at(".ls-summary #rule-checks[open]").waitFor();
+    const active=at('#project-flow [data-step=mechanics][data-status=active] .flow-icon');
+    await active.waitFor();
+    const spin=await active.evaluate(el=>[getComputedStyle(el).animationName,getComputedStyle(el).borderLeftColor]);
+    assert.notEqual(spin[0],"none");
+    assert.equal(spin[1],"rgb(22, 134, 76)");
+    const done=await at('#project-flow [data-step=brief][data-status=done] .flow-title')
+      .evaluate(el=>[getComputedStyle(el).textDecorationLine,getComputedStyle(el).color]);
+    assert.deepEqual(done,["line-through","rgb(104, 115, 110)"]);
+    // AD-10/11. Keep the real running job visible before an eligible combination exists.
+    const refreshed = page.waitForResponse(r=>r.url().endsWith("/delivery/tree"));
+    await button("刷新选材").click();
+    await (await refreshed).finished();
+    await button("选择交付 GDD").click();
+    await at('[data-root-choice="'+first.version+'"]').click();
+    await at('.ls-delivery[data-root="'+first.version+'"]').waitFor();
+    await active.waitFor();
+    const selectedRunning = await active.evaluate(el=>getComputedStyle(el).animationName);
+    assert.equal(selectedRunning,spin[0]);
+    assert.equal(await at("#flow-summary button:disabled").count(),3);
+    await next("active");
+    await displayed(first.version);
+    const draft=at(main+"-text");
+    await draft.fill("Keep draft");
+    await draft.evaluate(el=>el.setSelectionRange(1,4));
+    const typing=await next("typing");
+    await alert(typing.version);
+    const selection=await draft.evaluate(el=>[el===document.activeElement,el.value,el.selectionStart,el.selectionEnd]);
+    assert.deepEqual(selection,[true,"Keep draft",1,4]);
+    assert.equal(await at(".ls-evidence:visible,.ls-artifacts:visible").count(),0);
+    await button("查看本稿核验").click();
+    await displayed(first.version);
+    assert.equal(await at("#rule-check-source:visible").count(),0);
+    assert.equal(await at(".ls-delivery").getAttribute("data-root"),first.version);
+    await button("返回项目目录").click();
+    await at('.ls-delivery[data-root=""]').waitFor();
+    await button("关闭摘要").click();
+    const closed=await next("closed");
+    await alert(closed.version);
+    assert.equal(await at(".ls-summary").count(),0);
+    await button("查看新核验").click();
+    await displayed(closed.version);
+    await at(main+"-mode-toggle").click();
+    await at(main+"-mode-design").click();
+    for(const {version} of [first,typing]){
+      await at("#guide-draft").selectOption(version);
+      await displayed(version);
+      await text("#flow-summary",version.slice(0,12));
+    }
+    await at("#project-view > summary").click();
+    await at("#project-chat-action-options > summary").click();
+    await at("#narrative-start").click();
+    await at('#project-flow [data-step=narrative]').waitFor();
+    const expanded=await check([...base.slice(0,3),"narrative",...base.slice(3)]);
+    return {initial,expanded,first,typing,closed,selection,spin,done,selectedRunning,scopedEvidence:true};
+  }
+  async function restored(){
+    await selected(sample.main);
+    await at('#project-chat[data-right=closed]').waitFor();
+    await text(main+"-timeline","Main final");
+    assert.equal(await at(main+"-text").inputValue(),"");
+    assert.equal(await at(".ls-summary").count(),0);
+    assert.equal(await at(main+"-children").isVisible(),false);
+  }
+  async function restart(){
+    await restored();
+    await button("子智能体").click();
+    await text(child+"-timeline","Before final");
+    assert.equal(await at(child+"-text").inputValue(),"");
+    assert.equal(controls.length,0);
+    return {restoredClosed:true,drafts:["",""],tab:await at(main+"-child-title").innerText()};
+  }
+  async function streams(){
+    await open();
+    await selected(sample.main);
+    const root=at(main+"-timeline"),side=at(child+"-timeline");
+    const ctl=name=>side.getByRole("button",{name,exact:true});
+    const fill=(prefix,s)=>at(prefix+"-text").fill(s);
+    const drafts=()=>Promise.all([main,child].map(prefix=>at(prefix+"-text").inputValue()));
+    const attach=async prefix=>{
+      const file=at(prefix+"-attachment-file");
+      await file.setInputFiles({name:"bad.pdf",mimeType:"application/pdf",buffer:Buffer.from("bad")});
+      await text(prefix+"-attachment-note","只接受");
+      await file.setInputFiles({name:"good.txt",mimeType:"text/plain",buffer:Buffer.from("sample")});
+      await text(prefix+"-attachment-name","good.txt");
+      await at(prefix+"-attachment-clear").click();
+      await at(prefix+"-attachment").waitFor({state:"hidden"});
+    };
+    const submit=async(prefix,value)=>{
+      await fill(prefix,value);
+      await at(prefix+"-send").click();
+    };
+    await at(main+"-mode-toggle").click();
+    assert.deepEqual(await at(main+"-mode-options button").allInnerTexts(),["上传 TXT","交给设计流程","公开领域研究"]);
+    await at(main+"-mode-design").click();
+    await at(main+"-mode-exit").click();
+    assert.ok(!await at(main+"-mode-label").isVisible());
+    await attach(main);
+    await button("公开研究 · Public scope").click();
+    await at(main+"-discussion").click();
+    await attach(child);
+    await submit(main,"Main sample");
+    await text(main+"-timeline","Main part one");
+    await submit(child,"Child sample");
+    await text(child+"-timeline","Child part one");
+    await settled();
+    const partial=async suffix=>{
+      const parts=[];
+      for(const [parent,tag] of [[root,"Main"],[side,"Child"]]){
+        const line=parent.getByText(tag+" part one"+suffix,{exact:true}).last();
+        await line.waitFor();
+        parts.push(await line.innerText());
+      }
+      assert.doesNotMatch(await root.innerText(),/Child part/);
+      assert.doesNotMatch(await side.innerText(),/Main part/);
+      return parts;
+    };
+    const one=await partial("");
+    await fill(main,"main keeper");
+    await fill(child,"child keeper");
+    for(const prefix of [main,child])assert.ok(await at(prefix+"-send").isDisabled());
+    await at(main+"-children-close").click();
+    await at(".ls-summary").waitFor();
+    await button("子智能体").click();
+    await text(child+"-timeline","Child part one");
+    await at(main+"-right-close").click();
+    await at('#project-chat[data-right=closed]').waitFor();
+    await button("子智能体").click();
+    assert.deepEqual(await drafts(),["main keeper","child keeper"]);
+    await ctl("停止任务").click();
+    const pair=await next("first");
+    const two=await partial(" and two");
+    assert.ok(await ctl("确认停止").evaluate(node=>node===document.activeElement));
+    await side.locator('[data-task-id="'+pair.child.task+'"]').last().waitFor();
+    await root.locator('[data-task-id="'+pair.main.task+'"]').last().waitFor();
+    await page.keyboard.press("Enter");
+    await ctl("核对原结果").waitFor();
+    assert.ok(!await ctl("重试原任务").isVisible());
+    await root.getByRole("button",{name:"停止任务",exact:true}).waitFor();
+    await next("stopped");
+    await ctl("核对原结果").click();
+    await text(child+"-timeline","Child final");
+    await next("recovered");
+    await text(main+"-timeline","Main final");
+    assert.doesNotMatch(await root.innerText(),/Child final/);
+    assert.doesNotMatch(await side.innerText(),/Main final/);
+    assert.deepEqual(await drafts(),["main keeper","child keeper"]);
+    await submit(child,"Before sample");
+    await text(child+"-timeline","已连接原生会话");
+    await ctl("停止任务").click();
+    await ctl("确认停止").click();
+    await ctl("重试原任务").waitFor();
+    assert.ok(!await ctl("核对原结果").isVisible());
+    const unsent=await next("unsent");
+    await ctl("重试原任务").click();
+    await text(child+"-timeline","Before final");
+    assert.deepEqual(controls.map(c=>c.action),["stop","reconcile","stop","retry_unsent"]);
+    controls.forEach((control,index)=>{
+      const target=index<2?pair.child:unsent.child;
+      assert.equal(control.task_id,target.task);
+      assert.equal(control.operation_id,target.operation);
+      assert.equal(control.generation,0);
+    });
+    await fill(child,"");
+    await fill(main,"");
+    await at(main+"-right-close").click();
+    await settled();
+    await next("restore");
+    await folder("Clock").click();
+    await page.waitForFunction(other=>studioNavigation().active===other,sample.other);
+    await thread("Anchor").click();
+    await restored();
+    await page.reload();
+    await restored();
+    return {one,two,final:["Main final","Child final","Before final"],preserved:["main keeper","child keeper"],
+      attachments:["TXT","rejected PDF"],controls:controls.map(({action,generation})=>({action,generation}))};
+  }
+
+  try{
+    await page.goto(sample.bootstrap,{waitUntil:"commit"});
+    await at("#live-studio .ls-nav").waitFor();
+    const result=await ({navigation,evidence,streams,restart})[sample.stage]();
+    assert.deepEqual(errors,[]);
+    console.log(JSON.stringify(result));
+  }catch(err){
+    console.error(err,errors,(await at("body").innerText()).slice(-950));
+    process.exitCode=1;
+  }finally{
+    await context.close();
+    input.close();
+  }
+}
+run().catch(e=>{console.error(e);input.close();process.exitCode=1});

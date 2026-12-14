@@ -12,13 +12,20 @@ GDD = "\r\n".join((
 ))
 
 
-def fixture_result():
+def insufficient():
+    from workbench.pillars import _ASPECTS
+
+    return dict(design_test=None, **{name: dict(outcome="insufficient", reason="No pillar passages.", findings=[])
+                                    for name in _ASPECTS})
+
+
+def fixture_result(*, mechanic_quote=MECHANIC):
     def ref(kind, line, quote):
         return {"kind": kind, "line": line, "quote": quote}
 
     pillar = ref("pillar", 7, PILLAR)
     premise = ref("premise", 4, PREMISE)
-    mechanic = ref("mechanic", 12, MECHANIC)
+    mechanic = ref("mechanic", 12, mechanic_quote)
 
     def outcome(status, references=(), candidate=None, direction=None):
         findings = [{"reason": "可核对的判断。", "candidate_wording": candidate, "direction": direction,
@@ -34,5 +41,5 @@ def fixture_result():
         "mechanic_fit": outcome("tension", [pillar, mechanic], direction="tension"),
         "design_test": {"finding_index": 0, "first_option": "翻牌前先公开上限", "second_option": "翻牌前先公开精确值",
                         "recommendation": "先公开上限", "observable_question": "翻牌前能否说出最高代价？",
-                        "mechanic_reference": {"line": 12, "quote": MECHANIC}, "observable_term": "翻牌"},
+                        "mechanic_reference": {"line": 12, "quote": mechanic_quote}, "observable_term": "翻牌"},
     }

@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Lock
+from contextvars import copy_context
+from contextlib import nullcontext
 
-from . import execution_answers, execution_results, execution_runs, interview_recovery, interview_rounds, interviews, rule_checks
-from . import project_chat, project_chat_branch, project_chat_context, request_policy, session_replacement
+from . import artifact_catalog, artifact_lineage, artifact_revisions, execution_answers, execution_results, execution_runs, interview_recovery, interview_rounds, interviews, rule_checks
+from . import delivery_owner, delivery_preflight, delivery_receipts, delivery_selection, material_delegation, evidence_runtime, chat_inputs, operation_access, opencode_readback, project_chat, project_chat_branch, request_policy, session_replacement
 from .codex_native import run_codex
 from .design_flow import DESIGN_FLOW_ROLE, DESIGN_FLOW_ROUTE
 from .design_portfolio import PORTFOLIO_ROUTE
@@ -20,6 +22,7 @@ from .mechanics_state import DISCARD_ROUTE
 from .native import NativeOutcome
 from .native_task import NativeTask
 from .opencode_native import run_opencode
+from .opencode_research import SearchFailure
 from .opencode_research_login import CHAT_ROUTE as OPENCODE_CHAT_LOGIN_ROUTE, LoginWindow
 from .opencode_research_login import ROUTE as OPENCODE_RESEARCH_LOGIN_ROUTE
 from .paths import ProjectError
@@ -42,11 +45,34 @@ class ExecutionRuntime:
         self.pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="design-worker")
         self.adapters = {"opencode": run_opencode, "codex": run_codex} if adapters is None else adapters
 
+        self.interrupted_evidence = {}
+
+    def check_saved(self, index):
+        self.interrupted_evidence = evidence_runtime.startup(index)
+
+    def saved(self, index, name, project_id, event):
+        if self.stop.is_set() or not operation_access.participation():
+            return
+        if evidence_runtime._restoring.get():
+            self.interrupted_evidence[event] = "restored"
+            return
+        store = ExecutionStore(index, name, project_id, self.workspace.id, self.workspace.record.parent, self.worker_id)
+        try:
+            self.pool.submit(copy_context().run, evidence_runtime.consume, self, store, event)
+        except RuntimeError:
+            self.interrupted_evidence[event] = "interrupted"
+
     def dispatch(self, route, index, body):
         if any(not isinstance(body.get(field), str) for field in ("name", "project_id")):
             raise ProjectError("invalid_request", "Select an initialized project.")
         store = ExecutionStore(index, body["name"], body["project_id"], self.workspace.id,
                                self.workspace.record.parent, self.worker_id)
+        if route in delivery_selection.ROUTES:
+            return delivery_selection.request(store, route, body)
+        if route == evidence_runtime.RETRY:
+            return evidence_runtime.retry(self, store, body)
+        if route in artifact_catalog.ROUTES | artifact_catalog.OPERATOR_ROUTES:
+            return artifact_catalog.query(store, body, route)
         if route == project_chat.HISTORY_ROUTE:
             return project_chat.history(store, body, self.answers)
         if route == rule_checks.CHECK_ROUTE:
@@ -54,9 +80,9 @@ class ExecutionRuntime:
         if route == rule_checks.CHECK_ORIGINAL_ROUTE:
             return rule_checks.read_original(index, store.scope, body)
         if route == rule_checks.CHECK_VIEW_ROUTE:
-            return rule_checks.view(index, store.scope, body)
+            return rule_checks.view(index, store.scope, body, worker=self.worker_id, interrupted=self.interrupted_evidence)
         if route in (EVENTS_ROUTE, execution_answers.ROUTE):
-            return store.read(body) if route == EVENTS_ROUTE else self.answers.read(store, body)
+            return store.read(body, self.answers) if route == EVENTS_ROUTE else self.answers.read(store, body)
         if route == execution_runs.CONTROL_ROUTE:
             if self.stop.is_set():
                 raise ProjectError("service_stopping", "The service is stopping. Reopen it before controlling work.")
@@ -71,6 +97,14 @@ class ExecutionRuntime:
             return store.dispose_pillar(body)
         if self.stop.is_set():
             raise ProjectError("service_stopping", "The service is stopping. Reopen it before submitting work.")
+        if route in delivery_owner.ROUTES:
+            return delivery_owner.request(store, route, body)
+        if route == delivery_preflight.ROUTE:
+            return delivery_receipts.request(self, store, body)
+        if route == artifact_lineage.REUSE_ROUTE:
+            return artifact_lineage.reuse(store, body)
+        if route == artifact_revisions.ROUTE:
+            return artifact_revisions.save(store, body)
         if route in (OPENCODE_CHAT_LOGIN_ROUTE, OPENCODE_RESEARCH_LOGIN_ROUTE):
             return self.login.launch(store, body, chat=route == OPENCODE_CHAT_LOGIN_ROUTE)
         if route == project_chat_branch.ROUTE:
@@ -108,7 +142,7 @@ class ExecutionRuntime:
         return task
 
     def _control(self, store, body):
-        if body.get("action") == "recover":
+        if body.get("action") in ("recover", "reconcile", "retry_unsent"):
             with self.recovery_lock:
                 return self._recover(store, body)
         task, prompt = execution_runs.control(store, body)
@@ -124,24 +158,50 @@ class ExecutionRuntime:
 
     def _recover(self, store, body):
         task, _ = execution_runs.control(store, body, inspect_only=True)
-        if (task["status"] == "paused" and task["diagnostic"] in
-                ("outcome_unknown", "stopped_outcome_unknown", execution_runs.NOT_SENT, execution_results.REVIEW)
-                and task.get("run", {}).get("process_state") not in ("active", "unknown")):
-            with execution_results.inspect(store, task) as observation:
+        run = task.get("run", {})
+        native_review = (task["executor"] == "opencode" and run.get("dispatch_state") == "uncertain"
+                         and task["diagnostic"] in ("executor_contract_unverified", "opencode_native_skill_unverified"))
+        if run.get("process_state") in ("active", "unknown"):
+            return task
+        if execution_runs.can_retry_unsent(task):
+            with operation_access.commit(), execution_results.inspect(store, task) as observation:
+                if observation.difference is not None:
+                    return execution_results.review(store, task, observation.difference)
+                if body["action"] == "reconcile":
+                    return task
+                task, prompt = execution_runs.control(store, body)
+            return self._schedule(store, task, prompt) if prompt is not None else task
+        if (task["status"] == "paused" and (task["diagnostic"] == execution_results.REVIEW or native_review or
+                (run.get("dispatch_state") != "not_sent" and task["diagnostic"] in ("outcome_unknown", "stopped_outcome_unknown")))):
+            with operation_access.commit(), execution_results.inspect(store, task) as observation:
                 if observation.difference is not None:
                     return execution_results.review(store, task, observation.difference)
                 if observation.payload is not None:
                     return self._restore_receipt(store, task, observation)
-            if task["diagnostic"] in (execution_results.REVIEW, "stopped_outcome_unknown"):
+                if task["diagnostic"] == execution_results.REVIEW and run.get("dispatch_state") == "not_sent":
+                    return execution_results.clear_unsent_review(store, task)
+            if run.get("dispatch_state") == "uncertain":
+                if task["executor"] != "opencode":
+                    return task
+                result = opencode_readback.reconcile(self, store, task)
+                if result is not None:
+                    return result
+                with operation_access.commit(), execution_results.inspect(store, task) as observation:
+                    if observation.difference is not None:
+                        return execution_results.review(store, task, observation.difference)
+                    if observation.payload is not None:
+                        return self._restore_receipt(store, task, observation)
                 return task
-        task, prompt = execution_runs.control(store, body)
-        return self._schedule(store, task, prompt) if prompt is not None else task
+        if task["role"] == interviews.COMMAND:
+            raise ProjectError("interview_resume_denied", "Use the dedicated interview recovery controls.")
+        return task
 
     def _restore_receipt(self, store, task, observation):
         work = NativeTask(store, task, observation.prompt, Event(), recovered=True)
         try:
             self._configure(work)
-            self._publish(work, observation.payload)
+            with evidence_runtime.restoring():
+                self._publish(work, observation.payload)
         except (NativeOutcome, OSError, ProjectError, ValueError) as error:
             if getattr(error, "code", None) in ("operation_conflict", "task_pending"):
                 raise
@@ -159,7 +219,7 @@ class ExecutionRuntime:
                 return task
             self.running[work.key] = work
             try:
-                self.pool.submit(self._run_scheduled, work, work.key)
+                self.pool.submit(copy_context().run, self._run_scheduled, work, work.key)
             except RuntimeError:
                 self.running.pop(work.key)
                 with store.index.project_transaction(store.name, store.project_id) as (connection, _):
@@ -182,11 +242,13 @@ class ExecutionRuntime:
                     row = work.store._owned_attempt(connection, work.task)
                     diagnostic = execution_runs.interrupt(row, execution_runs.read(connection, work.store.scope, row))
                 raise NativeOutcome("paused", diagnostic)
-            work.task = work.store.start(work.task)
+            with work.dispatch_permission():
+                work.task = work.store.start(work.task)
             if work.task["status"] != "starting":
                 return
             self._configure(work)
-            request_policy.check_dispatch(work)
+            with work.dispatch_permission():
+                request_policy.check_dispatch(work)
             adapter = self.adapters.get(work.task["executor"])
             if adapter is None:
                 raise NativeOutcome("unavailable", "executor_unavailable")
@@ -202,7 +264,7 @@ class ExecutionRuntime:
                 self._record_missing(work, error.diagnostic)
             elif error.diagnostic == RESEARCH_UNAVAILABLE and work.workflow is not None:
                 try:
-                    self._block_research(work)
+                    self._block_research(work, reason=error.reason if isinstance(error, SearchFailure) else None)
                 except NativeOutcome as stopped:
                     self._finish_failure(work, stopped.status, stopped.diagnostic)
             else:
@@ -225,9 +287,12 @@ class ExecutionRuntime:
                 self._finish_failure(work, "paused", "outcome_unknown")
 
     def _configure(self, work):
-        if work.task["role"] == project_chat.ROLE and not work.recovered:
-            work.chat_prompt = project_chat.prompt(work.store, work.task, work.prompt)
-        work.replacement_memory = session_replacement.memory(work.store, work.task)
+        if not work.recovered:
+            if work.task["role"] == delivery_preflight.ROLE:
+                work.review_prompt = delivery_receipts.model_prompt(work)
+            if work.task["role"] == project_chat.ROLE:
+                work.chat_prompt = project_chat.prompt(work.store, work.task, work.prompt)
+            work.replacement_memory = session_replacement.memory(work.store, work.task)
         if work.task["role"] == DESIGN_FLOW_ROLE:
             work.design_flow = work.store.load_design_flow(work.task, self.gds.routes())
         if work.task["role"] == MECHANICS_ROLE:
@@ -239,16 +304,21 @@ class ExecutionRuntime:
         if work.task.get("gds") is not None:
             try:
                 work.workflow = work.store.load_workflow(work.task, self.gds)
-                with work.store.index.project_observation(work.store.name, work.store.project_id) as (connection, *_):
-                    work.design_context = project_chat_context.read(connection, work.store.scope, work.task["task_id"])
+                if not work.recovered:
+                    with work.store.index.project_observation(work.store.name, work.store.project_id) as (connection, project, *_):
+                        work.design_context = chat_inputs.require(connection, work.store, project, work.task, work.prompt)
             except ProjectError as error:
-                if error.code in ("gds_package_missing", "gds_package_invalid"):
+                if error.code == chat_inputs.CHANGED:
+                    raise NativeOutcome("paused", chat_inputs.CHANGED) from error
+                if error.code in ("gds_package_missing", "gds_package_invalid", "gds_original_changed"):
                     raise NativeOutcome("unavailable", error.code) from error
                 raise
 
     def _publish(self, work, result):
         text = result.get("text") if isinstance(result, dict) else None
-        if work.task["role"] == project_chat.ROLE:
+        if work.task["role"] == delivery_preflight.ROLE:
+            delivery_receipts.publish(work, result)
+        elif work.task["role"] == project_chat.ROLE:
             project_chat.publish(work.store, work.task, result, recovered=work.recovered)
         elif work.design_flow is not None:
             self._finish_delegation(work, text)
@@ -273,9 +343,12 @@ class ExecutionRuntime:
                 raise
 
     def _finish_delegation(self, work, text):
+        if isinstance(work.design_flow, material_delegation.PublicCheck):
+            return material_delegation.finish(work, text)
         request = work.design_flow.proposal(text, self.gds)
         try:
-            child = work.store.delegate(work.task, request, work.prompt, recovered=work.recovered)
+            with work.dispatch_permission():
+                child = work.store.delegate(work.task, request, work.prompt, recovered=work.recovered)
         except ProjectError as error:
             if error.code in ("main_scope_changed", "gds_source_mismatch"):
                 raise NativeOutcome("invalid_result", "main_proposal_denied") from error
@@ -304,7 +377,9 @@ class ExecutionRuntime:
             if native_invocation is not None:
                 result["invocation"] = {"entry_point": work.workflow.entry_point, "workflow": work.workflow.workflow.id,
                                         "executor": work.task["executor"], **native_invocation}
-            work.store.complete(work.task, result, materials, **publication)
+            # Keep the round lock outside the SQL transaction, after all native work.
+            with operation_access.commit() if work.workflow.workflow.id == "gds-gdd" else nullcontext():
+                work.store.complete(work.task, result, materials, **publication)
         else:
             if work.workflow.workflow.id == RESEARCH_ID and state == "blocked":
                 ExecutionRuntime._block_research(work, reason=result["question"], recovered=recovered)

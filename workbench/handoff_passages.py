@@ -8,6 +8,7 @@ import json
 
 from . import handoff_evidence, mechanics_revisions, rule_checks
 from .execution_intent import _json
+from .artifact_lineage import verified_edit_parent
 from .gds_sources import _present, _source_id
 from .mechanics import MechanicSource
 from .mechanics_anchors import _DocumentAnchors
@@ -18,28 +19,53 @@ _REASON = "A creator returned a source passage used by this evidence."
 _AMBIGUOUS = "A returned passage has multiple possible locations. Revise the material to resolve it."
 
 
-def source_lineage(connection, scope, source):
+def source_lineage(connection, scope, source, *, legacy_returns=False):
     """Follow only accepted edits of the selected design, including explicit candidate selection."""
     lineage = [source["id"]]
     if not _present(connection, "intake_source"):
         return lineage
-    column = "edit_source_id" if any(
-        row["name"] == "edit_source_id" for row in connection.execute("PRAGMA table_info(intake_source)")
-    ) else "NULL AS edit_source_id"
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(intake_source)")}
+    names = ("edit_source_id", "lineage_version", "edit_manifest")
+    fields = [name if name in columns else f"NULL AS {name}" for name in names]
     rows = connection.execute(
-        f"""SELECT id, revision, base_revision, {column} FROM intake_source
+        f"""SELECT id, revision, base_revision, {", ".join(fields)} FROM intake_source
             WHERE kind='txt' AND disposition='current' AND revision<=?""", (source["revision"],),
     )
     by_source = {_source_id(scope[1], "intake", row["id"]): row for row in rows}
     while (row := by_source.get(lineage[-1])) is not None:
         try:
-            previous = mechanics_revisions.predecessor(connection, scope, row["base_revision"], row["edit_source_id"])
+            previous = verified_edit_parent(connection, scope, row, legacy_returns=legacy_returns)
         except ProjectError:
             break
         if previous is None or previous["revision"] >= row["revision"]:
             break
         lineage.append(previous["id"])
     return lineage
+
+
+def review_lineages(connection, scope, source):
+    current = source_lineage(connection, scope, source) if source else []
+    if current and _present(connection, "handoff_decision"):
+        return current, source_lineage(connection, scope, source, legacy_returns=True)
+    return current, current
+
+
+def resolve_passages(report, originals, lineage, returns, receipts):
+    # Unmarked databases can contain both kinds of anchors. Match each receipt only once.
+    passages = ReviewPassages(report, originals, lineage[-1])
+    same_root = lineage[-1] == returns[-1]
+    active, ambiguous, resolved = passages.resolve(receipts, allow_own=same_root)
+    if not same_root and len(resolved) < len(receipts):
+        historical = ReviewPassages(report, originals, returns[-1])
+        old = [receipt for receipt in receipts if receipt["item"]["item_id"] not in resolved]
+        prior, uncertain, matched = historical.resolve(old)
+        active.update(prior)
+        ambiguous.update(uncertain)
+        if matched and not resolved:
+            passages = historical
+        resolved.update(matched)
+    passages.locate_returns(active)
+    return passages, active, ambiguous, resolved
 
 
 def passage_receipts(connection, scope, lineage):
@@ -216,20 +242,40 @@ class ReviewPassages:
                    "start": offset + first, "end": offset + last}
         return passage if any(_overlap(passage, ref) for ref in cited.values()) else None
 
-    def resolve(self, receipts):
+    def _own_return(self, saved):
+        # A broken parent changes the anchor root, never the receipt for this exact original.
+        document = self.documents.get(saved["document_id"])
+        if (document is None or saved["source_id"] != self.source["id"]
+                or saved["source_revision"] != self.source["revision"]):
+            return None
+        _, anchor = self._anchor(document, saved["line"])
+        current = self._rebase(saved, anchor)
+        if current and {**current, "anchor_id": saved["anchor_id"], "anchor_group": saved["anchor_group"]} == saved:
+            return saved
+
+    def locate_returns(self, active):
+        # A historical or broken-parent anchor replaces the same citation under the displayed root.
+        for identity, (passage,) in active.items():
+            _, anchor = self._anchor(self.documents[passage["document_id"]], passage["line"])
+            if anchor != passage["anchor_id"]:
+                local = self._item({**passage, "anchor_id": anchor})["item_id"]
+                if local not in active:
+                    self.items.pop(local, None)
+            self.items[identity] = self._item(passage)
+
+    def resolve(self, receipts, *, allow_own=True):
         active, ambiguous, resolved = {}, {}, {}
         for receipt in receipts:
             item = receipt["item"]
             identity = item["item_id"]
             saved = item["passage"]
             passage = self._rebase(saved, saved["anchor_id"])
-            if passage is not None:
-                rebound = self._item(passage)
-                if rebound["item_id"] == identity:
-                    self.items[identity] = rebound
-                    active[identity] = [passage]
-                    resolved[identity] = receipt
-                    continue
+            if passage is None and allow_own:
+                passage = self._own_return(saved)
+            if passage is not None and self._item(passage)["item_id"] == identity:
+                active[identity] = [passage]
+                resolved[identity] = receipt
+                continue
             candidates = [passage for anchor in sorted(self.groups[saved["anchor_group"]])
                           if (passage := self._rebase(saved, anchor)) is not None]
             if candidates:

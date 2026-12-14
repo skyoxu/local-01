@@ -1,0 +1,47 @@
+[[entry]]
+id = 1
+type = "story"
+title = "从讨论和研究走到可用简报"
+description = "在同一入口讨论玩法、按项目选择研究，再用引导和反问完成简报。"
+verify = "用研究和跳过研究两个项目完成简报。中途讨论后回来，核对原问题、聊天中的完整报告与简报原件。"
+covers = ["E08-REQ-01","E08-REQ-02","E08-REQ-03","E08-REQ-04","E08-REQ-05","E08-REQ-06","E08-REQ-07","E08-REQ-08"]
+okrs = ["OKR-4","OKR-5"]
+invariants = ["INV-1","INV-4","INV-7","INV-10","INV-11","INV-12","INV-18"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#guide","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 8.1","source — local01-workflow-requirements.md, FLOW-01 FLOW-02 ROUTE-01 ROUTE-02 ROUTE-03 · AC-01 AC-02 AC-04 AC-17 AC-19"]
+after = ["7.2","7.3","6.1"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "从选定简报形成并行设计分支"
+description = "以简报产生明确版本的 GDD，按需要显示叙事，同时引导视觉交互。"
+verify = "先在多份简报中选一份，再保存初稿。核对叙事和视觉能并行，明确拒绝后不会被自动重开。"
+covers = ["E08-REQ-09","E08-REQ-10","E08-REQ-11","E08-REQ-12","E08-REQ-13","E08-REQ-14","E08-REQ-15"]
+okrs = ["OKR-4","OKR-5"]
+invariants = ["INV-1","INV-4","INV-7","INV-10","INV-11","INV-15"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#guide","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 8.2","source — local01-workflow-requirements.md, FLOW-02 FLOW-03 ROUTE-02 ROUTE-03 FLOW-01 · AC-01 AC-03 AC-17 AC-20"]
+after = [1,"6.2"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "在阶段收尾选择是否追问"
+description = "使用现有定向访谈方式追问具体决定，随时跳过、暂停或带着答案返回。"
+verify = "分别跳过和接受各阶段邀请，在无 GDD 的简报上暂停并续答。仅采纳具体回答时新增修订。"
+covers = ["E08-REQ-16","E08-REQ-17","E08-REQ-18","E08-REQ-19","E08-REQ-20"]
+okrs = ["OKR-4"]
+invariants = ["INV-1","INV-3","INV-8","INV-10","INV-12"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#guide","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 8.3","source — local01-workflow-requirements.md, ROUTE-04 STATE-02 · AC-04 AC-05"]
+after = [2,"7.2"]
+hitl = false
+risk = "medium"
+refine = true

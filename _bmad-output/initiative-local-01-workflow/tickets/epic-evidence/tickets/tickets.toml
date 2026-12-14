@@ -1,0 +1,31 @@
+[[entry]]
+id = 1
+type = "story"
+title = "保存设计稿后查看分层与机制证据"
+description = "从已保存的设计稿查看分层检查与机制出处，能在局部修订后定位失效项。"
+verify = "保存初稿、重放相同记录，再经访谈修订。核对各版任务次数、四层来源以及局部变更的影响。"
+covers = ["E09-REQ-01","E09-REQ-02","E09-REQ-03","E09-REQ-04","E09-REQ-05","E09-REQ-06","E09-REQ-07"]
+okrs = ["OKR-4","OKR-5"]
+invariants = ["INV-1","INV-3","INV-5","INV-8","INV-11","INV-12","INV-15"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#evidence","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 9.1","source — local01-workflow-requirements.md, CHECK-01 CHECK-02 FLOW-03 · AC-03 AC-10 AC-14"]
+after = ["6.2","8.2","8.3","7.3"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "机制变化后阅读支柱建议"
+description = "查看当前机制版本的支柱评审，允许保留原设计，不引发自动改稿或递归评审。"
+verify = "修订一处机制并保留冲突建议。确认评审仅执行一次，意见不进入必改项，失败仍显示未完成。"
+covers = ["E09-REQ-08","E09-REQ-09","E09-REQ-10","E09-REQ-11"]
+okrs = ["OKR-4","OKR-6"]
+invariants = ["INV-1","INV-3","INV-5","INV-8","INV-16"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#evidence","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 9.2","source — local01-workflow-requirements.md, CHECK-01 CHECK-02 CHECK-03 · AC-10 AC-14"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true

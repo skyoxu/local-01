@@ -1,0 +1,186 @@
+// AD-8/9, ADR-0035. Exercise only the production Studio controls in an ephemeral Edge profile.
+const {readFileSync} = require("node:fs");
+const assert = require("node:assert/strict");
+const {chromium} = require("../../logs/local01/tooling/browser-test/node_modules/playwright-core");
+const sample = JSON.parse(readFileSync(0,"utf8"));
+
+async function run() {
+  const browser = await chromium.launch({channel:"msedge",headless:true,chromiumSandbox:true});
+  const page = await browser.newPage({viewport:{width:1540,height:980}});
+  const at = selector => page.locator(selector);
+  const chat = id => at("#project-chat" + id);
+  const child = chat("-child-timeline");
+  const main = chat("-timeline");
+  const tab = name => page.getByRole("tab",{name:new RegExp(name)});
+  const button = name => page.getByRole("button",{name,exact:true});
+  const errors = [], calls = [], reports = {};
+  let stage = "pair", point, research;
+  page.setDefaultTimeout(11000);
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("request", request => {
+    const path = new URL(request.url()).pathname;
+    if (/\/(send|resume|run|retry|control|replace|design-flow|gds-adapter|fork|hook)$/.test(path)) calls.push(path);
+  });
+  page.on("response", async response => {
+    if (!response.url().endsWith("/api/projects/chat/history")) return;
+    const data = await response.json().catch(()=>null);
+    for (const t of data?.turns || []) {
+      const a = t.activity;
+      if (a?.gds?.workflow_id === "gds-domain-research") research = a;
+      if (a?.gds?.mode === "guided" && a.status === "awaiting_answer") {
+        point = {thread:t.thread_id,task:a.task_id,operation:a.operation_id,session:a.session_id,
+          checkpoint:a.gds.checkpoint.id,question:a.gds.checkpoint.question,answers:(a.replies||[]).map(x=>x.operation_id),
+          answerTexts:(a.replies||[]).map(x=>x.text),brief:a.gds.checkpoint.brief};
+      }
+    }
+  });
+  const saved = async () => {
+    await page.waitForFunction(()=>!Object.keys(sessionStorage).some(k=>k.startsWith("local01.unsaved.")));
+    assert.equal(await chat("-discard-local").isVisible(),false);
+  };
+  const mode = async value => {
+    await chat("-mode-toggle").click();
+    await chat("-mode-"+value).click();
+    await saved();
+  };
+  const send = async (text, side="") => {
+    await chat(side+"-text").fill(text);
+    await saved();
+    await chat(side+"-send").click();
+  };
+  const wait = async text => child.getByText(text,{exact:true}).first().waitFor();
+  const select = async name => {
+    const folder=at(".ls-folder button[title="+name+"]");
+    if (await folder.getAttribute("aria-expanded") === "true") await folder.click();
+    await folder.click();
+    await page.waitForFunction(id => studioNavigation().active === id &&
+      !document.getElementById("project-chat-threads").disabled,sample.projects[name].project_id);
+  };
+  try {
+    await page.goto(sample.bootstrap,{waitUntil:"commit"});
+    await at("#live-studio .ls-nav").waitFor();
+    await select("Harbor");
+    stage="ordinary keyword and ambiguity";
+    await send("Keyword brief");
+    await main.getByText("Talk only Keyword brief",{exact:true}).waitFor();
+    assert.equal(await chat("-mode-label").isVisible(),false);
+    await mode("design");
+    assert.match(await chat("-guide-text").innerText(),/Harbor.*失败/);
+    assert.equal(await chat("-next-action").innerText(),"填写公开研究主题");
+    await send("帮我设计");
+    assert.match(await chat("-guide-note").innerText(),/尚未派工/);
+    assert.equal(calls.length,1);
+    await chat("-mode-exit").click();
+    await saved();
+    await mode("design");
+    assert.notEqual(await chat("-next-action").innerText(),"填写公开研究主题");
+    await send("先不要生成简报，只讨论核心循环 One idea only");
+    await main.getByText("Talk only 先不要生成简报，只讨论核心循环 One idea only",{exact:true}).waitFor();
+    assert.equal(await chat("-mode-label").isVisible(),true);
+    await chat("-text").fill("Tide clocks PRIVATE draft");
+    await saved();
+    stage="public research";
+    await mode("research");
+    assert.equal(await chat("-text").inputValue(),"");
+    await send(sample.topic);
+    let researchTask;
+    for (let n=1;n<=6;n++) {
+      stage="research step "+n;
+      await wait("Confirm step "+n+"?");
+      researchTask ??= research.task_id;
+      assert.equal(researchTask,research.task_id);
+      await send(n%2?"continue":"c","-child");
+    }
+    stage="full report";
+    await wait("https://example.com/tides");
+    assert.ok((await child.locator("details pre").innerText()).endsWith(sample.report));
+    await button("对话摘要").click();
+    await button("公开研究 · "+sample.topic).click();
+    await wait("https://example.com/tides");
+    for (const name of ["Harbor","Clock"]) {
+      stage=name+" route";
+      if (name==="Clock") await select("Clock");
+      await mode("design");
+      assert.notEqual(await chat("-next-action").innerText(),"填写公开研究主题");
+      if (name==="Harbor") {
+        await chat("-ask-child").click();
+        assert.match(await chat("-reference-title").innerText(),/Tide clocks/);
+      }
+      await send("Create brief");
+      stage=name+" question";
+      if (name==="Harbor") {
+        await wait("Who plays");
+        await wait("Who plays this game?");
+      }
+      await wait("Who plays this game? Example: puzzle fans.");
+      assert.match(await main.innerText(),/gds-create-game-brief/);
+      await send("Puzzle fans","-child");
+      const question="What repeats? Example: rotate and test.";
+      await wait(question);
+      const before = point;
+      assert.equal(before.question,question);
+      assert.equal(before.answers.length,1);
+      assert.deepEqual(before.answerTexts,["Puzzle fans"]);
+      assert.deepEqual(before.brief,{players:"Puzzle fans",loop:"",scope:"One room",pillars:"Readable feedback"});
+      stage=name+" discussion";
+      await chat("-discussion").click();
+      await send("Explore unrelated","-child");
+      await wait("Talk only Explore unrelated");
+      await chat("-discussion").click();
+      await chat("-child-text").fill("Rotate and test");
+      await saved();
+      const count=calls.length;
+      if (name==="Harbor") {
+        stage="interruption and new chat";
+        await tab(sample.topic).click();
+        await wait("https://example.com/tides");
+        await button("新建会话 · Harbor").click();
+        await chat("-mode-label").waitFor({state:"hidden"});
+        await send("Ordinary away");
+        await main.getByText("Talk only Ordinary away",{exact:true}).waitFor();
+        await at('.ls-inside button[title="Keyword brief"]').click();
+        await tab("Create brief").click();
+      }
+      stage=name+" restore";
+      await saved();
+      point=null;
+      await page.reload();
+      await wait(question);
+      assert.deepEqual(point,before);
+      assert.equal(await chat("-child-text").inputValue(),"Rotate and test");
+      assert.equal(calls.length-count,name==="Harbor"?1:0);
+      reports[name]={before,after:point,restoreDispatches:0};
+      stage=name+" revision";
+      await chat("-child-send").click();
+      await child.getByText(/输入「采纳简报」/).first().waitFor();
+      const prior=calls.length;
+      await send("c","-child");
+      await chat("-child-note").getByText(/请明确输入/).waitFor();
+      assert.equal(calls.length,prior);
+      await send("Two rooms","-child");
+      await child.locator("pre").filter({hasText:"Two rooms"}).first().waitFor();
+      stage=name+" adoption";
+      await send("采纳简报","-child");
+      await child.locator("details pre").filter({hasText:"Two rooms"}).waitFor();
+      await send("下一步？");
+      assert.match(await chat("-guide-note").innerText(),/选择简报版本/);
+      assert.equal(await chat("-mode-name").innerText(),"设计流程");
+      assert.equal(await page.evaluate(()=>studioNavigation().thread),before.thread);
+      await chat("-mode-exit").click();
+      await saved();
+      if (name==="Clock") {
+        await mode("research");
+        assert.equal(await chat("-text").inputValue(),"");
+      }
+    }
+    assert.deepEqual(errors,[]);
+    process.stdout.write(JSON.stringify({reports,operations:calls.length,researchTask,streamPrefixes:2}));
+  } catch(error) {
+    const details=await Promise.all(["-note","-guide-note","-child-note","-child-timeline","-timeline"].map(
+      id=>chat(id).textContent({timeout:500}).catch(()=>"")));
+    throw new Error([stage,error,...errors,...details.map(d=>d.slice(-300))].join("\n"));
+  } finally {
+    await browser.close();
+  }
+}
+run().catch(e=>{console.error(e.message);process.exitCode=1;});

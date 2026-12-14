@@ -1,0 +1,237 @@
+"use strict";
+
+// AD-6/8/9, ADR-0031/35. Reading or rendering an interview never dispatches a question.
+function bindStageInterview(document, api, active, scope, render, refresh, redraw) {
+  const route = "/api/projects/interview";
+  const selected = state => stageInterview(state, projectChatSkillTurn(state));
+  const isCurrent = (state, session) => active(state) && selected(state)?.id === session.id &&
+    selected(state).version === session.version;
+
+  async function change(state, session, action, fields={}, entry, input) {
+    if (!isCurrent(state, session) || state.grillBusy || api.operation?.role === "observer") return;
+    const task = session.offer.task_id;
+    const request = {...scope(state), stage_task:task, interview_id:session.id, revision:session.project_revision,
+      operation_id:crypto.randomUUID(), version:session.version, action, ...fields};
+    state.grillBusy = session.id;
+    state.grillNote = null;
+    const edit = entry?.edit;
+    const flight = {request:{...request, text:request.answer}, interviewEntry:entry, edit};
+    function accepted(revision) {
+      if (state.record) finishChildDispatch(state, flight, revision);
+      if (entry.edit === edit && entry.text === request.answer) {
+        entry.text = "";
+        entry.versions = [];
+        if (active(state) && state.childReplies.get(projectChildId(projectChatSkillTurn(state))) === entry)
+          input.value = "";
+      } else {
+        const child = request.view_guard?.child ?? projectChildId(projectChatSkillTurn(state));
+        entry.checkpoint = interviewEditPoint(state.earlierDrafts, child, request.operation_id);
+        entry.key = undefined;
+      }
+    }
+    if (entry) {
+      entry.inFlight = true;
+      if (state.record) state.record.dispatch = flight;
+    }
+    render(state);
+    try {
+      if (action === "close_attempt" || action === "retry_dispatch") {
+        const flight = session.in_flight;
+        const receipt = await api("/api/projects/execution/interview-recovery", {
+          ...scope(state), ...fields, operation_id:request.operation_id, base_revision:session.project_revision,
+          version:session.version, generation:flight.generation, action,
+        });
+        const retry = action === "retry_dispatch";
+        if (receipt.operation_id !== request.operation_id || receipt.project_id !== state.project.id ||
+            receipt.interview_id !== session.id || receipt.task_id !== flight.task_id ||
+            receipt.generation !== flight.generation + Number(retry) ||
+            receipt.status !== (retry ? "queued" : "attempt_closed")) throw new Error("请重新核对原派工回执。");
+        state.grillNote = {id:session.id, text:retry ? "原任务已重新排队。" : "原尝试已结束。未自动重新派工。"};
+        return;
+      }
+      if (action !== "next") {
+        const saved = await api(route, request);
+        if (saved.project_id !== state.project.id || saved.id !== session.id || saved.offer.task_id !== task ||
+            saved.operation_id !== request.operation_id || saved.version !== session.version + 1)
+          throw new Error("请核对原访谈回执。");
+        if (entry) accepted(saved.view_revision);
+        if (state.guideInputs.interviews[task]?.version <= saved.version) state.guideInputs.interviews[task] = saved;
+        if (!isCurrent(state, saved)) return;
+        state.discussion = false;
+        session = saved;
+      }
+      if (action === "next" || action === "accept") {
+        const receipt = await api("/api/projects/execution/interview-next", {...scope(state), operation_id:crypto.randomUUID(),
+          interview_id:session.id, base_revision:session.project_revision, version:session.version});
+        if (receipt.interview_id !== session.id || receipt.project_id !== state.project.id)
+          throw new Error("请核对原追问任务。");
+      }
+    } catch (error) {
+      if (entry && state.record) {
+        // A navigation may abort fetch after the service consumed the answer. Keep
+        // the guarded tab copy until an exact receipt or a new view read settles it.
+        if (state.record.dispatch === flight && !(error.status >= 400 && error.status < 500)) {
+          flight.confirmInterview = () => {
+            const current = state.guideInputs?.interviews?.[task];
+            const answer = current?.asked?.find(q => q.id === request.question_id);
+            if (current?.id !== session.id || current.offer.task_id !== task || answer?.status !== "answered" ||
+                answer.answer_operation_id !== request.operation_id || answer.answer !== request.answer) return;
+            accepted(request.view_guard.revision + 1);
+            entry.inFlight = false;
+            state.grillNote = null;
+          };
+          state.grillNote = {id:session.id, text:"访谈回执待核对。可继续编辑，请刷新核对原回答。"};
+          return;
+        }
+        if (state.record.dispatch === flight) delete state.record.dispatch;
+        if (error.code === "operation_conflict") childConflict(state);
+      }
+      state.grillNote = {id:session.id, text:error.message};
+    } finally {
+      if (entry && !flight.confirmInterview) entry.inFlight = false;
+      state.grillBusy = null;
+      if (active(state)) {
+        render(state);
+        refresh(state);
+      }
+    }
+  }
+
+  function answer(state, turn, entry, input) {
+    const session = stageInterview(state, turn);
+    const question = stageQuestion(state, turn);
+    if (!question || entry.checkpoint !== question.id || entry.attachment || entry.text !== input.value ||
+        entry.pending || entry.request || !input.value.trim()) return;
+    if (/^(c|continue|继续)$/i.test(input.value.trim())) {
+      entry.note = "请写下具体决定，或暂停访谈。";
+      render(state);
+      return;
+    }
+    entry.note = "";
+    return change(state, session, "answer", {question_id:question.id, answer:input.value,
+      view_guard:childGuard(state, turn, entry, question.id)}, entry, input);
+  }
+
+  // AD-6/9. Prepare an explicit new branch input. Never select a delivery member or dispatch here.
+  function narrativeRevision(state, session, card) {
+    const revision = session.adoption.revision;
+    const draft = state.guideInputs.drafts.find(item => item.source_id === session.offer.input_id);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "quiet";
+    button.textContent = "准备重新生成叙事";
+    const hint = document.createElement("p");
+    card.append(button, hint);
+    const input = document.getElementById("project-chat-text");
+    const picker = document.getElementById("guide-draft");
+    const tree = () => document.getElementById("project-flow")?.delivery;
+    const ready = () => isCurrent(state, session) && !state.request && !state.grillBusy &&
+      api.operation?.role === "operator" && state.mode === "design" && state.record && !input.disabled &&
+      !input.value && !state.pins.get("design")?.length && !state.attachment && !state.referenceChoice &&
+      !tree()?.root_id && !picker.disabled && draft?.ready && picker.value === draft.version_id;
+    const guide = draft ? "请在项目目录下进入设计流程，选择原 GDD「" + draft.filename + "」" +
+      draft.version_id.slice(0,10) + "，并保留空白主输入框。" : "原 GDD 已不可用，请核对项目版本。";
+    hint.textContent = guide;
+    button.disabled = !!session.stale_reason || !draft?.ready || api.operation?.role !== "operator";
+    button.addEventListener("click", async () => {
+      if (!ready()) { hint.textContent = "没有更改草稿。" + guide; return; }
+      const text = "重新生成叙事设计。请以引用稿中的访谈决定为依据，保留其他内容，另存为新版本。";
+      const record = state.record, generation = tree()?.generation;
+      button.disabled = true;
+      try {
+        const reply = await api("/api/projects/artifacts/mentions", {...scope(state),
+          thread_id:record.address.thread_id, slot:"design", child:null, checkpoint:null, text,
+          pins:{draft:draft.version_id}, ...(generation != null && {delivery_generation:generation})});
+        const item = reply.artifacts.find(i => i.version_id === revision.version_id && i.sha256 === revision.sha256);
+        if (!ready() || record !== state.record || generation !== tree()?.generation || !item ||
+            reply.project_id !== state.project.id || reply.workspace_id !== state.workspace) throw new Error();
+        state.versions.set(item.version_id, item);
+        state.pins.set("design", [item.version_id]);
+        input.value = text;
+        input.dispatchEvent(new Event("input", {bubbles:true}));
+        redraw(state);
+        input.focus();
+        hint.textContent = "已引用本次修订。请核对主输入框后发送。";
+      } catch {
+        hint.textContent = "未能核对原稿或修订。请刷新并确认选中的 GDD。";
+      } finally { button.disabled = false; }
+    });
+  }
+
+  function append(state, session, rows) {
+    const {status, source, offer, asked=[], in_flight:flight} = session;
+    const action = (row, label, command, fields) => {
+      if (session.stale_reason) return;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "quiet";
+      button.textContent = label;
+      button.disabled = Boolean(state.grillBusy || api.operation?.role === "observer");
+      button.addEventListener("click", () => change(state, session, command, fields));
+      row.append(button);
+    };
+    const row = (label, text, role="status") => {
+      const card = projectChatMessage(document, label, text, role);
+      rows.push(card);
+      return card;
+    };
+    const name = file => file.filename + " · " + file.version_id.slice(0, 10);
+    if (status === "offered" || status === "declined") {
+      const fresh = status === "offered";
+      const prompt = row("深入访谈", fresh ? "成稿已保存。要针对这份材料再追问几句吗？可随时离开。" : "已跳过访谈。");
+      for (const file of offer.materials)
+        action(prompt, (fresh ? "开始访谈 · " : "重新打开访谈 · ") + name(file), "accept", {version_id:file.version_id});
+      if (fresh) action(prompt, "跳过访谈", "decline");
+    } else if (status === "adopted" || status === "ended") {
+      row("已回到原步骤", session.adoption ? "已保存新修订 · " + name(session.adoption.revision) : "未采纳，原文件不变。");
+      if (session.adoption && offer.stage === "gds-create-narrative") {
+        narrativeRevision(state, session, row("叙事修订草稿",
+          "尚未进入交付包。准备后，请核对引用并发送。完成新叙事并核验后，在原 GDD 的交付树选入新版本，再预审。"));
+      }
+    } else {
+      row("深入访谈", name(source) + " · 第 " + session.round + " 轮 · 最多三轮，每轮至多六问");
+      for (const q of asked) {
+        const citation = q.sources[0];
+        row("第 " + q.round + " 轮 · " + name(source) + " · 第 " + citation.line + " 行",
+          q.decision + "\n影响 · " + q.impact + "\n建议 · " + q.suggested_answer, "assistant");
+        if (q.status === "answered") {
+          const answer = row("你的回答", q.answer, "creator");
+          action(answer, "采纳此回答并修订 " + name(source), "adopt", {question_id:q.id, version_id:source.version_id});
+        }
+      }
+      if (session.stale_reason) {
+        const reason = session.stale_reason === "project_revision_changed" ? "项目修订已变化" : "原材料已失效";
+        row("历史访谈", reason + "，仅可查看原问题和回答。请在新的成稿上开始访谈。");
+        return;
+      }
+      const card = row("访谈操作", status === "paused" ? "已暂停，答案和问题已保留。" :
+        status === "completed" ? "本次访谈已结束，可选择一条回答修订原稿。" :
+        flight ? "追问任务 · " + (projectChatStatuses[flight.status] || flight.status) +
+          (flight.diagnostic ? " · " + flight.diagnostic : "") : "回答不会自动修改文件。");
+      if (flight?.status === "paused") {
+        // Use the same recovery rules without sharing controls with the legacy interview.
+        const panel = document.getElementById("interview-recovery").cloneNode(true);
+        const controls = new Map();
+        for (const element of [panel, ...panel.querySelectorAll("[id]")]) {
+          controls.set(element.id, element);
+          element.id = "stage-" + element.id;
+        }
+        panel.querySelector("label").htmlFor = "stage-interview-attempt-reason";
+        const submit = (command, fields) => change(state, session, command, fields);
+        const snapshot = () => ({interview:selected(state), current_source:isCurrent(state, session)});
+        bindInterviewRecovery({getElementById:id => controls.get(id)}, submit, snapshot)
+          .draw(session, Boolean(state.grillBusy || api.operation?.role === "observer"), true);
+        card.append(panel);
+      }
+      if (status === "paused") action(card, "继续访谈", "resume");
+      if (status === "active") {
+        if (!asked.some(q => q.status === "awaiting_answer") && (!flight ||
+            ["failed", "invalid_result", "unavailable"].includes(flight.status))) action(card, "下一轮追问", "next");
+        action(card, "暂停并返回原步骤", "pause");
+      }
+      action(card, "不采纳，结束访谈", "end");
+    }
+    if (state.grillNote?.id === session.id) row("请核对访谈", state.grillNote.text);
+  }
+  return {append, answer};
+}

@@ -348,7 +348,7 @@ raise SystemExit(main())
         finally:
             os.environ["LOCALAPPDATA"] = previous
         self.assertIsNotNone(instance)
-        ticket = instance.request("POST", TICKET_ROUTE)["ticket"]
+        ticket = instance.request("POST", TICKET_ROUTE, {"source": "launcher"})["ticket"]
         mock_form = f"ticket={ticket}"
 
         def request(method, path, body=None, headers=None):

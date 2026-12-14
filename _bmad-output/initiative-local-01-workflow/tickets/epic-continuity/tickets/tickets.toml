@@ -1,0 +1,47 @@
+[[entry]]
+id = 1
+type = "story"
+title = "在共享工作台区分操作和观察"
+description = "由本人准备两个已授权身份，核对同一工作区的轮次、观察限制与登录复用。"
+verify = "两个已授权身份进入同一工作区，确认仅一人操作，掉线不转权，无资格确认被拒且无新增签认。"
+covers = ["E07-REQ-01","E07-REQ-02","E07-REQ-03","E07-REQ-04","E07-REQ-05","E07-REQ-06","E07-REQ-07","E07-REQ-08"]
+okrs = ["OKR-6"]
+invariants = ["INV-1","INV-2","INV-6","INV-13","INV-14"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#workspace","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 7.1","source — local01-workflow-requirements.md, ACCESS-01 ACCESS-02 ACCESS-03 · AC-11 AC-19 AC-21"]
+after = ["6.2"]
+hitl = true
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "重新打开时回到同一个问题"
+description = "保存待答步骤和独立界面状态。在研究、普通会话和项目间往返后继续原步骤。"
+verify = "在隔离环境重启服务，再重开含待答和草稿的会话。切换项目，比较原问题、关闭选择与新增调用数。"
+covers = ["E07-REQ-09","E07-REQ-10","E07-REQ-11","E07-REQ-12","E07-REQ-13","E07-REQ-14"]
+okrs = ["OKR-4"]
+invariants = ["INV-1","INV-3","INV-8","INV-11","INV-12","INV-13"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#resume","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 7.2","source — local01-workflow-requirements.md, STATE-01 STATE-02 STATE-03 · AC-04 AC-08"]
+after = [1,"6.1"]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "停止或重连后核对原操作"
+description = "在聊天和研究中按任务找回原生回复，区分停止时未发与可能已发。"
+verify = "对同一任务分别观察未发与可能已发的停止回执。前者可重试，后者只能先核对，完成后只回读。"
+covers = ["E07-REQ-15","E07-REQ-16","E07-REQ-17","E07-REQ-18","E07-REQ-19","E07-REQ-20"]
+okrs = ["OKR-4","OKR-6"]
+invariants = ["INV-1","INV-3","INV-4","INV-8","INV-10","INV-12","INV-13"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#resume","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 7.3","source — local01-workflow-requirements.md, STATE-04 ACCESS-03 · AC-09 AC-19"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true

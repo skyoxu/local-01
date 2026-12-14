@@ -7,7 +7,7 @@ import os
 import re
 
 from . import handoff_evidence, rule_check_lineage
-from .handoff_passages import ReviewPassages, passage_receipts, source_lineage
+from .handoff_passages import passage_receipts, resolve_passages, review_lineages
 from .execution_intent import _json, _operation, _revision
 from .gds_sources import _present
 from .intake import IntakeContent
@@ -68,7 +68,7 @@ def _mechanic_material(mechanic, quantities):
     return material
 
 
-def _items(report, aliases):
+def _items(report, aliases, pending):
     if report["source"] is None:
         return
     for document in report["documents"]:
@@ -85,8 +85,8 @@ def _items(report, aliases):
     if pillars is not None:
         yield _item("pillars", "Pillar review", (pillars["evaluation"], pillars["latest_dispositions"]))
     primary = report["source"]["filename"]
-    for layer, evidence in report["rule_evidence"]["layers"].items():
-        # Qualification can change independently of the actual findings.
+    # The first automatic receipt must not silently dismiss a return on unchanged material.
+    for layer, evidence in (pending or report["rule_evidence"]["layers"]).items():
         yield _item("rule", layer, (evidence["status"], rule_check_lineage._semantic(evidence, primary)))
     direction = combination["direction"]
     ux = {item["category"]: item for item in direction["ux"]["artifacts"]} if direction["ux"] else {}
@@ -105,34 +105,36 @@ def _portfolio_target(report):
     return _item("portfolio", "Selected design", (report["source"]["id"], selected))
 
 
-def apply_decisions(connection, scope, report, originals):
+def apply_decisions(connection, scope, report, originals, pending):
     """Expose matched decisions without initializing or changing saved state."""
     aliases = {}
-    items = list(_items(report, aliases))
+    items = list(_items(report, aliases, pending))
     receipts = {}
     source = report["source"]
     portfolio_target = _portfolio_target(report) if source is not None else None
     report["defer_portfolio_target_id"] = portfolio_target["item_id"] if portfolio_target is not None else None
-    lineage = source_lineage(connection, scope, source) if source is not None else []
+    lineage, returns = review_lineages(connection, scope, source)
     ambiguous = {}
     if items and _present(connection, "handoff_decision"):
         targets = [item["item_id"] for item in (*items, portfolio_target)]
         rows = connection.execute(
             """SELECT receipt FROM handoff_decision WHERE sequence IN (
                    SELECT max(sequence) FROM handoff_decision WHERE workspace_id=? AND project_id=?
-                   AND json_extract(receipt, '$.source_id') IN (SELECT value FROM json_each(?))
+                   AND json_extract(receipt, '$.source_id') IN (SELECT value FROM json_each(
+                       CASE WHEN json_extract(receipt, '$.decision')='return' THEN ? ELSE ? END))
                    AND coalesce(json_extract(receipt, '$.target.item_id'), item_id)
                        IN (SELECT value FROM json_each(?)) GROUP BY item_id
                ) ORDER BY sequence DESC""",
-            (*scope, _json(lineage), _json(targets + list(aliases))),
+            (*scope, _json(returns), _json(lineage), _json(targets + list(aliases))),
         )
         for row in rows:
             receipt = json.loads(row["receipt"])
             identity = receipt["item"]["item_id"]
             receipts.setdefault(aliases.get(identity, identity), receipt)
     if lineage:
-        passages = ReviewPassages(report, originals, lineage[-1])
-        active, ambiguous, returned = passages.resolve(passage_receipts(connection, scope, lineage))
+        passages, active, ambiguous, returned = resolve_passages(
+            report, originals, lineage, returns, passage_receipts(connection, scope, returns),
+        )
         receipts.update(returned)
         items.extend(passages.items.values())
         passages.impact(report, active, ambiguous)

@@ -1,0 +1,31 @@
+[[entry]]
+id = 1
+type = "story"
+title = "从任一会话找回同名成果"
+description = "跨会话生成两份同名简报。用文件名和版本选择其一修订，保留两个原件。"
+verify = "从另一个会话打开成果目录。指定同名文件和版本后修订，确认两个原件都可读。"
+covers = ["E06-REQ-01","E06-REQ-02","E06-REQ-03","E06-REQ-04","E06-REQ-05","E06-REQ-06"]
+okrs = ["OKR-4","OKR-5"]
+invariants = ["INV-1","INV-8","INV-11"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#references","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 6.1","source — local01-workflow-requirements.md, ART-01 ART-02 · AC-06"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "核对旧稿、来源与复用记录"
+description = "为旧稿和跨设计复用的材料登记可核对的版本关系。后续检查能定位原件。"
+verify = "导入旧 TXT，核对原文。让两版设计共用一份简报，更新简报后分别查看两份设计的来源。"
+covers = ["E06-REQ-07","E06-REQ-08","E06-REQ-09","E06-REQ-10","E06-REQ-11"]
+okrs = ["OKR-5"]
+invariants = ["INV-1","INV-8","INV-11","INV-15"]
+context = ["_bmad-output/initiative-local-01-workflow/DESIGN.md","_bmad-output/initiative-local-01-workflow/EXPERIENCE.md","_bmad-output/initiative-local-01-workflow/acceptance-contract.md","_bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md","local01-workflow-requirements.md"]
+references = ["design — _bmad-output/initiative-local-01-workflow/DESIGN.md","experience — _bmad-output/initiative-local-01-workflow/EXPERIENCE.md#references","architecture — _bmad-output/initiative-local-01-workflow/arch-spine-workflow/arch-spine-workflow.md#invariants-and-decisions","contract — _bmad-output/initiative-local-01-workflow/acceptance-contract.md, 6.2","source — local01-workflow-requirements.md, ART-03 ART-04 FLOW-02 · AC-06 AC-20"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true

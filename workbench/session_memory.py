@@ -10,13 +10,15 @@ def _text(value, bound=1200):
     return value[:bound] if isinstance(value, str) else ""
 
 
-def _sources(connection, scope, session, *, include_text=True):
+def _sources(connection, scope, session, *, include_text=True, allowed_sources=None):
     available = current_design_inputs(connection, scope[1], scope[0])
+    if allowed_sources is not None:
+        available = [item for item in available if item["id"] in allowed_sources]
     accepted = [item for item in available if item["kind"] != "generated"]
     selected = (accepted or available)[-2:]
     if session and session.get("source", {}).get("id") and interviews._current(connection, scope, session):
-        interview_source = next(item for item in available if item["id"] == session["source"]["id"])
-        if interview_source not in selected:
+        interview_source = next((item for item in available if item["id"] == session["source"]["id"]), None)
+        if interview_source is not None and interview_source not in selected:
             selected = [*selected[-1:], interview_source]
     result = []
     for item in selected:
@@ -89,9 +91,10 @@ def _interview(connection, scope, sources, session, *, exact_source=False):
     return result
 
 
-def collect(connection, project, scope, checkpoint, *, include_source_text=True, exact_interview_source=False):
+def collect(connection, project, scope, checkpoint, *, include_source_text=True, exact_interview_source=False,
+            allowed_sources=None):
     session = interviews.latest(connection, scope)
-    sources = _sources(connection, scope, session, include_text=include_source_text)
+    sources = _sources(connection, scope, session, include_text=include_source_text, allowed_sources=allowed_sources)
     ids = [item["source_id"] for item in sources]
     choices = project_options.choices(connection, project, scope)["choices"]
     return {"project_id": scope[1], "revision": project["revision"], "design_sources": sources,

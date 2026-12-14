@@ -3,105 +3,9 @@
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const path = require("node:path");
-const { test } = require("node:test");
 const vm = require("node:vm");
-const { subtle } = require("node:crypto").webcrypto;
-const { Element } = require("./handoff-browser-fixture.cjs");
-
-const tick = () => new Promise(resolve => setImmediate(resolve));
-
-function browser(storage = new Map(), workspace = "workspace") {
-  const elements = new Map();
-  const calls = [];
-  const timers = new Map();
-  let sequence = 0;
-  const opened = [];
-  let approve = false;
-  const focused = [];
-  const scrolled = [];
-  const location = { hash: "" };
-  const windowEvents = new Map();
-  const documentEvents = new Map();
-  let project = { id: "a", name: "Harbor", revision: 4 };
-
-  function makeElement(tag) {
-    const node = new Element(tag);
-    node.showModal = () => { node.open = true; };
-    node.close = () => { node.open = false; };
-    node.focus = () => focused.push(node);
-    node.contains = target => target === node || node.children.includes(target);
-    node.scrollIntoView = () => scrolled.push(node);
-    node.setAttribute = (key, value) => { node[key] = value; };
-    node.removeChild = child => { node.children.splice(node.children.indexOf(child), 1); };
-    node.insertBefore = (child, anchor) => {
-      if (node.children.includes(child)) node.removeChild(child);
-      node.children.splice(anchor ? node.children.indexOf(anchor) : node.children.length, 0, child);
-    };
-    return node;
-  }
-
-  function get(id) {
-    if (!elements.has(id)) elements.set(id, makeElement(id));
-    return elements.get(id);
-  }
-
-  const context = vm.createContext({
-    document: { getElementById: get, createElement: makeElement, createElementNS: (_, tag) => makeElement(tag),
-      addEventListener: (type, listener) => documentEvents.set(type, listener),
-      defaultView: { location, confirm: () => approve, addEventListener: (type, listener) => windowEvents.set(type, listener) } },
-    api: (route, body) => new Promise((resolve, reject) => calls.push({ route, body, resolve, reject })),
-    current: () => project, revision: item => item.revision, workspace: () => workspace,
-    openTask: (...args) => opened.push(args),
-    Option: class { constructor(text, value) { Object.assign(this, { text, value }); } },
-    TextEncoder, btoa: value => Buffer.from(value, "binary").toString("base64"),
-    crypto: { randomUUID: () => "stable-operation", subtle },
-    sessionStorage: {
-      getItem: key => storage.get(key) ?? null,
-      setItem: (key, value) => storage.set(key, value),
-      removeItem: key => storage.delete(key),
-    },
-    setTimeout: callback => { timers.set(++sequence, callback); return sequence; },
-    clearTimeout: timer => timers.delete(timer),
-  });
-  for (const script of ["mechanics.js", "gds.js", "execution-cursors.js", "execution-controls.js", "execution-session-history.js",
-    "project-materials.js", "project-chat-guide.js", "project-chat-composer.js", "project-chat-children.js", "project-chat.js"]) {
-    vm.runInContext(readFileSync(path.join(__dirname, "../web", script), "utf8"), context);
-  }
-  const panels = vm.runInContext("bindProjectChatPanels(document, current, revision)", context);
-  const chat = vm.runInContext("bindProjectChat(document, api, current, revision, workspace, openTask)", context);
-  panels.update();
-  const response = async (fields = {}) => {
-    const call = calls.shift();
-    assert.ok(call);
-    call.resolve({ workspace_id: "workspace", project_id: call.body.project_id, thread_id: null, turns: [],
-      main_thread_id: fields.thread_id || null, research: { choice: "undecided", generation: 0 },
-      threads: [], ...fields });
-    await tick();
-    return call;
-  };
-  const poll = async () => {
-    for (const [id, callback] of timers) {
-      timers.delete(id);
-      callback();
-      break;
-    }
-    await tick();
-  };
-  return {
-    chat, calls, opened, response, poll, focused, scrolled, get: suffix => get("project-chat" + suffix),
-    element: get, approve() { approve = true; },
-    clickOutside() { documentEvents.get("pointerdown")({ target: get("outside") }); },
-    change(details) { project = { ...project, ...details }; },
-    select(id, name) { project = { id, name, revision: 4 }; panels.update(); chat.update(); },
-    hash(value) { location.hash = value; windowEvents.get("hashchange")(); },
-  };
-}
-
-function turn(status, extra = {}) {
-  return { thread_id: "thread-a", operation_id: "stable-operation", source_id: 3, sequence: 1,
-    text: "<i>original</i>", task: { workspace_id: "workspace", project_id: "a", executor: "codex",
-      status, session_id: "native-a" }, ...extra };
-}
+const { test } = require("node:test");
+const {browser, turn, tick, waitForChildRequest} = require("./project-chat-fixture.cjs");
 
 test("ordinary OpenCode chat shows sign-in and retries the exact saved message", async () => {
   const page = browser();
@@ -357,6 +261,30 @@ test("project entry returns to the server-owned main thread after browsing older
   assert.equal(page.get("-threads").value, "main-a");
 });
 
+test("named research sends the observed choice with the topic and keeps rejected drafts", async () => {
+  for (const name of ["GDD.md", "Active.md"]) {
+    const page = browser();
+    page.chat.update();
+    await page.response({ research: { choice: "skipped", generation: 1 } });
+    page.get("-mode-toggle").trigger("click");
+    page.get("-mode-research").trigger("click");
+    const draft = "Public topic\n文件名：" + name;
+    editDraft(page, draft);
+    page.get("-form").trigger("submit");
+    await tick();
+    assert.equal(page.calls.length, 1);
+    const call = page.calls.shift();
+    assert.equal(call.route, "/api/projects/chat/send");
+    assert.equal(call.body.text, "Public topic");
+    assert.equal(call.body.artifact_filename, name);
+    assert.deepEqual({ ...call.body.research_choice }, { choice: "skipped", generation: 1 });
+    call.reject({ status: 409, code: "artifact_name_conflict" });
+    await tick();
+    assert.equal(page.get("-text").value, draft);
+    assert.equal(page.calls.length, 0);
+  }
+});
+
 test("the main conversation launches research, resumes the exact checkpoint and shows failures in chat", async () => {
   const page = browser();
   page.chat.update();
@@ -364,24 +292,19 @@ test("the main conversation launches research, resumes the exact checkpoint and 
   assert.equal(page.get("-guide").hidden, false);
   assert.equal(page.get("-research-skip").hidden, false);
   const text = "Public puzzle conventions";
-  page.get("-text").value = text;
   page.get("-mode-toggle").trigger("click");
   page.get("-mode-research").trigger("click");
+  page.get("-text").value = text;
   assert.equal(page.calls.length, 0);
   assert.equal(page.get("-text").value, text);
   assert.equal(page.get("-mode-name").textContent, "公开研究");
   page.get("-form").trigger("submit");
-  const choice = page.calls.shift();
-  assert.equal(choice.route, "/api/projects/options");
-  assert.equal(choice.body.action, "start");
-  choice.resolve({ project_id: "a", scope: "research", action: "start", operation_id: choice.body.operation_id,
-    previous_generation: 0, generation: 1, choice: "enabled" });
   await tick();
   assert.equal(page.calls[0].route, "/api/projects/chat/send");
   assert.equal(page.calls[0].body.main, true);
   assert.equal(page.calls[0].body.kind, "research");
   assert.equal(page.calls[0].body.text, text);
-  assert.equal(page.calls[0].body.research_choice, undefined);
+  assert.deepEqual({ ...page.calls[0].body.research_choice }, { choice: "undecided", generation: 0 });
   const task = { ...turn("queued").task, task_id: "a".repeat(32), operation_id: "research-first",
     role: "design-child", directory: "isolated", gds: { workflow_id: "gds-domain-research",
       checkpoint: { id: "first", step: "scope", choices: ["C"], question: "Confirm scope?" } } };
@@ -404,7 +327,7 @@ test("the main conversation launches research, resumes the exact checkpoint and 
   page.get("-child-text").value = "continue";
   page.get("-child-text").trigger("input");
   page.get("-child-form").trigger("submit");
-  for (let attempt = 0; !page.calls.length && attempt < 20; attempt++) await tick();
+  await waitForChildRequest(page);
   const next = page.calls.shift();
   assert.equal(next.route, "/api/projects/execution/resume");
   assert.equal(next.body.task_id, waiting.task_id);
@@ -434,7 +357,7 @@ test("the main conversation launches research, resumes the exact checkpoint and 
   input.trigger("input");
   assert.equal(page.calls.length, 0);
   const retrying = retry.trigger("click");
-  for (let attempt = 0; !page.calls.length && attempt < 20; attempt++) await tick();
+  await waitForChildRequest(page);
   const retried = page.calls.shift();
   assert.equal(retried.route, "/api/projects/execution/resume");
   assert.equal(retried.body.task_id, waiting.task_id);
@@ -505,12 +428,20 @@ test("an explicit skill can be exited and resumed without routing ordinary chat 
   assert.equal(label.hidden, true);
   page.get("-children-toggle").trigger("click");
   assert.equal(childInput.value, "Keep the scope draft");
+  // AD-8: the operator explicitly answers after leaving their separate discussion.
+  assert.match(childInput.placeholder, /提问/);
+  page.get("-discussion").trigger("click");
+  assert.equal(childInput.value, "");
+  assert.match(childInput.placeholder, /回复当前步骤/);
+  childInput.value = "Explicit answer";
+  childInput.trigger("input");
   page.get("-child-form").trigger("submit");
-  for (let attempt = 0; !page.calls.length && attempt < 20; attempt++) await tick();
+  await waitForChildRequest(page);
   const resume = page.calls.shift();
   assert.equal(resume.route, "/api/projects/execution/resume");
   assert.equal(resume.body.task_id, task.task_id);
   assert.equal(resume.body.session_id, task.session_id);
+  assert.equal(resume.body.prompt, "Explicit answer");
   assert.equal(send.disabled, false);
   input.value = "A separate draft";
   input.trigger("input");
@@ -544,7 +475,7 @@ test("switching child tabs during a send preserves each draft and its task bindi
   child.value = "Draft for design only";
   child.trigger("input");
   page.get("-child-form").trigger("submit");
-  for (let attempt = 0; !page.calls.length && attempt < 20; attempt++) await tick();
+  await waitForChildRequest(page);
   const sent = page.calls.shift();
   assert.equal(sent.body.task_id, design.activity.task_id);
   assert.equal(sent.body.prompt, "Draft for design only");
@@ -605,6 +536,15 @@ test("a completed task opens its own verified report and citations inside the co
   assert.equal(panel.children[1].children[2].textContent, url);
   assert.equal(panel.children[1].children[2].href, undefined);
   assert.equal(page.calls.length, 0);
+  panel.open = false;
+  panel.trigger("toggle");
+  panel.open = true;
+  panel.trigger("toggle");
+  assert.equal(page.calls[0].route, "/api/projects/execution/parent-result");
+  await page.response({ task_id: task.task_id, status: "completed",
+    history: [{ publication: "unverified", citations: [url] }], artifacts: [] });
+  assert.match(panel.children[1].children[0].textContent, /待核对/);
+  assert.equal(panel.children[1].children.length, 1);
   const file = page.get("-child-attachment-file");
   file.files = [{ name: "notes.txt", size: 4, arrayBuffer: async () => Buffer.from("tide") }];
   await file.trigger("change");
@@ -830,13 +770,30 @@ test("the main chat prioritizes an original research task from before the chat w
   assert.deepEqual(page.opened, [["workspace", taskId, "gds-domain-research", true]]);
 });
 
+test("only fresh untitled fork receipts use the existing scoped navigation rename", async () => {
+  for (const title of [undefined, "分支-Server name"]) {
+    const edits = [];
+    const row = { navigation: { project_id: "a", threads: [{ thread_id: "thread-a", title: "Parent alias" }] } };
+    const page = browser(new Map(), "workspace", () => ({ projects: [row], edit: async (...args) => edits.push(args) }));
+    page.chat.update();
+    await page.response({ thread_id: "thread-a", turns: [turn("completed", {
+      operation_id: "one", text: "Later", reply: "Reply", task: { executor: "opencode", status: "completed" },
+    })] });
+    page.get("-timeline").children[1].children[2].children[1].trigger("click");
+    await page.response({ thread_id: "thread-b", parent_thread_id: "thread-a", operation_id: "stable-operation",
+      anchor_operation: "one", title });
+    assert.deepEqual(edits, title ? [] : [[row, "thread-b", "rename", "分支-Parent alias"]]);
+    assert.equal(page.calls[0].body.thread_id, "thread-b");
+  }
+});
+
 // AD-3 and AD-4: branch receipts, drafts and child context are bound to one conversation.
 test("fork the selected answer, restore a branch and leave the parent draft intact", async () => {
   const page = browser();
   const first = turn("completed", { operation_id: "one", text: "Amber", reply: "Answer A",
     task: { executor: "opencode", status: "completed", session_id: "native-a", updated_utc: "2026-01-02T03:04:05Z" } });
   const parent = { thread_id: "thread-a", turns: [first] };
-  const branch = { parent_thread_id: "thread-a", anchor_operation: "one", title: "Amber" };
+  const branch = { parent_thread_id: "thread-a", anchor_operation: "one", title: "分支-Amber" };
   const child = { thread_id: "thread-b", main_thread_id: "thread-a", branch,
     threads: [{ thread_id: "thread-a", title: "A" }, { ...branch, thread_id: "thread-b" }],
     turns: [{ ...first, thread_id: "thread-b", inherited: true, task: { status: "completed", executor: "opencode" } }] };
@@ -844,9 +801,9 @@ test("fork the selected answer, restore a branch and leave the parent draft inta
   await page.response(parent);
   page.get("-text").value = "parent draft";
   const buttons = page.get("-timeline").children[1].children[2].children;
-  assert.deepEqual(buttons.slice(0, 2).map(node => node["aria-label"]), ["复制", "从此处分支"]);
+  assert.deepEqual(buttons.slice(0, 2).map(node => node["aria-label"]), ["复制", "在新聊天中创建分支"]);
   assert.equal(buttons[0].title, "复制");
-  assert.match(buttons[1].title, /^从此处分支/);
+  assert.equal(buttons[1].title, "在新聊天中创建分支");
   assert.ok(buttons.slice(0, 2).every(node => node.children[0].tagName === "svg"));
   assert.equal(buttons[2].dateTime, "2026-01-02T03:04:05.000Z");
   buttons[1].trigger("click");
@@ -858,7 +815,8 @@ test("fork the selected answer, restore a branch and leave the parent draft inta
   assert.equal(page.calls[0].body.thread_id, "thread-b");
   await page.response(child);
   assert.equal(page.get("-threads").value, "thread-b");
-  assert.equal(page.get("-threads").children[1].text, "└ 分支 · Amber");
+  assert.equal(page.get("-threads").children[1].text, "└ 分支-Amber");
+  assert.equal(page.get("-heading").textContent, "分支-Amber");
   assert.equal(page.get("-branch-parent").hidden, false);
   assert.equal(page.get("-text").value, "");
   page.get("-branch-parent").trigger("click");
@@ -889,62 +847,22 @@ test("a late fork receipt never changes the next project", async () => {
   assert.equal(page.get("-branch-parent").hidden, true);
 });
 
-test("an explicit URL command opens the reader without sending a chat or clearing the draft", async () => {
-  const page = browser();
-  page.chat.update();
-  await page.response();
-  const draft = "阅读 https://example.org/article";
-  page.get("-text").value = draft;
-  page.get("-form").trigger("submit");
-  assert.equal(page.calls.length, 0);
-  assert.equal(page.element("material-dialog").open, true);
-  assert.equal(page.element("material-url").value, "https://example.org/article");
-  page.element("material-read").trigger("click");
-  assert.equal(page.calls[0].route, "/api/projects/materials");
-  assert.equal(page.calls[0].body.action, "read");
-  await page.response({ text: "Plain <b>content</b>" });
-  assert.equal(page.element("material-preview").textContent, "Plain <b>content</b>");
-  page.element("material-close").trigger("click");
-  assert.equal(page.get("-text").value, draft);
-});
-
-test("download keeps both copies until the user explicitly confirms replacement", async () => {
-  const page = browser();
-  page.chat.update();
-  await page.response();
-  page.get("-mode-toggle").trigger("click");
-  page.get("-mode-material").trigger("click");
-  const item = name => page.element("material-" + name);
-  assert.equal(item("dialog").open, true);
-  item("url").value = "https://example.org/guide.pdf";
-  item("save").trigger("click");
-  assert.equal(page.calls[0].body.action, "save");
-  assert.equal(page.calls[0].body.project_id, "a");
-  const confirmation = { original: "guide.pdf", copy: "guide (1).pdf" };
-  await page.response({ file: confirmation.copy, confirmation });
-  assert.equal(item("conflict").hidden, false);
-  item("replace").trigger("click");
-  assert.equal(page.calls.length, 0);
-  page.approve();
-  item("replace").trigger("click");
-  assert.equal(page.calls[0].body.action, "replace");
-  assert.equal(page.calls[0].body.confirmation, confirmation);
-  await page.response({ file: confirmation.original, previous: "guide (previous 1).pdf" });
-  assert.match(item("result").textContent, /previous 1/);
-  assert.equal(item("conflict").hidden, true);
-});
-
-test("late results from the child material button never cross project boundaries", async () => {
-  const page = browser();
-  page.chat.update();
-  await page.response();
-  page.get("-child-material").trigger("click");
-  page.element("material-url").value = "https://example.org/data.txt";
-  page.element("material-save").trigger("click");
-  page.select("b", "Other");
-  await page.response({ file: "data.txt" });
-  assert.equal(page.element("material-dialog").open, false);
-  assert.doesNotMatch(page.get("-note").textContent || "", /data.txt/);
+// ACCESS-04, ADR-0035. A link or download instruction has no separate browser capability.
+test("old URL commands in both composers use only the chat endpoint", async () => {
+  for (const child of [false, true]) {
+    const page = browser();
+    page.chat.update();
+    await page.response({thread_id:"thread-a",turns:[turn("completed",{kind:"design"})]});
+    if (child) page.get("-children-toggle").trigger("click");
+    const prefix = child ? "-child" : "";
+    const text = child ? "download https://example.org/data.txt" : "阅读 https://example.org/article";
+    editDraft(page, text, prefix + "-text");
+    page.get(prefix + "-form").trigger("submit");
+    if (child) await waitForChildRequest(page);
+    assert.equal(page.calls.length, 1);
+    assert.equal(page.calls[0].route, "/api/projects/chat/send");
+    assert.equal(page.calls[0].body.text, text);
+  }
 });
 
 test("pointer focus styling ends on blur for both composers without affecting keyboard focus", () => {
@@ -1054,6 +972,25 @@ test("an unsent new conversation survives reload without consuming its parent dr
   back.get("-new").trigger("click");
   await back.response(history);
   assert.equal(back.get("-text").value, "");
+});
+
+test("damaged citations warn only on their own history entries, including child discussions", async () => {
+  const page = browser();
+  page.chat.update();
+  const valid = turn("completed", {operation_id:"first", text:"Earlier", reply:"Visible"});
+  const damaged = turn("completed", {sequence:2, text:"Cited", reply:"Stored", mention_error:"artifact_changed"});
+  const child = turn("completed", {sequence:3, operation_id:"design", kind:"design",
+    task:{...valid.task, task_id:"c".repeat(32)}, discussion:[{...damaged, kind:"child_chat", operation_id:"aside"}]});
+  await page.response({thread_id:"thread-a", turns:[valid, damaged, child]});
+  const rows = page.get("-timeline").children;
+  assert.equal(rows[0].children.length, 2);
+  assert.equal(rows[1].children[1].textContent, "Visible");
+  assert.match(rows[2].children[2].textContent, /引用无法核实/);
+  assert.equal(rows[3].children[1].textContent, "Stored");
+  page.get("-children-toggle").trigger("click");
+  const aside = page.get("-child-timeline").children.find(row => row.children[1]?.textContent === "Cited");
+  assert.match(aside.children[2].textContent, /引用无法核实/);
+  assert.equal(page.calls.length, 0);
 });
 
 test("a reload checks an outstanding send once and removes only the acknowledged draft", async () => {

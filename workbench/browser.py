@@ -27,9 +27,15 @@ ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/workspace.css": ("workspace.css", "text/css; charset=utf-8"),
     "/project-materials.js": ("project-materials.js", "text/javascript; charset=utf-8"),
+    "/project-chat-resume.js": ("project-chat-resume.js", "text/javascript; charset=utf-8"),
+    "/conversation-dispatch.js": ("conversation-dispatch.js", "text/javascript; charset=utf-8"),
+    "/conversation-state.js": ("conversation-state.js", "text/javascript; charset=utf-8"),
+    "/project-chat-view.js": ("project-chat-view.js", "text/javascript; charset=utf-8"),
     "/project-chat.js": ("project-chat.js", "text/javascript; charset=utf-8"),
     "/project-chat-composer.js": ("project-chat-composer.js", "text/javascript; charset=utf-8"),
+    "/project-chat-grill.js": ("project-chat-grill.js", "text/javascript; charset=utf-8"),
     "/project-chat-children.js": ("project-chat-children.js", "text/javascript; charset=utf-8"),
+    "/project-chat-activities.js": ("project-chat-activities.js", "text/javascript; charset=utf-8"),
     "/project-chat-guide.js": ("project-chat-guide.js", "text/javascript; charset=utf-8"),
     "/project-chat.css": ("project-chat.css", "text/css; charset=utf-8"),
     "/workspace-request.js": ("workspace-request.js", "text/javascript; charset=utf-8"),
@@ -66,6 +72,8 @@ PAGE_POLICY = (
 @dataclass
 class Pairing:
     expires: float
+    epoch: str
+    binding: object
     session: str | None = None
     authenticated: bool = False
 
@@ -76,16 +84,19 @@ class BrowserSessions:
     def __init__(self):
         self._lock = Lock()
         self._pending = {}
+        self._connected = {}
         self._key = secrets.token_bytes(32)
 
-    def issue(self) -> str:
+    def issue(self, epoch, binding) -> str:
         with self._lock:
             now = monotonic()
+            self._connected = {key: row for key, row in self._connected.items()
+                               if row[0] == epoch and (row[1] is None or row[1].elapsed > now)}
             self._pending = {
                 ticket: record for ticket, record in self._pending.items() if record.expires > now
             }
             ticket = secrets.token_urlsafe(32)
-            self._pending[ticket] = Pairing(now + TICKET_LIFETIME)
+            self._pending[ticket] = Pairing(now + TICKET_LIFETIME, epoch, binding)
             return ticket
 
     def used(self, ticket: str) -> bool:
@@ -99,7 +110,15 @@ class BrowserSessions:
             if record is None or record.session is not None or record.expires <= monotonic():
                 return None
             record.session = session = secrets.token_urlsafe(32)
+            self._connected[session] = (record.epoch, record.binding)
             return f"{session}.{self._signature(session)}"
+
+    def binding(self, verified_token):
+        with self._lock:
+            value = self._connected.get(verified_token.partition(".")[0])
+            if value is None:
+                raise ProjectError("access_expired", "Reconnect to the workspace.")
+            return value
 
     def acknowledge(self, verified_token: str) -> None:
         session, _, _ = verified_token.partition(".")
@@ -113,7 +132,7 @@ class BrowserSessions:
     def verify(self, token: str) -> bool:
         session, _, supplied = token.partition(".")
         return (
-            _TOKEN.fullmatch(session) is not None
+            _TOKEN.fullmatch(session) is not None and session in self._connected
             and re.fullmatch(r"[a-f0-9]{64}", supplied) is not None
             and hmac.compare_digest(supplied, self._signature(session))
         )

@@ -6,10 +6,40 @@ from tempfile import TemporaryDirectory
 import unittest
 from uuid import uuid4
 
+import test_mechanics as fixture
 from test_mechanics import FIXTURES, GDD, native_result
+from workbench.tests.gds_publication_fixture import publish_brief, publish_draft
 from workbench.execution import ExecutionIntent, ExecutionStore
 from workbench.intake import IntakeContent, IntakeSubmission
 from workbench.projects import ProjectIndex
+
+
+class IndependentImportTests(unittest.TestCase):
+    setUp = fixture.MechanicsExecutionTests.setUp
+    intent = fixture.MechanicsExecutionTests.intent
+    store_for = fixture.MechanicsExecutionTests.store_for
+    body = fixture.MechanicsExecutionTests.body
+    complete = fixture.MechanicsExecutionTests.complete
+    import_txt = fixture.MechanicsExecutionTests.import_txt
+
+    def test_identical_independent_import_cannot_copy_an_existing_extraction(self):
+        task, _ = self.store.register(self.intent())
+        self.complete(task)
+        query = self.body(task_id=task["task_id"])
+        before = self.store.parent_history(query)["history"][0]
+        self.assertGreater(before["verified_fact_count"], 0)
+        saved = self.import_txt(self.harbor, "independent", GDD, revision=1)
+        self.assertNotIn("edit_source_id", saved["source"])
+        self.assertEqual(self.import_txt(self.harbor, "independent", GDD, revision=1), saved)
+        after = self.store.parent_history(query)["history"][0]
+        self.assertFalse(after["current_revision"])
+        self.assertEqual(after["source"], before["source"])
+        self.assertEqual(after["revision_history"], [])
+        self.assertEqual(after["verified_fact_count"], 0)
+        fresh = self.index.open("Harbor")["project"]["design_inputs"][-1]
+        self.assertNotEqual(fresh["id"], self.source_id)
+        self.import_txt(self.harbor, "next", GDD, revision=2, edit_source_id=fresh["id"])
+        self.assertEqual(self.store.parent_history(query)["history"][0]["revision_history"], [])
 
 
 class SourceAuthorityTests(unittest.TestCase):
@@ -32,12 +62,13 @@ class SourceAuthorityTests(unittest.TestCase):
 
         old = extract(1, "initial")
         index.submit_intake(project["name"], project["id"], IntakeSubmission("unrelated", 1, IntakeContent.chat("New note.")))
+        publish_brief(store, 2)
         fields = {**owner, "operation_id": "draft", "base_revision": 2,
                   "prompt": "Draft an independent candidate.", "workflow_id": "gds-gdd"}
         draft, _ = store.register(ExecutionIntent.from_payload(fields, resume=False))
         draft = store.transition(draft, "running", session_id="draft-native")
         materials = (("gdd.md", "Generated alternative."), ("epics.md", "Alternative."), ("decision-log.md", "Alternative."))
-        store.complete(draft, {"result_id": "draft-result", "base_revision": 2, "workflow_step": "SKILL.md"}, materials)
+        publish_draft(store, draft, materials)
         opened = index.open(project["name"])["project"]
         self.assertEqual(opened["revision"], 2)
         self.assertEqual([source["kind"] for source in opened["design_inputs"]], ["intake", "generated"])

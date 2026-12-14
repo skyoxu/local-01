@@ -41,10 +41,10 @@ def project_review(connection, scope, project, project_path, selection, *,
         selection = {**selection, "source_id": None, "source_revision": None}
     inputs, source = rule_checks.load_source(connection, scope, selection, current_choices=choices)
     prior = rule_check_lineage.current_record(connection, scope, source) if source is not None else None
-    originals = []
+    originals, pending = [], {}
     evidence = rule_checks.evidence_view(
         project_path, inputs, source, prior, current=True, observe_inventory=originals.extend,
-        material_pins=material_pins,
+        material_pins=material_pins, observe_pending=pending.update,
     )
     rule_evidence = {**evidence, "receipt": _receipt(prior)}
     report = {
@@ -56,7 +56,7 @@ def project_review(connection, scope, project, project_path, selection, *,
         "combination": handoff_evidence.composition(connection, scope, source, inputs, selection, rule_evidence,
                                                    unavailable=unavailable, observe_ux=observe_ux),
     }
-    handoff_actions.apply_decisions(connection, scope, report, originals)
+    handoff_actions.apply_decisions(connection, scope, report, originals, pending)
     report.update(handoff_snapshot.observe_review(connection, scope, report))
     return report, tuple(originals)
 

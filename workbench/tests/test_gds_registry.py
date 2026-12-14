@@ -68,12 +68,25 @@ class CatalogTests(unittest.TestCase):
         content = "# Synthetic selected body"
         accepted = {"id": "gds-gdd", "name": "gds-gdd", "path": str(selected), "content": content}
         digest = sha256(content.encode("utf-8")).hexdigest()
+        def catalog(skills, *, policy=True):
+            def request(method, path):
+                self.assertEqual(method, "GET")
+                if path == "/api/plugin":
+                    return [{"id": "opencode.config.policy"}] if policy else []
+                self.assertEqual(path, "/api/skill")
+                self.assertTrue(policy, "A missing policy must stop before inspecting skills.")
+                return skills
+            return SimpleNamespace(request=request)
+
         with patch.dict(opencode._GDS_BODY_DIGESTS, {"gds-gdd": digest}):
-            opencode._check_scope(SimpleNamespace(request=lambda *_: [accepted]), selected)
+            with self.assertRaises(NativeOutcome) as missing:
+                opencode._check_scope(catalog([accepted], policy=False), selected)
+            self.assertEqual(missing.exception.diagnostic, "executor_scope_unverified")
+            self.assertEqual(opencode._check_scope(catalog([accepted]), selected), content)
             for skills in (
                 [], [accepted, accepted], [{**accepted, "id": "gds-prd"}],
                 [{**accepted, "path": r"C:\host\SKILL.md"}], [{**accepted, "content": "Unexpected digest"}],
             ):
                 with self.subTest(skills=skills), self.assertRaises(NativeOutcome) as rejected:
-                    opencode._check_scope(SimpleNamespace(request=lambda *_: skills), selected)
+                    opencode._check_scope(catalog(skills), selected)
                 self.assertEqual(rejected.exception.diagnostic, "executor_scope_unverified")
