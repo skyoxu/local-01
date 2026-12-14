@@ -53,6 +53,16 @@ class QuestionTests(unittest.TestCase):
                     self.assertNotIn("artifacts", evidence)
                     self.assertTrue(evidence["status_only" if key == "status" else "evidence_missing"])
 
+    def test_main_prompt_excludes_running_tool_metadata_and_unfinished_output(self):
+        from workbench.chat_inputs import main_result
+        private = dict(step="internal-step", tool_call="search", session_id="session", operation_id="op",
+                       draft_excerpt="unfinished", artifacts=[{"id": "private", "excerpt": "not ready"}])
+        self.assertEqual(main_result(dict(private, status="running", kind="research")),
+                         {"status": "running", "kind": "research"})
+        result = main_result(dict(private, status="completed", citations=["https://example.org/result"]))
+        self.assertEqual(result, {"status": "completed", "artifacts": [{"excerpt": "not ready"}],
+                                  "citations": ["https://example.org/result"]})
+
     def test_title_keywords_design_and_empty_queries_never_fall_back_to_the_first_sentence(self):
         rows = [{"candidate_id": "id", "artifact_name": "brief.md",
                  "markdown": "# Lockout\nIrrelevant schedule. Private lockout notes. Lockout lasts 13 seconds."}]

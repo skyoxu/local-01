@@ -239,8 +239,10 @@ class ChildReferenceTests(unittest.TestCase):
             self.send(self.api, self.owner, "main", "A harbor", main=True)
             self.thread = self.finished(self.api, self.owner, "main")["thread_id"]
             parent, child = self.design("original", "main")
-            verified = self.ask("ask", "original")
-            self.assertEqual(verified["artifacts"][0]["excerpt"], "# original tide clock")
+            visible = self.ask("ask", "original")
+            self.assertEqual(visible["artifacts"][0]["excerpt"], "# original tide clock")
+            self.assertNotIn("operation_id", visible)
+            self.assertNotIn("id", visible["artifacts"][0])
             forward, sibling = self.design("forward", "ask", reference="original")
             scope = self.workspace.id, self.owner["project_id"]
             with closing(sqlite3.connect(self.root / "gdd-projects" / "Harbor" / DATABASE)) as db:
@@ -252,7 +254,9 @@ class ChildReferenceTests(unittest.TestCase):
                 def selected():
                     return context.read(db, scope, sibling).get("creator_selected_child_context")
 
-                self.assertEqual(saved(), verified)
+                verified = saved()
+                self.assertEqual(verified["operation_id"], "original")
+                self.assertEqual(verified["artifacts"][0]["excerpt"], visible["artifacts"][0]["excerpt"])
                 self.assertEqual(selected(), verified)
                 replacements = {"continued": child, "final": "continued", "other": "top-level"}
                 with patch.object(context.artifact_names, "replacement_parents", return_value=replacements):

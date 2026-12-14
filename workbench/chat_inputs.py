@@ -154,6 +154,17 @@ def require(connection, store, project, task, text, *, require_digest=False):
     return data
 
 
+def main_result(reference):
+    """AD-8 / ADR-0035. Project only validated results, after checking the complete stored identity."""
+    result = {k: reference[k] for k in ("kind", "base_revision", "status", "status_only", "evidence_missing")
+              if k in reference}
+    if reference.get("status") == "completed" and reference.get("artifacts"):
+        result["artifacts"] = [{k: item[k] for k in ("name", "excerpt", "truncated") if k in item}
+                               for item in reference["artifacts"]]
+        result["citations"] = reference.get("citations", [])
+    return result
+
+
 def prompt(store, task, creator_text):
     with store.index.project_observation(store.name, store.project_id) as (connection, project, _, _identity):
         if project["revision"] != task["base_revision"]:
@@ -164,6 +175,12 @@ def prompt(store, task, creator_text):
             raise NativeOutcome("paused", CHANGED) from error
         if isinstance(state, str):
             return state
+    if "requested_child_context" in state:
+        state["requested_child_context"] = main_result(state["requested_child_context"])
+    state["verified_design_records"] = [
+        {"base_revision": item["base_revision"], "records": item["records"]}
+        for item in state["verified_design_records"]
+    ]
     return (
         "You are the project's creative conversation partner. Reply in plain natural language in the creator's "
         "language within 12000 characters. Carry on the conversation, ask concise questions, and discuss ideas. The verified records below "
