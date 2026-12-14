@@ -279,6 +279,9 @@
   background: #edf1eb;
   line-height: 1.45;
 }
+#project-chat-guide { position: relative; }
+#project-chat-guide #project-chat-guide-close { position: absolute; top: 3px; right: 4px; padding: 0; width: 28px; height: 28px; font-size: 18px; }
+#project-chat-guide #project-chat-guide-text { padding-inline-end: 28px; }
 .project-chat-guide p:empty { display: none; }
 .project-chat-activity {
   align-self: stretch;

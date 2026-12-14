@@ -247,14 +247,13 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
   const delivery = state => flow?.delivery?.project_id === state.project.id && flow.delivery.root_id && flow.delivery;
   const guide = document.getElementById("project-chat-guide");
   const hint = document.getElementById("project-chat-guide-text");
-  const next = document.getElementById("project-chat-next-action");
-  const skip = document.getElementById("project-chat-research-skip");
+  const next = document.getElementById("project-chat-next-action"), skip = document.getElementById("project-chat-research-skip");
+  const visibility = bindGuideVisibility(document, api, guide);
   const notice = document.getElementById("project-chat-guide-note");
   let shown, recommendation, pending = false;
   function render(state, blocked) {
     if (state !== shown) notice.textContent = "";
-    shown = state;
-    const designing = state.mode === "design";
+    const designing = (shown = state).mode === "design";
     guide.hidden = !state.loaded || !state.isMain && !designing || state.mode === "research";
     const navigation = projectChatPanels.get(document);
     const project = navigation?.project() || state.project;
@@ -311,6 +310,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
     skip.hidden = !state.isMain || recommendation.key !== "research" &&
       (state.research?.choice !== "undecided" || recommendation.key !== "compose");
     skip.disabled = blocked || pending;
+    visibility(state, recommendation.task);
     return pending;
   }
   next.addEventListener("click", async () => {

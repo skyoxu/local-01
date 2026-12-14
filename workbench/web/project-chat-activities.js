@@ -342,3 +342,52 @@ function projectChildCheckpoint(turn) {
   const id = task.gds.checkpoint.id;
   return { task, id, key: [task.task_id, id, task.operation_id, task.run?.generation].join(".") };
 }
+
+// AD-9, ADR-0035. A new model checkpoint can ask for attention. Polls and chat replies cannot.
+function bindGuideVisibility(document, api, guide) {
+  const get = suffix => document.getElementById("project-chat-" + suffix);
+  const reveal = get("guide-show");
+  let owner, key, signals, muted;
+  const save = value => {
+    muted = value;
+    try {
+      if (value) sessionStorage.setItem(key, JSON.stringify(value));
+      else sessionStorage.removeItem(key);
+    } catch { /* Keep the preference in this page when storage is unavailable. */ }
+  };
+  get("guide-close").addEventListener("click", () => {
+    if (!key || guide.hidden) return;
+    save(signals);
+    guide.hidden = true;
+    reveal.hidden = false;
+    get("text").focus({preventScroll:true});
+  });
+  reveal.addEventListener("click", () => {
+    if (reveal.hidden || !key) return;
+    save(null);
+    guide.hidden = false;
+    reveal.hidden = true;
+    get("mode-options").hidden = true;
+    get("mode-toggle").setAttribute("aria-expanded","false");
+    get("guide-close").focus();
+  });
+  return (state, task) => {
+    if (!state.loaded) { reveal.hidden = true; return; }
+    const id = JSON.stringify([api.cacheScope, state.workspace, state.project.id, state.threadId || null]);
+    const address = "local01.guide." + id;
+    if (key !== address) {
+      const carry = owner === state && muted;
+      if (carry) save(null);
+      key = address;
+      try { muted = JSON.parse(sessionStorage.getItem(key)); } catch { muted = null; }
+      if (!Array.isArray(muted)) save(carry || null);
+    }
+    owner = state;
+    signals = state.turns.map(t => t.activity).filter(t => t?.option_current !== false &&
+      t?.status === "awaiting_answer" && t.gds?.checkpoint?.question).map(t => t.task_id + "/" + t.gds.checkpoint.id);
+    if (muted && task && signals.includes(task.task_id + "/" + task.gds?.checkpoint?.id) &&
+        !muted.includes(task.task_id + "/" + task.gds.checkpoint.id)) save(null);
+    reveal.hidden = guide.hidden || !muted;
+    if (muted) guide.hidden = true;
+  };
+}

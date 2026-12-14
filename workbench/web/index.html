@@ -142,6 +142,7 @@
         <p id="project-chat-empty" class="secondary">这条对话还没有消息。</p>
         <div id="project-chat-timeline" class="project-chat-timeline" aria-label="创作消息" role="log" tabindex="0"></div>
         <aside id="project-chat-guide" class="project-chat-guide" aria-label="对话中的下一步" hidden>
+          <button id="project-chat-guide-close" class="quiet" type="button" aria-label="关闭下一步提示" title="关闭下一步提示">×</button>
           <p id="project-chat-guide-text"></p>
           <label id="guide-draft-row" hidden>分支来源 <select id="guide-draft"></select></label>
           <label id="guide-brief-row" hidden>游戏简报 <select id="guide-brief"></select></label>
@@ -169,6 +170,7 @@
                         aria-controls="project-chat-mode-options" aria-expanded="false" disabled>＋</button>
                 <div id="project-chat-mode-options" class="project-chat-mode-options" role="group"
                      aria-label="聊天选项" hidden>
+                  <button id="project-chat-guide-show" type="button" hidden>显示下一步提示</button>
                   <button id="project-chat-mode-upload" type="button">上传 TXT</button>
                   <button id="project-chat-mode-design" type="button" aria-pressed="false">开始GDD创作</button>
                   <button id="project-chat-mode-research" type="button" aria-pressed="false">公开领域研究</button>
