@@ -171,6 +171,15 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
         ? await replayExecutionEvents(api, request, isCurrent)
         : await loadExecutionSnapshot(api, request, isCurrent);
       if (!updates || !isCurrent(request)) return;
+      // ADR-0035. Forward only verified state transitions, never raw task payloads.
+      for (const {task,cursor} of updates.events ?? updates.tasks ?? []) {
+        if (!api.activity) break;
+        const label = task.gds ? "子智能体 · " + publicDesignLabel(task.gds.workflow_id) :
+          task.mechanics ? "机制提取" : task.pillars ? "支柱评审" : task.role === "delivery-preflight" ? "交付预审" :
+          task.role === "local01-design-flow" ? "GDD 创作" : task.role === "design-child" ? "子智能体" : "执行器";
+        api.activity?.({project:request.projectId, key:"task:"+task.task_id, cursor,
+          status:task.status, label, baseline:!updates.events});
+      }
       const previousRevision = observedRevision(selectedProject());
       let sourcesChanged = false;
       observeOptions(updates.option_state);

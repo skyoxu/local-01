@@ -168,3 +168,19 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls-pick-list{max-height:calc(84dvh - 136px);overflow-y:auto;overscroll-behavior:contain}
 .ls-pick-footer{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
 .ls-pick button{width:100%;padding:9px}
+
+/* ADR-0035. A bounded activity log never takes focus on a background update. */
+.ls-activity { margin: 12px 0; min-width: 0; }
+.ls-activity > .ls-row { justify-content: space-between; min-height: 32px; }
+.ls .ls-activity > .ls-row button, .ls .ls-top .ls-activity-alert { color: #14633f; background: #e5f5ec; }
+#studio-activity {
+  max-height: clamp(120px, 22vh, 240px); overflow-y: auto; scrollbar-width: thin;
+  border: 1px solid var(--line); border-radius: 10px; margin: 5px 0; overscroll-behavior: contain;
+}
+#studio-activity > :is(p,div) { margin: 0; padding: 8px; display: flex; gap: 7px; align-items: baseline; }
+#studio-activity div + div { border-top: 1px solid var(--line); }
+#studio-activity time { color: var(--muted); font-variant-numeric: tabular-nums; }
+#studio-activity span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#studio-activity strong { color: #385579; font-weight: 500; flex: none; }
+#studio-activity [data-state=completed] strong { color: #126840; }
+#studio-activity :is([data-state=failed],[data-state=blocked],[data-state=unknown]) strong { color: #aa352b; }

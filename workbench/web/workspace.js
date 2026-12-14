@@ -244,6 +244,7 @@ function studioNavigation() {
       const project = selectedProject();
       if (thread === undefined || !project || (id && project.id !== id) || project.name !== row.name) return;
       if (!chat.navigate(thread)) throw new Error("请先核对当前发送的回执，再切换对话。");
+      if (thread === null) api.activity?.({label:"打开新会话", project:id, status:"completed"});
     },
     async edit(row, thread, action, value) {
       if (!available(row) || !row.navigation) throw new Error(stale);

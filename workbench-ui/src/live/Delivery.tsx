@@ -60,6 +60,10 @@ export function useDelivery(visible:boolean){
     const attempt={workspace:nav.workspace,journalWorkspace:nav.journalWorkspace,active:nav.active,
       generation:nav.generation,snapshot:signed.snapshot_id,operation:operation_id}
     notify(attempt)
+    const progress=(status:string)=>document.dispatchEvent(new CustomEvent('local01-activity',
+      {detail:{label:'生成并核验交付包',project:attempt.active,status}}))
+    progress('starting')
+    let verified=false
     try{
       const api=owner.nav.artifacts
       const blob=await api('export',{operation_id,generation:view.generation,signed})
@@ -69,10 +73,12 @@ export function useDelivery(visible:boolean){
       if(latest.generation!==view.generation||latest.owner?.current?.snapshot_id!==signed.snapshot_id||
          !latest.owner.can_export||!latest.owner.exports.some(row=>row.operation_id===operation_id))throw new Error()
       saveHandoffZip(document,blob,signed.confirmation_id)
+      verified=true
       notify({...attempt,message:'已生成并核验交付包，已请求浏览器下载。请在下载列表核对保存结果。'})
     }catch(error){
       if(active())notify({...attempt,message:exportFailure(error)})
     }finally{
+      progress(verified?'completed':'unknown')
       owner.pending=false
       if(active())await update()
     }

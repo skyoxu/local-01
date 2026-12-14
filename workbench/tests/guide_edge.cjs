@@ -95,7 +95,11 @@ async function run() {
     stage="full report";
     await wait("https://example.com/tides");
     assert.ok((await child.locator("details pre").innerText()).endsWith(sample.report));
-    await button("对话摘要").click();
+    await at(".ls-activity-alert").click();
+    const activity=at("#studio-activity");
+    for(const state of ["awaiting_answer","completed"])
+      await activity.locator('[data-state="'+state+'"]').filter({hasText:"子智能体 · 公开研究"}).first().waitFor();
+    assert.doesNotMatch(await activity.innerText(),/PRIVATE|example\.com|Confirm step/);
     await button("公开研究 · "+sample.topic).click();
     await wait("https://example.com/tides");
     for (const name of ["Harbor","Clock"]) {

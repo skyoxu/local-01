@@ -176,3 +176,30 @@ test("retirement during receipt parsing is unknown while a new send is definitiv
     assert.equal(page.count(), 2);
   }
 });
+
+// ADR-0035. The tab log is not a transcript or a substitute for the task receipt.
+test("activity excludes reads and drafts and distinguishes failed, uncertain and confirmed mutations",async()=>{
+  const events=[];
+  let reply={project_id:"p"};
+  const api=workbenchFetch(async()=>{
+    if(!reply)throw Error("offline");
+    return {ok:!reply.error,status:reply.error?409:200,json:async()=>reply};
+  });
+  api.activity=item=>events.push(item);
+  for(const route of ["chat/history","execution/events","interview","options","delivery/tree"])
+    await api("/api/projects/"+route,{project_id:"p"});
+  assert.equal(events.length,0);
+  const request=()=>api("/api/projects/navigation",{project_id:"p",action:"rename",value:"PRIVATE"});
+  await request();
+  reply={error:{code:"conflict"}};
+  await assert.rejects(request);
+  reply=null;
+  await assert.rejects(request);
+  reply={project_id:"foreign"};
+  await request();
+  assert.deepEqual(events.map(e=>e.status),["starting","completed","starting","failed","starting","unknown","starting","unknown"]);
+  reply={project_id:"p",turn:{thread_id:"test",operation_id:"op"}};
+  await api("/api/projects/chat/send",{thread_id:null,project_id:"p",operation_id:"op",text:"PRIVATE"});
+  assert.equal(events.at(-2).label,"创建会话");
+  assert.doesNotMatch(JSON.stringify(events),/PRIVATE|paired-fixture/);
+});

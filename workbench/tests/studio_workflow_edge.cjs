@@ -102,6 +102,15 @@ async function run(){
     assert.ok((await handle.boundingBox()).x>pos.x+15);
     await action("项目菜单 · Sample","置顶");
     await folder("Sample").locator(".ls-mark").waitFor();
+    const journal=at("#studio-activity");
+    const finished=label=>journal.locator('[data-state="completed"]').filter({hasText:label}).first().waitFor();
+    await finished("新建项目");
+    await finished("置顶项目");
+    assert.equal(await journal.evaluate(el=>getComputedStyle(el).overflowY),"auto");
+    assert.doesNotMatch(await journal.innerText(),/你是谁|如何开始工作/);
+    await at(".ls-activity-alert").click();
+    assert.ok(await journal.evaluate(el=>document.activeElement===el));
+    await at(".ls-activity-alert").waitFor({state:"hidden"});
     await action("项目菜单 · Sample","重命名","Sample renamed");
     await action("项目菜单 · Sample renamed","删除");
     await at("#remove-project-dialog").waitFor();
@@ -176,6 +185,10 @@ async function run(){
     assert.equal(await picker.count(),0);
     await thread("Anchor").click();
     await selected(id);
+    await finished("打开新会话");
+    await finished("删除项目");
+    await finished("重命名项目");
+    assert.doesNotMatch(await at(".ls-summary").innerText(),/已加载消息摘录|Stored answer|Later text/);
     await page.waitForFunction(value=>document.querySelector("#project-chat-text").value===value,draft);
     await text(main+"-timeline","Later text");
     await page.keyboard.press("Control+k");
@@ -188,6 +201,8 @@ async function run(){
     await at('.ls-inside button[aria-pressed=true]').waitFor();
     await action("会话菜单 · Anchor","重命名","Original");
     await thread("Original").waitFor();
+    await finished("置顶会话");
+    await finished("重命名会话");
     const actions=at(".chat-reply-actions").first();
     await actions.locator("time").waitFor();
     await actions.locator('button[title=复制]').waitFor();
@@ -204,6 +219,8 @@ async function run(){
     await action("会话菜单 · 分支-Original","删除");
     await at('.ls-prompt button[type=submit]').click();
     await fork.waitFor({state:"hidden"});
+    await finished("删除会话");
+    await finished("创建分支会话");
     return {font,offsets,recent,researchPreferenceStartsInChat:true,alwaysPick:true,clearOnCancel:true,pickerDraftPreserved:true,pickerCreate:true,pickerCancel:true,projectRemovedFilesPreserved:true,branchAnchor:"seed-A",inherited:1};
   }
   async function evidence(){
@@ -247,6 +264,7 @@ async function run(){
     await at(".ls-summary #rule-checks[open]").waitFor();
     const active=at('#project-flow [data-step=mechanics][data-status=active] .flow-icon');
     await active.waitFor();
+    await at('#studio-activity [data-state=running]').filter({hasText:'机制提取'}).first().waitFor();
     const lamp=await active.evaluate(el=>getComputedStyle(el).backgroundColor);
     assert.equal(lamp,"rgb(22, 134, 76)");
     const done=await at('#project-flow [data-step=brief][data-status=done] .flow-title')
@@ -268,6 +286,7 @@ async function run(){
     assert.equal(await at("#flow-summary button:disabled").count(),3);
     await next("active");
     await displayed(first.version);
+    await at('#studio-activity [data-state=completed]').filter({hasText:'机制提取'}).first().waitFor();
     const draft=at(main+"-text");
     await draft.fill("Keep draft");
     await draft.evaluate(el=>el.setSelectionRange(1,4));

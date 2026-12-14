@@ -39,9 +39,64 @@ function bindWorkbenchRequest(session) {
     byId("connection").textContent = message;
     for (const dialog of document.querySelectorAll?.("dialog[open]") || []) dialog.close();
   });
+  // ADR-0031/35. Only operation labels and scoped status metadata reach the activity panel.
+  api.activity = detail => {
+    if (!api.closed && area && typeof CustomEvent === "function")
+      document.dispatchEvent(new CustomEvent("local01-activity", {detail}));
+  };
   return api;
 
-  async function api(route, input, { raw = false, signal, keepalive = false } = {}) {
+  function operationName(route, input) {
+    if (!input || typeof route !== "string") return;
+    if (route === "/api/projects") return "新建项目";
+    if (route === "/api/opencode/login") return "打开登录窗口";
+    if (!route.startsWith("/api/projects/")) return;
+    const action = route.slice("/api/projects/".length);
+    if (action === "options" && !input.action || action === "interview" && !input.operation_id) return;
+    if (action === "navigation") {
+      const verb = input.action === "pin" ? (input.value ? "置顶" : "取消置顶") :
+        input.action === "rename" ? "重命名" : input.action === "hide" ? "删除" : "";
+      return verb && verb + (input.thread_id ? "会话" : "项目");
+    }
+    if (action === "chat/send") return input.child_task_id ? "提交子会话消息" :
+      input.kind === "research" ? "提交公开研究" : input.kind === "design" ? "提交创作任务" : "提交主会话消息";
+    if (action === "delivery/select") return input.action === "match" ? "匹配交付产物" : "更新交付选材";
+    return ({
+      remove:"删除项目", intake:"导入资料", "chat/fork":"创建分支会话", executor:"切换执行器",
+      "artifacts/revise":"更新产物", "artifacts/download":"读取下载内容", "artifacts/reuse":"引用产物",
+      "delivery/preflight":"提交交付预审", "delivery/confirm":"提交签认决定",
+      "execution/run":"提交执行任务", "execution/design-flow":"提交创作任务", "execution/gds-adapter":"提交设计任务",
+      "execution/control":"提交任务操作", "execution/resume":"提交子会话回复", "execution/replace-session":"恢复会话",
+      "execution/retry-evidence":"提交重新核验", "execution/review-pillars":"提交支柱评审",
+      "execution/interview-next":"提交访谈回答", "execution/extract-mechanics":"提交机制提取",
+      "execution/check-gdd":"提交设计稿核验", "execution/interview-recovery":"恢复访谈",
+      "execution/discard-mechanic-fact":"更新机制依据", "execution/dispose-pillar-finding":"处理支柱建议",
+      "handoff/return":"提交退回意见", "handoff/defer":"暂缓处理交付意见",
+      interview:"提交访谈", options:"更新项目选项",
+    })[action];
+  }
+
+  async function api(route, input, options) {
+    const label = operationName(route, input);
+    if (!label || api.closed) return request(route, input, options);
+    const project = input.project_id;
+    api.activity({label,project,status:"starting"});
+    try {
+      const data = await request(route, input, options);
+      const mismatch = project && data?.project_id && project !== data.project_id ||
+        input.operation_id && data?.operation_id && input.operation_id !== data.operation_id;
+      if (!mismatch && route === "/api/projects/chat/send" && input.thread_id === null &&
+          !input.child_task_id && data?.turn?.thread_id && data.turn.operation_id === input.operation_id)
+        api.activity({project,label:"创建会话",status:"completed",key:"thread:"+data.turn.thread_id});
+      api.activity({label,project:project || data?.project?.id,status:mismatch ? "unknown" : "completed"});
+      return data;
+    } catch (error) {
+      api.activity({label,project,status:error.status >= 400 && error.status < 500 ? "failed" : "unknown"});
+      throw error;
+    }
+  }
+
+  async function request(route, input, { raw = false, signal, keepalive = false } = {}) {
     if (api.closed) throw failure;
     if (typeof route !== "string" || !/^\/api\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(route)) {
       throw new Error("仅允许访问工作台内部接口。");

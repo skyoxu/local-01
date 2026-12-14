@@ -86,7 +86,15 @@ export function useEvidence(tree?:DeliveryView){
       update(next)
       const data=next?.save_evidence
       if(!next || next.project_id!==current().active || !data?.version_id){notify(undefined);locate(undefined);return}
-      if(!(event as CustomEvent).detail?.newResult)return
+      const fresh=(event as CustomEvent).detail?.newResult
+      for(const job of data.jobs){
+        const label={layers:'分层核验',mechanics:'机制提取',pillars:'支柱评审'}[job.kind]
+        if(label)document.dispatchEvent(new CustomEvent('local01-activity',{detail:{
+          label,project:next.project_id,key:job.task_id?'task:'+job.task_id:'job:'+job.event_id,
+          status:job.state,baseline:!fresh,
+        }}))
+      }
+      if(!fresh)return
       const busy=document.activeElement?.matches('textarea,input,select,[contenteditable=true]') ||
         document.querySelector('dialog[open],.ls-artifact-edit,.ls-pop,.ls-prompt')
       notify(data.version_id)

@@ -2,8 +2,8 @@
 import { useEffect,useLayoutEffect,useRef,useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Group,Panel,Separator,usePanelRef } from 'react-resizable-panels'
-import { Bot,ChevronRight,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
-import { id,chat,childTabs,ready,childrenOpen,messages,content,author,jump,keyboard,observe } from './native.ts'
+import { Bot,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
+import { id,chat,childTabs,ready,childrenOpen,keyboard,observe } from './native.ts'
 import { ScopedEvidence,useEvidence } from './Evidence.tsx'
 import { Observer } from './Observer.tsx'
 import { Finder } from './Search.tsx'
@@ -11,7 +11,7 @@ import { Delivery,useDelivery } from './Delivery.tsx'
 import { ArtifactCatalog } from './ArtifactCatalog.tsx'
 import { guardArtifactCommands } from './artifacts.ts'
 import { current } from './navigation.ts'
-import { excerpt } from '../playback.ts'
+import { useActivity } from './ActivityPanel.tsx'
 import { useNavigation } from './Navigation.tsx'
 import './studio.css'
 
@@ -37,12 +37,12 @@ function Slot({node}:{node:HTMLElement}){
   },[node])
   return <div className="ls-slot" ref={anchor}/>
 }
-function Summary({close,view,delivery}:{close:()=>void;delivery:ReturnType<typeof useDelivery>;view:ReturnType<typeof useEvidence>["view"]}){
+function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useActivity>;close:()=>void;delivery:ReturnType<typeof useDelivery>;view:ReturnType<typeof useEvidence>["view"]}){
   const nav=current()
-  const rows=messages().filter(r=>r.dataset.role!=='status'&&content(r))
   return <section className="ls-summary"><div className="ls-row"><NotebookText/>对话摘要
     <button aria-label="关闭摘要" onClick={close}><X/></button></div>
     <h2>{id('active-title').textContent}</h2>
+    {activity.panel}
     <Slot node={id("flow-summary")}/>
     {nav.active&&<>
       <Delivery controller={delivery} key={nav.active+nav.generation}/>
@@ -51,10 +51,6 @@ function Summary({close,view,delivery}:{close:()=>void;delivery:ReturnType<typeo
         <ArtifactCatalog key={nav.active+nav.generation} thread={nav.thread} prepared={()=>{if(innerWidth<850)close()}}/>
       </div>
     </>}
-    <small>当前对话 · 已加载消息摘录</small>
-    {!rows.length&&<p>还没有消息。</p>}
-    {rows.map((r,i)=><button key={i} onClick={()=>{if(innerWidth<850)close();jump(r)}}>
-      <small>{author(r)}<ChevronRight/></small>{excerpt(content(r))}</button>)}
     {!!childTabs().length&&<><h3>子会话</h3>{childTabs().map((t,i)=>
       <button key={i} onClick={()=>{if(t.isConnected)t.click()}}><Bot/>{t.textContent}</button>)}</>}
   </section>
@@ -69,6 +65,7 @@ function Studio(){
     if(small){left.current?.expand();requestAnimationFrame(()=>id('new-project').click())}
     else id('new-project').click()
   }
+  const activity=useActivity(summary)
   const delivery=useDelivery(summary&&!child)
   const evidence=useEvidence(delivery.view)
   const navigation=useNavigation(()=>slide(false),createProject)
@@ -119,7 +116,7 @@ function Studio(){
       <Slot node={id('sidebar')}/>
     </div>
   </div>
-  const detail=child?<Slot node={chat('-children')}/>:<Summary close={hideRight} view={evidence.view} delivery={delivery}/>
+  const detail=child?<Slot node={chat('-children')}/>:<Summary activity={activity} close={hideRight} view={evidence.view} delivery={delivery}/>
   return <>
     <Group orientation="horizontal" className="ls-frame">
       {!narrow&&<Panel id="nav" panelRef={left} collapsible defaultSize={260} collapsedSize={54} minSize={190}
@@ -135,6 +132,7 @@ function Studio(){
                 {evidence.notice&&evidence.notice===evidence.view?.save_evidence?.version_id&&
                   <button className="ls-evidence-note" data-result={evidence.notice} onClick={evidence.reveal}>
                     {delivery.view?.root_id&&delivery.view.root_id!==evidence.notice?'其他稿有新核验 · 返回项目目录查看':'查看新核验'}</button>}
+                {activity.notice}
                 <button id="studio-summary-toggle" aria-label="对话摘要" title="对话摘要" aria-pressed={summary} onClick={()=>{
                   current().setRight(!summary)
                 }}><NotebookText/><span>摘要</span></button>
