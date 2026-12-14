@@ -76,6 +76,9 @@ async function run(){
     assert.match(await at(main+"-timeline .project-chat-content").last().innerText(),/^建议先进行公开研究/);
     assert.equal(await at(main+"-mode-name").innerText(),"开始GDD创作");
     assert.match(await at(main+"-guide-text").innerText(),/^建议先进行公开研究/);
+    assert.equal(await at("#guide-brief-row").isVisible(),false);
+    const hint=await at(main+"-guide-text").boundingBox(),nextBox=await at(main+"-next-action").boundingBox();
+    assert.ok(nextBox.y>=hint.y+hint.height-1);
     await at(main+"-text").fill("我要如何开始工作？");
     await at(main+"-send").click();
     await text(main+"-timeline","先用游戏简报");
@@ -323,7 +326,17 @@ async function run(){
     assert.ok(!await at(main+"-mode-label").isVisible());
     await attach(main);
     await button("公开研究 · Public scope").click();
-    await at(main+"-discussion").click();
+    for(const suffix of ["-children-close","-child-hide"])assert.equal(await at(main+suffix).isVisible(),false);
+    assert.equal(await at("#project-chat-mode-picker + #project-chat-ask-child").innerText(),"在主会话讨论");
+    await at(main+"-ask-child").click();
+    const plain=async prefix=>assert.deepEqual(await at(prefix+"-text").evaluate(el=>{
+      const style=getComputedStyle(el);
+      return [el===document.activeElement,style.outlineStyle,style.borderTopWidth,style.boxShadow];
+    }),[true,"none","0px","none"]);
+    await plain(main);
+    await at(main+"-reference-clear").click();
+    await at("#project-chat-child-upload + #project-chat-discussion").click();
+    await plain(child);
     await attach(child);
     await submit(main,"Main sample");
     await text(main+"-timeline","Main part one");
@@ -345,7 +358,7 @@ async function run(){
     await fill(main,"main keeper");
     await fill(child,"child keeper");
     for(const prefix of [main,child])assert.ok(await at(prefix+"-send").isDisabled());
-    await at(main+"-children-close").click();
+    await button("子智能体").click();
     await at(".ls-summary").waitFor();
     await button("子智能体").click();
     await text(child+"-timeline","Child part one");

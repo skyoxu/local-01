@@ -143,7 +143,7 @@
         <aside id="project-chat-guide" class="project-chat-guide" aria-label="对话中的下一步" hidden>
           <p id="project-chat-guide-text"></p>
           <label id="guide-draft-row" hidden>分支来源 <select id="guide-draft"></select></label>
-          <label id="guide-brief-row" hidden>GDD 简报 <select id="guide-brief"></select></label>
+          <label id="guide-brief-row" hidden>游戏简报 <select id="guide-brief"></select></label>
           <button id="project-chat-next-action" type="button" class="primary"></button>
           <button id="project-chat-research-skip" type="button" class="quiet" hidden>跳过研究</button>
           <p id="project-chat-guide-note" class="secondary" role="status"></p>
@@ -173,6 +173,7 @@
                   <button id="project-chat-mode-research" type="button" aria-pressed="false">公开领域研究</button>
                 </div>
               </div>
+              <button id="project-chat-ask-child" class="quiet" type="button" hidden>在主会话讨论</button>
               <span id="project-chat-mode-label" hidden>
                 <span id="project-chat-mode-name" role="status"></span>
                 <button id="project-chat-mode-exit" type="button" aria-label="退出技能">×</button>
@@ -517,8 +518,8 @@
     <aside id="project-chat-children" aria-labelledby="project-chat-children-heading" hidden>
       <header class="project-chat-child-header">
         <h3 id="project-chat-children-heading">子会话</h3>
-        <button id="project-chat-child-hide" class="quiet" type="button">隐藏当前标签</button>
-        <button id="project-chat-children-close" class="quiet" type="button" aria-label="收起子会话">返回摘要</button>
+        <button id="project-chat-child-hide" class="quiet" type="button" hidden></button>
+        <button id="project-chat-children-close" class="quiet" type="button" hidden></button>
         <button id="project-chat-right-close" class="quiet" type="button" aria-label="收起右栏">×</button>
       </header>
       <div id="project-chat-children-list" role="tablist" aria-label="子会话标签页"></div>
@@ -526,7 +527,6 @@
       <div id="project-chat-child-conversation" role="tabpanel" aria-label="选中的子会话">
         <div class="project-chat-child-context">
           <h4 id="project-chat-child-title" tabindex="-1"></h4>
-          <button id="project-chat-ask-child" class="quiet" type="button" hidden>在主对话提问</button>
         </div>
         <small id="project-chat-fixed-input" hidden></small>
         <pre id="project-chat-previous-draft" class="source-text" hidden></pre>
@@ -534,7 +534,6 @@
         <form id="project-chat-child-form">
           <label class="project-chat-input-label" for="project-chat-child-text">子会话消息</label>
           <div id="project-chat-child-pins" hidden></div>
-          <button type="button" class="quiet" id="project-chat-discussion" hidden>暂时讨论</button>
           <div id="project-chat-child-attachment" class="project-chat-reference" hidden>
             <span id="project-chat-child-attachment-name"></span>
             <button id="project-chat-child-attachment-clear" class="quiet" type="button" aria-label="移除子会话 TXT">×</button>
@@ -544,6 +543,7 @@
           <textarea id="project-chat-child-text" rows="2" placeholder="输入子会话消息" required></textarea>
           <div class="project-chat-child-actions">
             <button id="project-chat-child-upload" class="quiet" type="button" title="上传 TXT" aria-label="上传子会话 TXT">＋</button>
+            <button type="button" class="quiet" id="project-chat-discussion" hidden>暂时讨论</button>
             <p id="project-chat-child-note" class="secondary" role="status" hidden></p>
             <button id="project-chat-child-retry" type="button" class="quiet" hidden>重试原回复</button>
             <button id="project-chat-child-send" type="submit" class="primary" disabled>发送</button>

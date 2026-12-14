@@ -88,7 +88,6 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     const subject = turn?.text?.trim() || turn?.attachment?.filename;
     if (subject) title.textContent += " · " + subject.replace(/\s+/g, " ").slice(0, 96);
 
-    get("ask-child").textContent = state.mode === "design" ? "用作设计参考" : "在主对话提问";
     const discussion = turn?.discussion || [];
     const last = discussion.at(-1);
     const session = stageInterview(state, turn);

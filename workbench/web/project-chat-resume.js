@@ -111,7 +111,6 @@ function displayResume(document, state, render, turn, entry) {
   discussion.disabled = Boolean(entry?.pending || entry?.request || entry?.inFlight);
   discussion.textContent = state.discussion ? "返回原问题" : "暂时讨论";
   discussion.setAttribute("aria-pressed", String(Boolean(state.discussion)));
-  get("child-hide").hidden = !id;
   get("discard-local").hidden = !state.record?.halted;
   const warnings = {
     artifact_unavailable:"引用版本已失效，已保留草稿和版本号。",

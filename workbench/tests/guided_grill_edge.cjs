@@ -81,7 +81,7 @@ async function run() {
     const first = await child.getByText(/哪类玩家/).first().innerText();
     assert.match(first,/影响 · .*教程/);
     assert.match(first,/建议 · /);
-    await chat("-child-hide").click();
+    await at("#studio-children-toggle").click();
     await at(".ls-summary").waitFor();
     await saved();
     stage="switch project";

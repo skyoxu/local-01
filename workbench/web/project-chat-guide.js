@@ -252,7 +252,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
       !project.option_state?.research_task && !state.turns.some(turn => turn.kind === "research");
     const briefs = state.guideInputs?.briefs || [];
     const changed = () => { if (active(state)) { notice.textContent = ""; render(state, blocked); } };
-    guidePicker(document, "guide-brief", project.id, briefs, designing, blocked, "简报", state, changed);
+    guidePicker(document, "guide-brief", project.id, briefs, designing && briefs.length > 0, blocked, "简报", state, changed);
     const drafts = state.guideInputs?.drafts || [];
     guidePicker(document, "guide-draft", project.id, drafts, designing && (drafts.length > 0 || !!state.designInputs?.draft), blocked, "GDD", state, () => {
       // Only an explicit draft choice may replace a deliberate historical inspection.
@@ -281,7 +281,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
       const story = options?.choices?.narrative?.choice === "declined" ? "" :
         fit ? " 「" + fit.event + "」影响「" + fit.consequence + "」。可在项目选项采用或拒绝叙事。" : " 可输入「创建叙事」。";
       const branches = draftChoice?.ready ? " 可输入「核对视觉与交互」。" + story : "";
-      state.guidance = intro + " " + recommendation.reason + prepare + branches;
+      state.guidance = [intro, recommendation.reason, prepare.trim(), branches.trim()].filter(Boolean).join("\n");
     }
     if (flow) flow.changedDelivery = () => {
       if (!active(state)) return;
