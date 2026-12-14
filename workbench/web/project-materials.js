@@ -115,7 +115,8 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
   const current = mainSkillTurn(state) === turn;
   const closed = closedResearchReason(task);
   const status = closed || projectChatStatuses[task.status] || "请查看任务";
-  const row = message(projectChildLabel(turn.kind), status, "status");
+  const title = turn.kind === "design" && task.gds ? publicDesignLabel(task.gds.workflow_id) : projectChildLabel(turn.kind);
+  const row = message(title, status, "status");
   const link = (label, action) => {
     const button = document.createElement("button");
     button.type = "button";
@@ -132,6 +133,8 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
     if (item.question) rows.push(message("助手", item.question, "assistant"));
     rows.push(message("创作者", item.answer, "creator"));
   }
+  if (turn.activity && task.status === "running" && task.gds?.mode === "guided" && task.question_preview)
+    rows.push(message("助手", task.question_preview, "assistant"));
   if (turn.activity && point && !stageQuestion(state, turn)) {
     const gds = task.gds, cp = gds.checkpoint;
     const details = [gds.stage_review || gds.stage_draft, cp.question];
@@ -290,4 +293,48 @@ function rememberMainSkill(state, scope) {
       state.positionValue = value;
     }
   } catch { /* The server still owns the active mode and drafts. */ }
+}
+
+function projectChatSkillTurn(state) {
+  if (state.skillOperation) {
+    return state.turns.find(turn => turn.operation_id === state.skillOperation) || state.detachedTurn;
+  }
+  return state.replyTaskId && state.externalActivity?.activity.task_id === state.replyTaskId ? state.externalActivity : null;
+}
+
+function projectChildId(turn) {
+  return turn?.operation_id || turn?.activity?.task_id;
+}
+
+function mainComposerIntent(state, input, {document, active, render, focusMode, setNote, guide, childChat, visibleTask}) {
+  const kind = state.mode;
+  const attachment = projectChatAllowsAttachment(state) ? state.attachment : null;
+  const prompt = input.value;
+  if (!prompt.trim() && !attachment) {
+    setNote(kind === "research" ? "请填写一个公开研究主题。" : "请先写下你的创意或消息。");
+    input.focus();
+    return;
+  }
+  if (new TextEncoder().encode(prompt).byteLength > 8192) {
+    setNote("消息不能超过 8 KiB。");
+    return;
+  }
+  // History polling guards dispatch, but a local delivery question only reads the current tree.
+  if (answerProgress(document, state, input, active, render)) return;
+  if (mainSkillCommand(state, input, focusMode, setNote)) return;
+  if (state.progressOnly) return;
+  delete state.progressReply;
+  if (guide.question(state, prompt, input)) return;
+  if ((state.busy && !state.busy.background) || guide.busy()) {
+    setNote("正在刷新对话，请稍后发送。");
+    return;
+  }
+  const target = mainSkillTurn(state);
+  const aside = /^(?:讨论|聊聊|先聊|先讨论|discuss\b)/i.test(prompt.trim());
+  const newTask = state.mode === "design" && /^(?:请|帮我|先|重新|\s)*(?:新建|创建|生成|核对|制作|create\s+|generate\s+)(?:一份|新的|新|\s)*(?:简报|设计稿|叙事|视觉|交互|brief|gdd|ux|narrative)/i.test(prompt.trim());
+  if (target && !newTask && !state.referenceChoice && !attachment && !aside && mainPoint(state, target))
+    return {reply:childChat.sendMain(state, target, input, setNote)};
+  const busy = target && ["running","starting","session_ready","queued","stopping"].includes(visibleTask(target)?.status);
+  if (busy && /^(?:c|continue|继续)$/i.test(prompt.trim())) return setNote("正在处理上一步，请等待下一条问题。");
+  return {kind:busy || target && aside ? "chat" : guide.intent(state, prompt, attachment), attachment, prompt};
 }

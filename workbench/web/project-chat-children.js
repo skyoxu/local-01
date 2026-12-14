@@ -1,16 +1,5 @@
 "use strict";
 
-function projectChatSkillTurn(state) {
-  if (state.skillOperation) {
-    return state.turns.find(turn => turn.operation_id === state.skillOperation) || state.detachedTurn;
-  }
-  return state.replyTaskId && state.externalActivity?.activity.task_id === state.replyTaskId ? state.externalActivity : null;
-}
-
-function projectChildId(turn) {
-  return turn?.operation_id || turn?.activity?.task_id;
-}
-
 function bindProjectChildChat(document, api, current, active, scope, activity, refresh, redraw, open, openTask, revision) {
   const get = id => document.getElementById("project-chat-" + id);
   const panel = get("children");

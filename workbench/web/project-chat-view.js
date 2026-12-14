@@ -46,7 +46,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const pending = state.request;
     const sourceRows = state.turns.map(turn => [turn.operation_id, turn.text, turn.reply, turn.preview,
       controlsKey(turn.task), turn.kind, turn.material,
-      controlsKey(turn.activity), turn.activity?.gds, turn.activity?.main_answers, stageInterview(state, turn), turn.original_task, turn.skill_reference, turn.attachment, turn.mention_error]);
+      controlsKey(turn.activity), turn.activity?.gds, turn.activity?.main_answers, turn.activity?.question_preview, stageInterview(state, turn), turn.original_task, turn.skill_reference, turn.attachment, turn.mention_error]);
     const display = JSON.stringify([state.loaded, state.mode, state.mainTarget, state.threadId, state.grillBusy, state.grillNote?.id, sourceRows, controlsKey(state.nativeTask), state.forking, pending?.operation_id, pending?.text, pending?.attachment?.filename]);
     if (display !== state.display) {
       const previousTop = timeline.scrollTop;
@@ -160,9 +160,11 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const unavailable = state.mode === "chat" ? state.nativeTask && !canContinue(state.nativeTask)
       : state.mode === "research" && (!state.isMain || !state.research || choicePending);
     state.progressOnly = modeBlocked && !(state.record?.restricted || blocked || unavailable || readingAttachment);
-    const taskLocked = modeBlocked && !canAskProgress(document, state, input);
+    const localExit = state.mode !== "chat" && /^(?:x|exit|退出|暂停)$/i.test(input.value.trim());
+    const taskLocked = modeBlocked && !localExit && !canAskProgress(document, state, input);
     composer.update(state.mode, state.isMain, state.loaded, Boolean(state.record?.restricted || blocked || taskLocked || unavailable || readingAttachment),
       Boolean(allowsAttachment && state.loaded && !pending && !readingAttachment));
+    if (mainPoint(state, mainSkillTurn(state))) input.placeholder = "回复当前问题，或输入 X 返回普通聊天";
     const limit = get("-send-limit");
     limit.textContent = !sendButton.disabled ? "" : !state.loaded ? "正在恢复会话，仍可编辑。" :
       readingAttachment ? "正在读取附件。" : modeBlocked ? "请等待原任务完成或核对回执，仍可编辑。" :
@@ -215,36 +217,9 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     event.preventDefault();
     const state = current();
     if (!state || !active(state) || sendButton.disabled) return;
-    let kind = state.mode;
-    const attachment = projectChatAllowsAttachment(state) ? state.attachment : null;
-    const prompt = input.value;
-    if (!prompt.trim() && !attachment) {
-      setNote(kind === "research" ? "请填写一个公开研究主题。" : "请先写下你的创意或消息。");
-      input.focus();
-      return;
-    }
-    if (new TextEncoder().encode(prompt).byteLength > 8192) {
-      setNote("消息不能超过 8 KiB。");
-      return;
-    }
-    // History polling guards dispatch, but a local delivery question only reads the current tree.
-    if (answerProgress(document, state, input, active, render)) return;
-    if (mainSkillCommand(state, input, focusMode, setNote)) return;
-    if (state.progressOnly) return;
-    delete state.progressReply;
-    if (guide.question(state, prompt, input)) return;
-    if ((state.busy && !state.busy.background) || guide.busy()) {
-      setNote("正在刷新对话，请稍后发送。");
-      return;
-    }
-    const target = mainSkillTurn(state);
-    const aside = /^(?:讨论|聊聊|先聊|先讨论|discuss\b)/i.test(prompt.trim());
-    const newTask = state.mode === "design" && /^(?:请|帮我|先|重新|\s)*(?:新建|创建|生成|核对|制作|create\s+|generate\s+)(?:一份|新的|新|\s)*(?:简报|设计稿|叙事|视觉|交互|brief|gdd|ux|narrative)/i.test(prompt.trim());
-    if (target && !newTask && !state.referenceChoice && !attachment && !aside && mainPoint(state, target))
-      return childChat.sendMain(state, target, input, setNote);
-    const busy = target && ["running","starting","session_ready","queued","stopping"].includes(visibleTask(target)?.status);
-    if (busy && /^(?:c|continue|继续)$/i.test(prompt.trim())) return setNote("正在处理上一步，请等待下一条问题。");
-    kind = busy || target && aside ? "chat" : guide.intent(state, prompt, attachment);
+    const intent = mainComposerIntent(state, input, {document, active, render, focusMode, setNote, guide, childChat, visibleTask});
+    if (!intent || intent.reply) return intent?.reply;
+    const {kind, prompt, attachment} = intent;
     if (!kind) return;
     const tail = latest(state);
     if (attachment && !prompt.trim()) input.value = "";

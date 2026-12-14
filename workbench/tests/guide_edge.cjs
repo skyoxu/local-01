@@ -91,15 +91,16 @@ async function run() {
     let researchTask;
     for (let n=1;n<=6;n++) {
       stage="research step "+n;
-      await wait("Confirm step "+n+"?");
+      await main.getByText("Confirm step "+n+"?",{exact:false}).first().waitFor();
+      assert.equal(await chat("-children").isVisible(),false);
       researchTask ??= research.task_id;
       assert.equal(researchTask,research.task_id);
-      await send(n%2?"continue":"c","-child");
+      await send(n%2?"continue":"c");
     }
     stage="full report";
-    await wait("https://example.com/tides");
-    assert.ok((await child.locator("details pre").innerText()).endsWith(sample.report));
-    await at(".ls-activity-alert").click();
+    await main.getByText("https://example.com/tides",{exact:true}).first().waitFor();
+    assert.ok((await main.locator("pre").first().innerText()).endsWith(sample.report));
+    assert.doesNotMatch(await main.innerText(),/TinyFish|domain-steps|PRIVATE/);
     const activity=at("#studio-activity");
     for(const state of ["awaiting_answer","completed"])
       await activity.locator('[data-state="'+state+'"]').filter({hasText:"子智能体 · 公开研究"}).first().waitFor();
@@ -161,9 +162,11 @@ async function run() {
       await send("Create brief");
       stage=name+" question";
       if (name==="Harbor") {
-        await wait("Who plays");
-        await wait("Who plays this game?");
+        await main.getByText("Who plays",{exact:true}).first().waitFor();
+        await main.getByText("Who plays this game?",{exact:true}).first().waitFor();
       }
+      await main.getByText(/Who plays this game.*puzzle fans/).first().waitFor();
+      await main.getByText("打开子会话",{exact:true}).last().click();
       await wait("Who plays this game? Example: puzzle fans.");
       assert.match(await main.innerText(),/游戏简报/);
       assert.doesNotMatch(await main.innerText(),/gds-create-game-brief/i);
