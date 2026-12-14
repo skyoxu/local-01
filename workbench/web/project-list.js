@@ -381,7 +381,7 @@ function bindProjectProgress(document) {
       button.className = "delivery-action"; button.dataset.action = id;
       button.title = (progress[id] === "done" ? "已有记录" :
         [canOpenPreflight(delivery) ? (progress.review === "active" ? "核对中" : "查看预审与访谈") : "待核对交付组合",
-          progress.sign === "signable" ? "核对所见版本" : progress.review === "done" ? "请刷新并核对预审结果" : "需预审通过", delivery?.owner?.can_export ? "核对并导出" : delivery?.owner?.current ? "请核对登录和签认快照" : receipt ? "选择已签认快照" : "需签认快照"][i]);
+          progress.sign === "signable" ? "核对所见版本" : progress.review === "done" ? "请刷新并核对预审结果" : "请先通过交付预审，再进行创作者签认。", delivery?.owner?.can_export ? "核对并导出" : delivery?.owner?.current ? "请核对登录和签认快照" : receipt ? "选择已签认快照" : "请先完成创作者签认（H1），再导出交付包。"][i]);
       if (id === "sign" && progress.sign === "signable" || id === "export" && receipt &&
           (!delivery?.owner?.current || delivery.owner.can_export)) {
         button.disabled = false;

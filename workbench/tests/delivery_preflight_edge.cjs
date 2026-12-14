@@ -101,8 +101,11 @@ async function run(){
     await state("passed");
     assert.deepEqual(await lights(),["rgb(22, 134, 76)",gray,gray]);
     await ask(/已登录的用户/);
-    assert.ok(await summary.getByRole("button",{name:/签认.*H1|H1.*签认/}).first().isEnabled());
-    assert.ok(await summary.getByRole("button",{name:/导出交付包/}).isDisabled());
+    assert.equal(await summary.getByRole("button",{name:/签认.*H1|H1.*签认/}).first().getAttribute("data-reason"),null);
+    const exportShortcut=summary.getByRole("button",{name:/导出交付包/});
+    assert.ok(await exportShortcut.getAttribute("data-reason"));
+    await exportShortcut.click();
+    await at(".ls-summary-tip").filter({hasText:/签认/}).waitFor();
     assert.ok(await button("确认所见版本并签认 H1").isDisabled());
     assert.equal(await at("#delivery-owner").getByRole("checkbox").isChecked(),false);
     await next("passed");

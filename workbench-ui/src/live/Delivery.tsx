@@ -139,6 +139,7 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
   const [query,search]=useState(''),[choosing,choose]=useState(false)
   useEffect(()=>{choose(false);search('')},[view?.root_id])
   const locked=busy||!!error
+  const pickReason=!view?.roots.length?'请先保存或导入一份设计稿。':error||(busy?'正在读取交付选材，请稍候。':undefined)
   const matches=(value:string)=>value.toLowerCase().includes(query.trim().toLowerCase())
   const selected=new Set(view?.members.map(f=>f.version_id))
   const [message,note]=useState('')
@@ -182,8 +183,8 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
       {!view&&!error&&<small>正在读取交付树…</small>}
       {view&&!view.root_id&&<>
         {!choosing||!view.roots.length?<button type="button" className="delivery-action"
-          title={!view.roots.length?'请先保存或导入一份设计稿':error|| (busy?'正在读取交付选材':'选择本次交付使用的设计稿')}
-          disabled={locked||!view.roots.length} onClick={()=>choose(true)}><FileSearch aria-hidden="true"/>选择交付 GDD</button>:
+          title={pickReason||'选择本次交付使用的设计稿'} data-reason={pickReason} aria-description={pickReason}
+          onClick={()=>{if(!pickReason)choose(true)}}><FileSearch aria-hidden="true"/>选择交付 GDD</button>:
         <><button type="button" className="delivery-action" onClick={()=>choose(false)}><ChevronUp aria-hidden="true"/>收起选稿</button>
           {view.roots.map(f=><button type="button" key={f.version_id} data-root-choice={f.version_id}
             disabled={locked} onClick={()=>void update({action:'root',version_id:f.version_id})}>{describe(f)}</button>)}</>}

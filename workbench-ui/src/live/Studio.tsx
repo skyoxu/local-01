@@ -38,17 +38,31 @@ function Slot({node}:{node:HTMLElement}){
   },[node])
   return <div className="ls-slot" ref={anchor}/>
 }
-// ADR-0031/35. Decorate the original buttons without copying their state or click handlers.
+// ADR-0031/35. Only the three inert summary shortcuts may explain a missing prerequisite.
+// The review, signature and export controls keep their own authorization checks.
 const actionIcons=new Map([['review',ClipboardCheck],['sign',Signature],['export',PackageOpen]])
 function SummaryIcons(){
   const [actions,setActions]=useState<HTMLButtonElement[]>([])
   useLayoutEffect(()=>{
     const flow=id('flow-summary')
-    const sync=()=>setActions(Array.from(flow.querySelectorAll<HTMLButtonElement>('button[data-action]')))
+    const sync=()=>{
+      const rows=Array.from(flow.querySelectorAll<HTMLButtonElement>('button[data-action]'))
+      for(const row of rows)if(row.disabled&&actionIcons.has(row.dataset.action!)){
+        row.dataset.reason=row.title
+        row.disabled=false
+      }
+      setActions(rows)
+    }
     const observer=new MutationObserver(sync)
     observer.observe(flow,{childList:true})
     sync()
-    return ()=>observer.disconnect()
+    return ()=>{
+      observer.disconnect()
+      for(const row of flow.querySelectorAll<HTMLButtonElement>('button[data-reason]')){
+        row.disabled=true
+        delete row.dataset.reason
+      }
+    }
   },[])
   return actions.map(button=>{
     const key=button.dataset.action!
@@ -58,7 +72,20 @@ function SummaryIcons(){
 }
 function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useActivity>;close:()=>void;delivery:ReturnType<typeof useDelivery>;view:ReturnType<typeof useEvidence>["view"]}){
   const nav=current()
-  return <section className="ls-summary"><div className="ls-row"><NotebookText/>对话摘要
+  const [tip,setTip]=useState<{seq:number;text:string;project?:string}>()
+  return <section className="ls-summary" onClickCapture={event=>{
+    const button=(event.target as Element).closest<HTMLButtonElement>('button.delivery-action')
+    if(!button)return
+    const reason=button.dataset.reason
+    if(!reason){ setTip(undefined);return }
+    event.preventDefault()
+    event.stopPropagation()
+    setTip(last=>({seq:(last?.seq??0)+1,text:reason,project:nav.active}))
+  }}>
+    {tip&&tip.project===nav.active&&createPortal(
+      <div key={tip.seq} className="ls-summary-tip" role="status"
+        onAnimationEnd={()=>setTip(current=>current===tip?undefined:current)}>{tip.text}</div>,document.body)}
+    <div className="ls-row"><NotebookText/>对话摘要
     <button aria-label="关闭摘要" onClick={close}><X/></button></div>
     <h2>{id('active-title').textContent}</h2>
     <Slot node={id("flow-summary")}/>

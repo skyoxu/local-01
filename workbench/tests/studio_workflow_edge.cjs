@@ -266,7 +266,7 @@ async function run(){
     const base=["brief","draft","mechanics","direction","review","sign","export"];
     const initial=await check(base);
     assert.ok(initial.every(row=>row.status==="waiting"));
-    assert.equal(await at("#flow-summary button:disabled").count(),3);
+    assert.equal(await at("#flow-summary button[data-reason]").count(),3);
     assert.ok(initial.every(x=>x.lamp==="rgb(168, 175, 185)"));
     const headings=at(".ls-navbody .ls-section");
     assert.deepEqual(await headings.allTextContents(),["近期会话","项目列表","项目流程"]);
@@ -290,7 +290,8 @@ async function run(){
       assert.ok(alignment&&box.height>=44);
       await row.hover({position:{x:box.width-9,y:box.height/2}});
       await page.waitForFunction(el=>getComputedStyle(el).backgroundColor==="rgb(213, 217, 222)",await row.elementHandle());
-      assert.ok(await row.isDisabled());
+      assert.ok(await row.isEnabled());
+      assert.ok(await row.getAttribute("data-reason"));
     }
     await page.mouse.move(2,2);
     await page.waitForFunction(el=>getComputedStyle(el).backgroundColor==="rgb(228, 230, 233)",await rows.last().elementHandle());
@@ -301,7 +302,32 @@ async function run(){
     assert.ok(actions.every((x,i)=>x.title && x.color==="rgb(17, 17, 17)" && x.bg==="rgb(228, 230, 233)" &&
       (!i || x.top>actions[i-1].bottom)));
     assert.match(await button("选择交付 GDD").getAttribute("title"),/请先/);
-    assert.ok(await button("选择交付 GDD").isDisabled());
+    const tip=at(".ls-summary-tip");
+    const writes=[];
+    const record=req=>{
+      if(/delivery\/(select|preflight|confirm|export)$/.test(new URL(req.url()).pathname))writes.push("delivery");
+    };
+    page.on("request",record);
+    for(const row of await rows.all()){
+      await row.click();
+      await tip.waitFor();
+      assert.equal(await tip.count(),1);
+      assert.equal(await tip.innerText(),await row.getAttribute("title"));
+      assert.ok((await tip.boundingBox()).y<50);
+    }
+    const firstTip=await tip.elementHandle();
+    const timer=await tip.evaluate(el=>{
+      const effect=el.getAnimations()[0].effect;
+      return [effect.getTiming().delay,effect.getTiming().duration,effect.getKeyframes().at(-1).opacity];
+    });
+    assert.deepEqual(timer,[5000,260,"0"]);
+    await button("选择交付 GDD").click();
+    assert.equal(await firstTip.evaluate(el=>el.isConnected),false);
+    assert.ok(await tip.evaluate(el=>el.getAnimations()[0].currentTime<1000));
+    await tip.waitFor({state:"detached",timeout:7200});
+    page.off("request",record);
+    assert.deepEqual(writes,[]);
+    assert.equal(await at("[data-root-choice]").count(),0);
     const displayed=v=>at('.ls-evidence[data-version="'+v+'"] [data-job=mechanics][data-state=completed]').waitFor();
     const alert=v=>at('.ls-evidence-note[data-result="'+v+'"]').waitFor();
     await at(".ls-summary .ls-row").first().click({position:{x:9,y:9}});
@@ -319,7 +345,7 @@ async function run(){
     const refreshed = page.waitForResponse(r=>r.url().endsWith("/delivery/tree"));
     await button("刷新选材").click();
     await (await refreshed).finished();
-    await at(".ls-delivery button.delivery-action:enabled").waitFor();
+    await at(".ls-delivery button.delivery-action:not([data-reason])").waitFor();
     assert.deepEqual(await button("选择交付 GDD").evaluate(e=>[getComputedStyle(e).backgroundColor,getComputedStyle(e).color]),
       ["rgb(20, 121, 75)","rgb(255, 255, 255)"]);
     const pickerRow=button("选择交付 GDD");
@@ -332,7 +358,7 @@ async function run(){
     await active.waitFor();
     const selectedRunning = await active.evaluate(el=>getComputedStyle(el).backgroundColor);
     assert.equal(selectedRunning,lamp);
-    assert.equal(await at("#flow-summary button:disabled").count(),3);
+    assert.equal(await at("#flow-summary button[data-reason]").count(),3);
     await next("active");
     await displayed(first.version);
     await at('#studio-activity [data-state=completed]').filter({hasText:'机制提取'}).first().waitFor();

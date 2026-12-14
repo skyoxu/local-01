@@ -32,16 +32,26 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:hover {
 body :is(#flow-summary,.ls-delivery) button.delivery-action > svg {
   order: -1; flex: none; width: 20px; height: 20px; margin: 0; stroke-width: 1.8; pointer-events: none;
 }
-body :is(#flow-summary,.ls-delivery) button.delivery-action:enabled:is(:hover,:focus-visible) {
+body :is(#flow-summary,.ls-delivery) button.delivery-action:not([data-reason]):enabled:is(:hover,:focus-visible) {
   color: #fff; background: #0e633c;
 }
-body :is(#flow-summary,.ls-delivery) button.delivery-action:enabled:active {
+body :is(#flow-summary,.ls-delivery) button.delivery-action:not([data-reason]):enabled:active {
   background: #0b5132; transform: scale(.985);
 }
-body :is(#flow-summary,.ls-delivery) button.delivery-action:disabled {
-  color: #111; background: #e4e6e9; opacity: 1; cursor: help;
+body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-reason]) {
+  color: #111; background: #e4e6e9; opacity: 1; cursor: pointer;
 }
-body :is(#flow-summary,.ls-delivery) button.delivery-action:disabled:hover { background: #d5d9de; }
+body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-reason]):hover { background: #d5d9de; }
 @media (prefers-reduced-motion: reduce) {
   body :is(#flow-summary,.ls-delivery) button.delivery-action { transition: none; transform: none !important; }
 }
+
+.ls-summary-tip {
+  position: fixed; z-index: 10000; top: max(16px, env(safe-area-inset-top)); left: 50%;
+  transform: translateX(-50%); max-width: min(520px, calc(100vw - 32px)); width: max-content;
+  box-sizing: border-box; padding: 11px 16px; border-radius: 14px; background: #202428; color: #fff;
+  font: 14px/1.6 "Microsoft YaHei UI", sans-serif; box-shadow: 0 5px 20px #141c2826;
+  pointer-events: none; overflow-wrap: anywhere; animation: ls-tip-away 260ms ease-in 5s forwards;
+}
+@keyframes ls-tip-away { to { opacity: 0; transform: translate(-50%, calc(-100% - 32px)); } }
+@media (prefers-reduced-motion: reduce) { .ls-summary-tip { animation-duration: 1ms; } }

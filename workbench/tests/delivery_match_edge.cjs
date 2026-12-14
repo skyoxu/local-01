@@ -60,9 +60,13 @@ async function run(){
     await response;
     await at("#project-chat-guide-note").filter({hasText:pattern}).waitFor();
     const ready=await at('#project-flow [data-step="review"]').getAttribute("data-status")==="ready";
-    assert.equal(await at("#flow-summary button:disabled").count(),ready?2:3);
-    assert.equal(await at("#flow-summary button:enabled").count(),Number(ready));
-    if(ready) assert.deepEqual(await at("#flow-summary button:enabled").evaluate(e=>
+    // The unmounted native controls retain their disabled state until the Studio summary reopens.
+    const mounted=await section.count()>0;
+    const locked=mounted?"[data-reason]":":disabled";
+    const enabled=at("#flow-summary button:enabled:not([data-reason])");
+    assert.equal(await at("#flow-summary button"+locked).count(),ready?2:3);
+    assert.equal(await enabled.count(),Number(ready));
+    if(ready) assert.deepEqual(await enabled.evaluate(e=>
       [getComputedStyle(e).backgroundColor,getComputedStyle(e).color]),["rgb(20, 121, 75)","rgb(255, 255, 255)"]);
     await field.fill("");
     await settled();
@@ -97,7 +101,7 @@ async function run(){
     await next("cleared");
     await ask(/交付预审未完成/);
     assert.equal(await at('#project-flow [data-step="review"]').getAttribute("data-status"),"waiting");
-    assert.equal(await at('#flow-summary button:disabled').count(),3);
+    assert.equal(await at('#flow-summary button[data-reason]').count(),3);
     assert.equal(await section.locator("small").filter({hasText:"no_design_excerpt"}).count(),2);
     await choose(button("返回项目目录"));
     phase="missing pair before first selection";
