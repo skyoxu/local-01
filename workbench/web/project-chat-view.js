@@ -16,7 +16,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
   const form = get("-form"), timeline = get("-timeline");
   const selector = get("-threads"), input = get("-text");
   const drawActions = globalThis.bindChatActions?.({
-    document, api, current, active, form, input, timeline, focusMode, setNote, render,
+    document, api, current, active, form, input, timeline, focusMode, setNote, render, childChat,
   });
   const sendButton = get("-send"), newButton = get("-new");
   const more = get("-more"), moreThreads = get("-more-threads");

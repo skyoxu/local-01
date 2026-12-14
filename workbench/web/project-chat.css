@@ -380,3 +380,12 @@
 
 #project-flow li[role=button] {cursor:pointer}
 #project-flow li[role=button]:focus-visible {outline:2px solid #188764;outline-offset:1px}
+
+dialog.chat-previous { border:0; border-radius:18px; padding:22px; width:min(460px,92vw); color:#242933; box-shadow:0 16px 65px #0002; }
+dialog.chat-previous::backdrop { background:#10152252; }
+.chat-previous h3 { font-size:17px; margin:0 0 12px; }
+.chat-previous p { line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
+.chat-previous :is(textarea,select) { width:100%; box-sizing:border-box; padding:12px; border:0; border-radius:10px; background:#f3f5f7; font:inherit; }
+.chat-previous textarea { min-height:105px; resize:vertical; }
+.chat-previous button { border-radius:22px; padding:8px 16px; border:0; background:#f0f2f4; margin-right:8px; }
+.chat-previous button:last-child { color:white; background:#22272b; }

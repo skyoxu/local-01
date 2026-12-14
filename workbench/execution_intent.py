@@ -126,6 +126,8 @@ class ExecutionIntent:
             identity += (self.validation_sha256,)
         if self.checkpoint_id is not None:
             identity += (self.checkpoint_id,)
+        if self.view_guard and "previous_question" in self.view_guard:
+            identity += ("previous_question", self.view_guard["previous_question"])
         if self.view_guard and "mentions" in self.view_guard:
             identity += ("mentions", self.view_guard)
         if self.role in (DESIGN_FLOW_ROLE, CHAT_ROLE):

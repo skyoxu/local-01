@@ -64,6 +64,8 @@ def receipt(store, connection, kind, task, delegation, previews=None):
     project = connection.execute("SELECT revision, options FROM project WHERE singleton=1").fetchone()
     state = project_options.choices(connection, project, store.scope)
     card = execution_choice.mark_card(connection, store.scope, card, state)
+    from . import previous_question
+    previous_question.describe(connection, store.scope, card)
     card["main_answers"] = _main_answers(connection, store.scope, task_id)
     page = answers(connection, store.scope, task_id)
     if previews is not None and card["status"] == "running":

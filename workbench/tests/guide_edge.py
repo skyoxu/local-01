@@ -73,8 +73,9 @@ def run_sample(server, counts):
                 work.reply_delta(' this game?')
                 sleep(1.4)
             return {"text": envelope("players", dict(DATA, players="", loop=""), "Who plays this game? Example: puzzle fans.")}
-        if step == 2:
-            return {"text": envelope("loop", dict(DATA, loop=""), "What repeats? Example: rotate and test.")}
+        if step == 2 or work.prompt == "Puzzle fans":
+            assert work.workflow.saved_checkpoint["step"] == "players"
+            return {"text": envelope("loop", dict(DATA, players=work.prompt, loop=""), "What repeats? Example: rotate and test.")}
         revised = dict(DATA, scope="Two rooms")
         if work.prompt == "采纳简报":
             leads.append(work.task["task_id"])

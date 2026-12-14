@@ -226,9 +226,6 @@ def consume_child(db, scope, guard, task, text, *, answer=None, operation=None):
     if not draft or draft["text"] != text:
         raise ProjectError("operation_conflict", "The saved child draft changed. Keep local input and refresh.")
     mention_bindings.bind(db, scope, guard, draft, operation, "child", text, task=item)
-    if guard.get("main_reply"):
-        from .project_chat_activity import record_main_question
-        record_main_question(db, scope, task, operation, json.loads(workflow["checkpoint"]))
     view["drafts"].remove(draft)
     _put(db, identity, revision + 1, view)
     return {"view_revision": revision + 1}

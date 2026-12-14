@@ -2,7 +2,7 @@
 
 // ADR-0031 / ADR-0035. Commands come from trusted UI state or the current checkpoint.
 // Model prose, quoted material and old timeline messages never become executable controls.
-function bindChatActions({document, api, current, active, form, input, timeline, focusMode, setNote, render}) {
+function bindChatActions({document, api, current, active, form, input, timeline, focusMode, setNote, render, childChat}) {
   const byId = id => document.getElementById(id);
   const card = document.createElement("section");
   card.className = "chat-actions";
@@ -110,6 +110,71 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     flow.addEventListener("keydown",navigate);
   }
   wireFlow();
+  function previous(state, turn) {
+    const old = turn.activity.previous_question;
+    const identity = mainTargetKey(state,turn);
+    const dialog = document.createElement("dialog");
+    dialog.className = "chat-previous";
+    dialog.setAttribute("aria-label","修改上一步");
+    const node = (tag, text) => {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      dialog.append(el);
+      return el;
+    };
+    node("h3","修改上一步");
+    node("p",old.question);
+    const editor = node(old.choices.length ? "select" : "textarea","");
+    editor.setAttribute("aria-label","上一步的回答");
+    for (const value of old.choices) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = friendlyChoice(value) || value;
+      editor.append(option);
+    }
+    const key = "local01.previous." + JSON.stringify([api.cacheScope,state.workspace,state.project.id,state.threadId,old.id]);
+    editor.value = old.answer;
+    try { editor.value = sessionStorage.getItem(key) ?? old.answer; } catch { /* Original answer is still readable. */ }
+    const status = node("p","提交后重新生成后续问题。原回答和已保存的文件都会保留。");
+    editor.addEventListener("input",()=>{
+      try { sessionStorage.setItem(key,editor.value); }
+      catch { status.textContent = "浏览器无法保存修改草稿，请勿刷新。"; }
+    });
+    const cancel = node("button","返回当前问题");
+    const send = node("button","提交修改");
+    cancel.type = send.type = "button";
+    cancel.addEventListener("click",()=>dialog.close());
+    dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+    send.addEventListener("click",async()=>{
+      const selected = target(state);
+      if (!active(state) || mainTargetKey(state,selected)!==identity ||
+          selected?.activity?.previous_question?.id!==old.id || !mainPoint(state,selected) ||
+          state.request || state.mainSending || state.record?.dispatch || !empty(state) || api.operation?.role==="observer") {
+        status.textContent = "当前问题或草稿已变化。请返回并核对后再试。";
+        return;
+      }
+      if (!editor.value.trim() || editor.value.trim()===old.answer.trim() ||
+          new TextEncoder().encode(editor.value).byteLength>8192) {
+        status.textContent = "请先修改回答，内容需在 8 KiB 以内。";
+        return;
+      }
+      send.disabled = true;
+      state.previousEdit = old.id;
+      try {
+        await childChat.sendMain(state,selected,editor,message=>{ status.textContent = message; });
+        if (!editor.value) {
+          try { sessionStorage.removeItem(key); } catch { /* Optional tab copy. */ }
+          dialog.close();
+        }
+      } finally {
+        delete state.previousEdit;
+        send.disabled = false;
+      }
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    editor.focus();
+  }
   function draw(state) {
     const stage = state.mode === "design" && state.stageScreen;
     const turn = target(state), task = turn?.activity, gds = task?.gds;
@@ -121,7 +186,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const disabled = Boolean(state.request || state.mainSending || state.record?.dispatch ||
       state.forking || state.grillBusy || state.replacing);
     const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
-      mainTargetKey(state,turn), waiting?.operation_id, task?.status, busy(turn), disabled,
+      mainTargetKey(state,turn), task?.previous_question?.id, waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
       guides.briefs?.map(x=>x.version_id), guides.drafts?.map(x=>[x.version_id,x.ready]), signed]);
     if (!state.loaded || api.operation?.role === "observer" || state.threadId === null && state.mode === "chat" ||
@@ -168,6 +233,8 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         action("返回普通聊天",leave);
       } else if (point && gds?.pending_reply === undefined) {
         title.textContent = interview ? "深入访谈" : publicDesignLabel(gds.workflow_id);
+        if (task.previous_question && !interview) action("上一步",()=>previous(state,target(state)),false,true);
+        const choicesStart = buttons.children.length;
         if (!interview) {
           if (gds.mode === "guided" && gds.stage_review) send("采纳简报","采纳简报");
           else if (proposal) send("确认并开始公开搜索","C");
@@ -176,7 +243,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
             if (label) send(label,choice,i===0);
           }
         }
-        action(interview || !buttons.children.length ? "回答问题" : "修改建议",()=>input.focus());
+        action(interview || buttons.children.length===choicesStart ? "回答问题" : "修改建议",()=>input.focus());
         if (gds?.workflow_id === routes.draft) action("返回游戏简报",()=>visit(state,"brief"));
         if ([routes.direction,routes.narrative].includes(gds?.workflow_id)) action("返回设计稿",()=>visit(state,"draft"));
         action("退出流程",leave);

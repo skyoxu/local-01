@@ -336,6 +336,10 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     const draftEdit = isRetry ? entry.pending?.draftEdit : entry.edit;
     const view_guard = entry.pending?.view_guard || childGuard(state, turn, entry, target.id);
     if (direct && view_guard && Array.isArray(target.task.main_answers)) view_guard.main_reply = true;
+    if (direct && state.previousEdit) {
+      if (!view_guard?.main_reply || target.task.previous_question?.id !== state.previousEdit) return;
+      view_guard.previous_question = state.previousEdit;
+    }
     if (isRetry && !entry.pending && view_guard) delete view_guard.mentions;
     entry.inFlight = true;
     entry.note = "正在发送步骤回复…";
@@ -344,7 +348,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     try {
       const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
       if (!unchanged()) return;
-      storageKey = "local01.gdsResume." + target.id + "." + Array.from(hash).join(".") + (api.cacheScope || "");
+      storageKey = "local01.gdsResume." + target.id + "." + (view_guard?.previous_question ? view_guard.previous_question + "." : "") + Array.from(hash).join(".") + (api.cacheScope || "");
       const operationId = sessionStorage.getItem(storageKey) || crypto.randomUUID();
       sessionStorage.setItem(storageKey, operationId);
       entry.pending = { storageKey, operationId, key: target.key, prompt, draftEdit, view_guard };

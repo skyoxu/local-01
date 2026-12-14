@@ -110,7 +110,10 @@ def resume(connection, scope, task, intent):
     if execution_runs.research_auth_blocked(task):
         raise ProjectError("task_pending", "Recover the original unsent research operation before answering again.")
     from .conversation_state import consume_child
-    consumed = consume_child(connection, scope, intent.view_guard, task["task_id"], intent.prompt,
+    from . import previous_question
+    guard = intent.view_guard
+    checked = {k: v for k, v in guard.items() if k != "previous_question"} if guard is not None else None
+    consumed = consume_child(connection, scope, checked, task["task_id"], intent.prompt,
                              answer=intent.checkpoint_id, operation=intent.operation_id)
     saved = json.loads(row["checkpoint"])
     if intent.checkpoint_id != saved["id"]:
@@ -125,6 +128,11 @@ def resume(connection, scope, task, intent):
                            and run is not None and not run["uncertain"])
         if not install_blocked:
             raise ProjectError("session_unavailable", "The saved native session cannot be opened.")
+    saved = previous_question.choose(connection, scope, task, row, saved, guard)
+    if guard and guard.get("main_reply") and "pending_reply" not in saved:
+        from .project_chat_activity import record_main_question
+        record_main_question(connection, scope, task["task_id"], intent.operation_id, saved)
+        previous_question.remember(connection, scope, task, row, saved, intent.operation_id, guard)
     workflow_id = row["workflow_id"]
     if row["mode"] == "guided":
         brief_progress.check_reply(saved, task["status"], intent.prompt)
