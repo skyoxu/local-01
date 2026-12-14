@@ -175,9 +175,10 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
       {controller.feedback.summary&&<p role="status">{controller.feedback.summary}</p>}
       {!view&&!error&&<small>正在读取交付树…</small>}
       {view&&!view.root_id&&<>
-        {!choosing?<button type="button" disabled={locked} onClick={()=>choose(true)}>选择交付 GDD</button>:
+        {!choosing||!view.roots.length?<button type="button" className="delivery-action"
+          title={!view.roots.length?'请先保存或导入一份设计稿':error|| (busy?'正在读取交付选材':'选择本次交付使用的设计稿')}
+          disabled={locked||!view.roots.length} onClick={()=>choose(true)}>选择交付 GDD</button>:
         <><button type="button" onClick={()=>choose(false)}>收起选稿</button>
-          {!view.roots.length&&<p>请先保存或导入一份设计稿。</p>}
           {view.roots.map(f=><button type="button" key={f.version_id} data-root-choice={f.version_id}
             disabled={locked} onClick={()=>void update({action:'root',version_id:f.version_id})}>{describe(f)}</button>)}</>}
       </>}

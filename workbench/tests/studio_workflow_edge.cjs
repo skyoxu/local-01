@@ -232,7 +232,14 @@ async function run(){
       assert.equal(await el.evaluate(e=>e.parentElement.open),true);
     }
     assert.equal(await at(".ls-item>button:first-child").first().evaluate(e=>getComputedStyle(e).paddingBlock),"8px");
-    assert.match(await at("#flow-summary").innerText(),/下一步/);
+    const actions=await at("#flow-summary button").evaluateAll(items=>items.map(el=>({
+      top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,
+      color:getComputedStyle(el).color,bg:getComputedStyle(el).backgroundColor,label:el.innerText,title:el.title})));
+    assert.deepEqual(actions.map(x=>x.label),["交付预审","创作者签认（H1）","导出交付包"]);
+    assert.ok(actions.every((x,i)=>x.title && x.color==="rgb(17, 17, 17)" && x.bg==="rgb(228, 230, 233)" &&
+      (!i || x.top>actions[i-1].bottom)));
+    assert.match(await button("选择交付 GDD").getAttribute("title"),/请先/);
+    assert.ok(await button("选择交付 GDD").isDisabled());
     const displayed=v=>at('.ls-evidence[data-version="'+v+'"] [data-job=mechanics][data-state=completed]').waitFor();
     const alert=v=>at('.ls-evidence-note[data-result="'+v+'"]').waitFor();
     await at(".ls-summary .ls-row").first().click({position:{x:9,y:9}});
@@ -249,6 +256,9 @@ async function run(){
     const refreshed = page.waitForResponse(r=>r.url().endsWith("/delivery/tree"));
     await button("刷新选材").click();
     await (await refreshed).finished();
+    await at(".ls-delivery button.delivery-action:enabled").waitFor();
+    assert.deepEqual(await button("选择交付 GDD").evaluate(e=>[getComputedStyle(e).backgroundColor,getComputedStyle(e).color]),
+      ["rgb(20, 121, 75)","rgb(255, 255, 255)"]);
     await button("选择交付 GDD").click();
     await at('[data-root-choice="'+first.version+'"]').click();
     await at('.ls-delivery[data-root="'+first.version+'"]').waitFor();

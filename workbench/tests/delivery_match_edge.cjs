@@ -62,6 +62,8 @@ async function run(){
     const ready=await at('#project-flow [data-step="review"]').getAttribute("data-status")==="ready";
     assert.equal(await at("#flow-summary button:disabled").count(),ready?2:3);
     assert.equal(await at("#flow-summary button:enabled").count(),Number(ready));
+    if(ready) assert.deepEqual(await at("#flow-summary button:enabled").evaluate(e=>
+      [getComputedStyle(e).backgroundColor,getComputedStyle(e).color]),["rgb(20, 121, 75)","rgb(255, 255, 255)"]);
     await field.fill("");
     await settled();
   }

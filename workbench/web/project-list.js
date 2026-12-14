@@ -369,12 +369,12 @@ function bindProjectProgress(document) {
       (progress[next[0]] === "active" ? "查看进度" : progress[next[0]] === "answer" ? "继续回复" : "待补") + " · " + next[1];
     const line = document.createElement("p");
     line.textContent = source + " · " + h1;
-    const hint = document.createElement("p");
-    hint.textContent = "下一步 · " + reason;
-    summary.replaceChildren(line, hint, ...steps.slice(-3).map(([id,title],i) => {
+    summary.replaceChildren(line, ...steps.slice(-3).map(([id,title],i) => {
       const button = document.createElement("button");
       button.disabled = true; button.type = "button";
-      button.textContent = title + " · " + (progress[id] === "done" ? "已有记录" :
+      button.textContent = title;
+      button.className = "delivery-action";
+      button.title = (progress[id] === "done" ? "已有记录" :
         [canOpenPreflight(delivery) ? (progress.review === "active" ? "核对中" : "查看预审与访谈") : "待核对交付组合",
           progress.sign === "signable" ? "核对所见版本" : progress.review === "done" ? "请刷新并核对预审结果" : "需预审通过", delivery?.owner?.can_export ? "核对并导出" : delivery?.owner?.current ? "请核对登录和签认快照" : receipt ? "选择已签认快照" : "需签认快照"][i]);
       if (id === "sign" && progress.sign === "signable" || id === "export" && receipt &&
@@ -386,6 +386,8 @@ function bindProjectProgress(document) {
         button.disabled = false;
         button.addEventListener("click", () => document.getElementById("delivery-preflight")?.focus());
       }
+      if (id === "review") button.title += " · " + reason;
+      button.setAttribute("aria-description", button.title);
       return button;
     }));
   };
