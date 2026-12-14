@@ -33,7 +33,8 @@ class ProjectMainConversationTests(unittest.TestCase):
             if work.workflow:
                 return {"text": json.dumps({
                     "state": "awaiting_answer", "step": work.workflow.steps[0], "question": "Confirm the scope?",
-                    "choices": ["C"], "stage_output": "## Game Domain Research Scope Confirmation\nFixture scope.",
+                    "proposed_topic": work.workflow.initial_prompt, "choices": ["C"],
+                    "stage_output": "## Game Domain Research Scope Confirmation\nFixture scope.",
                     "artifacts": [], "records": [], "citations": [],
                 })}
             prompts.append(json.loads(work.model_prompt.rsplit("\n", 1)[1]))
@@ -135,6 +136,7 @@ class ProjectMainConversationTests(unittest.TestCase):
             work.before_send(running=True)
             if work.prompt == "continue":
                 self.assertEqual(work.workflow.steps[0], "domain-steps/step-02-domain-analysis.md")
+                self.assertEqual(work.workflow.saved_checkpoint["confirmed_topic"], "Tabletop puzzle conventions")
                 raise NativeOutcome("retryable", RESEARCH_UNAVAILABLE)
             text = "Test scope."
             if work.prompt == advice:
@@ -146,6 +148,7 @@ class ProjectMainConversationTests(unittest.TestCase):
                 self.assertNotIn("completed", work.output_schema["properties"]["state"]["enum"])
                 text = "Revised tabletop scope."
             end = {"state": "awaiting_answer", "step": work.workflow.steps[0], "question": "Confirm the scope?",
+                   "proposed_topic": "Tabletop puzzle conventions" if work.prompt == advice else work.workflow.initial_prompt,
                    "choices": ["C"], "stage_output": "## Game Domain Research Scope Confirmation\n" + text,
                    "artifacts": [], "records": [], "citations": []}
             return {"text": json.dumps(end)}

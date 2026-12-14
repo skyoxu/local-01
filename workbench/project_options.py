@@ -133,7 +133,8 @@ def view(connection, project, scope):
             connection, scope, project, narrative["generation"], candidates=candidates)
     if _exists(connection, "executor_gds"):
         recent = connection.execute(
-            """SELECT gds.task_id, gds.initial_prompt AS topic, task.status, task.base_revision
+            """SELECT gds.task_id, COALESCE(json_extract(gds.checkpoint, '$.confirmed_topic'),
+                   json_extract(gds.checkpoint, '$.topic_proposal'), gds.initial_prompt) AS topic, task.status, task.base_revision
                FROM executor_gds AS gds JOIN executor_task AS task USING (workspace_id, project_id, task_id)
                WHERE workspace_id=? AND project_id=? AND gds.workflow_id=? ORDER BY gds.rowid DESC LIMIT 1""",
             (*scope, RESEARCH_ID),

@@ -88,7 +88,7 @@ function bindProjectChatComposer(document, selectMode, chooseAttachment) {
   const note = get("note");
   const modes = {
     design: { button: get("mode-design"), label: "开始GDD创作", placeholder: "直接讨论想法，或输入「创建简报」" },
-    research: { button: get("mode-research"), label: "公开研究", placeholder: "输入可公开检索的游戏或领域及问题，发送后主题固定" },
+    research: { button: get("mode-research"), label: "公开研究", placeholder: "想研究哪款游戏或哪类玩法？可先讨论，确认后再搜索" },
   };
   let selected = "chat";
 

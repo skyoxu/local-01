@@ -749,9 +749,12 @@ test("OpenCode retry and native sign-in stay bound to the exact research attempt
   assert.equal(card.children[2].children.length, 1);
 
   await page.poll();
-  const scope = { ...login, status: "awaiting_answer", diagnostic: null };
+  const scope = { ...login, status: "awaiting_answer", diagnostic: null, gds: { ...login.gds,
+    checkpoint: { ...login.gds.checkpoint, topic_proposal: "Tide puzzles", choices: ["C"] } } };
   await page.response({ thread_id: "thread-a", turns: [{ ...initial, activity: scope }] });
-  assert.match(card.children[1].textContent, /TinyFish/);
+  assert.match(card.children[1].textContent, /TinyFish.*确认后/);
+  assert.match(card.children[2].children[0].textContent, /待确认的公开检索主题.*Tide puzzles/);
+  assert.match(card.children[2].children[1].textContent, /确认并开始搜索/);
   assert.equal(button.hidden, true);
 
   await page.poll();

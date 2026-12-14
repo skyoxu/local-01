@@ -7,6 +7,7 @@ from time import monotonic
 from .gds_research import RESEARCH_UNAVAILABLE, is_public_https
 from .native import NativeOutcome
 from .request_policy import research_topic
+from .research_discovery import public_topic
 
 
 LOGIN_REQUIRED = "opencode_research_login_required"
@@ -149,7 +150,10 @@ def _search_request(api, stop, native_http_error, *args, before_search=None, **k
 
 
 def collect_public_sources(api, workflow, stop, native_http_error, *, before_search, intent_path=None):
-    if not research_topic(workflow.initial_prompt):
+    if not getattr(workflow, "research_search", True):
+        raise NativeOutcome("unavailable", "executor_contract_unverified")
+    confirmed = public_topic(workflow)
+    if not research_topic(confirmed):
         raise NativeOutcome("unavailable", "restricted_request")
     deadline = monotonic() + 12
     while monotonic() < deadline and not stop.is_set():
@@ -167,7 +171,7 @@ def collect_public_sources(api, workflow, stop, native_http_error, *, before_sea
     goal = _STAGE_QUERIES.get(phase)
     if not goal:
         raise NativeOutcome("unavailable", "executor_contract_unverified")
-    topic = " ".join(workflow.initial_prompt.split())[:600]
+    topic = " ".join(confirmed.split())[:600]
     query = f"{goal} for game topic {topic}" if phase == "step-04-regulatory-focus.md" else f"{topic} {goal}"
     if intent_path is not None and not stop.is_set():
         with intent_path.open("x", encoding="utf-8", newline="\n") as stream:

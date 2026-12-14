@@ -69,6 +69,7 @@ class StudioChildTests(unittest.TestCase):
             if work.workflow:
                 return {"text": json.dumps(dict(state="awaiting_answer", step=work.workflow.steps[0],
                         choices=["C"], question="Confirm scope?", artifacts=[], records=[], citations=[],
+                        proposed_topic=work.workflow.initial_prompt,
                         stage_output="## Game Domain Research Scope Confirmation\nPublic sample."))}
             work.reply_delta("Part one")
             started.set()

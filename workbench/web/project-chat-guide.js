@@ -221,11 +221,10 @@ function projectChatNextAction(state, project, revision, designSource) {
   const last = state.turns.findLast(turn => turn.kind === "research")?.activity;
   if (state.isMain && !state.branch && state.research?.choice === "enabled" && closedResearchReason(last) &&
       last.option_current !== false && (!savedResearch || savedResearch.current && savedResearch.task_id === last.task_id))
-    return {key:"compose", mode:"research", label:"新建公开研究", reason:"请在首条消息写明游戏名和研究问题。后续补充不会替换检索主题。"};
+    return {key:"compose", mode:"research", label:"新建公开研究", reason:"可先讨论游戏、目标和范围，确认主题后再搜索。"};
   if (savedResearch?.current && savedResearch.status !== "completed" && savedResearch.task_id) return {
     key: "saved-research", taskId: savedResearch.task_id, label: "查看已保存的公开研究",
-    reason: savedResearch.status === "unavailable" ? "请查看原研究的状态和处理建议。" :
-       "这个项目已有公开研究。可以从主对话打开原任务，继续之前的主题和步骤。",
+    reason: savedResearch.status === "unavailable" ? "请查看原研究的状态和处理建议。" : "打开原任务，继续之前的主题和步骤。",
   };
   const hasDraft = project.design_inputs?.some(input => input.revision === revision) ||
     (project.design_preview?.status === "ready" && project.revision === revision);

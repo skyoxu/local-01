@@ -228,7 +228,8 @@ class InitialFilenameTests(CatalogFixture):
             observed.append((work.prompt, work.workflow.initial_prompt))
             return {"text": json.dumps({
                 "state": "awaiting_answer", "step": work.workflow.steps[0], "question": "Confirm the scope?",
-                "choices": ["C"], "stage_output": "## Game Domain Research Scope Confirmation\nTest topic.",
+                "proposed_topic": work.workflow.initial_prompt, "choices": ["C"],
+                    "stage_output": "## Game Domain Research Scope Confirmation\nTest topic.",
                 "artifacts": [], "records": [], "citations": [],
             })}
 

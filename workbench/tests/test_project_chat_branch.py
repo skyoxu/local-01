@@ -28,7 +28,8 @@ class BranchTests(unittest.TestCase):
         if work.workflow:
             return {"text": json.dumps({
                 "state": "awaiting_answer", "step": work.workflow.steps[0], "question": "Confirm scope?",
-                "choices": ["C"], "stage_output": "## Game Domain Research Scope Confirmation\nFixture scope.",
+                "proposed_topic": work.workflow.initial_prompt, "choices": ["C"],
+                    "stage_output": "## Game Domain Research Scope Confirmation\nFixture scope.",
                 "artifacts": [], "records": [], "citations": [],
             })}
         return {"text": "Answer " + work.prompt, "messages": [

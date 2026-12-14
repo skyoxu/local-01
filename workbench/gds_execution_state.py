@@ -6,7 +6,7 @@ import json
 from .design_projection import _object
 
 from .gdd_progress import design_replies, select_mode
-from . import brief_progress, design_drafts, execution_runs
+from . import research_discovery, brief_progress, design_drafts, execution_runs
 from . import gds_stage_sequence as staged
 from .gds_research import MAX_RESEARCH_FAILURES, RESEARCH_ID, RESEARCH_UNAVAILABLE
 from .gds_sources import _present, checked_validation_input, select_brief, select_design_input
@@ -78,6 +78,7 @@ def public(connection, scope, task_id, status):
     saved.pop("revision_feedback", None)
     reviewed = saved.pop("reviewed_document", None)
     saved.pop("research_urls", None)
+    saved.pop("scope_dialogue", None)
     failures = saved.pop("research_failures", 0)
     if approved is not None:
         saved["completed_steps"] = [section["step"] for section in approved]
@@ -127,6 +128,8 @@ def resume(connection, scope, task, intent):
     if row["mode"] == "guided":
         brief_progress.check_reply(saved, task["status"], intent.prompt)
     is_staged = bool(staged.native_steps(workflow_id))
+    if workflow_id == RESEARCH_ID and saved["question"]:
+        research_discovery.require_proposal(saved, intent.prompt)
     answer = staged.checkpoint_answer(saved, intent.prompt)
     choice_mismatch = saved["choices"] and answer not in saved["choices"]
     wants_full_review = is_staged and staged.full_review_requested(workflow_id, saved, answer)
@@ -207,7 +210,7 @@ def update_checkpoint(connection, scope, task, saved, *, blocked=False):
     previous = json.loads(current["checkpoint"])
     if blocked and "pending_reply" in previous:
         saved = {**previous, "blocker_message": saved["question"]}
-    for field in ("gdd_brief", "branch_input"):
+    for field in ("gdd_brief", "branch_input", "confirmed_topic"):
         if field in previous:
             saved = {**saved, field: previous[field]}
     if "validation_sha256" in previous:

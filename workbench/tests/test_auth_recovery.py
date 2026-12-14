@@ -353,7 +353,8 @@ class BoundResearchTests(unittest.TestCase):
             sent.append(op)
             return {"text": json.dumps({
                 "state": "awaiting_answer", "step": work.workflow.steps[0], "question": "Confirm scope?",
-                "choices": ["C"], "stage_output": "## Game Domain Research Scope Confirmation\nPublic puzzle study.",
+                "proposed_topic": work.workflow.initial_prompt, "choices": ["C"],
+                    "stage_output": "## Game Domain Research Scope Confirmation\nPublic puzzle study.",
                 "artifacts": [], "records": [], "citations": []})}
 
         with self.service(adapter) as api:

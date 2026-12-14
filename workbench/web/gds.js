@@ -366,12 +366,10 @@ function gdsCheckpointLabel(checkpoint) {
 }
 
 function gdsCheckpointInfo(document, task) {
-  const nodes = [];
-  const gds = task.gds;
+  const nodes = [], {gds} = task, point = gds.checkpoint, {gdd_brief:brief} = point;
   const add = (tag, text, label) => {
     if (!text) return;
-    const node = document.createElement(tag);
-    node.textContent = text;
+    const node = Object.assign(document.createElement(tag), {textContent:text});
     if (label) node.setAttribute("aria-label", label);
     nodes.push(node);
     return node;
@@ -381,21 +379,20 @@ function gdsCheckpointInfo(document, task) {
     const names = {players:"目标玩家", loop:"核心循环", scope:"范围", pillars:"设计支柱"};
     for (const [key, value] of Object.entries(gds.checkpoint.brief || {})) if (value) add("p", names[key] + " · " + value);
   }
-  const brief = gds.checkpoint.gdd_brief;
   if (brief) add("p", "来源简报 · " + brief.filename + " · " + brief.version_id.slice(0, 12));
-  const draft = gds.stage_review ?? gds.stage_draft;
-  const preview = add("pre", draft, gds.stage_review ? "已保存的评审预览" : "本步骤草稿");
+  const draft = gds.stage_review ?? gds.stage_draft, preview = add("pre", draft, gds.stage_review ? "已保存的评审预览" : "本步骤草稿");
   if (preview) preview.className = "source-text";
   if (canAnswerGDSCheckpoint(task)) {
     add("p", gds.blocker_message);
-    add("p", gds.checkpoint.question);
-    if (gds.pending_reply === undefined) {
-      const choices = gds.checkpoint.choices;
-      add("p", choices.length ? "可回复 " + choices.join("、") :
-        gds.checkpoint.question ? "" : "输入「重试」后发送即可继续。");
+    add("p", point.question);
+    if (gds.pending_reply !== undefined) add("p", "原回复已保存。用右下角的「发送」重试。");
+    else if (point.topic_proposal) {
+      add("p", "待确认的公开检索主题 · " + point.topic_proposal);
+      add("p", "输入 C 确认并开始搜索，或直接补充、修改主题。");
+    } else if (point.step === "domain-steps/step-01-init.md" && draft) add("p", "请重新说明研究目标，核对公开检索主题后再确认。");
+    else {
+      add("p", point.choices.length ? "可回复 " + point.choices.join("、") : point.question ? "" : "输入「重试」后发送即可继续。");
       if (draft) add("p", "有修改意见时，可以直接在聊天里说明。");
-    } else {
-      add("p", "原回复已保存。用右下角的「发送」重试。");
     }
   }
   return nodes;

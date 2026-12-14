@@ -126,7 +126,7 @@ class ResearchTests(unittest.TestCase):
         for index, step in enumerate(steps):
             work = WorkflowRun(workflow, files, "create", topic, (), saved, index + 1)
             prompt = json.loads(work.prompt(task, "PRIVATE later input").rsplit("\n", 1)[1])
-            self.assertEqual(prompt["public_topic"], topic)
+            self.assertEqual(prompt["public_topic" if index else "opening_message"], topic)
             self.assertNotIn("PRIVATE later input", str(prompt))
             self.assertEqual([name for name in prompt["workflow_files"] if name.startswith("domain-steps/")], [step])
             self.assertEqual(work.research_search, index > 0)
@@ -143,6 +143,7 @@ class ResearchTests(unittest.TestCase):
             response = {"state": "awaiting_answer", "step": step, "question": "Confirm this step?", "choices": [choice],
                         "stage_output": draft, "artifacts": [], "records": [], "citations": []}
             if not index:
+                response["proposed_topic"] = topic
                 with self.assertRaises(NativeOutcome):
                     work.parse_result(task, "", json.dumps(response), [link])
             else:

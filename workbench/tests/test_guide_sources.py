@@ -36,6 +36,8 @@ def research_result(work):
     text = REPORT if index == 5 else headings[index] + "\n" + ("Public topic" if not index else f"See [source]({URL}).")
     data = dict(state="awaiting_answer", step=step, stage_output=text, choices=["C"], question=f"Confirm step {index+1}?",
                 records=[], artifacts=[], citations=[])
+    if not index:
+        data["proposed_topic"] = run.initial_prompt
     if done:
         data.update(state="completed", stage_output="", choices=[], question="", citations=[URL],
                     artifacts=[dict(name="domain-research.md", markdown=REPORT)])

@@ -146,6 +146,8 @@ def checkpoint_metadata(workflow_id, saved, state, choices, draft, *, creator_in
         raise ValueError("Invalid GDS draft checkpoint.")
     approved = _approved(workflow_id, saved)
     progress = {"approved_sections": approved}
+    if workflow_id == RESEARCH_ID and "confirmed_topic" in saved:
+        progress["confirmed_topic"] = saved["confirmed_topic"]
     if "reviewed_document" in saved and not saved.get("revision_feedback"):
         progress["reviewed_document"] = saved["reviewed_document"]
     commands = [choice.casefold().strip() for choice in choices]
@@ -155,6 +157,8 @@ def checkpoint_metadata(workflow_id, saved, state, choices, draft, *, creator_in
     if any(command in ("a", "p") or any(excluded in command for excluded in unavailable) for command in commands):
         raise ValueError("The native step offered a workflow outside this task's capability.")
     if workflow_id == RESEARCH_ID and state == "awaiting_answer":
+        if not approved and not choices and draft == "":
+            return progress
         options = FINISH_RESEARCH if final_step else {"c", "continue"}
         if not commands or not set(commands) <= options or not draft.strip():
             raise ValueError("Research requires a stage draft and its pinned confirmation menu.")
@@ -210,6 +214,10 @@ def approved_transition(workflow_id, saved, reply):
     progress = {"approved_sections": approved, "pending_reply": reply}
     if workflow_id == RESEARCH_ID:
         progress["research_urls"] = saved.get("research_urls", [])
+        if current == steps[0]:
+            progress["confirmed_topic"] = saved["topic_proposal"]
+        elif "confirmed_topic" in saved:
+            progress["confirmed_topic"] = saved["confirmed_topic"]
     return steps[len(approved)], progress
 
 

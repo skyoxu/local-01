@@ -6,7 +6,7 @@ import json
 import re
 
 from .gds_candidates import _artifact_contents
-from . import brief_progress, gdd_progress, ux_progress, gds_stage_sequence as staged
+from . import research_discovery, brief_progress, gdd_progress, ux_progress, gds_stage_sequence as staged
 from .design_projection import GDS_RECORDS_SCHEMA, _object, gds_evidence_result, gds_evidence_sources
 from .gds_research import (RESEARCH_ID, RESEARCH_UNAVAILABLE, canonical_research_progress, observed_urls,
                            research_prompt, validate_stage_draft, verify_research_citations)
@@ -205,6 +205,8 @@ class WorkflowRun:
             brief_progress.schema(self.saved_checkpoint, creator_input, properties)
         if self.workflow.id == RESEARCH_ID:
             properties["citations"] = {"type": "array", "items": {"type": "string"}}
+            if self.steps[0] == research_discovery.SCOPE:
+                properties["proposed_topic"] = {"type": "string"}
         if self.mode == "validate":
             properties["validation"] = VALIDATION_SCHEMA
         if staged.native_steps(self.workflow.id):
@@ -332,10 +334,13 @@ class WorkflowRun:
                     )
                 if research:
                     if state == "awaiting_answer":
+                        if step == research_discovery.SCOPE:
+                            progress.update(research_discovery.scope_reply(self.saved_checkpoint, output))
                         refining_findings = (bool(self.saved_checkpoint.get("revision_feedback"))
                                              and step != staged.native_steps(RESEARCH_ID)[0])
                         links_required = self.research_search or refining_findings
-                        validate_stage_draft(step, output["stage_output"], observed, links_required=links_required)
+                        if choices or step != research_discovery.SCOPE:
+                            validate_stage_draft(step, output["stage_output"], observed, links_required=links_required)
                     progress["research_urls"] = observed
                 return state, checkpoint(task["task_id"], task["operation_id"], step, question, choices,
                                          metadata=progress), ()

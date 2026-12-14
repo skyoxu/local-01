@@ -65,7 +65,7 @@ test("Onboarding respects explicit modes, mixed requests and a separate unsent d
   page.get("-form").trigger("submit");
   assert.equal(page.calls.length,0);
   assert.equal(page.get("-mode-name").textContent,"公开研究");
-  assert.match(page.get("-timeline").children.at(-1).children[1].textContent,/尚未启动新的公开研究.*主题固定/);
+  assert.match(page.get("-timeline").children.at(-1).children[1].textContent,/尚未启动新的公开研究.*确认主题后才会搜索/);
   write(page,"《你是谁》这款游戏的市场表现如何？");
   page.get("-form").trigger("submit");
   assert.equal(page.calls[0].body.kind,"research");

@@ -232,7 +232,8 @@ def parent(store, body):
         ):
             history = _gds_history(connection, store, task, saved, artifacts, project["revision"], option_current, window)
             if workflow is not None and workflow["workflow_id"] == project_options.RESEARCH_ID:
-                result["research_topic"] = workflow["initial_prompt"]
+                point = json.loads(workflow["checkpoint"])
+                result["research_topic"] = point.get("confirmed_topic") or point.get("topic_proposal") or workflow["initial_prompt"]
             if window is not None:
                 result.update(option_current=option_current, choice_window=window)
             return {**result, "history": history, "artifacts": artifacts}

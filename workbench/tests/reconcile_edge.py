@@ -50,6 +50,7 @@ def controlled(sends, entered, lock):
         if work.workflow:
             return {"text": json.dumps(dict(state="awaiting_answer", step=work.workflow.steps[0],
                                             choices=["C"], question="Confirm public scope?",
+                                            proposed_topic=work.workflow.initial_prompt,
                                             stage_output="## Game Domain Research Scope Confirmation\nHarbor games.",
                                             artifacts=[], records=[], citations=[]))}
         return {"text": "Verified late reply " + key}
