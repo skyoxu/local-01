@@ -372,8 +372,7 @@ byId("rescan").addEventListener("click", async () => {
   showError();
   try { await scan(); } catch (error) { showError(error); }
 });
-bindProjectCreation(document, (name, research, report) => selectProject(name, true, null, research, report),
-  () => options.openResearch());
+bindProjectCreation(document, (name, research, report) => selectProject(name, true, null, research, report));
 byId("initialize").addEventListener("click", () => selectProject(activeName, true));
 textSourceForm.addEventListener("submit", event => {
   event.preventDefault();

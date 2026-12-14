@@ -226,7 +226,7 @@ function projectChatNextAction(state, project, revision, designSource) {
     turn.activity.status === "completed" && turn.activity.option_current !== false);
   if (brief) return {key:"compose", briefSaved:true, mode:"design", label:"继续设计", reason:"简报已保存。下一步可选择简报版本，或继续讨论设计。"};
   if (state.isMain && state.research?.choice === "enabled" && !researchDone && !state.suggested) return {
-    key: "research", mode: "research", label: "填写公开研究主题", reason: "项目已开启研究。填写可公开检索的主题后发送。",
+    key: "research", mode: "research", label: "填写公开研究主题", reason: "可以先聊游戏想法。需要公开研究时，再选择研究并填写可公开检索的主题。",
   };
   if (state.turns.length || project.sources?.length) return { key: "compose", mode: "design", label: "准备设计任务",
     reason: "写下下一步设计目标并发送。" };

@@ -58,9 +58,17 @@ async function run(){
     const font=await at(".ls-nav").evaluate(el=>getComputedStyle(el).fontSize);
     assert.equal(font,"12px");
     await at("#project-name").fill("Sample");
-    await at("#project-skip-research").check();
+    await at("#project-start-research").check();
     await at("#create-project").click();
     await folder("Sample").waitFor();
+    await at("#project-chat-send:enabled").waitFor();
+    assert.equal(await at("#project-chat-mode-label").isVisible(),false);
+    assert.equal(await at("#project-chat-next-action").innerText(),"填写公开研究主题");
+    assert.equal(await at("#project-chat-text").inputValue(),"");
+    await at("#project-chat-next-action").click();
+    assert.equal(await at("#project-chat-mode-name").innerText(),"公开研究");
+    await at("#project-chat-mode-exit").click();
+    assert.equal(await at("#project-chat-mode-label").isVisible(),false);
     await button("收起侧栏").click();
     await button("展开侧栏").click();
     const handle=at('.ls-split[aria-label="调整侧栏宽度"]');
@@ -174,7 +182,7 @@ async function run(){
     await action("会话菜单 · 分支-Original","删除");
     await at('.ls-prompt button[type=submit]').click();
     await fork.waitFor({state:"hidden"});
-    return {font,offsets,recent,alwaysPick:true,clearOnCancel:true,pickerDraftPreserved:true,pickerCreate:true,pickerCancel:true,projectRemovedFilesPreserved:true,branchAnchor:"seed-A",inherited:1};
+    return {font,offsets,recent,researchPreferenceStartsInChat:true,alwaysPick:true,clearOnCancel:true,pickerDraftPreserved:true,pickerCreate:true,pickerCancel:true,projectRemovedFilesPreserved:true,branchAnchor:"seed-A",inherited:1};
   }
   async function evidence(){
     await open();

@@ -172,7 +172,7 @@ test("review identity is not approval, historical H1 and same-revision evidence 
   assert.equal(row("narrative"),undefined);
 });
 
-test("new project dialog keeps failures editable and opens research only after a successful close", async () => {
+test("new project dialog saves the research preference without entering research", async () => {
   const context = vm.createContext({});
   vm.runInContext(readFileSync(path.join(__dirname, "../web/project-list.js"), "utf8"), context);
   const elements = new Map();
@@ -221,14 +221,14 @@ test("new project dialog keeps failures editable and opens research only after a
   form.trigger("submit");
   await pending;
   assert.equal(requests, 2);
-  assert.equal(research, 1);
+  assert.equal(research, 0);
   for (const [title, choice] of [["Old", "start"], ["Skip", "skip"], ["Later", ""]]) {
     open();
     name.value = title;
     selection.value = choice;
     await form.trigger("submit");
     assert.equal(dialog.open, false);
-    assert.equal(research, 1);
+    assert.equal(research, 0);
   }
 });
 

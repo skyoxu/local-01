@@ -103,7 +103,7 @@ function renderSourcePositions(source) {
   return details;
 }
 
-function bindProjectCreation(document, create, openResearch) {
+function bindProjectCreation(document, create) {
   const get = id => document.getElementById(id);
   const dialog = get("new-project-dialog");
   const form = get("project-form");
@@ -149,7 +149,7 @@ function bindProjectCreation(document, create, openResearch) {
       return;
     }
     dialog.close();
-    if (research === "start" && ["created", "initialized", "recovered"].includes(status)) await openResearch();
+    // AD-9. A research preference never selects the composer or starts a task.
   });
 }
 
