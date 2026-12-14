@@ -82,6 +82,38 @@ async function run(){
     await at(main+"-text").fill("我要如何开始工作？");
     await at(main+"-send").click();
     await text(main+"-timeline","先用游戏简报");
+    const widths=async()=>Promise.all([".ls-nav",".ls-summary"].map(async sel=>Math.round((await at(sel).boundingBox()).width)));
+    const drag=async(name,delta)=>{
+      const handle=at('.ls-split[aria-label="'+name+'"]');
+      const pos=await handle.boundingBox(),x=pos.x+pos.width/2,y=pos.y+50;
+      await page.mouse.move(x,y);
+      await page.mouse.down();
+      await page.mouse.move(x+delta,y,{steps:6});
+      await page.mouse.up();
+    };
+    assert.deepEqual(await widths(),[300,300]);
+    await drag("调整侧栏宽度",-55);
+    await drag("调整详情宽度",-95);
+    const adjusted=await widths();
+    assert.ok(Math.abs(adjusted[0]-245)<2 && Math.abs(adjusted[1]-395)<2,JSON.stringify(adjusted));
+    await button("收起侧栏").click();
+    await button("展开侧栏").click();
+    await button("关闭摘要").click();
+    await at(".ls-summary").waitFor({state:"hidden"});
+    await button("对话摘要").click();
+    assert.deepEqual(await widths(),adjusted);
+    const desktop=page.viewportSize();
+    await page.setViewportSize({width:800,height:desktop.height});
+    await at(".ls-full .ls-summary").waitFor();
+    await page.setViewportSize({width:1280,height:desktop.height});
+    await at('.ls-split[aria-label="调整详情宽度"]').waitFor();
+    const layoutSettled=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
+    await layoutSettled();
+    assert.deepEqual(await widths(),adjusted);
+    await page.setViewportSize(desktop);
+    await page.waitForFunction(()=>document.querySelector(".ls-frame").clientWidth>1400);
+    await layoutSettled();
+    assert.deepEqual(await widths(),adjusted);
     await settled();
     await page.reload();
     await folder("Sample").waitFor();
@@ -91,15 +123,7 @@ async function run(){
     assert.equal(await at(main+"-timeline [data-operation-id]").count(),0);
     await at(main+"-mode-exit").click();
     await settled();
-    await button("收起侧栏").click();
-    await button("展开侧栏").click();
-    const handle=at('.ls-split[aria-label="调整侧栏宽度"]');
-    const pos=await handle.boundingBox();
-    await page.mouse.move(pos.x+pos.width/2,pos.y+50);
-    await page.mouse.down();
-    await page.mouse.move(pos.x+35,pos.y+50,{steps:5});
-    await page.mouse.up();
-    assert.ok((await handle.boundingBox()).x>pos.x+15);
+    assert.deepEqual(await widths(),adjusted);
     await action("项目菜单 · Sample","置顶");
     await folder("Sample").locator(".ls-mark").waitFor();
     const journal=at("#studio-activity");
@@ -159,6 +183,7 @@ async function run(){
     await selected(id);
     await text(main+"-timeline","Later text");
     for(const region of [".ls-nav",main+"-timeline",".ls-summary"])await at(region).waitFor();
+    assert.deepEqual(await widths(),adjusted);
     const draft="Preserve this draft when opening the picker";
     await at(main+"-text").fill(draft);
     await button("新聊天").click();
@@ -221,7 +246,7 @@ async function run(){
     await fork.waitFor({state:"hidden"});
     await finished("删除会话");
     await finished("创建分支会话");
-    return {font,offsets,recent,researchPreferenceStartsInChat:true,alwaysPick:true,clearOnCancel:true,pickerDraftPreserved:true,pickerCreate:true,pickerCancel:true,projectRemovedFilesPreserved:true,branchAnchor:"seed-A",inherited:1};
+    return {font,offsets,recent,adjusted,researchPreferenceStartsInChat:true,alwaysPick:true,clearOnCancel:true,pickerDraftPreserved:true,pickerCreate:true,pickerCancel:true,projectRemovedFilesPreserved:true,branchAnchor:"seed-A",inherited:1};
   }
   async function evidence(){
     await open();

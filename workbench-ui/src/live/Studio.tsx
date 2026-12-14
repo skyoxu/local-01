@@ -1,7 +1,7 @@
 // ADR-0031. Re-parent the real controls, retaining their listeners, drafts and recovery state.
 import { useEffect,useLayoutEffect,useRef,useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Group,Panel,Separator,usePanelRef } from 'react-resizable-panels'
+import { Group,Panel,Separator,usePanelRef,type LayoutChangedMeta } from 'react-resizable-panels'
 import { Bot,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
 import { id,chat,childTabs,ready,childrenOpen,keyboard,observe } from './native.ts'
 import { ScopedEvidence,useEvidence } from './Evidence.tsx'
@@ -55,12 +55,51 @@ function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useA
       <button key={i} onClick={()=>{if(t.isConnected)t.click()}}><Bot/>{t.textContent}</button>)}</>}
   </section>
 }
+// ADR-0031. Persist only deliberate desktop resizes, never collapse or viewport constraints.
+function usePanelWidth(name:'nav'|'details',mounted:boolean,min:number,max=Number.MAX_SAFE_INTEGER){
+  const ref=usePanelRef()
+  const key='local01.studio.width.v1.'+name
+  const valid=(value:number)=>Number.isSafeInteger(value)&&value>=min&&value<=max
+  const [width,setWidth]=useState(()=>{
+    try{
+      const saved=Number(localStorage.getItem(key))
+      if(valid(saved))return saved
+    }catch{ /* Browser storage is optional. */ }
+    return 300
+  })
+  // A remounted nested group can reuse its last percentage at a different viewport width.
+  useLayoutEffect(()=>{
+    if(!mounted)return
+    let frame=0
+    function restore(){
+      cancelAnimationFrame(frame)
+      frame=requestAnimationFrame(()=>{
+        const panel=ref.current
+        if(panel&&!panel.isCollapsed()&&Math.abs(panel.getSize().inPixels-width)>0.5)panel.resize(width)
+      })
+    }
+    restore()
+    window.addEventListener('resize',restore)
+    return ()=>{cancelAnimationFrame(frame);window.removeEventListener('resize',restore)}
+  },[mounted,ref,width])
+  function save(_:unknown,{isUserInteraction}:LayoutChangedMeta){
+    const panel=ref.current
+    if(!isUserInteraction||!panel||panel.isCollapsed())return
+    const pixels=Math.round(panel.getSize().inPixels)
+    if(!valid(pixels))return
+    setWidth(pixels)
+    try{localStorage.setItem(key,String(pixels))}catch{ /* Keep the width for this page. */ }
+  }
+  return {ref,width,save,min,max}
+}
 function Studio(){
   const summary=ready()&&chat('').dataset.right==='summary'
   const [search,find]=useState(false)
   const [mini,collapse]=useState(false),[narrow,mobile]=useState(innerWidth<850),[drawer,slide]=useState(false)
-  const [,redraw]=useState(0),left=usePanelRef()
+  const [,redraw]=useState(0)
   const child=childrenOpen(),right=child||summary&&ready(),small=mini&&!narrow
+  const menu=usePanelWidth('nav',!narrow,190,320),details=usePanelWidth('details',right&&!narrow,300)
+  const left=menu.ref
   function createProject(){
     if(small){left.current?.expand();requestAnimationFrame(()=>id('new-project').click())}
     else id('new-project').click()
@@ -118,11 +157,11 @@ function Studio(){
   </div>
   const detail=child?<Slot node={chat('-children')}/>:<Summary activity={activity} close={hideRight} view={evidence.view} delivery={delivery}/>
   return <>
-    <Group orientation="horizontal" className="ls-frame">
-      {!narrow&&<Panel id="nav" panelRef={left} collapsible defaultSize={260} collapsedSize={54} minSize={190}
-        maxSize={320} groupResizeBehavior="preserve-pixel-size" onResize={s=>collapse(s.inPixels<125)}>{nav}</Panel>}
+    <Group orientation="horizontal" className="ls-frame" onLayoutChanged={menu.save}>
+      {!narrow&&<Panel id="nav" panelRef={left} collapsible defaultSize={menu.width} collapsedSize={54} minSize={menu.min}
+        maxSize={menu.max} groupResizeBehavior="preserve-pixel-size" onResize={s=>collapse(s.inPixels<125)}>{nav}</Panel>}
       {!narrow&&<Separator className="ls-split" aria-label="调整侧栏宽度"/>}
-      <Panel id="body" minSize={narrow?0:610}><Group orientation="horizontal">
+      <Panel id="body" minSize={narrow?0:610}><Group orientation="horizontal" onLayoutChanged={details.save}>
         <Panel minSize={narrow?0:306} id="main">
           <div className="ls-main" inert={drawer||narrow&&right}>
             <div className="ls-top ls-row">
@@ -144,7 +183,8 @@ function Studio(){
           </div>
         </Panel>
         {right&&!narrow&&<Separator className="ls-split" aria-label="调整详情宽度"/>}
-        {right&&!narrow&&<Panel id="details" minSize={300} defaultSize="42%">{detail}</Panel>}
+        {right&&!narrow&&<Panel id="details" panelRef={details.ref} minSize={details.min}
+          defaultSize={details.width} groupResizeBehavior="preserve-pixel-size">{detail}</Panel>}
       </Group></Panel>
     </Group>
     {narrow&&<><div className="ls-drawer" hidden={!drawer}>{nav}</div>
