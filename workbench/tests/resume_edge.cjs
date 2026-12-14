@@ -92,7 +92,8 @@ async function run() {
     if (sample.stage === "switch") {
       stage = "default summary and first question";
       await at(".ls-summary").waitFor();
-      await button("GDD 创作 · Harbor brief").click();
+      await button("子智能体").click();
+      await tab("Harbor brief").click();
       await chat("-child-timeline").getByText("Who plays this game?", {exact:true}).waitFor();
       await chat("-child-text").fill("A keeper");
       await chat("-discussion").click();
@@ -116,9 +117,10 @@ async function run() {
       assert.equal(await tab("Completed sample").getAttribute("aria-selected"),"true");
       assert.equal(await tab("Completed sample").count(),1);
       await saved();
-      stage = "explicitly restore the selected child from its summary entry";
+      stage = "explicitly restore the selected child from the tab strip";
       await button("子智能体").click();
-      await button("GDD 创作 · Completed sample").click();
+      await button("子智能体").click();
+      await tab("Completed sample").click();
       await value("-child-text","Pinned");
       assert.equal(await tab("Completed sample").getAttribute("aria-selected"),"true");
       await button("子智能体").click();
@@ -126,7 +128,8 @@ async function run() {
       await page.reload();
       stage = "all tabs still available";
       await at(".ls-summary").waitFor();
-      await button("公开研究 · Public scope").click();
+      await button("子智能体").click();
+      await tab("Public scope").click();
       assert.equal(await tab("Completed sample").count(),1);
       await chat("-child-text").fill("My pending answer");
       await chat("-text").fill("My main draft");

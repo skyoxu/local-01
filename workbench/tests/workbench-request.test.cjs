@@ -201,5 +201,13 @@ test("activity excludes reads and drafts and distinguishes failed, uncertain and
   reply={project_id:"p",turn:{thread_id:"test",operation_id:"op"}};
   await api("/api/projects/chat/send",{thread_id:null,project_id:"p",operation_id:"op",text:"PRIVATE"});
   assert.equal(events.at(-2).label,"创建会话");
+  const child={project_id:"p",thread_id:"test",operation_id:"child",kind:"design",text:"PRIVATE"};
+  for(const patch of [{},{operation_id:"another"},{thread_id:"other"},{kind:"chat"}]){
+    reply={project_id:"p",turn:{...child,...patch}};
+    await api("/api/projects/chat/send",child);
+  }
+  const created=events.filter(item=>item.label==="创建子会话");
+  assert.equal(created.length,1);
+  assert.equal(created[0].key,"child:child");
   assert.doesNotMatch(JSON.stringify(events),/PRIVATE|paired-fixture/);
 });

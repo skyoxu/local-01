@@ -2,7 +2,7 @@
 import { useLayoutEffect,useRef,useState } from 'react'
 import { Bell } from 'lucide-react'
 import { current,label } from './navigation.ts'
-import { advance,captions,initialFeed,type Change } from './activity.ts'
+import { activityText,advance,captions,initialFeed,type Change } from './activity.ts'
 
 function restore(key:string){
   try{
@@ -45,16 +45,15 @@ export function useActivity(summary:boolean){
   const nav=current()
   const panel=<section className="ls-activity" aria-label="活动记录">
     <div className="ls-row"><b>活动记录</b>
-      {count>0&&<button onClick={show}>查看 {count} 条新结果</button>}</div>
+      {count>0&&<small>{count} 条新结果</small>}</div>
     <div role="log" aria-label="工作台活动" aria-live="polite" aria-relevant="additions" tabIndex={0}
-      id="studio-activity" onFocus={seen} onClick={seen} onScroll={e=>{if(!e.currentTarget.scrollTop)seen()}}>
+      id="studio-activity" onFocus={seen} onScroll={e=>{if(!e.currentTarget.scrollTop)seen()}}>
       {!feed.items.length&&<p>暂无活动</p>}
       {feed.items.map((item,i)=>{
         const project=item.project&&nav.projects.find(p=>p.navigation?.project_id===item.project)
         return <div key={item.time+'-'+(feed.items.length-i)} data-state={item.status}>
           <time>{new Date(item.time).toLocaleTimeString('zh-CN',{hour12:false})}</time>
-          <span>{project?label(project)+' · ':''}{item.label}</span>
-          <strong>{captions[item.status]}</strong>
+          <span>{activityText(item,project?label(project):undefined)}</span>
         </div>
       })}
     </div>

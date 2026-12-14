@@ -8,6 +8,17 @@ export const captions:Record<string,string>={
   completed:'已完成', awaiting_answer:'待回复', paused:'已暂停', retryable:'可重试',
   failed:'失败', cancelled:'已取消', blocked:'受阻', unsent:'确认未发送', unknown:'结果待核对',
 }
+// Presentation only. Never put a project name, child prompt or attachment in the stored feed.
+export function activityText(item:Pick<Item,'label'|'status'>,project?:string){
+  const {label,status}=item
+  const prefix=project?'「'+project+'」':''
+  const pin=/^(取消置顶|置顶)(项目|会话)$/.exec(label)
+  if(pin)return prefix+pin[2]+pin[1]+(status==='starting'?'中…':status==='completed'?'完毕':' · '+captions[status])
+  const context=prefix?prefix+' · ':''
+  if(status==='starting')return context+'正在'+label+'…'
+  if(status==='completed'&&/^(创建|打开|新建|提交)/.test(label))return context+'已'+label
+  return context+label+' · '+captions[status]
+}
 const aliases:Record<string,string>={session_ready:'running',pending:'queued',cancelled_unknown:'unknown',
   unavailable:'failed',missing_session:'failed',invalid_result:'failed',stale:'blocked',passed:'completed'}
 const active=new Set(['queued','starting','running','stopping'])

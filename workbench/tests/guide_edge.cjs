@@ -104,7 +104,13 @@ async function run() {
     for(const state of ["awaiting_answer","completed"])
       await activity.locator('[data-state="'+state+'"]').filter({hasText:"子智能体 · 公开研究"}).first().waitFor();
     assert.doesNotMatch(await activity.innerText(),/PRIVATE|example\.com|Confirm step/);
-    await button("公开研究 · "+sample.topic).click();
+    const created=activity.getByText("「Harbor」 · 已创建子会话",{exact:true});
+    await created.waitFor();
+    await created.click();
+    assert.equal(await at(".ls-summary").isVisible(),true);
+    assert.equal(await at(".ls-summary > button").count(),0);
+    await button("子智能体").click();
+    await tab(sample.topic).click();
     await wait("https://example.com/tides");
     for (const name of ["Harbor","Clock"]) {
       stage=name+" route";

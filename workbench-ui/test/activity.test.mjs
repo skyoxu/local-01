@@ -1,8 +1,19 @@
 // ADR-0035. Do not replay prior receipts, store request data, or conflate submission with task success.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {advance,initialFeed} from '../src/live/activity.ts'
+import {activityText,advance,initialFeed} from '../src/live/activity.ts'
 
+test('activity rows describe the result without implying navigation or success',()=>{
+  const pin=status=>activityText({label:'置顶项目',status},'Harbor')
+  assert.equal(pin('starting'),'「Harbor」项目置顶中…')
+  assert.equal(pin('completed'),'「Harbor」项目置顶完毕')
+  assert.match(pin('failed'),/失败/)
+  assert.match(pin('unknown'),/待核对/)
+  const child={label:'创建子会话',status:'completed',key:'child:123',project:'p'}
+  const feed=advance(initialFeed(),child)
+  assert.equal(advance(feed,child).items.length,1)
+  assert.equal(activityText(child),'已创建子会话')
+})
 test('only transitions are announced, scoped to the project and bounded by the verified cursor',()=>{
   const step={project:'a',key:'task:1',label:'Executor',status:'completed',cursor:7,baseline:true}
   let feed=advance(initialFeed(),step)

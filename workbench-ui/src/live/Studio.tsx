@@ -61,7 +61,6 @@ function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useA
   return <section className="ls-summary"><div className="ls-row"><NotebookText/>对话摘要
     <button aria-label="关闭摘要" onClick={close}><X/></button></div>
     <h2>{id('active-title').textContent}</h2>
-    {activity.panel}
     <Slot node={id("flow-summary")}/>
     <SummaryIcons/>
     {nav.active&&<>
@@ -71,8 +70,7 @@ function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useA
         <ArtifactCatalog key={nav.active+nav.generation} thread={nav.thread} prepared={()=>{if(innerWidth<850)close()}}/>
       </div>
     </>}
-    {!!childTabs().length&&<><h3>子会话</h3>{childTabs().map((t,i)=>
-      <button key={i} onClick={()=>{if(t.isConnected)t.click()}}><Bot/>{t.textContent}</button>)}</>}
+    {activity.panel}
   </section>
 }
 // ADR-0031. Persist only deliberate desktop resizes, never collapse or viewport constraints.

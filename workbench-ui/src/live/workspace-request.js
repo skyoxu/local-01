@@ -88,6 +88,12 @@ function bindWorkbenchRequest(session) {
       if (!mismatch && route === "/api/projects/chat/send" && input.thread_id === null &&
           !input.child_task_id && data?.turn?.thread_id && data.turn.operation_id === input.operation_id)
         api.activity({project,label:"创建会话",status:"completed",key:"thread:"+data.turn.thread_id});
+      const turn = data?.turn;
+      if (!mismatch && route === "/api/projects/chat/send" && !input.child_task_id &&
+          project && data.project_id === project && turn?.thread_id && (!input.thread_id || turn.thread_id === input.thread_id) &&
+          input.operation_id && turn.operation_id === input.operation_id && turn.kind === input.kind &&
+          ["design","research"].includes(turn.kind))
+        api.activity({project,label:"创建子会话",status:"completed",key:"child:"+turn.operation_id});
       api.activity({label,project:project || data?.project?.id,status:mismatch ? "unknown" : "completed"});
       return data;
     } catch (error) {

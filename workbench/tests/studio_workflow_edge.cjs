@@ -129,7 +129,10 @@ async function run(){
     const journal=at("#studio-activity");
     const finished=label=>journal.locator('[data-state="completed"]').filter({hasText:label}).first().waitFor();
     await finished("新建项目");
-    await finished("置顶项目");
+    await finished("「Sample」项目置顶完毕");
+    await journal.locator('[data-state="starting"]').filter({hasText:"「Sample」项目置顶中…"}).first().waitFor();
+    assert.equal(await at(".ls-summary > .ls-activity:last-child").count(),1);
+    assert.equal(await at(".ls-activity :is(button,a,[role=button])").count(),0);
     assert.equal(await journal.evaluate(el=>getComputedStyle(el).overflowY),"auto");
     assert.doesNotMatch(await journal.innerText(),/你是谁|如何开始工作/);
     await at(".ls-activity-alert").click();
@@ -226,7 +229,7 @@ async function run(){
     await at('.ls-inside button[aria-pressed=true]').waitFor();
     await action("会话菜单 · Anchor","重命名","Original");
     await thread("Original").waitFor();
-    await finished("置顶会话");
+    await finished("会话置顶完毕");
     await finished("重命名会话");
     const actions=at(".chat-reply-actions").first();
     await actions.locator("time").waitFor();
@@ -409,7 +412,8 @@ async function run(){
     await at(main+"-mode-exit").click();
     assert.ok(!await at(main+"-mode-label").isVisible());
     await attach(main);
-    await button("公开研究 · Public scope").click();
+    await button("子智能体").click();
+    await page.getByRole("tab",{name:/Public scope/}).click();
     for(const suffix of ["-children-close","-child-hide"])assert.equal(await at(main+suffix).isVisible(),false);
     assert.equal(await at("#project-chat-mode-picker + #project-chat-ask-child").innerText(),"在主会话讨论");
     await at(main+"-ask-child").click();
