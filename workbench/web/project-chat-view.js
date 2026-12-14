@@ -4,6 +4,14 @@
 function bindChatView({current, document, api, selectedProject, revision, navigation, onConversationChange, branchKey,
     get, composer, setNote, active, attachments, scope, key, latest, uncertain, canContinue, visibleTask,
     guide, childChat, branches, validate, blockedTask, openChild, refreshSoon, open, submit, focusMode}) {
+  const report = (state, task) => mainReport(document, api, state, scope, task, active);
+  document.addEventListener?.("local01-artifacts", () => {
+    const state = current();
+    if (!state?.reports?.size) return;
+    state.reportEpoch = (state.reportEpoch || 0) + 1;
+    state.reports.clear();
+    state.display = null;
+  });
   const message = (label, text, role) => projectChatMessage(document, label, text, role);
   const form = get("-form"), timeline = get("-timeline");
   const selector = get("-threads"), input = get("-text");
@@ -54,11 +62,11 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
         showMentionIssue(document, creator, turn);
         rows.push(creator);
         if (turn.material) {
-          rows.push(projectMaterialReceipt(document, turn));
+          rows.push(mainMaterial(document, turn, state, openChild));
           continue;
         }
         if (turn.kind === "design" || turn.kind === "research") {
-          mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat);
+          mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat, report);
           continue;
         }
         if (turn.original_task) {

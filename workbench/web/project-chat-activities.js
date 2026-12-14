@@ -254,7 +254,7 @@ function bindProjectChatActivities(document, api, active, getScope, refresh) {
       result.replaceChildren();
       reading = true;
       try {
-        const response = await api("/api/projects/execution/parent-result", { ...getScope(state), task_id: target.task_id });
+        const response = await readSkillResult(api, state, getScope, target);
         if (!current() || shown.operation_id + "/" + catalogVersion !== key) return;
         if (response.project_id !== request.projectId || response.task_id !== target.task_id || response.status !== "completed") {
           throw new Error("结果与对话任务不匹配。");

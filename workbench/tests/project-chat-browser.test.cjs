@@ -523,6 +523,9 @@ test("a completed task opens its own verified report and citations inside the co
   await page.response({ task_id: task.task_id, status: "completed", history: [{ citations: [url] }],
     artifacts: [{ workspace_id: "workspace", project_id: "a", task_id: task.task_id, name: "domain-research.md",
       base_revision: 4, markdown: "<b>literal research report</b>" }] });
+  const report = page.get("-timeline").children[2].children[1];
+  assert.equal(report.children[1].textContent, "<b>literal research report</b>");
+  assert.equal(report.children[2].textContent, url);
   assert.equal(panel.children[1].children[1].textContent, "<b>literal research report</b>");
   assert.equal(panel.children[1].children[2].textContent, url);
   assert.equal(panel.children[1].children[2].href, undefined);
@@ -550,6 +553,8 @@ test("a completed task opens its own verified report and citations inside the co
     history: [{ publication: "unverified", citations: [url] }], artifacts: [] });
   assert.match(panel.children[1].children[0].textContent, /待核对/);
   assert.equal(panel.children[1].children.length, 1);
+  assert.equal(report.children.length, 1);
+  assert.match(report.children[0].textContent, /待核对/);
   const file = page.get("-child-attachment-file");
   file.files = [{ name: "notes.txt", size: 4, arrayBuffer: async () => Buffer.from("tide") }];
   await file.trigger("change");
@@ -564,7 +569,8 @@ test("a completed task opens its own verified report and citations inside the co
   await sending;
   assert.equal(draft.value, "");
   assert.equal(page.get("-child-timeline").children.at(-1).children[1].textContent, item.reply);
-  assert.equal(page.get("-timeline").children.length, 2);
+  assert.equal(page.get("-timeline").children.length, 3);
+  assert.doesNotMatch(page.get("-timeline").children.map(r => r.children[1].textContent).join(" "), /Child discussion reply/);
   assert.equal(page.opened.length, 0);
 });
 
@@ -1071,4 +1077,29 @@ test("a rejected send retains its text and TXT attachment without automatically 
   assert.equal(reload.get("-attachment-name").textContent, "TXT · draft.txt");
   assert.equal(reload.get("-text").value, "Keep this message");
   assert.equal(reload.calls.length, 0);
+});
+
+// AD-8 / ADR-0035. An execution envelope is never a main-chat message.
+test("main result rejects other owners and exposes neither task internals nor private discussion",async()=>{
+  const page = browser();
+  page.chat.update();
+  const task = {...turn("completed").task,task_id:"a".repeat(32),operation_id:"final",
+    gds:{workflow_id:"gds-domain-research",checkpoint:{id:"last",step:"hidden-tool"}},
+    question_preview:"private stream",diagnostic:"private diagnostic"};
+  const record = turn("completed",{kind:"research",activity:task});
+  await page.response({thread_id:"thread-a",turns:[record]});
+  assert.equal(page.get("-children").hidden,true);
+  const response = {task_id:task.task_id,status:"completed",history:[{tool:"private call",
+    records:[{conclusion:"Verified conclusion",args:"private input"}]}]};
+  await page.response({...response,workspace_id:"foreign"});
+  const main = page.get("-timeline");
+  const body = main.children[2].children[1];
+  assert.match(body.textContent,/无法核对/);
+  assert.equal(body.children.length,1);
+  body.children[0].trigger("click");
+  await page.response(response);
+  assert.equal(body.children[0].textContent,"Verified conclusion");
+  const all = el => [el.textContent,...el.children.map(all)].join(" ");
+  assert.doesNotMatch(all(main),/private|hidden-tool|gds-domain|final/);
+  assert.equal(page.calls.length,0);
 });

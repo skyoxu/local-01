@@ -586,7 +586,7 @@ test("public fact questions stay in design and only the corresponding service re
 
 test("the service distinguishes failure, refusal, uncertainty and confirmed retention", async () => {
   for (const [outcome, expected] of [["failed",/获取失败/],["refused",/查证被拒绝/],
-    ["unknown",/无法确认/],["saved",/已保存至项目 downloads\/actual.txt/]]) {
+    ["unknown",/无法确认/],["saved",/已保存资料/]]) {
     const page=browser();
     page.chat.update();
     const material={outcome,excerpt:"Quoted",source:"https://example.org/actual.txt",file:"actual.txt"};
@@ -594,6 +594,11 @@ test("the service distinguishes failure, refusal, uncertainty and confirmed rete
     const row=page.get("-timeline").children[1];
     assert.equal(row.dataset.materialOutcome,outcome);
     assert.match(row.children[1].textContent,expected);
+    assert.doesNotMatch(row.children[1].textContent,/downloads\//);
+    if(outcome==="saved") {
+      await row.children[2].trigger("click");
+      assert.match(page.get("-child-timeline").children[1].children[1].textContent,/downloads\/actual.txt/);
+    }
     if(outcome!=="saved") assert.doesNotMatch(row.children[1].textContent,/已保存|actual.txt|Quoted/);
   }
 });
@@ -647,7 +652,9 @@ test("binary receipts report retention without claiming relevance", async () => 
   await page.response({thread_id:"thread-a",turns:[turn("completed",{kind:"design",material})]});
   const body=page.get("-timeline").children[1].children[1].textContent;
   assert.match(body,/关联尚未核实/);
-  assert.match(body,/downloads\/chart.pdf/);
+  assert.doesNotMatch(body,/downloads\/chart.pdf/);
+  await page.get("-children-toggle").trigger("click");
+  assert.match(page.get("-child-timeline").children[1].children[1].textContent,/downloads\/chart.pdf/);
   assert.doesNotMatch(body,/相关的资料|tide|相关原文/);
 });
 

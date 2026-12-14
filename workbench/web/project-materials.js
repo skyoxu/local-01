@@ -108,7 +108,7 @@ function mainSkillCommand(state, input, focusMode, note) {
   return true;
 }
 
-function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat) {
+function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat, report) {
   const task = turn.activity || turn.task;
   const point = mainPoint(state, turn);
   const message = (name, text, role) => projectChatMessage(document, name, text, role);
@@ -140,8 +140,10 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
     if (current) details.push("输入 X 返回普通聊天，可稍后继续。");
     rows.push(message("助手", details.filter(Boolean).join("\n\n"), "assistant"));
   }
+  if (turn.activity && task.status === "completed" && task.gds && task.task_id &&
+      task.project_id === state.project.id && task.workspace_id === state.workspace) rows.push(report(state,task));
   if (current && interview) childChat.mainGrill.append(state, interview, rows);
-  if (current && task.status === "completed" && !turn.delegation) {
+  if (current && task.status === "completed" && (turn.activity || !turn.delegation)) {
     const tip = stageQuestion(state, turn) ? "请直接回答，或输入 X 暂时离开访谈。" : "输入 X 返回普通聊天。";
     rows.push(message("助手", tip, "assistant"));
   }
@@ -189,4 +191,76 @@ async function sendMainPoint(state, turn, input, sendReply, active, render, note
       if (entry.note) note(entry.note);
     }
   }
+}
+
+// ADR-0031 / ADR-0035. Share a read only while in flight. Never forward task events or discussions.
+function readSkillResult(api, state, scope, task) {
+  const reads = state.readingResults ??= new Map();
+  const key = JSON.stringify([state.threadId, task.task_id, task.operation_id, state.reportEpoch]);
+  if (!reads.has(key)) {
+    const request = Promise.resolve(api("/api/projects/execution/parent-result", {...scope(state), task_id:task.task_id}))
+      .then(response => {
+        state.reports?.get(key)?.showResult(response);
+        return response;
+      }).finally(() => reads.delete(key));
+    reads.set(key, request);
+  }
+  return reads.get(key);
+}
+
+function mainReport(document, api, state, scope, task, active) {
+  const key = JSON.stringify([state.threadId, task.task_id, task.operation_id, state.reportEpoch]);
+  const cache = state.reports ??= new Map();
+  if (cache.has(key)) return cache.get(key);
+  const row = projectChatMessage(document, "助手", "正在读取已完成的结果…", "assistant");
+  cache.set(key, row);
+  const owner = {workspace_id:state.workspace, project_id:state.project.id, task_id:task.task_id};
+  const valid = () => active(state) && state.reports?.get(key) === row;
+  row.showResult = response => {
+    try {
+      if (!valid()) return;
+      if (response.project_id !== owner.project_id || response.task_id !== owner.task_id ||
+          response.workspace_id && response.workspace_id !== owner.workspace_id || response.status !== "completed")
+        throw new Error();
+      const parts = executionResultRows(document, response, owner, true);
+      if (!parts.length) throw new Error();
+      row.children[1].replaceChildren(...parts);
+    } catch {
+      if (!valid()) return;
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "quiet";
+      retry.textContent = "重新读取结果";
+      retry.addEventListener("click", load);
+      row.children[1].textContent = "本次结果暂时无法核对。";
+      row.children[1].append(retry);
+    }
+  };
+  async function load() {
+    if (!valid()) return;
+    row.children[1].replaceChildren();
+    try { await readSkillResult(api, state, scope, task); }
+    catch { row.showResult(null); }
+  }
+  load();
+  return row;
+}
+
+function mainMaterial(document, turn, state, openChild) {
+  const {outcome, excerpt, source} = turn.material;
+  const verified = outcome === "saved" || outcome === "read";
+  const text = verified ? "相关原文「" + excerpt + "」\n来源 " + source +
+      (outcome === "saved" ? "\n已保存资料。" : "\n仅读取，未保存文件。") :
+    ({failed:"获取失败，请核对来源。", refused:"查证被拒绝。", binary:"资料已保存，内容和关联尚未核实。",
+      unverified:"没有找到相关依据。"})[outcome] || "暂时无法确认结果。";
+  const row = projectChatMessage(document, "公开资料核对", text, "assistant");
+  row.dataset.materialOutcome = outcome;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "quiet project-chat-reference-link";
+  button.textContent = "打开子会话";
+  button.addEventListener("click", () => openChild(state, turn));
+  row.append(button);
+  appendReplyTime(document, row, turn);
+  return row;
 }

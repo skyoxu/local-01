@@ -11,7 +11,7 @@ async function run() {
   const page = await browser.newPage({viewport:{width:1540,height:980}});
   const at = selector => page.locator(selector);
   const chat = id => at("#project-chat" + id);
-  const child = chat("-child-timeline");
+  const child = chat("-timeline");
   const errors = [], calls = [];
   let stage = "pair", point, plot;
   const measure = async phase => {
@@ -68,14 +68,12 @@ async function run() {
       await page.waitForFunction(n=>document.getElementById("rule-check-source").options.length===n &&
         document.getElementById("rule-checks").evidence?.save_evidence?.jobs?.every(job=>job.state==="completed"),
         text===sample.plot?1:2);
-      if (await at(".ls-summary").isVisible()) await page.getByRole("button",{name:"子智能体",exact:true}).click();
+
     }
-    const result=child.locator(".project-chat-activity[data-status=completed] > details").first();
-    await result.waitFor();
-    if (!await result.evaluate(node=>node.open)) await result.locator("summary").first().click();
-    await child.locator("details pre").filter({hasText:text}).first().waitFor();
+    await child.locator("pre").filter({hasText:text}).first().waitFor();
+    assert.equal(await chat("-children").isVisible(),false);
   };
-  const wait = async text => child.getByText(text,{exact:true}).first().waitFor();
+  const wait = async text => child.getByText(text,{exact:false}).first().waitFor();
   try {
     await page.goto(sample.bootstrap,{waitUntil:"commit"});
     await at("#live-studio .ls-nav").waitFor();
@@ -94,7 +92,7 @@ async function run() {
     const createBrief = async (title,text) => {
       await send(title);
       await child.getByText(/输入「采纳简报」/).first().waitFor();
-      await send("采纳简报","-child");
+      await send("采纳简报");
       await artifact(text);
     };
     stage="single brief";
@@ -175,16 +173,16 @@ async function run() {
         assert.deepEqual(await readPins(),original);
         assert.deepEqual(after,before);
       }
-      await send(answers[i],"-child");
+      await send(answers[i]);
     }
     stage="UX pair";
     await artifact("DESIGN.md");
     await artifact("EXPERIENCE.md");
-    await page.getByRole("tab",{name:/Create narrative/}).click();
+    await child.getByRole("button",{name:"在主会话继续"}).last().click();
     for (let i=1;i<=11;i++) {
       stage="plot "+i;
       await wait("Plot "+i+"?");
-      await send(i===11?"Exit workflow":"c","-child");
+      await send(i===11?"Exit workflow":"c");
     }
     stage="plot saved";
     await artifact("narrative-design.md");
