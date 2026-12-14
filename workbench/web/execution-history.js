@@ -100,14 +100,15 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
       const executor = task.executor === "codex" ? "Codex" : "OpenCode";
       const role = task.role === "local01-design-flow" ? "设计助理 · " : task.mechanics ? "机制提取 · " : task.pillars ? "支柱评审 · " : "";
       const ownership = task.choice_window && !actionable ? " · 早期选择或修订" : "";
-      const status = researchUnsupported ? "公开领域研究未运行" : statuses[task.status] || task.status;
+      const closed = closedResearchReason(task);
+      const status = closed ? "本次研究已关闭" : researchUnsupported ? "公开领域研究未运行" : statuses[task.status] || task.status;
       title.textContent = role + executor + " · v" + task.base_revision + " · " + status + ownership;
       workflow.hidden = !task.gds;
       if (task.gds) {
         workflow.textContent = task.gds.workflow_id + " · " + task.gds.mode + " · " + gdsCheckpointLabel(task.gds.checkpoint);
       }
       diagnostic.hidden = !task.diagnostic;
-      diagnostic.textContent = researchUnsupported ? OPENCODE_RESEARCH_NOTICE : diagnostics[task.diagnostic] || task.diagnostic || "";
+      diagnostic.textContent = closed || (researchUnsupported ? OPENCODE_RESEARCH_NOTICE : diagnostics[task.diagnostic] || task.diagnostic || "");
       if (changed) loginFeedback.textContent = "";
       login.update(task);
       sessionHistory.update(task);

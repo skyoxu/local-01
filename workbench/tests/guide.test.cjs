@@ -63,7 +63,35 @@ test("Onboarding respects explicit modes, mixed requests and a separate unsent d
   choose(page,"research");
   write(page,"你是谁？");
   page.get("-form").trigger("submit");
+  assert.equal(page.calls.length,0);
+  assert.equal(page.get("-mode-name").textContent,"公开研究");
+  assert.match(page.get("-timeline").children.at(-1).children[1].textContent,/尚未启动新的公开研究.*主题固定/);
+  write(page,"《你是谁》这款游戏的市场表现如何？");
+  page.get("-form").trigger("submit");
   assert.equal(page.calls[0].body.kind,"research");
+  assert.equal(page.calls[0].body.text,"《你是谁》这款游戏的市场表现如何？");
+});
+
+// AD-4, ADR-0031. The old receipt remains readable without resubmitting it.
+test("Closed public research opens a fresh composer without dispatch", async()=>{
+  const page=browser();
+  const saved={task_id:"a1",current:true,status:"unavailable"};
+  page.change({option_state:{research_task:saved}});
+  page.chat.update();
+  const activity={...turn("unavailable").task,...saved,diagnostic:"gds_research_search_unavailable",
+    gds:{workflow_id:"gds-domain-research",blocker_message:"No relevant sources.",
+      checkpoint:{step:"scope",choices:[],id:"point",question:""}}};
+  await page.response({thread_id:"thread-a",research:{choice:"enabled",generation:1},
+    turns:[turn("unavailable",{kind:"research",activity})]});
+  assert.equal(page.get("-next-action").textContent,"新建公开研究");
+  page.get("-next-action").trigger("click");
+  assert.equal(page.get("-mode-name").textContent,"公开研究");
+  assert.equal(page.get("-text").value,"");
+  assert.equal(page.calls.length,0);
+  page.get("-mode-exit").trigger("click");
+  page.chat.focusResearch();
+  assert.equal(page.get("-mode-name").textContent,"公开研究");
+  assert.equal(page.calls.length,0);
 });
 
 test("An attached document keeps its intended route even for a greeting question",async()=>{

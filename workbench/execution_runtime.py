@@ -392,6 +392,7 @@ class ExecutionRuntime:
     def _block_research(work, *, reason=None, recovered=False):
         saved = dict(work.workflow.saved_checkpoint)
         saved["research_failures"] = saved.get("research_failures", 0) + 1
+        saved.pop("blocker_message", None)
         if reason:
             saved["blocker_message"] = reason
         status = "retryable" if saved["research_failures"] < MAX_RESEARCH_FAILURES else "unavailable"

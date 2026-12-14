@@ -321,7 +321,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     if (!project || !view || view.request) return false;
     const saved = project.option_state?.research_task;
     const known = saved?.current && view.turns.find(t => t.kind === "research" && t.activity?.task_id === saved.task_id);
-    if (known) { openChild(view, known); return true; }
+    if (known && !closedResearchReason(known.activity)) { openChild(view, known); return true; }
     if (!view.isMain) open(project, undefined);
     if (!focusMode("research")) return false;
     drafts.save(view);

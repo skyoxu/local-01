@@ -24,6 +24,7 @@ function orientationAnswer(topics, stage, recommendResearch) {
     capabilities: "我能陪你发散玩法、比较方案、梳理玩家目标和核心循环，也能帮你整理简报、写设计稿，检查机制、叙事和视觉交互是否一致。",
     process: "先用游戏简报确定玩家和目标体验，再把玩法写进设计稿，检查机制、视觉和交互，需要时补充叙事。最后在摘要里选定版本、做交付预审，等你亲自确认后再导出。",
     research: "建议先进行公开研究。从加号选择「公开领域研究」，例如「同类解谜游戏如何教玩家理解规则」。只写适合公开检索的内容，也可以跳过，直接讨论。",
+    topic: "尚未启动新的公开研究。你想研究哪款游戏或哪类玩法，想弄清什么问题？例如「推箱子的关卡难度如何递进」。只填写可公开检索的内容，发送后主题固定。",
     start: "可以直接讨论想法，例如「我想做一个用潮汐移动箱子的解谜游戏」。想法明确后，输入「创建简报」。你的游戏里，玩家最有成就感的一刻是什么？",
     brief: "项目里已有游戏简报。可以先讨论你想改的部分，或选定一版简报，输入「生成 GDD」。你想先验证哪条玩法？",
     draft: "项目里已有设计稿。可以先选定要继续的版本，再输入「核对视觉与交互」，或告诉我最想验证的机制。你担心玩家在哪一步遇到困难？",
@@ -37,20 +38,20 @@ function orientationAnswer(topics, stage, recommendResearch) {
 }
 
 function answerOrientation(state, text, input, focusMode, notice) {
-  if (!["chat","design"].includes(state.mode) || !state.loaded || state.attachment || state.referenceChoice ||
+  if (!["chat","design","research"].includes(state.mode) || !state.loaded || state.attachment || state.referenceChoice ||
       state.pins.get(state.mode)?.length || state.request || state.inFlight || state.record?.dispatch) return false;
   const topics = orientationTopics(text);
   if (!topics) return false;
-  const stage = state.guideInputs?.drafts?.some(d=>d.ready) ? "draft" : state.guideInputs?.briefs?.length ? "brief" : "start";
+  const stage = state.mode === "research" ? "topic" : state.guideInputs?.drafts?.some(d=>d.ready) ? "draft" : state.guideInputs?.briefs?.length ? "brief" : "start";
   delete state.deliveryAnswer;
   notice.textContent = "";
-  const entry = {question:text.trim(), stage, research:state.needsResearch, after:state.turns.at(-1)?.operation_id || ""};
+  const entry = {question:text.trim(), stage, research:stage !== "topic" && state.needsResearch, after:state.turns.at(-1)?.operation_id || ""};
   state.orientation = [...(state.orientation || []).slice(-7), entry];
   state.display = null;
   state.scrollToEnd = true;
   state.drafts.delete(state.mode);
   input.value = "";
-  focusMode("design");
+  focusMode(stage === "topic" ? "research" : "design");
   state.saveDraft(state);
   return true;
 }
@@ -71,7 +72,7 @@ function appendOrientations(document, state, rows, scope) {
     state.orientationKey = key;
   } catch { /* In-memory guidance remains usable without browser storage. */ }
   for (const entry of state.orientation || []) {
-    if (typeof entry?.question !== "string" || !["start","brief","draft"].includes(entry.stage)) continue;
+    if (typeof entry?.question !== "string" || !["start","brief","draft","topic"].includes(entry.stage)) continue;
     const topics = orientationTopics(entry.question);
     if (!topics) continue;
     const index = entry.after ? rows.findIndex(row=>row.dataset.operationId === entry.after) : -1;
@@ -220,10 +221,11 @@ function bindProjectChatActivities(document, api, active, getScope, refresh) {
       shown = next;
       request.tasks.set(next.task_id, next);
       row.dataset.status = next.status;
-      const diagnostic = projectChatDiagnostics[next.diagnostic] || next.diagnostic;
+      const closed = closedResearchReason(next);
+      const diagnostic = closed || projectChatDiagnostics[next.diagnostic] || next.diagnostic;
       const searchScope = kind === "research" && next.executor === "opencode" && next.status === "awaiting_answer" ?
-        "TinyFish 搜索只使用公开主题和步骤关键词，项目文件与对话历史不会发给搜索服务。" : "";
-      status.textContent = [projectChatStatuses[next.status] || next.status, publicDesignLabel(next.gds.workflow_id), diagnostic, searchScope,
+        "TinyFish 只检索首条公开主题和步骤关键词。后续补充不会替换检索主题。若要改题，请从主会话的「＋」新建公开研究。项目文件与对话历史不会发给搜索服务。" : "";
+      status.textContent = [closed ? "本次研究已关闭" : projectChatStatuses[next.status] || next.status, publicDesignLabel(next.gds.workflow_id), diagnostic, searchScope,
         next.option_current === false ? "这项结果属于较早的项目决定或修订。" : ""].filter(Boolean).join(" · ");
       login.update(next);
       stream.textContent = next.status === "running" ? next.question_preview || "" : "";

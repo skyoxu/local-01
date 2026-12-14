@@ -727,9 +727,12 @@ test("OpenCode retry and native sign-in stay bound to the exact research attempt
   assert.equal(card.children[2].children.length, 1);
 
   await page.poll();
-  const exhausted = { ...task, diagnostic: "gds_research_search_unavailable" };
+  const exhausted = { ...task, diagnostic: "gds_research_search_unavailable",
+    gds: { ...task.gds, blocker_message: "Only broad market data." } };
   await page.response({ thread_id: "thread-a", turns: [{ ...initial, activity: exhausted }] });
   assert.equal(card.children[2].children.length, 0);
+  assert.match(card.children[1].textContent, /本次研究已关闭.*Only broad market data.*原任务不能继续/);
+  assert.doesNotMatch(card.children[1].textContent, /原步骤重试/);
 
   await page.poll();
   const login = { ...task, session_id: "native", status: "retryable", diagnostic: "opencode_research_login_required" };

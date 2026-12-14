@@ -59,8 +59,9 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
         }
         if (turn.kind === "design" || turn.kind === "research") {
           const task = visibleTask(turn);
-          const status = projectChatStatuses[task.status] || task.status;
-          const diagnostic = projectChatDiagnostics[task.diagnostic] || task.diagnostic;
+          const closed = closedResearchReason(task);
+          const status = closed ? "本次研究已关闭" : projectChatStatuses[task.status] || task.status;
+          const diagnostic = closed || projectChatDiagnostics[task.diagnostic] || task.diagnostic;
           const handoff = message(projectChildLabel(turn.kind),
             ["已交给右侧子会话", publicDesignLabel(turn.delegation?.workflow_id || task.gds?.workflow_id), status, diagnostic].filter(Boolean).join(" · "), "status");
           const link = document.createElement("button");

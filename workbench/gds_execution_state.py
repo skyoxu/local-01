@@ -8,7 +8,7 @@ from .design_projection import _object
 from .gdd_progress import design_replies, select_mode
 from . import brief_progress, design_drafts, execution_runs
 from . import gds_stage_sequence as staged
-from .gds_research import RESEARCH_ID, RESEARCH_UNAVAILABLE
+from .gds_research import MAX_RESEARCH_FAILURES, RESEARCH_ID, RESEARCH_UNAVAILABLE
 from .gds_sources import _present, checked_validation_input, select_brief, select_design_input
 from .gds_workflow import WorkflowRun, checkpoint, starting_step
 from .paths import ProjectError
@@ -78,14 +78,17 @@ def public(connection, scope, task_id, status):
     saved.pop("revision_feedback", None)
     reviewed = saved.pop("reviewed_document", None)
     saved.pop("research_urls", None)
-    saved.pop("research_failures", None)
+    failures = saved.pop("research_failures", 0)
     if approved is not None:
         saved["completed_steps"] = [section["step"] for section in approved]
     card = {"workflow_id": row["workflow_id"], "mode": row["mode"], "source_id": row["source_id"],
             "checkpoint": saved, "attempt": row["attempt_no"]}
     if pending is not None and status in ("invalid_result", "retryable", "unavailable"):
         card["pending_reply"] = pending
-    if blocker is not None and status in ("retryable", "invalid_result"):
+    # AD-4, ADR-0031. Closing a search must not hide its last verified blocker.
+    closed_research = (row["workflow_id"] == RESEARCH_ID and status == "unavailable"
+                       and failures >= MAX_RESEARCH_FAILURES)
+    if blocker is not None and (closed_research or status in ("retryable", "invalid_result")):
         card["blocker_message"] = blocker
     if draft is not None and status in ("awaiting_answer", "invalid_result", "retryable"):
         card["stage_draft"] = draft

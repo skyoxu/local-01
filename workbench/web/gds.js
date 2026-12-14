@@ -343,6 +343,14 @@ function canResumeResearchWithoutSession(task) {
     || (task.executor === "opencode" && task.diagnostic === "executor_not_installed" && task.status === "unavailable");
 }
 
+// AD-4, ADR-0031. Exhaustion closes only this research task, never its executor.
+function closedResearchReason(task) {
+  if (task?.gds?.workflow_id !== "gds-domain-research" || task.status !== "unavailable" ||
+      task.diagnostic !== "gds_research_search_unavailable") return "";
+  const reason = task.gds.blocker_message || "未能取得足以支持本步骤的可引用证据。";
+  return reason + " 请在主会话点「＋」→「公开领域研究」，用游戏名和研究问题新建研究。原任务不能继续。";
+}
+
 function canAnswerGDSCheckpoint(task) {
   return Boolean(task?.gds?.checkpoint && task.option_current !== false && !canRetryOpenCodeAuth(task) &&
     (canResumeResearchWithoutSession(task) ||

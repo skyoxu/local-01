@@ -244,6 +244,22 @@ class GDSExecutionTests(unittest.TestCase):
         with self.assertRaisesRegex(ProjectError, "workflow is closed"):
             self.resume(runtime, closed, "further-retry", "Retry again.")
 
+    def test_closed_research_shows_only_the_last_public_reason(self):
+        # AD-4, ADR-0031. No provider call, private checkpoint fields stay private.
+        from workbench.opencode_research import SearchFailure
+
+        def unavailable(work, _directory):
+            raise SearchFailure(429)
+
+        runtime = self.runtime(unavailable)
+        task = self.launch(runtime, "gds-domain-research", "research")
+        blocked = self.wait(runtime, task, "retryable")
+        again = self.resume(runtime, blocked, "retry", "Retry the same step.")
+        closed = self.wait(runtime, again, "unavailable")
+        self.assertIn("429", closed["gds"]["blocker_message"])
+        self.assertNotIn("research_failures", closed["gds"]["checkpoint"])
+        self.assertNotIn("blocker_message", closed["gds"]["checkpoint"])
+
     def test_generated_gdd_binds_historical_prd_to_same_operation_sidecars(self):
         publish_brief(fixture_store(self), 0)
         documents = ("gdd.md", "epics.md", "decision-log.md")

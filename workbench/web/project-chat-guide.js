@@ -218,9 +218,14 @@ function projectChatNextAction(state, project, revision, designSource) {
       reason: canAnswerGDSCheckpoint(task) ? "在右侧子会话回复当前步骤。" : "在右侧子会话查看任务状态。" };
   }
   const savedResearch = !state.isMain || state.branch ? null : project.option_state?.research_task;
+  const last = state.turns.findLast(turn => turn.kind === "research")?.activity;
+  if (state.isMain && !state.branch && state.research?.choice === "enabled" && closedResearchReason(last) &&
+      last.option_current !== false && (!savedResearch || savedResearch.current && savedResearch.task_id === last.task_id))
+    return {key:"compose", mode:"research", label:"新建公开研究", reason:"请在首条消息写明游戏名和研究问题。后续补充不会替换检索主题。"};
   if (savedResearch?.current && savedResearch.status !== "completed" && savedResearch.task_id) return {
     key: "saved-research", taskId: savedResearch.task_id, label: "查看已保存的公开研究",
-    reason: "这个项目已有公开研究。可以从主对话打开原任务，继续之前的主题和步骤。",
+    reason: savedResearch.status === "unavailable" ? "请查看原研究的状态和处理建议。" :
+       "这个项目已有公开研究。可以从主对话打开原任务，继续之前的主题和步骤。",
   };
   const hasDraft = project.design_inputs?.some(input => input.revision === revision) ||
     (project.design_preview?.status === "ready" && project.revision === revision);
@@ -281,7 +286,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
       const draft = state.attachment ? "、所附文字" : "", reference = state.referenceChoice ? "、已选参考" : "";
       const intro = offer + "「" + project.name + "」的 GDD 创作将参考本次输入" + draft + reference +
         "。发送前可调整。直接输入想法或问题即可发散讨论，输入「创建简报 + 已确定内容」启动创作。例如，失败后什么会让玩家愿意再试一次？";
-      if (recommendation.key === "compose") recommendation.mode = "design";
+      if (recommendation.key === "compose" && !recommendation.mode) recommendation.mode = "design";
       const prepare = briefs.length ? " 输入「生成 GDD」使用所选简报。" : " 请先从已有想法整理简报，再生成 GDD。";
       const options = project.option_state;
       const fit = options?.draft_narratives?.find(s => s.source.source_id === draftChoice?.source_id);
