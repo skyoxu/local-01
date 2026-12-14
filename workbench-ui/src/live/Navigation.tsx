@@ -39,7 +39,7 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
   const [busy,wait]=useState(false),[error,report]=useState('')
   const [limit,more]=useState(8)
   const createAfterPick=useRef(false)
-  const pending=useRef<{next?:()=>void}|null>(null)
+  const pending=useRef<{next?:()=>void;superseded?:boolean}|null>(null)
   useEffect(()=>()=>{pending.current=null},[])
   useEffect(()=>{if(activeKey)setExpanded(prev=>new Set(prev).add(activeKey))},[activeKey])
   function ask(value:Prompt|null){report('');show(value)}
@@ -52,8 +52,13 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
     }
     pending.current={}
     report('');wait(true)
-    try{await job();show(null);if(kind==='thread')closeDrawer()}
-    catch(e){report(e instanceof Error?e.message:'操作未完成，请刷新重试。')}
+    try{
+      await job()
+      if(!pending.current.superseded){
+        show(null)
+        if(kind==='thread')closeDrawer()
+      }
+    }catch(e){report(e instanceof Error?e.message:'操作未完成，请刷新重试。')}
     finally{
       const next=pending.current?.next
       pending.current=null
@@ -66,9 +71,13 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
     void run(()=>nav.open(p,t),'thread')
   }
   function start(){
-    if(active)open(active,null)
-    else if(rows.length)ask({kind:'pick'})
-    else create()
+    // A late response from an earlier navigation must not dismiss the new picker.
+    if(pending.current){
+      pending.current.next=undefined
+      pending.current.superseded=true
+    }
+    nav.clearSelection()
+    ask({kind:'pick'})
   }
   function finishPicker(event:Event){
     if(!createAfterPick.current)return
@@ -157,6 +166,7 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
         (prompt.kind==='rename'?'重命名':'删除')+(prompt.thread?'会话':'项目')}</Dialog.Title>
         <Dialog.Close disabled={busy} aria-label="关闭"><X/></Dialog.Close></div>
       {prompt.kind==='pick'?<div className="ls-pick">
+        {!rows.length&&<p>暂无项目，请先新建项目。</p>}
         <div className="ls-pick-list">{rows.map(p=>
           <button key={key(p)} title={label(p)} disabled={busy} onClick={()=>open(p,null)}><Folder/><span>{label(p)}</span></button>)}
         </div>

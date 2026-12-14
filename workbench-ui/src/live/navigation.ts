@@ -9,6 +9,7 @@ export type Project = {
 export type Navigation = {
   generation:number; workspace:string; journalWorkspace:string; artifacts:import('./artifacts.ts').Catalog
   projects:Project[]; active?:string; selectedName?:string; thread?:string|null
+  clearSelection:()=>void
   setRight:(show:boolean)=>void
   open:(project:Project,thread?:string|null)=>Promise<void>
   edit:(project:Project,thread:string|null,action:'pin'|'rename'|'hide',value:string|boolean)=>Promise<void>

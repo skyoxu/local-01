@@ -223,6 +223,14 @@ function studioNavigation() {
   const stale = "项目列表已变化，请刷新页面。";
   return {
     projects: listedProjects, active: selectedProject()?.id, selectedName: selectedProject()?.name,
+    clearSelection() {
+      clearActiveProject();
+      // An explicit empty selection overrides automatic resume in this tab only.
+      sessionStorage.setItem(activeKey, "none");
+      api.recovery?.invalidate();
+      projectList.render(listedProjects, activeName, rootBinding);
+      showError();
+    },
     setRight: chat.setRight, thread: chat.selectedThread(), generation: selection, workspace: connectedWorkspace,
     journalWorkspace: connectedWorkspace + api.cacheScope,
     artifacts: bindArtifactCatalog(api, selectedProject, () => selection, () => connectedWorkspace, { panels, execution }),
@@ -385,7 +393,7 @@ const existing = await scan();
 if (api.operation) {
   api.recovery = conversationRecovery(api, () => rootBinding, existing || []);
   const last = api.recovery.last();
-  if (last) return selectProject(last.name, false, last.navigation.project_id);
+  if (last && sessionStorage.getItem(activeKey) !== "none") return selectProject(last.name, false, last.navigation.project_id);
 }
 let stored = sessionStorage.getItem(activeKey);
 try { stored ??= globalThis.localStorage?.getItem(activeKey); } catch {}

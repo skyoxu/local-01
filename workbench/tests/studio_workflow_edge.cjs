@@ -43,7 +43,11 @@ async function run(){
         await at('.ls-prompt button[type=submit]').click();
       }
     };
+    const picker=page.getByRole("dialog",{name:"选择已有项目"});
+    const add=picker.getByRole("button",{name:"新建项目",exact:true});
     await button("新聊天").click();
+    await picker.getByText("暂无项目，请先新建项目。").waitFor();
+    await add.click();
     await at("#new-project-dialog").waitFor();
     const offsets=await at(".research-options label").evaluateAll(rows=>rows.map(row=>{
       const center=node=>{const rect=node.getBoundingClientRect();return rect.y+rect.height/2};
@@ -75,15 +79,16 @@ async function run(){
     await at("#confirm-remove-project").click();
     await button("项目菜单 · Sample renamed").waitFor({state:"hidden"});
     await button("新聊天").click();
+    await add.click();
     await at("#cancel-project").click();
+    await add.waitFor();
+    await page.keyboard.press("Escape");
     const {main:id}=await next("removed");
     await page.reload();
     await folder("Harbor").waitFor();
     const recent=await at(".ls-recent button").allInnerTexts();
     assert.deepEqual(recent,["Recent","Anchor"]);
     await button("新聊天").click();
-    const picker=page.getByRole("dialog",{name:"选择已有项目"});
-    const add=picker.getByRole("button",{name:"新建项目",exact:true});
     await add.waitFor();
     assert.equal((await picker.locator(".ls-pick button").allInnerTexts()).at(-1),"新建项目");
     for(const cancel of ["button","escape","create"]){
@@ -115,6 +120,34 @@ async function run(){
     await selected(id);
     await text(main+"-timeline","Later text");
     for(const region of [".ls-nav",main+"-timeline",".ls-summary"])await at(region).waitFor();
+    const draft="Preserve this draft when opening the picker";
+    await at(main+"-text").fill(draft);
+    await button("新聊天").click();
+    await add.waitFor();
+    assert.equal(await page.evaluate(()=>studioNavigation().active),undefined);
+    assert.equal(await at('.ls-tree [aria-current=true]').count(),0);
+    await page.keyboard.press("Escape");
+    await at(main).waitFor({state:"hidden"});
+    await settled();
+    await page.reload();
+    await folder("Harbor").waitFor();
+    assert.equal(await page.evaluate(()=>studioNavigation().active),undefined);
+    await button("新聊天").click();
+    await at('.ls-pick button[title=Clock]').click();
+    await selected(null);
+    assert.equal(await page.evaluate(()=>studioNavigation().selectedName),"Clock");
+    await button("最近会话 · 新建会话").click();
+    await add.waitFor();
+    assert.equal(await page.evaluate(()=>studioNavigation().active),undefined);
+    await page.keyboard.press("Escape");
+    await button("新建会话 · Harbor").click();
+    await selected(null);
+    assert.equal(await page.evaluate(()=>studioNavigation().selectedName),"Harbor");
+    assert.equal(await picker.count(),0);
+    await thread("Anchor").click();
+    await selected(id);
+    await page.waitForFunction(value=>document.querySelector("#project-chat-text").value===value,draft);
+    await text(main+"-timeline","Later text");
     await page.keyboard.press("Control+k");
     await at(".ls-find input").fill("Recent");
     await text(".ls-find","Recent");
@@ -133,13 +166,15 @@ async function run(){
     await fork.locator('svg:first-child[aria-label="分支会话"]').waitFor();
     await text(main+"-timeline","Stored answer");
     assert.doesNotMatch(await at(main+"-timeline").innerText(),/Later text|Public scope/);
-    assert.equal(await at(".ls-inside .ls-item").count(),2);
+    const group=name=>page.getByRole("group",{name:name+" 的会话",exact:true}).locator(".ls-item");
+    assert.equal(await group("Harbor").count(),2);
+    assert.equal(await group("Clock").count(),1);
     assert.equal(await button("子智能体").count(),0);
     await next("forked");
     await action("会话菜单 · 分支-Original","删除");
     await at('.ls-prompt button[type=submit]').click();
     await fork.waitFor({state:"hidden"});
-    return {font,offsets,recent,pickerCreate:true,pickerCancel:true,projectRemovedFilesPreserved:true,branchAnchor:"seed-A",inherited:1};
+    return {font,offsets,recent,alwaysPick:true,clearOnCancel:true,pickerDraftPreserved:true,pickerCreate:true,pickerCancel:true,projectRemovedFilesPreserved:true,branchAnchor:"seed-A",inherited:1};
   }
   async function evidence(){
     await open();
