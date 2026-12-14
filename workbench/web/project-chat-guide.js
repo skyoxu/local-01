@@ -291,7 +291,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
       const story = options?.choices?.narrative?.choice === "declined" ? "" :
         fit ? " 「" + fit.event + "」影响「" + fit.consequence + "」。可在项目选项采用或拒绝叙事。" : " 可输入「创建叙事」。";
       const branches = draftChoice?.ready ? " 可输入「核对视觉与交互」。" + story : "";
-      state.guidance = [intro, recommendation.reason, prepare.trim(), branches.trim()].filter(Boolean).join("\n");
+      state.guidance = [globalThis.bindChatActions ? offer.trim() : intro, recommendation.reason, globalThis.bindChatActions ? "" : prepare.trim(), branches.trim()].filter(Boolean).join("\n");
     }
     if (flow) flow.changedDelivery = () => {
       if (!active(state)) return;
@@ -304,7 +304,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
       state.guidance = recommendation.reason;
       for (const key of ["brief","draft"]) document.getElementById("guide-"+key+"-row").hidden = true;
     }
-    next.textContent = recommendation.label;
+    next.textContent = recommendation.label; next.dataset.route = recommendation.key;
     next.disabled = !state.loaded || (["compose", "research"].includes(recommendation.key) && blocked);
     hint.textContent = designing ? state.guidance : recommendation.reason;
     skip.hidden = !state.isMain || recommendation.key !== "research" &&

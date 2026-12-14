@@ -137,21 +137,21 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
     rows.push(message("助手", task.question_preview, "assistant"));
   if (turn.activity && point && !stageQuestion(state, turn)) {
     const gds = task.gds, cp = gds.checkpoint;
-    const details = [gds.stage_review || gds.stage_draft, cp.question];
+    const reviewing = gds.mode === "guided" && gds.stage_review;
+    const details = [gds.stage_review || gds.stage_draft, reviewing ? "" : cp.question];
     if (cp.confirmed_topic) details.unshift("当前主题 · " + cp.confirmed_topic);
     if (gds.pending_reply !== undefined) details.push("原回复待核对，请在子会话核对后重试。");
     else if (cp.topic_proposal) details.push("待确认的公开检索主题 · " + cp.topic_proposal,
-      "输入 C 确认并开始搜索，或直接补充、修改主题。");
-    else if (gds.mode === "guided" && gds.stage_review) details.push("输入「采纳简报」或修改意见。");
-    else if (cp.choices?.length) details.push("可回复 " + cp.choices.join("、"));
-    if (current) details.push("输入 X 返回普通聊天，可稍后继续。");
+      "确认主题后才会开始搜索。也可以直接补充或修改主题。");
+    else if (gds.mode === "guided" && gds.stage_review) details.push("请核对简报，选择「采纳简报」或直接写下修改意见。");
+    else if (!cp.question && cp.choices?.length) details.push("请选择下一步。");
     rows.push(message("助手", details.filter(Boolean).join("\n\n"), "assistant"));
   }
   if (turn.activity && task.status === "completed" && task.gds && task.task_id &&
       task.project_id === state.project.id && task.workspace_id === state.workspace) rows.push(report(state,task));
   if (current && interview) childChat.mainGrill.append(state, interview, rows);
   if (current && task.status === "completed" && (turn.activity || !turn.delegation)) {
-    const tip = stageQuestion(state, turn) ? "请直接回答，或输入 X 暂时离开访谈。" : "输入 X 返回普通聊天。";
+    const tip = stageQuestion(state, turn) ? "可以直接回答，也可以稍后继续访谈。" : "这一步已完成，可以继续创作或返回普通聊天。";
     rows.push(message("助手", tip, "assistant"));
   }
 }

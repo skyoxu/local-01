@@ -39,7 +39,7 @@ async function run() {
   const createBrief = async title => {
     await send(title);
     const main = chat("-timeline");
-    await main.getByText(/输入「采纳简报」/).first().waitFor();
+    await main.getByText(/选择「采纳简报」/).first().waitFor();
     await send("采纳简报");
     const invitation = main.getByRole("button",{name:/^开始访谈/});
     await invitation.waitFor();

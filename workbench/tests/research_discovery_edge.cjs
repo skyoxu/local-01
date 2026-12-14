@@ -46,7 +46,7 @@ async function run() {
     await wait("待确认的公开检索主题 · Tide game");
     await wait("Which game shall we research?");
     await chat("timeline").getByText("Tide game",{exact:true}).first().waitFor();
-    await say("C");
+    await page.getByRole("button",{name:"确认并开始公开搜索"}).click();
     await wait("Review Tide game");
     await chat("timeline").getByText("打开子会话").first().click();
     await chat("child-timeline").waitFor();

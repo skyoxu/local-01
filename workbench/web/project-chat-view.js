@@ -15,6 +15,9 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
   const message = (label, text, role) => projectChatMessage(document, label, text, role);
   const form = get("-form"), timeline = get("-timeline");
   const selector = get("-threads"), input = get("-text");
+  const drawActions = globalThis.bindChatActions?.({
+    document, api, current, active, form, input, timeline, focusMode, setNote, render,
+  });
   const sendButton = get("-send"), newButton = get("-new");
   const more = get("-more"), moreThreads = get("-more-threads");
   const referenceLabel = get("-reference"), referenceTitle = get("-reference-title");
@@ -164,7 +167,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const taskLocked = modeBlocked && !localExit && !canAskProgress(document, state, input);
     composer.update(state.mode, state.isMain, state.loaded, Boolean(state.record?.restricted || blocked || taskLocked || unavailable || readingAttachment),
       Boolean(allowsAttachment && state.loaded && !pending && !readingAttachment));
-    if (mainPoint(state, mainSkillTurn(state))) input.placeholder = "回复当前问题，或输入 X 返回普通聊天";
+    if (mainPoint(state, mainSkillTurn(state))) input.placeholder = "回复当前问题，或选择下方操作";
     const limit = get("-send-limit");
     limit.textContent = !sendButton.disabled ? "" : !state.loaded ? "正在恢复会话，仍可编辑。" :
       readingAttachment ? "正在读取附件。" : modeBlocked ? "请等待原任务完成或核对回执，仍可编辑。" :
@@ -174,6 +177,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     get("-recovery").hidden = !uncertain(state.nativeTask) || canRetryChatGPTMessage(state.nativeTask);
     replaceButton.hidden = !verifiedGap(tail);
     replaceButton.disabled = Boolean(state.replacing);
+    drawActions?.(state);
   }
 
   function applyHistory(state, result, older = false) {

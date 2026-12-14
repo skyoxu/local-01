@@ -30,6 +30,7 @@ ASSETS = {
     "/project-chat-resume.js": ("project-chat-resume.js", "text/javascript; charset=utf-8"),
     "/conversation-dispatch.js": ("conversation-dispatch.js", "text/javascript; charset=utf-8"),
     "/conversation-state.js": ("conversation-state.js", "text/javascript; charset=utf-8"),
+    "/project-chat-actions.js": ("project-chat-actions.js", "text/javascript; charset=utf-8"),
     "/project-chat-view.js": ("project-chat-view.js", "text/javascript; charset=utf-8"),
     "/project-chat.js": ("project-chat.js", "text/javascript; charset=utf-8"),
     "/project-chat-composer.js": ("project-chat-composer.js", "text/javascript; charset=utf-8"),

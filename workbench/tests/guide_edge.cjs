@@ -64,8 +64,8 @@ async function run() {
     await send("Keyword brief");
     await main.getByText("Talk only Keyword brief",{exact:true}).waitFor();
     assert.equal(await chat("-mode-label").isVisible(),false);
-    await mode("design");
-    assert.match(await chat("-guide-text").innerText(),/Harbor.*失败/);
+    await page.getByRole("region",{name:"创作操作"}).getByRole("button",{name:"开始GDD创作"}).click();
+    await page.getByRole("button",{name:"创建游戏简报",exact:true}).waitFor();
     assert.equal(await chat("-next-action").innerText(),"填写公开研究主题");
     await send("帮我设计");
     await main.getByText("Talk only 帮我设计",{exact:true}).waitFor();
