@@ -215,7 +215,7 @@ function projectChatNextAction(state, project, revision, designSource) {
     const verb = ["awaiting_answer", "retryable", "paused", "invalid_result"].includes(task.status) ||
       canResumeResearchWithoutSession(task) ? "继续" : "查看";
     return { key: "activity", task, label: verb + kind,
-      reason: canAnswerGDSCheckpoint(task) ? "在主会话回复当前步骤，输入 X 可退出。" : "在右侧子会话查看任务状态。" };
+      reason: canAnswerGDSCheckpoint(task) ? "直接回答当前问题，或选择下方操作。" : "在右侧子会话查看任务状态。" };
   }
   const savedResearch = !state.isMain || state.branch ? null : project.option_state?.research_task;
   const last = state.turns.findLast(turn => turn.kind === "research")?.activity;

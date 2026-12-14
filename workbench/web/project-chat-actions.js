@@ -46,7 +46,13 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     if (active(state)) deliver(state,text,slot);
   }
   const routes = {brief:"gds-create-game-brief",draft:"gds-gdd",direction:"gds-ux",narrative:"gds-create-narrative"};
-  function inspect(state, id) {
+  function inspect(state, id, slot) {
+    const picker = slot && byId("guide-"+slot);
+    if (picker && !picker.value) {
+      reveal(slot);
+      return setNote("请先选定要查看的版本。");
+    }
+    const version = picker?.value, digest = picker?.dataset.digest;
     globalThis.studioNavigation?.().setRight(true);
     requestAnimationFrame(() => {
       if (!active(state)) return;
@@ -55,6 +61,13 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         byId("flow-summary")?.querySelector('[data-action="'+id+'"]');
       if (!node || node.closest("[hidden]")) return setNote("当前版本还没有对应材料，请先核对 GDD 选择。");
       if (check) node.open = true;
+      if (version && picker.value === version && picker.dataset.digest === digest) {
+        const selected = Array.from(node.querySelectorAll("button.ls-artifact")).find(item =>
+          item.dataset.version === version && item.dataset.sha256 === digest);
+        if (selected) selected.click();
+        else if (node.querySelector("article")?.dataset.version !== version)
+          setNote("请在项目成果中返回全部版本，核对所选文件。");
+      }
       node.scrollIntoView({block:"nearest"});
       if (node.tagName === "BUTTON") {
         node.focus({preventScroll:true});
@@ -132,7 +145,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       option.textContent = friendlyChoice(value) || value;
       editor.append(option);
     }
-    const key = "local01.previous." + JSON.stringify([api.cacheScope,state.workspace,state.project.id,state.threadId,old.id]);
+    const key = "local01.previous." + JSON.stringify([api.cacheScope,state.workspace,state.project.id,state.threadId,old.id,identity]);
     editor.value = old.answer;
     try { editor.value = sessionStorage.getItem(key) ?? old.answer; } catch { /* Original answer is still readable. */ }
     const status = node("p","提交后重新生成后续问题。原回答和已保存的文件都会保留。");
@@ -192,7 +205,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     if (!state.loaded || api.operation?.role === "observer" || state.threadId === null && state.mode === "chat" ||
         state.mode === "chat" && (!state.turns.length || state.dismissedActions === state.turns.at(-1)?.operation_id)) {
       card.remove();
-      byId("project-chat-guide").classList.remove("has-design-actions");
+      byId("project-chat-guide").classList.remove("has-design-actions","answer-here");
       signature = null;
       return;
     }
@@ -265,7 +278,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         title.textContent = publicDesignLabel(routes[stage]);
         if (stage === "brief") {
           if (briefs.length) {
-            action("查看简报",()=>inspect(state,"catalog"));
+            action("查看简报",()=>inspect(state,"catalog","brief"));
             action("返回设计稿",()=>visit(state,"draft"),true);
           }
           start(briefs.length ? "另建简报" : "创建游戏简报","创建简报",null,!briefs.length);
@@ -276,7 +289,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
           } else {
             action("返回游戏简报",()=>visit(state,"brief"));
             start("开始编写 GDD","生成 GDD","brief");
-            if (drafts.length) action("查看设计稿",()=>inspect(state,"catalog"));
+            if (drafts.length) action("查看设计稿",()=>inspect(state,"catalog","draft"));
           }
         } else {
           action("返回设计稿",()=>visit(state,"draft"));
@@ -301,7 +314,9 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       }
     }
     if (card.parentNode !== form.parentNode) form.before(card);
-    byId("project-chat-guide").classList.toggle("has-design-actions",state.mode==="design" && !signed);
+    const guide = byId("project-chat-guide");
+    guide.classList.toggle("has-design-actions",state.mode==="design" && !signed);
+    guide.classList.toggle("answer-here",Boolean(point && state.mode==="design" && !signed));
     if (atBottom) timeline.scrollTop = timeline.scrollHeight;
   }
   return draw;

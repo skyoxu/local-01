@@ -116,6 +116,10 @@ async function run() {
     if (process.env.LOCAL01_PREVIEW) await page.screenshot({path:process.env.LOCAL01_PREVIEW});
     const countBefore = calls.length;
     await press("返回游戏简报");
+    await at(".ls-artifacts button[data-version='"+brief+"']").waitFor();
+    await press("查看简报");
+    await at(".ls-artifacts article[data-version='"+brief+"']").waitFor();
+    await at(".ls-artifacts").getByText("全部版本",{exact:true}).click();
     await press("返回设计稿");
     await stageRow("brief").press("Enter");
     await stageRow("draft").click();

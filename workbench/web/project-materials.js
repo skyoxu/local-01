@@ -132,7 +132,7 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
   if ((point || interview) && !current) link("在主会话继续", () => focusMainTurn(state, turn, focusMode));
   rows.push(row);
   for (const item of task.main_answers || []) {
-    if (item.question) rows.push(message("助手", item.question, "assistant"));
+    if (item.question) rows.push(message("助手", item.question.replace("输入「采纳简报」保存", "选择「采纳简报」保存"), "assistant"));
     rows.push(message("创作者", item.answer, "creator"));
   }
   if (turn.activity && task.status === "running" && task.gds?.mode === "guided" && task.question_preview)

@@ -389,3 +389,7 @@ dialog.chat-previous::backdrop { background:#10152252; }
 .chat-previous textarea { min-height:105px; resize:vertical; }
 .chat-previous button { border-radius:22px; padding:8px 16px; border:0; background:#f0f2f4; margin-right:8px; }
 .chat-previous button:last-child { color:white; background:#22272b; }
+
+.chat-previous :is(textarea,select):focus {outline:none;box-shadow:none;background:#edf0f2}
+#project-chat-guide.answer-here #project-chat-next-action[data-route="activity"] { display:none }
+#project-chat-guide.answer-here #project-chat-guide-text { margin:0 }
