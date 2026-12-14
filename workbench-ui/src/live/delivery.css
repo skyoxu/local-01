@@ -20,13 +20,28 @@
 /* ADR-0035. A shortcut only opens the corresponding review or confirmation panel. */
 #flow-summary { display: grid; grid-template-columns: minmax(0,1fr); gap: 7px; }
 #flow-summary p { margin: 0 0 4px; overflow-wrap: anywhere; }
-body #flow-summary button.delivery-action, body .ls-delivery button.delivery-action {
-  width: 100%; margin: 0; padding: 9px 12px; border: 0; border-radius: 9px;
-  font-weight: 500; text-align: center; color: #fff; background: #14794b;
+body :is(#flow-summary,.ls-delivery) button.delivery-action {
+  display: flex; align-items: center; justify-content: flex-start; gap: 11px;
+  width: 100%; min-height: 44px; margin: 0; padding: 10px 13px; border: 0; border-radius: 12px;
+  font-weight: 500; line-height: 1.45; text-align: left; color: #fff; background: #14794b;
+  transition: transform 100ms ease;
 }
-body #flow-summary button.delivery-action:enabled:hover, body .ls-delivery button.delivery-action:enabled:hover {
+body :is(#flow-summary,.ls-delivery) button.delivery-action:hover {
+  transition: background-color 140ms ease, transform 100ms ease;
+}
+body :is(#flow-summary,.ls-delivery) button.delivery-action > svg {
+  order: -1; flex: none; width: 20px; height: 20px; margin: 0; stroke-width: 1.8; pointer-events: none;
+}
+body :is(#flow-summary,.ls-delivery) button.delivery-action:enabled:is(:hover,:focus-visible) {
   color: #fff; background: #0e633c;
 }
-body #flow-summary button.delivery-action:disabled, body .ls-delivery button.delivery-action:disabled {
+body :is(#flow-summary,.ls-delivery) button.delivery-action:enabled:active {
+  background: #0b5132; transform: scale(.985);
+}
+body :is(#flow-summary,.ls-delivery) button.delivery-action:disabled {
   color: #111; background: #e4e6e9; opacity: 1; cursor: help;
+}
+body :is(#flow-summary,.ls-delivery) button.delivery-action:disabled:hover { background: #d5d9de; }
+@media (prefers-reduced-motion: reduce) {
+  body :is(#flow-summary,.ls-delivery) button.delivery-action { transition: none; transform: none !important; }
 }

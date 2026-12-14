@@ -45,7 +45,13 @@ async function run(){
     assert.equal(await review.getByRole("button").count(),0);
     await at('[data-option="'+sample.brief+'"]').click();
     await state("ready");
-    await summary.getByRole("button",{name:/交付预审/}).click();
+    const reviewShortcut=summary.getByRole("button",{name:/交付预审/});
+    await reviewShortcut.locator('svg[aria-hidden=true]').waitFor();
+    const size=await reviewShortcut.boundingBox();
+    await reviewShortcut.hover({position:{x:size.width-10,y:size.height/2}});
+    await page.waitForFunction(el=>getComputedStyle(el).backgroundColor==="rgb(14, 99, 60)",await reviewShortcut.elementHandle());
+    await reviewShortcut.click({position:{x:size.width-10,y:size.height/2}});
+    assert.ok(await review.evaluate(el=>el===document.activeElement));
     await click("跳过预审访谈");
     await button("仅本地检查与复用").waitFor();
     await next("ready");

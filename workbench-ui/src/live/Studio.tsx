@@ -1,8 +1,9 @@
 // ADR-0031. Re-parent the real controls, retaining their listeners, drafts and recovery state.
 import { useEffect,useLayoutEffect,useRef,useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { createPortal } from 'react-dom'
 import { Group,Panel,Separator,usePanelRef,type LayoutChangedMeta } from 'react-resizable-panels'
-import { Bot,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
+import { Bot,ClipboardCheck,PackageOpen,Signature,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
 import { id,chat,childTabs,ready,childrenOpen,keyboard,observe } from './native.ts'
 import { ScopedEvidence,useEvidence } from './Evidence.tsx'
 import { Observer } from './Observer.tsx'
@@ -37,6 +38,24 @@ function Slot({node}:{node:HTMLElement}){
   },[node])
   return <div className="ls-slot" ref={anchor}/>
 }
+// ADR-0031/35. Decorate the original buttons without copying their state or click handlers.
+const actionIcons=new Map([['review',ClipboardCheck],['sign',Signature],['export',PackageOpen]])
+function SummaryIcons(){
+  const [actions,setActions]=useState<HTMLButtonElement[]>([])
+  useLayoutEffect(()=>{
+    const flow=id('flow-summary')
+    const sync=()=>setActions(Array.from(flow.querySelectorAll<HTMLButtonElement>('button[data-action]')))
+    const observer=new MutationObserver(sync)
+    observer.observe(flow,{childList:true})
+    sync()
+    return ()=>observer.disconnect()
+  },[])
+  return actions.map(button=>{
+    const key=button.dataset.action!
+    const Icon=actionIcons.get(key)
+    return Icon?createPortal(<Icon aria-hidden="true"/>,button,key):null
+  })
+}
 function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useActivity>;close:()=>void;delivery:ReturnType<typeof useDelivery>;view:ReturnType<typeof useEvidence>["view"]}){
   const nav=current()
   return <section className="ls-summary"><div className="ls-row"><NotebookText/>对话摘要
@@ -44,6 +63,7 @@ function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useA
     <h2>{id('active-title').textContent}</h2>
     {activity.panel}
     <Slot node={id("flow-summary")}/>
+    <SummaryIcons/>
     {nav.active&&<>
       <Delivery controller={delivery} key={nav.active+nav.generation}/>
       <ScopedEvidence tree={delivery.view} view={view}><Slot node={id("rule-checks")}/></ScopedEvidence>

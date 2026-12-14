@@ -374,7 +374,7 @@ function bindProjectProgress(document) {
       const button = document.createElement("button");
       button.disabled = true; button.type = "button";
       button.textContent = title;
-      button.className = "delivery-action";
+      button.className = "delivery-action"; button.dataset.action = id;
       button.title = (progress[id] === "done" ? "已有记录" :
         [canOpenPreflight(delivery) ? (progress.review === "active" ? "核对中" : "查看预审与访谈") : "待核对交付组合",
           progress.sign === "signable" ? "核对所见版本" : progress.review === "done" ? "请刷新并核对预审结果" : "需预审通过", delivery?.owner?.can_export ? "核对并导出" : delivery?.owner?.current ? "请核对登录和签认快照" : receipt ? "选择已签认快照" : "需签认快照"][i]);

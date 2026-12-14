@@ -274,6 +274,23 @@ async function run(){
       assert.equal(await el.evaluate(e=>e.parentElement.open),true);
     }
     assert.equal(await at(".ls-item>button:first-child").first().evaluate(e=>getComputedStyle(e).paddingBlock),"8px");
+    const rows=at("#flow-summary button, .ls-delivery button.delivery-action");
+    await rows.nth(3).locator('svg[aria-hidden=true]').waitFor();
+    for(const row of await rows.all()){
+      const box=await row.boundingBox();
+      const alignment=await row.evaluate(el=>{
+        const icon=el.querySelector('svg').getBoundingClientRect(),range=document.createRange();
+        range.selectNode(Array.from(el.childNodes).find(n=>n.nodeType===Node.TEXT_NODE));
+        const text=range.getBoundingClientRect();
+        return icon.right<text.left&&Math.abs(icon.top+icon.height/2-text.top-text.height/2)<4;
+      });
+      assert.ok(alignment&&box.height>=44);
+      await row.hover({position:{x:box.width-9,y:box.height/2}});
+      await page.waitForFunction(el=>getComputedStyle(el).backgroundColor==="rgb(213, 217, 222)",await row.elementHandle());
+      assert.ok(await row.isDisabled());
+    }
+    await page.mouse.move(2,2);
+    await page.waitForFunction(el=>getComputedStyle(el).backgroundColor==="rgb(228, 230, 233)",await rows.last().elementHandle());
     const actions=await at("#flow-summary button").evaluateAll(items=>items.map(el=>({
       top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,
       color:getComputedStyle(el).color,bg:getComputedStyle(el).backgroundColor,label:el.innerText,title:el.title})));
@@ -302,7 +319,11 @@ async function run(){
     await at(".ls-delivery button.delivery-action:enabled").waitFor();
     assert.deepEqual(await button("选择交付 GDD").evaluate(e=>[getComputedStyle(e).backgroundColor,getComputedStyle(e).color]),
       ["rgb(20, 121, 75)","rgb(255, 255, 255)"]);
-    await button("选择交付 GDD").click();
+    const pickerRow=button("选择交付 GDD");
+    await pickerRow.focus();
+    await pickerRow.hover({position:{x:10,y:20}});
+    await page.waitForFunction(el=>getComputedStyle(el).backgroundColor==="rgb(14, 99, 60)",await pickerRow.elementHandle());
+    await pickerRow.click({position:{x:21,y:21}});
     await at('[data-root-choice="'+first.version+'"]').click();
     await at('.ls-delivery[data-root="'+first.version+'"]').waitFor();
     await active.waitFor();
