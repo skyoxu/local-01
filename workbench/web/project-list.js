@@ -358,10 +358,9 @@ function bindProjectProgress(document) {
       row.dataset.step = id;
       const status = progress[id] || (["review","sign","export"].includes(id) ? "blocked" : "waiting");
       row.dataset.status = status;
-      const note = id === "narrative" ? "已启用" : ["blocked","ready","signable","exportable"].includes(status) ? labels[status] : "";
-      row.append(span("flow-icon"), span("flow-required", "*"), span("flow-number", String(index+1) + "."),
-        span("flow-title", title), span("flow-note", status === "answer" ? labels[status] : note));
-      row.setAttribute("aria-label", [index+1, title, "必做", labels[status]].join("，"));
+      row.append(span("flow-icon"), span("flow-number", String(index+1) + "."), span("flow-title", title));
+      row.title = title + " · " + labels[status];
+      row.setAttribute("aria-label", [index+1, title, labels[status]].join("，"));
       return row;
     }));
     const reason = delivery ? delivery.reason : projection.designSource === null ? "请在设计流程选择 GDD 版本" :

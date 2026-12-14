@@ -1,10 +1,10 @@
 .ls-summary>.ls-slot{height:auto}
-.ls-summary #rule-checks,.ls-evidence{font-size:12px;line-height:1.65;overflow-wrap:anywhere}
+.ls-summary #rule-checks,.ls-evidence{font-size:14px;line-height:1.65;overflow-wrap:anywhere}
 .ls-summary #rule-checks select{width:100%;min-width:0}
 .ls-summary #rule-checks :is(blockquote,pre),.ls-evidence blockquote{margin:4px 0;padding:5px 8px;
   white-space:pre-wrap;border-left:2px solid var(--line);background:var(--pale)}
 .ls-evidence{padding:10px 0;border-bottom:1px solid var(--line)}
-.ls-evidence :is(h3,h4){margin:4px 0;font-size:13px}
+.ls-evidence :is(h3,h4){margin:4px 0;font-size:14px}
 .ls-evidence [data-job],.ls-evidence [data-fact]{margin:8px 0}
 .ls-evidence [data-job] button,.ls .ls-row .ls-evidence-note{color:var(--accent);background:var(--pale)}
 .ls-evidence [data-job] details{color:var(--muted)}

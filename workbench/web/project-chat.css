@@ -26,7 +26,7 @@
   justify-content: space-between;
 }
 .project-chat-child-header h3, #project-chat-child-title { margin: 0; }
-#project-chat-child-title { font-size: 12px; overflow-wrap: anywhere; }
+#project-chat-child-title { font-size: 14px; overflow-wrap: anywhere; }
 #project-chat-children-close { padding: 3px 7px; font-size: 14px; }
 #project-chat-children-list {
   display: flex;
@@ -321,11 +321,11 @@
   background: transparent; color: var(--muted); border: 0; padding: 0; border-radius: 7px;
 }
 .chat-reply-actions svg {
-  width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75;
+  width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.75;
   stroke-linecap: round; stroke-linejoin: round;
 }
 .project-chat-message time {
-  display: block; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; margin-left: 3px;
+  display: block; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; margin-left: 3px;
 }
 .chat-reply-actions button:hover { background: #e0eee4; color: var(--accent); }
 #project-chat-heading { overflow-wrap: anywhere; }
@@ -346,7 +346,7 @@
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
-  font-size: 12px;
+  font-size: 14px;
 }
 .artifact-mentions button { display: block; width: 100%; padding: 7px; border: 0; background: white; }
 .artifact-mentions button:is(:hover,[aria-selected=true]) { background: #e6f1ec; color: #164e3b; }

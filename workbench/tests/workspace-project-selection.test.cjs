@@ -124,13 +124,13 @@ test("workflow only inserts enabled narrative and numbers applicable steps witho
   assert.equal(row("narrative").dataset.status,"done");
   for (const [i,item] of list.children.entries()) {
     assert.equal(item.children[0].className,"flow-icon");
-    assert.equal(item.children[1].textContent,"*");
-    assert.equal(item.children[2].textContent,String(i+1)+".");
+    assert.equal(item.children[1].textContent,String(i+1)+".");
+    assert.equal(item.children[2].className,"flow-title");
   }
   options.choices.narrative.choice = "declined";
   list.observe({});
   assert.equal(row("narrative"),undefined);
-  assert.equal(row("direction").children[2].textContent,"4.");
+  assert.equal(row("direction").children[1].textContent,"4.");
   select({id:"harbor",status:"ready"},0,2);
   assert.equal(row("direction").dataset.status,"waiting");
   assert.doesNotMatch(summary.children[0].textContent,/gdd.md/);

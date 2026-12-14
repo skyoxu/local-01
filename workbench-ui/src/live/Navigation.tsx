@@ -110,8 +110,9 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
   }
   const latest=recent(rows)
   const tree=<div className="ls-tree">
-    <section aria-label="最近的会话">
-      <div className="ls-section">最近的会话<button aria-label="最近会话 · 新建会话" title="新建会话" onClick={start}><SquarePen/></button></div>
+    <section aria-label="近期会话">
+      <button className="ls-add-recent" aria-label="最近会话 · 新建会话" title="新建会话" onClick={start}><SquarePen/></button>
+      <details open><summary className="ls-section">近期会话</summary>
       {!latest.length&&<small>暂无回复</small>}
       {latest.slice(0,limit).map(({project:p,thread:t})=>
         <div key={key(p)+t.thread_id} className="ls-item ls-recent" aria-current={selected(p,t)}>
@@ -121,9 +122,10 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
         </div>)}
       {latest.length>8&&<button className="ls-more" onClick={()=>more(limit>=latest.length?8:limit+12)}>
         {limit>=latest.length?'收起':'显示更多'}</button>}
+      </details>
     </section>
     <section aria-label="项目列表">
-      <div className="ls-section">项目</div>
+      <details open><summary className="ls-section">项目列表</summary>
       {rows.map(p=>{
         const folder=expanded.has(key(p)),FolderIcon=folder?FolderOpen:Folder
         const items=children(p)
@@ -157,6 +159,7 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
           </div>}
         </div>
       })}
+      </details>
     </section>
     {error&&!prompt&&<p role="alert">{error}</p>}
   </div>

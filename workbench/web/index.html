@@ -100,9 +100,10 @@
         </dialog>
       </div>
       <section id="project-summary" class="project-summary" aria-labelledby="summary-heading" hidden>
-        <h3 id="summary-heading">项目流程</h3>
-        <p class="flow-hint">* 表示必做，叙事启用后适用</p>
-        <ol id="project-flow" aria-label="项目流程"></ol>
+        <details open>
+          <summary id="summary-heading" class="ls-section">项目流程</summary>
+          <ol id="project-flow" aria-label="项目流程"></ol>
+        </details>
         <div id="flow-summary" aria-live="polite"></div>
         <dl id="summary">
           <div class="summary-project-row"><dt>项目</dt><dd id="summary-project"></dd></div>

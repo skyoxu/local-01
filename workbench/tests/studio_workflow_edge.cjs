@@ -56,7 +56,7 @@ async function run(){
     assert.equal(offsets.length,2);
     assert.ok(offsets.every(n=>n<=1));
     const font=await at(".ls-nav").evaluate(el=>getComputedStyle(el).fontSize);
-    assert.equal(font,"12px");
+    assert.equal(font,"14px");
     await at("#project-name").fill("Sample");
     await at("#project-start-research").check();
     await at("#create-project").click();
@@ -211,17 +211,27 @@ async function run(){
     const steps=()=>at("#project-flow li").evaluateAll(items=>items.map(el=>({
       step:el.dataset.step,number:el.querySelector(".flow-number").textContent,
       width:el.querySelector(".flow-icon").getBoundingClientRect().width,
-      required:el.querySelector(".flow-required").textContent,status:el.dataset.status})));
+      lamp:getComputedStyle(el.querySelector(".flow-icon")).backgroundColor,status:el.dataset.status})));
     const check=async keys=>{
       const items=await steps();
       assert.deepEqual(items.map(x=>x.step),keys);
-      assert.ok(items.every((x,i)=>x.number===i+1+"." && x.required==="*" && x.width===12));
+      assert.ok(items.every((x,i)=>x.number===i+1+"." && x.width===12));
       return items;
     };
     const base=["brief","draft","mechanics","direction","review","sign","export"];
     const initial=await check(base);
     assert.ok(initial.every(row=>row.status==="waiting"||row.status==="blocked"));
     assert.equal(await at("#flow-summary button:disabled").count(),3);
+    assert.ok(initial.every(x=>x.lamp===(x.status==="blocked"?"rgb(207, 65, 65)":"rgb(168, 175, 185)")));
+    const headings=at(".ls-navbody .ls-section");
+    assert.deepEqual(await headings.allTextContents(),["近期会话","项目列表","项目流程"]);
+    for(const el of await headings.all()){
+      await el.click();
+      assert.equal(await el.evaluate(e=>e.parentElement.open),false);
+      await el.click();
+      assert.equal(await el.evaluate(e=>e.parentElement.open),true);
+    }
+    assert.equal(await at(".ls-item>button:first-child").first().evaluate(e=>getComputedStyle(e).paddingBlock),"8px");
     assert.match(await at("#flow-summary").innerText(),/下一步/);
     const displayed=v=>at('.ls-evidence[data-version="'+v+'"] [data-job=mechanics][data-state=completed]').waitFor();
     const alert=v=>at('.ls-evidence-note[data-result="'+v+'"]').waitFor();
@@ -230,9 +240,8 @@ async function run(){
     await at(".ls-summary #rule-checks[open]").waitFor();
     const active=at('#project-flow [data-step=mechanics][data-status=active] .flow-icon');
     await active.waitFor();
-    const spin=await active.evaluate(el=>[getComputedStyle(el).animationName,getComputedStyle(el).borderLeftColor]);
-    assert.notEqual(spin[0],"none");
-    assert.equal(spin[1],"rgb(22, 134, 76)");
+    const lamp=await active.evaluate(el=>getComputedStyle(el).backgroundColor);
+    assert.equal(lamp,"rgb(22, 134, 76)");
     const done=await at('#project-flow [data-step=brief][data-status=done] .flow-title')
       .evaluate(el=>[getComputedStyle(el).textDecorationLine,getComputedStyle(el).color]);
     assert.deepEqual(done,["line-through","rgb(104, 115, 110)"]);
@@ -244,8 +253,8 @@ async function run(){
     await at('[data-root-choice="'+first.version+'"]').click();
     await at('.ls-delivery[data-root="'+first.version+'"]').waitFor();
     await active.waitFor();
-    const selectedRunning = await active.evaluate(el=>getComputedStyle(el).animationName);
-    assert.equal(selectedRunning,spin[0]);
+    const selectedRunning = await active.evaluate(el=>getComputedStyle(el).backgroundColor);
+    assert.equal(selectedRunning,lamp);
     assert.equal(await at("#flow-summary button:disabled").count(),3);
     await next("active");
     await displayed(first.version);
@@ -281,7 +290,7 @@ async function run(){
     await at("#narrative-start").click();
     await at('#project-flow [data-step=narrative]').waitFor();
     const expanded=await check([...base.slice(0,3),"narrative",...base.slice(3)]);
-    return {initial,expanded,first,typing,closed,selection,spin,done,selectedRunning,scopedEvidence:true};
+    return {initial,expanded,first,typing,closed,selection,lamp,done,selectedRunning,scopedEvidence:true};
   }
   async function restored(){
     await selected(sample.main);

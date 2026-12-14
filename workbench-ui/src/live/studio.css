@@ -4,7 +4,7 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls :is(#toggle-sidebar,.app-identity h1,#address,#new-project,#project-chat-children-toggle,#project-chat-heading){display:none}
 .ls .app-header{min-height:32px;padding:3px 12px;flex:none}
 .ls .app-identity:before{content:"Studio";font-size:14px;font-weight:650;letter-spacing:-.2px}
-.ls .app-header .quiet{font-size:11px;min-height:24px;padding:3px 9px}
+.ls .app-header .quiet{font-size:14px;min-height:24px;padding:3px 9px}
 .ls #workspace{display:block;flex:1;min-height:0;background:white}
 #live-studio:empty{display:none}
 #live-studio,.ls-frame,.ls-slot,.ls-main,.ls-nav,.ls-summary{height:100%;min-height:0;min-width:0}
@@ -17,14 +17,14 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls #app-error{margin:0;max-height:16vh;overflow:auto}
 .ls :is(.ls-row,.ls-nav>button,.ls-list button,.ls-row button,.ls-chips,.ls-summary small){display:flex;align-items:center;gap:8px}
 .ls-row>button:last-child:not(.ls-top button),.ls-nav kbd{margin-left:auto}
-.ls :is(.ls-nav,.ls-row,.ls-find,.ls-summary) svg{height:16px;width:16px;stroke-width:1.75;flex:none}
+.ls :is(.ls-nav,.ls-row,.ls-find,.ls-summary) svg{height:18px;width:18px;stroke-width:1.75;flex:none}
 .ls-split{width:1px;background:var(--line);z-index:2}
 .ls-split:is(:hover,:focus-visible){background:#7197c9;box-shadow:0 0 0 1px #7197c9}
 .ls-nav{display:flex;flex-direction:column;background:var(--pale);padding:0 8px 6px}
 .ls-nav>.ls-row{min-height:46px;padding-left:10px;font-size:15px}
-.ls-nav>.ls-row>svg{width:20px;height:20px;stroke-width:2.1}
-.ls-nav>button{font-size:12.5px;gap:11px;min-height:34px}
-.ls-nav kbd,.ls-list>small,.ls-summary small,.ls-find small{font:11px "Microsoft YaHei UI",sans-serif;color:var(--muted)}
+.ls-nav>.ls-row>svg{width:22px;height:22px;stroke-width:2.1}
+.ls-nav>button{font-size:14px;gap:11px;min-height:34px}
+.ls-nav kbd,.ls-list>small,.ls-summary small,.ls-find small{font:14px "Microsoft YaHei UI",sans-serif;color:var(--muted)}
 .ls-navbody{overflow:auto;scrollbar-width:thin;flex:1}
 .ls-navbody>.ls-slot{height:auto}
 .ls-nav.thin .ls-navbody{display:none}
@@ -35,15 +35,15 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls-list span,.ls-top strong,.ls-find b,.ls-find [cmdk-item] div small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ls #workspace #sidebar{display:block;padding:9px 0;background:transparent}
 .ls #workspace #project-navigation{display:block}
-.ls :is(.sidebar-heading h2,.project-summary h3){font-size:12px;color:var(--muted);font-weight:500;padding-left:8px}
-.ls #rescan{font-size:11px;color:var(--muted)}
+.ls :is(.sidebar-heading h2,.project-summary h3){font-size:14px;color:var(--muted);font-weight:500;padding-left:8px}
+.ls #rescan{font-size:14px;color:var(--muted)}
 .ls .project-list{gap:2px}
 .ls .project-list li{gap:0}
 .ls .project-row{min-width:0;gap:6px}
 .ls .project-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ls .project-remove{opacity:0;color:#994b43;font-size:11px;padding:3px 5px}
+.ls .project-remove{opacity:0;color:#994b43;font-size:14px;padding:3px 5px}
 .ls .project-list li:is(:hover,:focus-within) .project-remove{opacity:1}
-.ls #project-summary{padding:10px 6px}
+.ls #project-summary{padding:0}
 .ls #project-summary h3{padding:0}
 .ls-main{display:flex;flex-direction:column;container-type:inline-size}
 .ls .ls-top{padding:0 12px;height:46px;flex:none;gap:3px}
@@ -59,19 +59,19 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls #project-chat{display:flex;flex-direction:column;min-height:0;flex:1;margin:0 auto;padding:0;border:none;gap:6px;width:100%;max-width:765px}
 .ls .canvas:has(#project-chat:not([hidden])){height:100%;min-height:0}
 .ls #project-chat>:not(#project-chat-timeline){flex:none}
-.ls .project-chat-history summary,.ls #project-view>summary{font-size:12px;color:var(--muted)}
-.ls #project-chat .project-chat-header{font-size:12px;justify-content:flex-start}
+.ls .project-chat-history summary,.ls #project-view>summary{font-size:14px;color:var(--muted)}
+.ls #project-chat .project-chat-header{font-size:14px;justify-content:flex-start}
 .ls #project-chat-empty{font-size:20px;font-weight:500;text-align:center;padding-top:min(10vh,70px);color:var(--ink)}
 .ls #project-chat:has(#project-chat-empty:not([hidden])) #project-chat-timeline{min-height:6px;flex:0}
 .ls #project-chat:has(#project-chat-empty:not([hidden])) #project-chat-form{margin-bottom:auto}
 .ls :is(#project-chat-timeline,#project-chat-child-timeline){max-height:none;min-height:85px;flex:1;gap:14px;scrollbar-width:thin;padding:10px 6px}
 .ls .project-chat-message{max-width:100%;font-size:14px;line-height:1.8;flex-shrink:0;min-width:0}
-.ls .project-chat-message .project-chat-author{font-size:11px;margin-bottom:4px}
+.ls .project-chat-message .project-chat-author{font-size:14px;margin-bottom:4px}
 .ls .project-chat-message[data-role=creator]{max-width:88%}
 .ls .project-chat-message[data-role=creator] .project-chat-author{display:none}
 .ls .project-chat-message .project-chat-content{padding:0;background:none}
 .ls .project-chat-message[data-role=creator] .project-chat-content{background:#f2f3f5;border-radius:19px;padding:8px 14px}
-.ls .project-chat-message[data-role=status]{font-size:12px}
+.ls .project-chat-message[data-role=status]{font-size:14px}
 .ls .project-chat-guide{border:0;border-radius:12px;padding:8px;background:var(--pale);max-height:25vh;overflow:auto}
 .ls .project-chat-composer,.ls #project-chat-child-form{background:white;border:1px solid #dfe2e6;border-radius:21px;
   padding:9px 10px;box-shadow:0 4px 20px #11192610,0 1px 4px #11192608}
@@ -84,11 +84,11 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls #project-chat-child-conversation{display:flex;flex-direction:column;min-height:0;flex:1}
 .ls #project-chat-children-list{flex-shrink:0}
 .ls #project-chat-children-list button[aria-selected=true]{background:transparent;border-radius:0;box-shadow:inset 0 -2px var(--ink)}
-.ls #project-chat-child-title{font-size:12px;font-weight:500;max-height:4em;overflow:auto}
-.ls #project-chat-children .project-chat-message{font-size:13px}
+.ls #project-chat-child-title{font-size:14px;font-weight:500;max-height:4em;overflow:auto}
+.ls #project-chat-children .project-chat-message{font-size:14px}
 .ls-summary{padding:14px 18px;overflow:auto}
 .ls-summary h2{margin:22px 0 6px}
-.ls-summary>button{margin-top:10px;width:100%;text-align:left;line-height:1.8;overflow-wrap:anywhere;font-size:13px}
+.ls-summary>button{margin-top:10px;width:100%;text-align:left;line-height:1.8;overflow-wrap:anywhere;font-size:14px}
 .ls-summary>button small{justify-content:space-between;margin-bottom:5px}
 .ls-shade,.ls-dim,.ls-drawer{position:fixed;inset:0;z-index:8;background:#0e16224d}
 .ls-drawer{background:white;width:min(286px,90vw);z-index:9}
@@ -104,8 +104,8 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls-find [cmdk-item]{padding:8px 10px;display:flex;align-items:center;gap:12px;cursor:pointer;border-radius:10px}
 .ls-find [cmdk-item]>div{flex:1;min-width:0}
 .ls-find b,.ls-find small{display:block;line-height:1.8}
-.ls-find p,.ls-find [cmdk-empty]{color:var(--muted);font-size:11px;padding:8px 16px;margin:0}
-@container(max-width:460px){.ls .ls-top button span{display:none}.ls .project-chat-message{font-size:13px}}
+.ls-find p,.ls-find [cmdk-empty]{color:var(--muted);font-size:14px;padding:8px 16px;margin:0}
+@container(max-width:460px){.ls .ls-top button span{display:none}.ls .project-chat-message{font-size:14px}}
 @media(max-width:849px){.ls .project-remove{opacity:1}.ls .ls-main .ls-top{padding:0 5px}}
 
 .ls #project-chat-ask-child{flex:none;white-space:nowrap}
@@ -120,41 +120,42 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 
 .ls #project-chat-guide{display:flex;align-items:center;flex-wrap:wrap;gap:5px 8px;padding:6px 9px}
 .ls #project-chat-guide-text{flex:1 1 160px;color:var(--muted);line-height:1.6}
-.ls #project-chat-guide button{font-weight:500;font-size:12px;min-height:28px;padding:5px 10px;border-radius:15px}
+.ls #project-chat-guide button{font-weight:500;font-size:14px;min-height:28px;padding:5px 10px;border-radius:15px}
 .ls #project-chat-guide-note:not(:empty){flex-basis:100%}
 .ls #project-chat-timeline{padding-bottom:15px}
-.ls .project-chat-message[data-role=status] .project-chat-content{font-size:12px;line-height:1.6}
+.ls .project-chat-message[data-role=status] .project-chat-content{font-size:14px;line-height:1.6}
 .ls .project-chat-message[data-role=status]{padding:6px 10px;background:#f6f7f9;border-radius:10px}
 .ls .project-chat-message[data-role=status] .project-chat-author{font-weight:600}
 .ls .project-chat-message[data-role=status] button{color:#255993}
 
 /* ADR-0031. Studio owns navigation. Keep the native project dialogs and workflow available. */
 .ls #workspace :is(#project-navigation>.sidebar-heading,#projects,.project-chat-history,#rescan){display:none}
-.ls .ls-tree section{margin:13px 0 0}
+.ls .ls-tree section{margin:13px 0 0;position:relative}
 .ls-section,.ls-item,.ls-tree button,.ls-pop [role=menuitem],.ls-pick button{display:flex;align-items:center}
-.ls-section{height:30px;padding:0 2px 0 9px;justify-content:space-between;color:var(--muted);font-size:11.5px;font-weight:600}
+.ls-tree .ls-add-recent{position:absolute;right:2px;top:3px}
+.ls-tree .ls-add-recent+details>summary{margin-right:31px}
 .ls-tree button,.ls-pick button{background:transparent;border:0;color:inherit;min-width:0;gap:8px;border-radius:7px}
 .ls-item{padding:1px 2px 1px 0;min-height:32px;gap:0;border-radius:8px;margin:1px 0}
-.ls-item>button:first-child,.ls-pick button{flex:1;text-align:left;min-height:30px;padding:5px 4px 5px 9px}
+.ls-item>button:first-child,.ls-pick button{flex:1;text-align:left;min-height:30px;padding:8px 4px 8px 9px}
 .ls-item span,.ls-pick span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ls-item:is(:hover,:focus-within),.ls-pick button:hover{background:var(--hover)}
 .ls-item[aria-current=true]{background:#e2e5ea;color:var(--ink);font-weight:500}
 .ls-folder[aria-current=true][class]:has([aria-expanded=true]){background:transparent;font-weight:600}
 .ls-folder[aria-current=true][class]:hover{background:var(--hover)}
-.ls-item>button:not(:first-child),.ls-section button{width:26px;height:27px;justify-content:center;padding:0;color:var(--muted);flex:none}
-.ls-item>button:not(:first-child):is(:hover,[data-state=open]),.ls-section button:hover{background:#0000000c;color:var(--ink)}
+.ls-item>button:not(:first-child),.ls-tree .ls-add-recent{width:26px;height:27px;justify-content:center;padding:0;color:var(--muted);flex:none}
+.ls-item>button:not(:first-child):is(:hover,[data-state=open]),.ls-tree .ls-add-recent:hover{background:#0000000c;color:var(--ink)}
 .ls-item button[aria-pressed=true] svg,.ls-mark.lucide-pin{fill:#c5cfde;stroke:#345a86}
-.ls .ls-tree .ls-mark{width:13px;height:13px;color:var(--muted)}
-.ls-inside{margin-left:24px}
-.ls-tree small,.ls-tree .ls-more{font-size:11px;color:var(--muted)}
-.ls-tree :is(section,.ls-inside)>small,.ls-tree .ls-more{display:block;padding:5px 9px}
+.ls .ls-tree .ls-mark{width:15px;height:15px;color:var(--muted)}
+.ls-inside{margin-left:26px}
+.ls-tree small,.ls-tree .ls-more{font-size:14px;color:var(--muted)}
+.ls-tree :is(details,.ls-inside)>small,.ls-tree .ls-more{display:block;padding:5px 9px}
 .ls-tree .ls-more:hover{background:var(--hover)}
 .ls-pop,.ls-prompt{background:#fff;color:var(--ink);border:1px solid var(--line);box-shadow:0 8px 30px #10182820;border-radius:14px;z-index:30}
 .ls-pop{padding:5px;min-width:136px}
 .ls-pop [role=menuitem]{padding:8px 10px;border-radius:9px;gap:10px;cursor:pointer;outline:none}
 .ls-pop [data-highlighted]{background:var(--hover)}
 .ls-pop [data-disabled]{opacity:.45;cursor:default}
-.ls-pop svg,.ls-prompt svg{height:16px;width:16px;stroke-width:1.75;flex:none}
+.ls-pop svg,.ls-prompt svg{height:18px;width:18px;stroke-width:1.75;flex:none}
 .ls-danger,.ls-tree [role=alert],.ls-prompt [role=alert]{color:#b22c31}
 .ls-prompt{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(380px,92vw);padding:15px 18px;max-height:84dvh;overflow:auto}
 .ls-prompt h2{font-size:15px;margin:0}

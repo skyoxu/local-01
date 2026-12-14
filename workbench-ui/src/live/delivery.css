@@ -1,7 +1,7 @@
 /* AD-11, ADR-0031. Keep the existing summary column and keyboard focus. */
-.ls .ls-delivery{font-size:12px;line-height:1.55;overflow-wrap:anywhere;padding:10px 0;border-bottom:1px solid var(--line)}
+.ls .ls-delivery{font-size:14px;line-height:1.55;overflow-wrap:anywhere;padding:10px 0;border-bottom:1px solid var(--line)}
 .ls-delivery .ls-row{justify-content:space-between}
-.ls .ls-delivery button{display:block;text-align:left;white-space:normal;font-size:12px;margin:2px 0}
+.ls .ls-delivery button{display:block;text-align:left;white-space:normal;font-size:14px;margin:2px 0}
 .ls .ls-delivery button.primary{background:var(--accent);color:white;padding:7px 10px}
 .ls .ls-delivery :is(.delivery-file,.delivery-options){border-top:1px solid var(--line);padding:6px 0}
 .ls-delivery input{display:block;box-sizing:border-box;width:100%;padding:6px;border:1px solid var(--line);border-radius:6px;font:inherit}
