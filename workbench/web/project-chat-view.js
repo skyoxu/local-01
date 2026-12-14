@@ -5,18 +5,12 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     get, composer, setNote, active, attachments, scope, key, latest, uncertain, canContinue, visibleTask,
     guide, childChat, branches, validate, blockedTask, openChild, refreshSoon, open, submit, focusMode}) {
   const message = (label, text, role) => projectChatMessage(document, label, text, role);
-  const form = get("-form");
-  const timeline = get("-timeline");
-  const selector = get("-threads");
-  const input = get("-text");
-  const sendButton = get("-send");
-  const newButton = get("-new");
-  const more = get("-more");
-  const moreThreads = get("-more-threads");
-  const referenceLabel = get("-reference");
-  const referenceTitle = get("-reference-title");
-  const checkButton = get("-check");
-  const replaceButton = get("-replace");
+  const form = get("-form"), timeline = get("-timeline");
+  const selector = get("-threads"), input = get("-text");
+  const sendButton = get("-send"), newButton = get("-new");
+  const more = get("-more"), moreThreads = get("-more-threads");
+  const referenceLabel = get("-reference"), referenceTitle = get("-reference-title");
+  const checkButton = get("-check"), replaceButton = get("-replace");
   const controlsKey = task => task && JSON.stringify([api.operation?.role, task.workspace_id, task.project_id,
     task.task_id, task.operation_id, task.base_revision, task.role, task.directory, task.session_id, task.executor,
     task.status, task.diagnostic, task.write_review, task.run]);
@@ -44,7 +38,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const sourceRows = state.turns.map(turn => [turn.operation_id, turn.text, turn.reply, turn.preview,
       controlsKey(turn.task), turn.kind, turn.material,
       controlsKey(turn.activity), turn.original_task, turn.skill_reference, turn.attachment, turn.mention_error]);
-    const display = JSON.stringify([sourceRows, controlsKey(state.nativeTask), state.forking, pending?.operation_id, pending?.text, pending?.attachment?.filename]);
+    const display = JSON.stringify([state.loaded, state.threadId, sourceRows, controlsKey(state.nativeTask), state.forking, pending?.operation_id, pending?.text, pending?.attachment?.filename]);
     if (display !== state.display) {
       const previousTop = timeline.scrollTop;
       const previousHeight = timeline.scrollHeight;
@@ -68,7 +62,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
           const status = projectChatStatuses[task.status] || task.status;
           const diagnostic = projectChatDiagnostics[task.diagnostic] || task.diagnostic;
           const handoff = message(projectChildLabel(turn.kind),
-            ["已交给右侧子会话", turn.delegation?.workflow_id || task.gds?.workflow_id, status, diagnostic].filter(Boolean).join(" · "), "status");
+            ["已交给右侧子会话", status, diagnostic].filter(Boolean).join(" · "), "status");
           const link = document.createElement("button");
           link.type = "button";
           link.className = "quiet project-chat-reference-link";
@@ -126,6 +120,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
         appendChatAttachment(document, creator, pending.attachment, Boolean(pending.text));
         rows.push(creator);
       }
+      appendOrientations(document, state, rows, api.cacheScope);
       reconcileProjectChatRows(timeline, rows);
       get("-empty").hidden = rows.length > 0;
       if (keepPosition) timeline.scrollTop = previousTop + timeline.scrollHeight - previousHeight;
@@ -228,7 +223,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       return;
     }
     // History polling guards dispatch, but a local delivery question only reads the current tree.
-    if (guide.question(state, prompt)) return;
+    if (guide.question(state, prompt, input)) return;
     if (state.busy || guide.busy()) {
       setNote("正在刷新对话，请稍后发送。");
       return;

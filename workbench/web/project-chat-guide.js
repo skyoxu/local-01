@@ -22,8 +22,8 @@ const projectChatDiagnostics = {
   opencode_research_login_required: "请登录 Local 01 的 ChatGPT 账号后，在聊天中继续原研究步骤。",
   opencode_research_model_unavailable: "已登录，但指定的 ChatGPT 模型暂不可用。可稍后在原步骤重试。",
   gds_research_search_unavailable: "当前没有核验到可用的公开搜索结果。可在原步骤重试或检查项目执行器。",
-  gds_package_missing: "本机缺少对应的 GDS 工作流文件。",
-  gds_package_invalid: "本机的 GDS 工作流文件未通过校验。",
+  gds_package_missing: "本机尚未准备好这项设计能力。",
+  gds_package_invalid: "这项设计能力未通过本机校验。",
 };
 function projectChatMessage(document, label, text, role) {
   const row = document.createElement("article");
@@ -282,8 +282,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
       if (!state.firstOffer && recommendation.key === "research") {
         recommendation = {key:"compose", mode:"design", label:"准备简报", reason:"可继续设计。"};
       }
-      const draft = state.attachment ? "、TXT「" + state.attachment.filename + "」" : "";
-      const reference = state.referenceChoice ? "、已选参考「" + state.referenceChoice.title + "」" : "";
+      const draft = state.attachment ? "、所附文字" : "", reference = state.referenceChoice ? "、已选参考" : "";
       const intro = "「" + project.name + "」的设计流程将参考本次输入" + draft + reference +
         "。发送前可调整。输入「讨论 + 想法」自由讨论，或「创建简报 + 已确定内容」。例如，失败后什么会让玩家愿意再试一次？";
       if (recommendation.key === "compose") recommendation.mode = "design";
@@ -361,8 +360,9 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
       if (active(state)) refresh(state);
     }
   });
-  return { render, busy: () => pending, question(state, text) {
-    return deliveryQuestion(state, text, flow, delivery(state), active, notice, recommendation);
+  return { render, busy: () => pending, question(state, text, input) {
+    return answerOrientation(state, text, input, focusMode, notice) ||
+      deliveryQuestion(state, text, flow, delivery(state), active, notice, recommendation);
   }, intent(state, text, attachment) {
     delete state.deliveryAnswer; notice.textContent = "";
     state.designSelection = null;

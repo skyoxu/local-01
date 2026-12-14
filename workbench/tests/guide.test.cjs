@@ -13,6 +13,71 @@ function write(page, text) {
   page.get("-text").value = text;
   page.get("-text").trigger("input");
 }
+
+test("Onboarding answers locally on submit, leaving the design composer ready for discussion", async () => {
+  for (const q of ["你是谁，你能做什么？","我要如何开始工作？","请介绍一下你自己","你能帮我做些什么？",
+    "你好，我该从哪里开始？","你有哪些功能？","工作流程是什么？","How do I get started?"]) {
+    const page = browser();
+    page.chat.update();
+    await page.response();
+    write(page,q);
+    assert.equal(page.get("-mode-label").hidden,true);
+    page.get("-form").trigger("submit");
+    assert.equal(page.calls.length,0,q);
+    assert.equal(page.get("-mode-name").textContent,"设计流程");
+    assert.equal(page.get("-text").value,"");
+    const rows=page.get("-timeline").children;
+    assert.equal(rows.length,2);
+    assert.equal(rows[0].children[1].textContent,q);
+    const answer=rows[1].children[1].textContent;
+    assert.match(answer,/讨论.*创建简报/);
+    assert.doesNotMatch(answer,/bmad|gds|skill|grill-me|workflow_id|\.(?:md|txt|json|py)\b/i);
+    if (q.includes("你是谁")) assert.match(answer,/Local 01.*[\s\S]*比较方案/);
+    write(page,"讨论 我想做一个解谜游戏");
+    page.get("-form").trigger("submit");
+    assert.equal(page.calls[0].body.kind,undefined);
+  }
+});
+
+test("Onboarding respects explicit modes, mixed requests and a separate unsent design draft", async () => {
+  for (const q of ["NPC问你是谁？","你是谁？帮我写一段对白","我要如何开始工作坊的剧情？","你好"]) {
+    const page=browser();
+    page.chat.update();
+    await page.response();
+    write(page,q);
+    page.get("-form").trigger("submit");
+    assert.equal(page.calls[0].body.kind,undefined);
+    assert.equal(page.calls[0].body.text,q);
+  }
+  const page=browser();
+  page.chat.update();
+  await page.response({research:{choice:"enabled",generation:1}});
+  choose(page,"design");
+  write(page,"private draft");
+  page.get("-mode-exit").trigger("click");
+  write(page,"你是谁？");
+  page.get("-form").trigger("submit");
+  assert.equal(page.get("-text").value,"private draft");
+  page.get("-mode-exit").trigger("click");
+  assert.equal(page.get("-text").value,"");
+  choose(page,"research");
+  write(page,"你是谁？");
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls[0].body.kind,"research");
+});
+
+test("An attached document keeps its intended route even for a greeting question",async()=>{
+  const page=browser();
+  page.chat.update();
+  await page.response();
+  const picker=page.get("-attachment-file");
+  picker.files=[{name:"draft.txt",size:3,arrayBuffer:async()=>new TextEncoder().encode("txt").buffer}];
+  await picker.trigger("change");
+  write(page,"你是谁？");
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls[0].body.attachment.filename,"draft.txt");
+});
+
 test("Keywords stay ordinary until activated and ambiguous requests keep their draft", async () => {
   const page = browser();
   page.chat.update();

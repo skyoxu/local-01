@@ -1,5 +1,89 @@
 "use strict";
 
+// AD-9 / ADR-0035. A local guide activity never creates a model turn, task or design source.
+function orientationTopics(text) {
+  if (typeof text !== "string" || !text || text.length > 160) return;
+  const parts = text.normalize("NFKC").toLowerCase().replace(/你是谁(?=你)/g, "你是谁,").trim().split(/[，,。.!！?？、;；\n]+/).map(s=>s.trim()).filter(Boolean);
+  const topics = new Set();
+  for (const part of parts) {
+    const q = part.replace(/^(?:你好|您好|嗨|hello\b|hi\b)?\s*(?:请问|麻烦你|请你|请|能不能|可以|帮我|能否|please\b)?\s*/, "")
+      .replace(/\s*(?:呢|啊|呀|吧|吗|嘛|谢谢)$/, "").trim();
+    if (!q) continue;
+    if (/^(?:你是谁|你是什么(?:助手|系统|工具|平台|软件)?|(?:你)?(?:做个|来个|做一下)?自我介绍|(?:你)?介绍(?:一下|下)?(?:你自己|自己|你|这个工作台|这个系统)|你是(?:用来)?(?:干|做)什么的|who are you|introduce yourself|tell me about yourself)$/.test(q)) topics.add("identity");
+    else if (/^(?:你(?:都)?(?:可以|能|能够|会)(?:为我|帮我|帮助我|给我)?(?:做|干|提供)?(?:些|点)?什么(?:工作|事情|事|帮助|功能)?|(?:你|这里|这个工作台|这个系统|你们)(?:都)?有(?:哪些|什么)(?:功能|能力|用途|技能)|(?:你的)?(?:功能|能力)(?:介绍|有哪些|是什么)|what can you do(?: for me)?|how can you help(?: me)?)$/.test(q)) topics.add("capabilities");
+    else if (/^(?:(?:我|我们|新手)?(?:应该|该|要|可以)?(?:如何|怎么|怎样)(?:才能|能|来)?(?:开始(?:我的工作|工作|使用|设计|做游戏|项目|创作|一个项目|这个项目)?|上手|入门|使用(?:你|这个系统|这个工作台)?|用你|和你(?:配合|合作))|(?:我|我们)?(?:应该|该|要)?从(?:哪里|哪儿|哪|何处)开始|(?:我|我们)?(?:的)?第一步(?:该|要|应该)?(?:做什么|是什么|怎么做)|(?:我)?不知道(?:怎么|如何|从哪里)开始|带我入门|新手引导|how (?:do|can|should) (?:i|we) (?:get started|start(?: working)?|use this)|where (?:do|should) i start)$/.test(q)) topics.add("start");
+    else if (/^(?:你(?:是)?(?:如何|怎么|怎样)工作(?:的)?|(?:你的|这里的|整个|这个项目的)?(?:工作|设计|创作)流程(?:是什么|是怎样的|有哪些步骤|介绍|怎么走)|how (?:does this|do you) work)$/.test(q)) topics.add("process");
+    else return; // Quoted dialogue, mixed requests and concrete design questions keep their original route.
+  }
+  return topics.size ? topics : undefined;
+}
+
+function orientationAnswer(topics, stage) {
+  const guide = {
+    identity: "我是 Local 01 的游戏设计助手。你可以带着一个模糊的点子来，我会通过提问帮你把它变成能试玩、能验证的设计。",
+    capabilities: "我能陪你发散玩法、比较方案、梳理玩家目标和核心循环，也能帮你整理简报、写设计稿，检查机制、叙事和视觉交互是否一致。",
+    process: "先用游戏简报确定玩家和目标体验，再把玩法写进设计稿，检查机制、视觉和交互，需要时补充叙事。最后在摘要里选定版本、做交付预审，等你亲自确认后再导出。",
+    research: "想先了解同类游戏时，可从输入框的加号选择「公开领域研究」。只填写适合公开检索的主题，也可以直接继续讨论。",
+    start: "先输入「讨论」加上你的想法，例如「讨论 我想做一个用潮汐移动箱子的解谜游戏」。想法明确后，输入「创建简报」。你的游戏里，玩家最有成就感的一刻是什么？",
+    brief: "项目里已有游戏简报。可以先讨论你想改的部分，或在设计流程里选定一版简报，输入「生成 GDD」。你想先验证哪条玩法？",
+    draft: "项目里已有设计稿。可以先选定要继续的版本，再输入「核对视觉与交互」，或告诉我最想验证的机制。你担心玩家在哪一步遇到困难？",
+  };
+  const answer = [];
+  if (topics.has("identity") || topics.has("capabilities")) answer.push(guide.identity, guide.capabilities);
+  if (topics.has("process") || topics.has("start")) answer.push(guide.process);
+  if (topics.has("capabilities") || topics.has("start")) answer.push(guide.research);
+  answer.push(guide[stage] || guide.start);
+  return answer.join("\n\n");
+}
+
+function answerOrientation(state, text, input, focusMode, notice) {
+  if (!["chat","design"].includes(state.mode) || !state.loaded || state.attachment || state.referenceChoice ||
+      state.pins.get(state.mode)?.length || state.request || state.inFlight || state.record?.dispatch) return false;
+  const topics = orientationTopics(text);
+  if (!topics) return false;
+  const stage = state.guideInputs?.drafts?.some(d=>d.ready) ? "draft" : state.guideInputs?.briefs?.length ? "brief" : "start";
+  delete state.deliveryAnswer;
+  notice.textContent = "";
+  const entry = {question:text.trim(), stage, after:state.turns.at(-1)?.operation_id || ""};
+  state.orientation = [...(state.orientation || []).slice(-7), entry];
+  state.display = null;
+  state.scrollToEnd = true;
+  state.drafts.delete(state.mode);
+  input.value = "";
+  focusMode("design");
+  state.saveDraft(state);
+  return true;
+}
+
+function appendOrientations(document, state, rows, scope) {
+  if (!state.loaded) return;
+  const key = "local01.orientation." + JSON.stringify([scope, state.workspace, state.project.id,
+    state.threadId === undefined ? "" : state.threadId]);
+  try {
+    if (state.orientation === undefined) {
+      const saved = state.threadId !== null && JSON.parse(sessionStorage.getItem(key) || "[]");
+      state.orientation = Array.isArray(saved) ? saved.slice(-8) : [];
+    }
+    if (state.orientation.length && state.threadId !== null) {
+      sessionStorage.setItem(key, JSON.stringify(state.orientation));
+      if (state.orientationKey && state.orientationKey !== key) sessionStorage.removeItem(state.orientationKey);
+    }
+    state.orientationKey = key;
+  } catch { /* In-memory guidance remains usable without browser storage. */ }
+  for (const entry of state.orientation || []) {
+    if (typeof entry?.question !== "string" || !["start","brief","draft"].includes(entry.stage)) continue;
+    const topics = orientationTopics(entry.question);
+    if (!topics) continue;
+    const index = entry.after ? rows.findIndex(row=>row.dataset.operationId === entry.after) : -1;
+    if (entry.after && index < 0) continue;
+    const next = rows.findIndex((row,i)=>i>index && row.dataset.operationId);
+    const reply = projectChatMessage(document, "设计助手 · 入门指南", orientationAnswer(topics, entry.stage), "assistant");
+    reply.setAttribute("role","status");
+    rows.splice(next<0 ? rows.length : next, 0, projectChatMessage(document,"创作者",entry.question,"creator"), reply);
+  }
+}
+
+
 function bindProjectChatActivities(document, api, active, getScope, refresh) {
   let catalogVersion = 0;
   document.addEventListener?.("local01-artifacts", () => { catalogVersion++; });
@@ -41,7 +125,7 @@ function bindProjectChatActivities(document, api, active, getScope, refresh) {
       const diagnostic = projectChatDiagnostics[next.diagnostic] || next.diagnostic;
       const searchScope = kind === "research" && next.executor === "opencode" && next.status === "awaiting_answer" ?
         "TinyFish 搜索只使用公开主题和步骤关键词，项目文件与对话历史不会发给搜索服务。" : "";
-      status.textContent = [projectChatStatuses[next.status] || next.status, next.gds.workflow_id, diagnostic, searchScope,
+      status.textContent = [projectChatStatuses[next.status] || next.status, diagnostic, searchScope,
         next.option_current === false ? "这项结果属于较早的项目决定或修订。" : ""].filter(Boolean).join(" · ");
       login.update(next);
       stream.textContent = next.status === "running" ? next.question_preview || "" : "";
