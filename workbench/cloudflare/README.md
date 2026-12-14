@@ -13,17 +13,26 @@
 2. 点击「绑定 Cloudflare」。使用仅限目标账户的 Access 应用和策略编辑令牌，复制后立刻在本机窗口点「验证并保存」。若剪贴板隔离，可在原生窗口的掩码输入框粘贴后验证。关闭剪贴板历史和同步，勿粘贴到聊天。程序只向 Cloudflare 官方 API 发起请求，仅在应用标识、受众、绑定、会话和精确名单均核对通过后写入 Windows 凭据管理器。返回页面刷新。
 3. 填写完整邮箱，点击「添加邀请」。看到「已同步」后复制工作台链接，自行交给对方。此操作不发送邮件，不会启动或延长共享。受邀者与所有者共用正式资料、执行器额度、编辑、项目移除和导出权限。仅邀请可信测试者。
 4. 点击「移除」并确认。已运行新版网关时，后续请求将被本机拒绝。若提示待同步，排除网络或凭据问题后点击「同步名单」，名单会统一核对所有待处理变更。若发生冲突，请核对控制台专用策略。不要通过手动启用访客或放宽策略来排错。已签发的 Cloudflare 登录状态可能仍然有效，本机继续检查邀请状态。重新邀请后可能需要重新登录。
-5. 如需撤销同步权限，在 Cloudflare 撤销专用 API 令牌，并清理 Windows 凭据管理器中对应的 Local01/Access 凭据。已生效的邀请需要单独撤回。切换旧网关时，用 --until 传入原截止时间的 Unix 秒数，不延长窗口。
+5. 如需撤销同步权限，在 Cloudflare 撤销专用 API 令牌，并清理 Windows 凭据管理器中对应的 Local01/Access 凭据。已生效的邀请需要单独撤回。如从旧网关迁移，在首次重连前保留原截止时间。必要时用专用 Python 运行 `-B -m workbench.owner_access --until <原截止时间的Unix秒数>`。有效期内取两个截止时间中较早的一个。
 
 ## 启停正式工作台的 72 小时连接
 
-使用下文配置并核验 Cloudflare 和网关后，保持 Windows 正式工作台运行，先停止隔离连接器和隔离网关。在仓库根目录启动专用窗口。
+先双击仓库根目录的 **GDD 工作台.pyw**，等正式工作台就绪。停止隔离连接器和隔离网关后，双击同目录的 **Cloudflare 连接器.pyw**。窗口初始状态为离线，打开窗口不会开放公网。管理邀请时单独双击 **邀请管理.pyw**。
 
-~~~powershell
-.\logs\local01\remote\venv\Scripts\pythonw.exe -B -m workbench.owner_access
-~~~
+本机目录分工如下。
 
-在 Cloudflare 控制台选定对应专用隧道，复制 Windows 连接命令，立即点击窗口的 **Use copied tunnel command**。不执行安装命令。面板在本机核对隧道标识，清空当前剪贴板并以内存环境变量传给已核对版本的连接器。不要开启剪贴板同步或将令牌贴入聊天。窗口显示 Online 和北京时间截止点后，使用受保护的 Worker 首页，按提示完成邮箱验证。连接器版本更新后应先验证官方发行包并复核代码中的摘要。
+| 位置 | 用途 |
+| --- | --- |
+| `runtime/venv/` | 连接器面板和邀请管理共用的 Python 3.12 环境 |
+| `runtime/cloudflared/cloudflared-windows-amd64.exe` | 专用隧道程序，启动前校验固定 SHA-256 |
+| `config/cloudflare-until.json` | 本机共享截止时间，以 Unix 秒记录。重开窗口沿用仍有效的截止时间 |
+| `%LOCALAPPDATA%\Local01-Invited\` | 生效的网关、策略配置和邀请名单，分别为 `gateway.json`、`policy.json`、`invitations.json`。令牌继续使用 Windows 凭据管理器 |
+| `config/invited-emails.json` | 仅迁移后的旧名单存档，运行时不读取。增删邮箱使用邀请管理页面 |
+| `logs/` | 日志、验收记录及临时测试文件 |
+
+`runtime/` 和 `config/` 不进入 Git。迁移时如果保留了 `runtime/rollback/venv/`，它仅用于恢复原安装，启动器不会使用它。请勿将这些本机文件上传或作为日志清理。
+
+在 Cloudflare 控制台选定对应专用隧道，复制 Windows 连接命令，确认共享范围和截止时间后，点击窗口中的 **Resume until** 继续原有效期，或在没有有效期时点击 **Use copied tunnel command** 开启新的 72 小时共享。不执行安装命令。面板在本机核对隧道标识，清空当前剪贴板并以内存环境变量传给已核对版本的连接器。不要开启剪贴板同步或将令牌贴入聊天。窗口显示 Online 和北京时间截止点后，使用受保护的 Worker 首页，按提示完成邮箱验证。连接器版本更新后应先验证官方发行包并复核代码中的摘要。
 
 从首次注册连接起计 72 小时，重连不延长。关闭窗口或选择 **Stop sharing and close** 可提前终止。关机、退出登录、原工作台退出或更换实例会中断开放，不自动重启或续期。浏览器的登录会话时长独立于这个窗口。停止共享后已派发的任务可能仍在运行，已下载的数据不会收回。
 
@@ -71,14 +80,21 @@ node workbench/cloudflare/configure.mjs check $config $serviceId $bundle
 
 ## 启动、验收和撤回
 
-本机网关使用 Python 3.12 和专用虚拟环境。首次安装可运行 `python -m venv logs/local01/remote/venv`，再使用其中的 Python 执行 `-m pip install --only-binary=:all: -r workbench/requirements-invited.txt` 和 `-B -m unittest workbench.invited_tests workbench.shared_tests workbench.owner_access_tests`。集成测试在临时工作区运行，Cloudflare 身份与 VPC 绑定使用测试数据。
+首次安装时，在仓库根目录准备专用 Python 3.12 环境。
+
+~~~powershell
+py -3.12 -m venv runtime\venv
+.\runtime\venv\Scripts\python.exe -B -m pip install --only-binary=:all: -r workbench/requirements-invited.txt
+~~~
+
+将来源和摘要均已核验的 Windows 连接器置于上表指定路径，文件摘要须匹配 `workbench/owner_access.py` 中的 `TOOL_HASH`。如需验证，使用该环境的 Python 运行 `-B -m unittest workbench.remote_runtime_tests workbench.invited_tests workbench.shared_tests workbench.owner_access_tests workbench.invitations_tests workbench.invitation_page_tests workbench.invitation_sync_tests`。集成测试使用临时工作区和测试身份。
 
 ### 仅用于隔离验收的独立入口
 
 以下方式只启动隔离服务，不能同时运行正式网关。
 
 ```powershell
-.\logs\local01\remote\venv\Scripts\python.exe -B -m workbench.invited --config "$env:LOCALAPPDATA\Local01-Invited\gateway.json"
+.\runtime\venv\Scripts\python.exe -B -m workbench.invited --config "$env:LOCALAPPDATA\Local01-Invited\gateway.json"
 ```
 
 隔离连接器应在受控测试窗口内临时运行，保持与正式工作台分离。
