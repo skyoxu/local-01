@@ -94,7 +94,7 @@ async function run() {
     await page.waitForFunction(id=>studioNavigation().active===id,sample.project);
     await at(".ls-summary").waitFor();
     assert.equal(await chat("-children").isVisible(),false);
-    await page.getByRole("button",{name:"设计流程 · Create brief A",exact:true}).click();
+    await page.getByRole("button",{name:"GDD 创作 · Create brief A",exact:true}).click();
     await question(/哪类玩家/);
     assert.equal(await child.getByText(/哪类玩家/).first().innerText(),first);
     await draft("");

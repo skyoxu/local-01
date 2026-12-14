@@ -87,7 +87,7 @@ function bindProjectChatComposer(document, selectMode, chooseAttachment) {
   const exit = get("mode-exit");
   const note = get("note");
   const modes = {
-    design: { button: get("mode-design"), label: "设计流程", placeholder: "输入「讨论」加上想法，或输入「创建简报」" },
+    design: { button: get("mode-design"), label: "开始GDD创作", placeholder: "输入「讨论」加上想法，或输入「创建简报」" },
     research: { button: get("mode-research"), label: "公开研究", placeholder: "输入适合公开检索的研究主题" },
   };
   let selected = "chat";
@@ -159,7 +159,7 @@ function bindProjectChatComposer(document, selectMode, chooseAttachment) {
       const skill = modes[mode];
       const label = skill?.label || "";
       if (name.textContent !== label) name.textContent = label;
-      if (skill) exit.setAttribute("aria-label", "退出" + skill.label);
+      if (skill) exit.setAttribute("aria-label", mode === "design" ? "退出GDD创作" : "退出" + skill.label);
       input.placeholder = skill?.placeholder || "写下你的消息";
     },
   };

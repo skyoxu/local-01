@@ -108,7 +108,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
         const card = activity(state, turn.kind, task, true);
         if (card) appendProjectCheckpointRows(document, rows, card, task, state, api, active, scope, render);
       } else if (turn?.delegation) {
-        const receipt = message("设计流程", "已委派 " + turn.delegation.workflow_id, "status");
+        const receipt = message("GDD 创作", "已委派 · " + publicDesignLabel(turn.delegation.workflow_id), "status");
         const link = delegatedTaskLink(document, turn.delegation, async (child, workflow) => {
           if (!active(state) || projectChatSkillTurn(state) !== turn) return;
           try { await openTask(state.workspace, child, workflow); }

@@ -125,7 +125,7 @@ test("the design action submits the same composer text and shows only verified d
   page.get("-mode-design").trigger("click");
   assert.equal(page.calls.length, 0);
   assert.equal(page.get("-text").value, text);
-  assert.equal(page.get("-mode-name").textContent, "设计流程");
+  assert.equal(page.get("-mode-name").textContent, "开始GDD创作");
   assert.equal(toggle["aria-expanded"], "false");
   assert.strictEqual(page.focused.at(-1), page.get("-text"));
   page.get("-form").trigger("submit");
@@ -142,9 +142,10 @@ test("the design action submits the same composer text and shows only verified d
   assert.match(rows[1].children[1].textContent, /已交给右侧子会话/);
   assert.equal(page.get("-children").hidden, false);
   assert.equal(page.get("-heading").textContent, "项目主对话");
-  assert.match(page.get("-child-title").textContent, /设计流程/);
+  assert.match(page.get("-child-title").textContent, /GDD 创作/);
   const handoff = page.get("-child-timeline").children[1];
-  assert.match(handoff.children[1].textContent, /gds-create-game-brief/);
+  assert.match(handoff.children[1].textContent, /游戏简报/);
+  assert.doesNotMatch(handoff.children[1].textContent + rows[1].children[1].textContent, /gds-/i);
   assert.equal(handoff.children[2].href, "#execution-task-" + "a".repeat(32));
   await handoff.children[2].trigger("click");
   assert.deepEqual(page.opened, [["workspace", "a".repeat(32), "gds-create-game-brief"]]);
@@ -591,7 +592,7 @@ test("the child history can open an older task without borrowing another thread'
   const opened = button.trigger("click");
   await page.response({ turn: turn("completed", { ...item, text: "Earlier design" }) });
   await opened;
-  assert.match(page.get("-child-title").textContent, /设计流程 · Earlier design/);
+  assert.match(page.get("-child-title").textContent, /GDD 创作 · Earlier design/);
   assert.equal(page.get("-heading").textContent, "项目主对话");
   assert.equal(page.get("-child-timeline").children[0].children[1].textContent, "Earlier design");
   assert.equal(page.get("-timeline").children[1].children[1].textContent, "Main-only conversation");
@@ -663,7 +664,7 @@ test("the main composer can explicitly ask about one child and link the answer b
   const citation = page.get("-timeline").children[3].children[2];
   assert.match(citation.textContent, /Harbor design/);
   await citation.trigger("click");
-  assert.match(page.get("-child-title").textContent, /设计流程 · Harbor design/);
+  assert.match(page.get("-child-title").textContent, /GDD 创作 · Harbor design/);
 });
 
 test("chat guides one next action based on the current scoped draft and explicit research choice", async () => {
@@ -904,7 +905,7 @@ test("drafts survive project changes and reloads in their own workspace and mode
   const reload = browser(storage);
   reload.chat.update();
   await reload.response();
-  assert.equal(reload.get("-mode-name").textContent, "设计流程");
+  assert.equal(reload.get("-mode-name").textContent, "开始GDD创作");
   assert.equal(reload.get("-text").value, "Design only");
   assert.equal(reload.calls.length, 0);
   reload.get("-mode-exit").trigger("click");

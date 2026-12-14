@@ -220,13 +220,11 @@ function projectChatNextAction(state, project, revision, designSource) {
   if (designSource === null) return {key:"compose", mode:"design", label:"选择 GDD", reason:"请先选定一份 GDD。"};
   if (designSource || hasDraft) return { key: "checks", designSource, label: "查看 GDD 核验",
     reason: "当前修订已有 GDD。先查看原稿核验结果，再处理需要修改的地方。" };
-  const researchDone = state.turns.some(turn => turn.kind === "research" && turn.activity?.status === "completed" &&
-    turn.activity?.option_current !== false) || (savedResearch?.current && savedResearch.status === "completed");
   const brief = state.turns.some(turn => turn.activity?.gds?.workflow_id === "gds-create-game-brief" &&
     turn.activity.status === "completed" && turn.activity.option_current !== false);
-  if (brief) return {key:"compose", briefSaved:true, mode:"design", label:"继续设计", reason:"简报已保存。下一步可选择简报版本，或继续讨论设计。"};
-  if (state.isMain && state.research?.choice === "enabled" && !researchDone && !state.suggested) return {
-    key: "research", mode: "research", label: "填写公开研究主题", reason: "可以先聊游戏想法。需要公开研究时，再选择研究并填写可公开检索的主题。",
+  if (brief) return {key:"compose", mode:"design", label:"继续设计", reason:"简报已保存。下一步可选择简报版本，或继续讨论设计。"};
+  if (state.needsResearch && (state.mode === "design" || !state.suggested)) return {
+    key: "research", mode: "research", label: "填写公开研究主题", reason: "可以从同类游戏的玩法或玩家反馈入手。只填写适合公开检索的主题。",
   };
   if (state.turns.length || project.sources?.length) return { key: "compose", mode: "design", label: "准备设计任务",
     reason: "写下下一步设计目标并发送。" };
@@ -247,11 +245,11 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
     shown = state;
     const designing = state.mode === "design";
     guide.hidden = !state.loaded || !state.isMain && !designing || state.mode === "research";
-    if (!designing) state.firstOffer = undefined;
-    if (state.offeredGeneration !== undefined && state.offeredGeneration === state.research?.generation)
-      state.suggested = true;
     const navigation = projectChatPanels.get(document);
     const project = navigation?.project() || state.project;
+    // A prior hint is not evidence that the project has actually started research.
+    state.needsResearch = state.isMain && !state.branch && state.research?.choice === "enabled" &&
+      !project.option_state?.research_task && !state.turns.some(turn => turn.kind === "research");
     const briefs = state.guideInputs?.briefs || [];
     const changed = () => { if (active(state)) { notice.textContent = ""; render(state, blocked); } };
     guidePicker(document, "guide-brief", project.id, briefs, designing, blocked, "简报", state, changed);
@@ -272,18 +270,9 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
     }
     recommendation = projectChatNextAction(state, project, navigation?.revision(project) ?? project.revision, designSource);
     if (designing && !guide.hidden) {
-      if (state.firstOffer === undefined) {
-        state.firstOffer = recommendation.key === "research";
-        if (state.firstOffer) state.offeredGeneration = state.research.generation;
-      }
-      if (recommendation.briefSaved || !state.isMain) state.firstOffer = false;
-      if (state.firstOffer && state.suggested && recommendation.key === "compose" && state.research?.choice === "enabled")
-        recommendation = {key:"research", mode:"research", label:"填写公开研究主题", reason:"建议先研究，再整理简报。"};
-      if (!state.firstOffer && recommendation.key === "research") {
-        recommendation = {key:"compose", mode:"design", label:"准备简报", reason:"可继续设计。"};
-      }
+      const offer = state.needsResearch ? "建议先进行公开研究。可从加号打开「公开领域研究」，也可以直接继续创作。 " : "";
       const draft = state.attachment ? "、所附文字" : "", reference = state.referenceChoice ? "、已选参考" : "";
-      const intro = "「" + project.name + "」的设计流程将参考本次输入" + draft + reference +
+      const intro = offer + "「" + project.name + "」的 GDD 创作将参考本次输入" + draft + reference +
         "。发送前可调整。输入「讨论 + 想法」自由讨论，或「创建简报 + 已确定内容」。例如，失败后什么会让玩家愿意再试一次？";
       if (recommendation.key === "compose") recommendation.mode = "design";
       const prepare = briefs.length ? " 输入「生成 GDD」使用所选简报。" : " 请先从已有想法整理简报，再生成 GDD。";

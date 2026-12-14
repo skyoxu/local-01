@@ -73,7 +73,8 @@ async function run() {
     await chat("-mode-exit").click();
     await saved();
     await mode("design");
-    assert.notEqual(await chat("-next-action").innerText(),"填写公开研究主题");
+    assert.equal(await chat("-next-action").innerText(),"填写公开研究主题");
+    assert.match(await chat("-guide-text").innerText(),/^建议先进行公开研究/);
     await send("先不要生成简报，只讨论核心循环 One idea only");
     await main.getByText("Talk only 先不要生成简报，只讨论核心循环 One idea only",{exact:true}).waitFor();
     assert.equal(await chat("-mode-label").isVisible(),true);
@@ -113,7 +114,8 @@ async function run() {
         await wait("Who plays this game?");
       }
       await wait("Who plays this game? Example: puzzle fans.");
-      assert.match(await main.innerText(),/gds-create-game-brief/);
+      assert.match(await main.innerText(),/游戏简报/);
+      assert.doesNotMatch(await main.innerText(),/gds-create-game-brief/i);
       await send("Puzzle fans","-child");
       const question="What repeats? Example: rotate and test.";
       await wait(question);
@@ -164,7 +166,7 @@ async function run() {
       await child.locator("details pre").filter({hasText:"Two rooms"}).waitFor();
       await send("下一步？");
       assert.match(await chat("-guide-note").innerText(),/选择简报版本/);
-      assert.equal(await chat("-mode-name").innerText(),"设计流程");
+      assert.equal(await chat("-mode-name").innerText(),"开始GDD创作");
       assert.equal(await page.evaluate(()=>studioNavigation().thread),before.thread);
       await chat("-mode-exit").click();
       await saved();

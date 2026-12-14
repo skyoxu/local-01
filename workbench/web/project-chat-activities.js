@@ -18,20 +18,20 @@ function orientationTopics(text) {
   return topics.size ? topics : undefined;
 }
 
-function orientationAnswer(topics, stage) {
+function orientationAnswer(topics, stage, recommendResearch) {
   const guide = {
     identity: "我是 Local 01 的游戏设计助手。你可以带着一个模糊的点子来，我会通过提问帮你把它变成能试玩、能验证的设计。",
     capabilities: "我能陪你发散玩法、比较方案、梳理玩家目标和核心循环，也能帮你整理简报、写设计稿，检查机制、叙事和视觉交互是否一致。",
     process: "先用游戏简报确定玩家和目标体验，再把玩法写进设计稿，检查机制、视觉和交互，需要时补充叙事。最后在摘要里选定版本、做交付预审，等你亲自确认后再导出。",
-    research: "想先了解同类游戏时，可从输入框的加号选择「公开领域研究」。只填写适合公开检索的主题，也可以直接继续讨论。",
+    research: "建议先进行公开研究。从加号选择「公开领域研究」，例如「同类解谜游戏如何教玩家理解规则」。只写适合公开检索的内容，也可以跳过，直接讨论。",
     start: "先输入「讨论」加上你的想法，例如「讨论 我想做一个用潮汐移动箱子的解谜游戏」。想法明确后，输入「创建简报」。你的游戏里，玩家最有成就感的一刻是什么？",
-    brief: "项目里已有游戏简报。可以先讨论你想改的部分，或在设计流程里选定一版简报，输入「生成 GDD」。你想先验证哪条玩法？",
+    brief: "项目里已有游戏简报。可以先讨论你想改的部分，或选定一版简报，输入「生成 GDD」。你想先验证哪条玩法？",
     draft: "项目里已有设计稿。可以先选定要继续的版本，再输入「核对视觉与交互」，或告诉我最想验证的机制。你担心玩家在哪一步遇到困难？",
   };
   const answer = [];
   if (topics.has("identity") || topics.has("capabilities")) answer.push(guide.identity, guide.capabilities);
   if (topics.has("process") || topics.has("start")) answer.push(guide.process);
-  if (topics.has("capabilities") || topics.has("start")) answer.push(guide.research);
+  if (recommendResearch) answer.unshift(guide.research);
   answer.push(guide[stage] || guide.start);
   return answer.join("\n\n");
 }
@@ -44,7 +44,7 @@ function answerOrientation(state, text, input, focusMode, notice) {
   const stage = state.guideInputs?.drafts?.some(d=>d.ready) ? "draft" : state.guideInputs?.briefs?.length ? "brief" : "start";
   delete state.deliveryAnswer;
   notice.textContent = "";
-  const entry = {question:text.trim(), stage, after:state.turns.at(-1)?.operation_id || ""};
+  const entry = {question:text.trim(), stage, research:state.needsResearch, after:state.turns.at(-1)?.operation_id || ""};
   state.orientation = [...(state.orientation || []).slice(-7), entry];
   state.display = null;
   state.scrollToEnd = true;
@@ -77,18 +77,26 @@ function appendOrientations(document, state, rows, scope) {
     const index = entry.after ? rows.findIndex(row=>row.dataset.operationId === entry.after) : -1;
     if (entry.after && index < 0) continue;
     const next = rows.findIndex((row,i)=>i>index && row.dataset.operationId);
-    const reply = projectChatMessage(document, "设计助手 · 入门指南", orientationAnswer(topics, entry.stage), "assistant");
+    const reply = projectChatMessage(document, "设计助手 · 入门指南", orientationAnswer(topics, entry.stage, entry.research === true), "assistant");
     reply.setAttribute("role","status");
     rows.splice(next<0 ? rows.length : next, 0, projectChatMessage(document,"创作者",entry.question,"creator"), reply);
   }
 }
 
 
+function publicDesignLabel(id) {
+  const labels = {
+    "gds-create-game-brief":"游戏简报", "gds-domain-research":"公开研究", "gds-gdd":"游戏设计稿",
+    "gds-ux":"视觉与交互", "gds-create-narrative":"叙事设计", "gds-prd":"需求梳理", "gds-brainstorm-game":"创意讨论",
+  };
+  return Object.hasOwn(labels, id) ? labels[id] : "设计任务";
+}
+
 function bindProjectChatActivities(document, api, active, getScope, refresh) {
   let catalogVersion = 0;
   document.addEventListener?.("local01-artifacts", () => { catalogVersion++; });
   function card(state, kind, task) {
-    const label = kind === "research" ? "公开领域研究" : "设计流程";
+    const label = kind === "research" ? "公开领域研究" : "GDD 创作";
     const row = projectChatMessage(document, label, "", "status");
     row.className += " project-chat-activity";
     row.dataset.taskId = task.task_id;
@@ -125,7 +133,7 @@ function bindProjectChatActivities(document, api, active, getScope, refresh) {
       const diagnostic = projectChatDiagnostics[next.diagnostic] || next.diagnostic;
       const searchScope = kind === "research" && next.executor === "opencode" && next.status === "awaiting_answer" ?
         "TinyFish 搜索只使用公开主题和步骤关键词，项目文件与对话历史不会发给搜索服务。" : "";
-      status.textContent = [projectChatStatuses[next.status] || next.status, diagnostic, searchScope,
+      status.textContent = [projectChatStatuses[next.status] || next.status, publicDesignLabel(next.gds.workflow_id), diagnostic, searchScope,
         next.option_current === false ? "这项结果属于较早的项目决定或修订。" : ""].filter(Boolean).join(" · ");
       login.update(next);
       stream.textContent = next.status === "running" ? next.question_preview || "" : "";
@@ -230,7 +238,7 @@ function childAttemptRow(document, api, state, turn, task, label, active, scope,
 }
 
 function projectChildLabel(kind) {
-  return kind === "research" ? "公开研究" : "设计流程";
+  return kind === "research" ? "公开研究" : "GDD 创作";
 }
 
 function projectChildCheckpoint(turn) {

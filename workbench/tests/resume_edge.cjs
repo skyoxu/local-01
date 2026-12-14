@@ -77,7 +77,7 @@ async function run() {
       assert.deepEqual(answers,[...Array.from({length:12},(_,i)=>"topic-"+(i+1)),"answered"]);
       verifiedAnswers = answers.length;
       assert.equal(await earlier.count(),0);
-      assert.match(await chat("-fixed-input").innerText(), /gds-domain-research/);
+      assert.match(await chat("-fixed-input").innerText(), /公开研究/);
       assert.match(await chat("-fixed-input").innerText(), new RegExp(task.slice(0,8)));
       await value("-child-text","My pending answer");
       await value("-text","My main draft");
@@ -92,7 +92,7 @@ async function run() {
     if (sample.stage === "switch") {
       stage = "default summary and first question";
       await at(".ls-summary").waitFor();
-      await button("设计流程 · Harbor brief").click();
+      await button("GDD 创作 · Harbor brief").click();
       await chat("-child-timeline").getByText("Who plays this game?", {exact:true}).waitFor();
       await chat("-child-text").fill("A keeper");
       await chat("-discussion").click();
@@ -118,7 +118,7 @@ async function run() {
       await saved();
       stage = "explicitly restore the hidden child from its summary entry";
       await button("子智能体").click();
-      await button("设计流程 · Completed sample").click();
+      await button("GDD 创作 · Completed sample").click();
       await value("-child-text","Pinned");
       assert.equal(await tab("Completed sample").getAttribute("aria-selected"),"true");
       await chat("-child-hide").click();

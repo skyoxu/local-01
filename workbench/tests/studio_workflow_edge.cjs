@@ -73,7 +73,9 @@ async function run(){
     assert.equal(await at(main+"-mode-label").isVisible(),false);
     await at(main+"-send").click();
     await text(main+"-timeline","我是 Local 01");
-    assert.equal(await at(main+"-mode-name").innerText(),"设计流程");
+    assert.match(await at(main+"-timeline .project-chat-content").last().innerText(),/^建议先进行公开研究/);
+    assert.equal(await at(main+"-mode-name").innerText(),"开始GDD创作");
+    assert.match(await at(main+"-guide-text").innerText(),/^建议先进行公开研究/);
     await at(main+"-text").fill("我要如何开始工作？");
     await at(main+"-send").click();
     await text(main+"-timeline","先用游戏简报");
@@ -82,7 +84,7 @@ async function run(){
     await folder("Sample").waitFor();
     await at(main+"-send:enabled").waitFor();
     await text(main+"-timeline","我是 Local 01");
-    assert.equal(await at(main+"-mode-name").innerText(),"设计流程");
+    assert.equal(await at(main+"-mode-name").innerText(),"开始GDD创作");
     assert.equal(await at(main+"-timeline [data-operation-id]").count(),0);
     await at(main+"-mode-exit").click();
     await settled();
@@ -315,7 +317,7 @@ async function run(){
       await at(prefix+"-send").click();
     };
     await at(main+"-mode-toggle").click();
-    assert.deepEqual(await at(main+"-mode-options button").allInnerTexts(),["上传 TXT","交给设计流程","公开领域研究"]);
+    assert.deepEqual(await at(main+"-mode-options button").allInnerTexts(),["上传 TXT","开始GDD创作","公开领域研究"]);
     await at(main+"-mode-design").click();
     await at(main+"-mode-exit").click();
     assert.ok(!await at(main+"-mode-label").isVisible());

@@ -88,7 +88,7 @@ async function run() {
     await next("manual");
     await chat("-mode-toggle").click();
     const actions = await chat("-mode-options").locator("button").allTextContents();
-    assert.deepEqual(actions,["上传 TXT","交给设计流程","公开领域研究"]);
+    assert.deepEqual(actions,["上传 TXT","开始GDD创作","公开领域研究"]);
     await chat("-mode-design").click();
     await settled();
     const goal = "请核实公开资料，港口谜题中的 tide 周期是多少？ ";

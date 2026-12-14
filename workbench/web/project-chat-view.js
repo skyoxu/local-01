@@ -62,7 +62,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
           const status = projectChatStatuses[task.status] || task.status;
           const diagnostic = projectChatDiagnostics[task.diagnostic] || task.diagnostic;
           const handoff = message(projectChildLabel(turn.kind),
-            ["已交给右侧子会话", status, diagnostic].filter(Boolean).join(" · "), "status");
+            ["已交给右侧子会话", publicDesignLabel(turn.delegation?.workflow_id || task.gds?.workflow_id), status, diagnostic].filter(Boolean).join(" · "), "status");
           const link = document.createElement("button");
           link.type = "button";
           link.className = "quiet project-chat-reference-link";

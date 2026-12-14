@@ -24,7 +24,7 @@ test("Onboarding answers locally on submit, leaving the design composer ready fo
     assert.equal(page.get("-mode-label").hidden,true);
     page.get("-form").trigger("submit");
     assert.equal(page.calls.length,0,q);
-    assert.equal(page.get("-mode-name").textContent,"设计流程");
+    assert.equal(page.get("-mode-name").textContent,"开始GDD创作");
     assert.equal(page.get("-text").value,"");
     const rows=page.get("-timeline").children;
     assert.equal(rows.length,2);
@@ -107,19 +107,19 @@ test("Keywords stay ordinary until activated and ambiguous requests keep their d
     page.get("-form").trigger("submit");
     assert.equal(page.calls[0].body.kind,undefined);
     await page.response({turn:turn("completed",{kind:"chat",text})});
-    assert.equal(page.get("-mode-name").textContent,"设计流程");
+    assert.equal(page.get("-mode-name").textContent,"开始GDD创作");
   }
   write(page,"讨论一次战斗");
   page.get("-form").trigger("submit");
   assert.equal(page.calls[0].body.kind,undefined);
   await page.response({turn:turn("completed",{kind:"chat",text:"讨论一次战斗"})});
-  assert.equal(page.get("-mode-name").textContent,"设计流程");
+  assert.equal(page.get("-mode-name").textContent,"开始GDD创作");
   assert.equal(page.get("-text").value,"");
   write(page,"创建简报");
   page.get("-form").trigger("submit");
   assert.equal(page.calls[0].body.kind,"design");
   await page.response({turn:turn("completed",{kind:"design",text:"创建简报"})});
-  assert.equal(page.get("-mode-name").textContent,"设计流程");
+  assert.equal(page.get("-mode-name").textContent,"开始GDD创作");
   page.get("-mode-exit").trigger("click");
   assert.equal(page.get("-mode-label").hidden,true);
 });
@@ -142,16 +142,17 @@ test("Research never inherits private drafts, saved topics, or a design referenc
   assert.equal(page.calls[0].body.kind,"research");
   assert.doesNotMatch(JSON.stringify(page.calls[0].body), /PRIVATE|skill_reference|attachment/);
 });
-test("Reopening a previously offered project does not suggest research again", async () => {
+test("Explicit activation recommends research even after a previous hint", async () => {
   const page = browser();
   page.chat.update();
   await page.response({research:{choice:"enabled",generation:1},research_suggested:true});
   choose(page,"design");
-  assert.notEqual(page.get("-next-action").textContent,"填写公开研究主题");
-  assert.equal(page.get("-research-skip").hidden,true);
+  assert.equal(page.get("-next-action").textContent,"填写公开研究主题");
+  assert.match(page.get("-guide-text").textContent,/^建议先进行公开研究/);
+  assert.equal(page.get("-research-skip").hidden,false);
 });
 
-test("Exiting and immediately reopening cannot repeat an offer before the next history poll", async () => {
+test("Re-entering shows the hint without sending anything", async () => {
   const page = browser();
   page.chat.update();
   await page.response({research:{choice:"enabled",generation:3}});
@@ -159,7 +160,7 @@ test("Exiting and immediately reopening cannot repeat an offer before the next h
   assert.equal(page.get("-next-action").textContent,"填写公开研究主题");
   page.get("-mode-exit").trigger("click");
   choose(page,"design");
-  assert.notEqual(page.get("-next-action").textContent,"填写公开研究主题");
+  assert.equal(page.get("-next-action").textContent,"填写公开研究主题");
   assert.equal(page.calls.length,0);
 });
 
@@ -182,6 +183,27 @@ test("A TXT cannot stand in for the design intent and survives clarification", a
   assert.equal(page.calls[0].body.attachment.filename,"draft.txt");
 });
 
+test("Automatic guidance checks project-wide research, not only the visible conversation",async()=>{
+  for (const [choice,task,offer] of [
+    ["enabled",null,true],["skipped",null,false],["undecided",null,false],
+    ["enabled",{task_id:"done",current:true,status:"completed"},false],
+    ["enabled",{task_id:"old",current:false,status:"completed"},false],
+    ["enabled",{task_id:"busy",current:true,status:"running"},false],
+  ]) {
+    const page=browser();
+    page.change({option_state:{research_task:task}});
+    page.chat.update();
+    await page.response({research:{choice,generation:1},research_suggested:true});
+    write(page,"我要如何开始工作？");
+    page.get("-form").trigger("submit");
+    const answer=page.get("-timeline").children.at(-1).children[1].textContent;
+    assert.equal(answer.startsWith("建议先进行公开研究"),offer);
+    assert.equal(page.get("-guide-text").textContent.startsWith("建议先进行公开研究"),offer);
+    assert.equal(page.get("-next-action").textContent==="填写公开研究主题",offer);
+    assert.equal(page.calls.length,0);
+  }
+});
+
 test("Saving the brief supersedes the first research offer while design stays active", async () => {
   const page = browser(), research = {choice:"enabled",generation:1};
   page.chat.update();
@@ -192,7 +214,7 @@ test("Saving the brief supersedes the first research offer while design stays ac
   await page.poll();
   await page.response({thread_id:"thread-a",research,research_suggested:true,
     turns:[turn("completed",{kind:"design",activity})]});
-  assert.equal(page.get("-mode-name").textContent,"设计流程");
+  assert.equal(page.get("-mode-name").textContent,"开始GDD创作");
   assert.equal(page.get("-next-action").textContent,"继续设计");
   assert.match(page.get("-guide-text").textContent,/简报已保存/);
 });

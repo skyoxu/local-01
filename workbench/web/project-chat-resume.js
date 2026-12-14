@@ -132,7 +132,7 @@ function displayResume(document, state, render, turn, entry) {
   warning.hidden = !warning.textContent;
   const source = get("fixed-input");
   const base = Number.isInteger(task?.base_revision) ? "项目修订 " + task.base_revision : "";
-  source.textContent = task?.gds ? [task.gds.workflow_id, base, task.gds.source_id,
+  source.textContent = task?.gds ? [publicDesignLabel(task.gds.workflow_id), base, task.gds.source_id,
     task.gds.checkpoint?.step, "任务 " + task.task_id.slice(0, 8)].filter(Boolean).join(" · ") : "";
   source.hidden = !source.textContent;
   const earlier = get("previous-draft");

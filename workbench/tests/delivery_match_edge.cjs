@@ -109,7 +109,7 @@ async function run(){
     await at('[data-eligible=false]').filter({hasText:"EXPERIENCE.md"}).waitFor();
     await button("准备补齐本稿的视觉与交互").click();
     assert.equal(await field.inputValue(),"核对视觉与交互");
-    assert.equal(await at("#project-chat-mode-name").innerText(),"设计流程");
+    assert.equal(await at("#project-chat-mode-name").innerText(),"开始GDD创作");
     await field.fill("");
     await at("#project-chat-mode-exit").click();
     await settled();
