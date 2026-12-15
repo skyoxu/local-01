@@ -74,7 +74,7 @@ test("browser requests cannot send the paired session to another origin or follo
 });
 
 // ADR-0035. Exercise the delivered script in separate tab contexts.
-function pairedPage(role, reply, local = false) {
+function pairedPage(role, reply, local = false, invited = false) {
   const nodes = new Map();
   function get(id) {
     if (!nodes.has(id)) nodes.set(id, {dataset: {}, addEventListener() {}});
@@ -83,7 +83,10 @@ function pairedPage(role, reply, local = false) {
   const storage = new Map([["local01.session", "old"], ["local01.chat.draft.fixture", "keep"]]);
   let calls = 0;
   const context = vm.createContext({
-    document: {getElementById: id => id === "project-chat-form" ? null : get(id)},
+    location: {protocol: invited ? "https:" : "http:"},
+    document: {getElementById: id => id === "project-chat-form" ? null : get(id),
+      querySelector: selector => invited && selector === 'script[src="/local01-access.js"]',
+      createElement: tag => ({tag})},
     sessionStorage: {getItem: key => storage.get(key), removeItem: key => storage.delete(key)},
     fetch: async route => {
       if (route === "/api/browser/identity" || route === "/api/operation") {
@@ -93,6 +96,7 @@ function pairedPage(role, reply, local = false) {
       return reply();
     },
   });
+  get("connection").append = (_,link) => {get("connection").link = link;};
   vm.runInContext(readFileSync(join(__dirname, "../web/workspace-request.js"), "utf8"), context);
   const api = context.bindWorkbenchRequest("old");
   return {api, storage, get, count: () => calls,
@@ -166,6 +170,46 @@ test("only a terminal invitation denial retires a paired page", async () => {
     assert.equal(page.get("workspace").hidden, retired);
     assert.equal(page.storage.has("local01.session"), !retired);
     assert.equal(page.storage.get("local01.chat.draft.fixture"), "keep");
+  }
+});
+
+// ADR-0035. Denial diagnostics are advisory, never credentials or retry instructions.
+test("invited pages display only known refs and offer a voluntary same-origin return", async () => {
+  for (const [ref, hint] of [["R1","请求来源"],["R2","登录凭证"],["R3","入口配置"],
+      ["G1","读取登录身份"],["G2","登录邮箱"],["G3","连接本机网关"],["G4","邀请资格"],
+      ["G5","核验结果"],["G6","不一致"],["G7","响应异常"],["private","访问权限"],
+      [undefined,"访问权限"],[null,"访问权限"]]) {
+    const body = ref === null ? "<html>private</html>" :
+      JSON.stringify({error:{code:"invitation_required",ref,message:"private"}});
+    const page = pairedPage("operator", () => new Response(body,{status:403}), false, true);
+    await page.start();
+    await assert.rejects(page.api("/api/projects"), error => error.code === "invitation_required" &&
+      error.message === page.get("connection").textContent);
+    const notice = page.get("connection").textContent;
+    assert.ok(notice.includes(hint));
+    assert.doesNotMatch(notice, /private|邀请访问已失效|SyntaxError/);
+    if (hint !== "访问权限") assert.ok(notice.includes("排查编号 " + ref));
+    else assert.doesNotMatch(notice, /排查编号/);
+    assert.equal(page.get("connection").link.href, "/");
+    assert.equal(page.get("workspace").hidden, true);
+    assert.equal(page.storage.get("local01.chat.draft.fixture"), "keep");
+    assert.equal(page.count(), 1);
+  }
+});
+
+test("transient gateway failures and large submissions retain pairing without replay", async () => {
+  for (const [status,body] of [[502,JSON.stringify({error:{code:"gateway_unavailable"}})],
+      [503,null],[504,"<html>private</html>"],[413,JSON.stringify({error:{code:"invitation_required"}})]]) {
+    const page = pairedPage("operator", () => new Response(body,{status}),false,true);
+    await page.start();
+    await assert.rejects(page.api("/api/projects"), error => error.status === status &&
+      error.message.includes(status === 413 ? "过大" : "暂时无法连接工作台"));
+    await assert.rejects(page.api("/api/projects/chat/send",{operation_id:"once"}), error =>
+      error.status === status && error.message.includes(status === 413 ? "过大" : "待核对"));
+    assert.equal(page.count(),2);
+    assert.equal(page.get("workspace").hidden,false);
+    assert.equal(page.storage.get("local01.session"),"old");
+    assert.equal(page.get("connection").link,undefined);
   }
 });
 

@@ -4,17 +4,32 @@ function bindWorkbenchRequest(session) {
   // ADR-0035. A terminal denial retires only this page's paired session.
   const reasons = new Map([
     ["round_ended", "本轮已结束，请重新登录。"],
-    ["access_expired", "访问已失效，请重新登录。"],
-    ["invitation_required", "邀请访问已失效，请重新登录。"],
-    ["not_authenticated", "身份验证已失效，请重新登录。"],
+    ["access_expired", "本次访问授权已失效，请从原入口重新登录。"],
+    ["invitation_required", "暂时无法验证当前页面的访问权限。请重新打开工作台首页，若仍无法进入，请联系管理员核对邀请。"],
+    ["not_authenticated", "当前页面的登录状态已失效，请从原入口重新登录。"],
+  ]);
+  // ADR-0035. Only display known diagnostics, never upstream text or redirect URLs.
+  const diagnostics = new Map([
+    ["R1", "请求来源或格式不符合要求。请直接打开工作台首页。"],
+    ["R2", "未收到有效的登录凭证。请从工作台首页重新登录。"],
+    ["R3", "公网入口配置异常。请联系管理员核对访问设置。"],
+    ["G1", "暂时无法读取登录身份。请稍后重新打开工作台首页。"],
+    ["G2", "无法确认登录邮箱。请用受邀邮箱重新登录。"],
+    ["G3", "暂时无法连接本机网关。请稍后重开首页，若仍失败，请联系管理员检查连接器。"],
+    ["G4", "网关未能确认登录身份或邀请资格。请用受邀邮箱重新登录，若仍失败，请联系管理员核对名单。"],
+    ["G5", "未收到有效的邀请核验结果。请联系管理员检查网关版本。"],
+    ["G6", "登录身份与网关核验结果不一致。请联系管理员核对工作台和登录邮箱。"],
+    ["G7", "网关核验响应异常。请稍后重开首页，若仍失败，请联系管理员检查连接器。"],
   ]);
   const cleanup = new Set();
   let failure;
   api.onClose = callback => cleanup.add(callback);
-  api.close = (code, status = 401) => {
+  api.close = (code, status = 401, ref) => {
     if (api.closed) return;
     const reason = reasons.has(code) ? code : "not_authenticated";
-    failure = Object.assign(new Error(reasons.get(reason)), { code: reason, status });
+    const known = reason === "invitation_required" && diagnostics.has(ref);
+    const message = known ? diagnostics.get(ref) + "（排查编号 " + ref + "）" : reasons.get(reason);
+    failure = Object.assign(new Error(message), { code: reason, status });
     api.closed = true;
     delete api.operation;
     try {
@@ -37,6 +52,13 @@ function bindWorkbenchRequest(session) {
     end.hidden = true;
     byId("toggle-sidebar").hidden = true;
     byId("connection").textContent = message;
+    if (globalThis.location?.protocol === "https:" && document.querySelector?.('script[src="/local01-access.js"]')) {
+      byId("address").textContent = "";
+      const home = document.createElement("a");
+      home.href = "/";
+      home.textContent = "重新打开工作台";
+      byId("connection").append(" ", home);
+    }
     for (const dialog of document.querySelectorAll?.("dialog[open]") || []) dialog.close();
   });
   // ADR-0031/35. Only operation labels and scoped status metadata reach the activity panel.
@@ -135,25 +157,27 @@ function bindWorkbenchRequest(session) {
     if (raw && response.ok) return response;
     let data;
     try {
-      if (response.status === 403 && response.text) {
-        // The invitation gateway can deny a lost session without a JSON body.
-        const body = await response.text();
-        data = body.trim() ? JSON.parse(body) : {error: {code: "invitation_required"}};
-      } else data = await response.json();
+      data = await response.json();
     } catch (error) {
       checkReceipt();
-      // An evicted gateway session may have an empty 401 body.
-      if (response.status !== 401) throw error;
+      // Intermediaries can return HTML or an empty body. Do not expose it to the page.
+      if (![401,403,502,503,504].includes(response.status)) throw error;
     }
     checkReceipt();
     if (!response.ok) {
-      const code = data?.error?.code;
+      const code = data?.error?.code || (response.status === 403 ? "invitation_required" : undefined);
+      if ([502,503,504].includes(response.status) && (!code || code === "gateway_unavailable")) {
+        const message = input?.operation_id ? "工作台连接中断，操作结果待核对。请恢复连接后查看原记录，勿重复提交。" :
+          "暂时无法连接工作台。请稍后再试，若仍无法连接，请联系管理员检查工作台和连接器。";
+        throw Object.assign(new Error(message), {code:"gateway_unavailable",status:response.status});
+      }
       // The worker also uses invitation_required for oversized requests (413).
       if (response.status === 401 || (code === "invitation_required" ? response.status === 403 : reasons.has(code))) {
-        api.close(code, response.status);
+        api.close(code, response.status, data?.error?.ref);
         throw failure;
       }
       const message = {
+        invitation_required: response.status === 413 ? "提交内容过大，请缩小后再试。" : "无法核验本次访问，请重新打开工作台首页。",
         artifact_changed: "引用已失效或不适用于当前步骤，草稿已保留。请移除后输入 @ 重新选择。",
         artifact_unavailable: "原件未生成或已失效，请重新选择已核实版本。",
         observer_only: "观察期间可签认和导出，其他操作由主操作人完成。",
@@ -162,10 +186,10 @@ function bindWorkbenchRequest(session) {
         restricted_request: "已拦截，未发送给模型。请只输入设计内容或研究主题。工作台禁止操作 GitHub、获取程序或压缩包、访问其他目录或删除文件。请在设计流程中说明需要查证的公开事实。",
         browser_scope: "此请求超出工作台范围。请重新打开已授权项目和会话。",
         gds_original_changed: "原件或配套文件已变化。请刷新成果目录，重新核对原文。",
-      }[data.error?.code];
-      const error = new Error(message || data.error?.message || "工作台无法执行此操作");
-      error.code = data.error?.code;
-      error.details = data.error?.details;
+      }[code];
+      const error = new Error(message || data?.error?.message || "工作台无法执行此操作");
+      error.code = code;
+      error.details = data?.error?.details;
       error.status = response.status;
       throw error;
     }
