@@ -286,7 +286,7 @@ function projectProgress(project, { revision, review, delivery, exported, checks
   if (!tree) {
     const bundle = current(review) && Array.isArray(review.combination?.blockers) ? review.combination : null;
     if (draft?.brief_verified || (!designSource && guide?.briefs?.some(b => b.version_id === briefVersion))) result.brief = "done";
-    if (draft?.ready) result.draft = "done";
+    if (draft) result.draft = (draft.stage_status ? draft.stage_status === "ready" : draft.ready) ? "done" : "active";
     if (draft?.direction_ready || bundle?.direction && !bundle.blockers.some(item => /^(visual|interaction)_/.test(item.code)))
       result.direction = "done";
     if (draft?.narrative_ready && options.choices.narrative.choice === "enabled") result.narrative = "done";
@@ -346,6 +346,7 @@ function bindProjectProgress(document) {
     const projection = inspected ? {...state, designSource:draft?.source_id ?? null,
       draftVersion:draft?.version_id, briefVersion:undefined} : state;
     const progress = projectProgress(selected, projection);
+    if (!delivery && !inspected && valid && state.designSource === null && options.guide_inputs?.drafts?.length) progress.draft = "active";
     const steps = projectSteps.filter(([key]) => key !== "narrative" || narrative);
     const next = steps.find(([id]) => progress[id] !== "done");
     const source = delivery ? (delivery.root?.filename || "失效版本") + " · " + delivery.root_id.slice(0,12) : historical ? "历史核验 · " + inspected.id.slice(0,12) + " · 不计入当前进度" :

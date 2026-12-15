@@ -186,7 +186,9 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const session = stageInterview(state,turn);
     const merged = childChat.mainGrill.compact(state,session);
     const proposal = gds?.checkpoint?.topic_proposal;
-    const guides = state.guideInputs || {};
+    const guides = state.guideInputs || {}, drafts = guides.drafts || [], briefs = guides.briefs || [];
+    const hasDraft = Boolean(drafts.length || state.hasDesign);
+    const ready = drafts.some(d=>draftStage(d)==='ready' && (!state.guideSource || d.source_id===state.guideSource));
     const waiting = designResumePoint(state), resume = Boolean(waiting || designStarted(state));
     const signed = flow?.delivery?.project_id === state.project.id && flow.delivery.root_id;
     const guide = byId("project-chat-guide");
@@ -205,7 +207,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
       choiceKey, help, session?.status, session?.in_flight?.status, merged, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, resume, waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
-      guides.briefs?.map(x=>x.version_id), guides.drafts?.map(x=>[x.version_id,x.ready]), signed]);
+      briefs.map(x=>x.version_id), drafts.map(x=>[x.version_id,draftStage(x)]), state.hasDesign, state.guideSource, signed]);
     if (["loading","choose","checking"].includes(state.recall?.phase) || !state.loaded || api.operation?.role === "observer" || state.threadId === null && state.mode === "chat" ||
         state.mode === "chat" && (!state.turns.length || state.dismissedActions === state.turns.at(-1)?.operation_id)) {
       card.remove();
@@ -270,6 +272,12 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         }
       },primary,true);
       const start = (label,text,slot,primary=true) => action(label,()=>runDesign(state,text,slot),primary,true);
+      function existingDraft() {
+        action("查看 GDD 核验",()=>openGuideChecks(document,state,active,focusMode,state.guideSource,byId("project-chat-guide-note")),true);
+        if (drafts.length) action("查看设计稿",()=>inspect(state,"catalog","draft"));
+        if (drafts.length > 1) action("切换设计稿",()=>chooseGuideFile(document,state,active,"draft"));
+        if (ready) start("核对视觉与交互","核对视觉与交互","draft",false);
+      }
       const leave = () => {
         state.dismissedActions = state.mode === "chat" ? state.turns.at(-1)?.operation_id : null;
         focusMode("chat");
@@ -324,8 +332,6 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         title.textContent = "请在子会话核对上次回复";
         action("退出流程",leave);
       } else if (stage) {
-        const briefs = guides.briefs || [], drafts = guides.drafts || [];
-        const ready = drafts.some(d=>d.ready);
         title.textContent = publicDesignLabel(routes[stage]);
         if (stage === "brief") {
           if (briefs.length) {
@@ -335,15 +341,17 @@ function bindChatActions({document, api, current, active, form, input, timeline,
           }
           start(briefs.length ? "另建简报" : "创建游戏简报","创建简报",null,!briefs.length);
         } else if (stage === "draft") {
-          if (!briefs.length) {
+          if (hasDraft) {
+            existingDraft();
+            action("返回游戏简报",()=>visit(state,"brief"));
+            if (briefs.length) start("另建一版 GDD","生成 GDD","brief",false);
+          } else if (!briefs.length) {
             title.textContent = "编写 GDD 之前需要采纳一份游戏简报";
             action("返回游戏简报",()=>visit(state,"brief"),true);
           } else {
             action("返回游戏简报",()=>visit(state,"brief"));
             start("开始编写 GDD","生成 GDD","brief");
           }
-          if (drafts.length) action("查看设计稿",()=>inspect(state,"catalog","draft"));
-          if (drafts.length > 1) action("切换设计稿",()=>chooseGuideFile(document,state,active,"draft"));
         } else {
           action("返回设计稿",()=>visit(state,"draft"));
           if (!ready) title.textContent = "请先完成一份可用的 GDD";
@@ -352,15 +360,17 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         }
         action("退出流程",leave);
       } else {
-        const briefs = guides.briefs || [], drafts = guides.drafts || [];
-        if (!briefs.length) {
+        if (hasDraft) {
+          title.textContent = "继续完善设计";
+          existingDraft();
+          action("返回游戏简报",()=>visit(state,"brief"));
+        } else if (!briefs.length) {
           title.textContent = state.needsResearch ? "建议先做公开研究，也可以直接整理简报" : "从游戏简报开始";
           if (state.needsResearch) action("公开研究",()=>focusMode("research"));
           start("创建游戏简报","创建简报");
         } else {
-          title.textContent = drafts.length ? "继续完善设计" : "简报已就绪";
+          title.textContent = "简报已就绪";
           start("开始编写 GDD","生成 GDD","brief");
-          if (drafts.some(item=>item.ready)) start("核对视觉与交互","核对视觉与交互","draft",false);
           action("返回游戏简报",()=>visit(state,"brief"));
         }
         if (merged) childChat.mainGrill.controls(state,session,title,action,leave);

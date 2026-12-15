@@ -200,6 +200,17 @@ function preferredDefaultResearch(state, mode, turn) {
 }
 
 // AD-8/9. Resume creation in this conversation. Research requires a separate, explicit choice.
+// ADR-0035. Current version receipts only. Never infer stage from generated prose or a button label.
+function draftStage(draft) {
+  return draft?.stage_status ?? (!draft ? "absent" : draft.ready ? "ready" :
+    draft.brief_verified === false ? "needs_brief" : "needs_content");
+}
+function draftAdvice(draft) {
+  const fields = {loop:"核心玩法循环", mechanics:"主要机制", experience:"目标体验"};
+  const missing = draft?.missing_fields?.map(key=>fields[key]).filter(Boolean).join("、");
+  return draftStage(draft) === "needs_brief" ? "GDD 已保存，请先在项目成果中核对关联的游戏简报。" :
+    "GDD 已保存，请核对并补齐" + (missing || "核心玩法循环、主要机制和目标体验") + "。";
+}
 function designStarted(state) {
   return Boolean(state.stageScreen || state.guideInputs?.briefs?.length || state.guideInputs?.drafts?.length ||
     state.turns.some(t => !t.inherited && t.kind === "design" && t.activity?.option_current !== false &&

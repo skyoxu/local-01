@@ -228,7 +228,9 @@ function projectChatNextAction(state, project, revision, designSource) {
   };
   const hasDraft = project.design_inputs?.some(input => input.revision === revision) ||
     (project.design_preview?.status === "ready" && project.revision === revision);
-  if (designSource === null) return {key:"checks", designSource, label:"查看 GDD 核验", reason:"核验和后续创作将使用同一份设计稿。"};
+  if (designSource === null) return {key:"checks", designSource, label:"查看 GDD 核验", reason:"已有设计稿，查看核验时可选择具体版本。"};
+  const draft = state.guideInputs?.drafts?.find(d => designSource && d.source_id === designSource);
+  if (draft && draftStage(draft) !== "ready") return {key:"checks", designSource, label:"查看 GDD 核验", reason:draftAdvice(draft)};
   if (designSource || hasDraft) return { key: "checks", designSource, label: "查看 GDD 核验",
     reason: "当前修订已有 GDD。先查看原稿核验结果，再处理需要修改的地方。" };
   const brief = state.guideInputs?.briefs?.length || state.turns.some(turn => turn.activity?.gds?.workflow_id === "gds-create-game-brief" &&
@@ -279,13 +281,14 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
           document.getElementById("rule-checks")?.selectSource?.(designSource)) delete state.revealDraft;
     }
     recommendation = projectChatNextAction(state, project, navigation?.revision(project) ?? project.revision, designSource);
+    state.hasDesign = recommendation.key === "checks";
     if (designing && !guide.hidden) {
       const offer = state.needsResearch ? "建议先进行公开研究。可从加号打开「公开领域研究」，也可以直接继续创作。 " : "";
       const draft = state.attachment ? "、所附文字" : "", reference = state.referenceChoice ? "、已选参考" : "";
       const intro = offer + "「" + project.name + "」的 GDD 创作将参考本次输入" + draft + reference +
         "。发送前可调整。直接输入想法或问题即可发散讨论，输入「创建简报 + 已确定内容」启动创作。例如，失败后什么会让玩家愿意再试一次？";
       if (recommendation.key === "compose" && !recommendation.mode) recommendation.mode = "design";
-      const prepare = briefs.length ? " 输入「生成 GDD」使用游戏简报。" : " 请先从已有想法整理简报，再生成 GDD。";
+      const prepare = drafts.length || state.hasDesign ? "" : briefs.length ? " 输入「生成 GDD」使用游戏简报。" : " 请先从已有想法整理简报，再生成 GDD。";
       const options = project.option_state;
       const fit = options?.draft_narratives?.find(s => s.source.source_id === draftChoice?.source_id);
       const story = options?.choices?.narrative?.choice === "declined" ? "" :

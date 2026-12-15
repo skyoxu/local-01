@@ -162,7 +162,8 @@ test("review identity is not approval, historical H1 and same-revision evidence 
   list.observe({tasks:[task]});
   assert.equal(row("narrative").dataset.status,"done");
   pick("B");
-  for (const key of ["brief","draft","mechanics","direction"]) assert.equal(row(key).dataset.status,"waiting");
+  assert.equal(row("draft").dataset.status,"active");
+  for (const key of ["brief","mechanics","direction"]) assert.equal(row(key).dataset.status,"waiting");
   assert.equal(row("narrative").dataset.status,"active");
   for (const patch of [{project_id:"different"},{base_revision:3},{option_current:false},
     {choice_window:{...task.choice_window,generation:1}},{status:"completed"}]) {
@@ -270,7 +271,7 @@ test("inspection follows a same-revision source without replacing the selected g
   pick("A");
   const inspect=(id,current=true)=>list.observe({inspection:{projectId:"clock",id,revision:4,current}});
   inspect("B");
-  assert.equal(row("draft").dataset.status,"waiting");
+  assert.equal(row("draft").dataset.status,"active");
   assert.match(summary.children[0].textContent,/Bv.*仅浏览/);
   pick("A");
   assert.match(summary.children[0].textContent,/Bv/);

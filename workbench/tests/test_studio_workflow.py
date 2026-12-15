@@ -30,7 +30,14 @@ class StudioWorkflowTests(CatalogFixture):
                          {root["version_id"]: False, updated["version_id"]: True})
         self.assertEqual(len({row["source_id"] for row in drafts}), 2)
         self.assertTrue(all(row["brief_verified"] and row["ready"] for row in drafts))
+        self.assertTrue(all(row["stage_status"] == "ready" and not row["missing_fields"] for row in drafts))
         self.assertFalse(any(row["narrative_ready"] for row in drafts))
+        self.request(artifact_revisions.ROUTE, **original, operation_id="partial",
+                     markdown="### 核心玩法循环（Core Gameplay Loop）\n旋转、观察、重试。")
+        latest = self.request(project_chat.HISTORY_ROUTE)["guide_inputs"]["drafts"]
+        pending, = [row for row in latest if row["stage_status"] == "needs_content"]
+        self.assertFalse(pending["ready"])
+        self.assertEqual(pending["missing_fields"], ["experience", "mechanics"])
         self.assertEqual(self.calls, before)
 
 

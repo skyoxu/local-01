@@ -33,10 +33,13 @@ def choices(db, scope, project, *, interview_worker=None):
                             and i["publication"] == "current" and i["status"] == "candidate" for i in items.values())
             visual = direction(dict(kind="design_file", source_id=design["id"], revision=design["revision"],
                                     name=document.name, sha256=document.sha256, text=document.text))
-            drafts.append({"direction_ready": not _direction_blockers(visual, None), "narrative_ready": narrative,
+            missing = sorted({"loop", "mechanics", "experience"} - design_drafts.evidence(document.text).keys())
+            status = "needs_brief" if not verified else "needs_content" if missing else "ready"
+            drafts.append({"stage_status": status, "missing_fields": missing,
+                           "direction_ready": not _direction_blockers(visual, None), "narrative_ready": narrative,
                            "source_id": design["id"], "version_id": item["version_id"], "filename": item["filename"],
                            "sha256": document.sha256, "brief_verified": verified,
-                           "ready": verified and len(design_drafts.evidence(document.text)) == 3})
+                           "ready": status == "ready"})
     result = {"briefs": [gds_sources.brief_reference(i) for i in gds_sources.brief_choices(items)], "drafts": drafts}
     if interview_worker is not None:
         from .guided_grill import views
@@ -155,7 +158,8 @@ def prepare(db, scope, turn, context, guided, selected):
             raise ProjectError("gdd_brief_required", "Verify a brief for the selected GDD before creating a branch.")
         if not drafts[0]["ready"]:
             raise ProjectError("design_draft_incomplete", "Save the core loop, primary mechanics and target experience.")
-        context["guide"]["draft"] = drafts[0]
+        # Presentation state does not change a saved delegation's identity.
+        context["guide"]["draft"] = {k: v for k, v in drafts[0].items() if k not in ("stage_status", "missing_fields")}
 
 
 def matches(db, scope, turn, selected):
@@ -179,7 +183,7 @@ def delegated_brief(db, scope, main_task_id, request):
         _delivery_branch(db, scope, project, guide.get("selection"))
         # Progress may change while a parallel branch is waiting for delegation.
         def identity(item):
-            return {key: value for key, value in item.items() if key not in ("narrative_ready", "direction_ready")}
+            return {key: value for key, value in item.items() if key not in ("narrative_ready", "direction_ready", "stage_status", "missing_fields")}
 
         if not any(identity(draft) == identity(item) for item in choices(db, scope, project)["drafts"]):
             raise ProjectError("design_draft_changed", "The selected GDD has changed since the request.")

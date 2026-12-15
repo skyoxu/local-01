@@ -130,10 +130,15 @@ async function run() {
     const draft=await options("guide-draft",1);
     assert.equal(draft.length,64);
     assert.equal(await at("#guide-draft-row").isVisible(),false);
+    stage="saved GDD";
+    await at('#project-flow [data-step=draft][data-status=done]').waitFor();
+    await actions.getByRole("button",{name:"查看 GDD 核验"}).waitFor();
+    assert.doesNotMatch(await actions.innerText(),/开始编写 GDD/);
     stage="multiple briefs";
     await createBrief("Create brief B","Two rooms");
     assert.equal(await options("guide-brief",2),"");
     const count=calls.length;
+    await stageRow("draft").click();
     await send("Create GDD B");
     const dialog=page.getByRole("dialog",{name:"使用哪份游戏简报？"});
     await dialog.waitFor();
@@ -143,13 +148,13 @@ async function run() {
     await dialog.locator("[data-version='"+brief+"']").click();
     await dialog.waitFor({state:"hidden"});
     assert.equal(await at("#guide-brief").inputValue(),brief);
-    await press("开始编写 GDD");
+    await press("另建一版 GDD");
     await actions.getByText(/草稿或引用已保留/).waitFor();
     assert.equal(await chat("-text").inputValue(),"Create GDD B");
     assert.equal(calls.length,count);
     await chat("-text").fill("");
     await saved();
-    await press("开始编写 GDD");
+    await press("另建一版 GDD");
     await artifact("Other dial.");
     assert.equal(await options("guide-draft",2),"");
     stage="select original draft";
@@ -193,7 +198,8 @@ async function run() {
       const other=(await at("#"+id+" option").evaluateAll(nodes=>nodes.map(n=>n.value)))
         .find(key=>key && key!==original[slot].version_id);
       if (slot === "brief") {
-        await press("开始编写 GDD");
+        await stageRow("draft").click();
+        await press("另建一版 GDD");
         await dialog.locator("[data-version='"+other+"']").click();
         await dialog.waitFor({state:"hidden"});
       } else {
