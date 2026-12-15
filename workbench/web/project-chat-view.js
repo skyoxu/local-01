@@ -107,7 +107,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
             rows.push((state.liveControl = previousControl).row);
             continue;
           }
-          const row = message("", status, "status", text ? null : turn);
+          const row = markChatWork(message("", status, "status", text ? null : turn), task);
           if (currentTask()) {
             const refresh = () => refreshSoon(state, 0);
             addProjectChatGPTActions(document, api, row, task, scope(state), currentTask, refresh);

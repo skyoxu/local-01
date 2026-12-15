@@ -209,6 +209,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
         main && flight ? "追问正在处理，请在子会话查看进展。" :
         flight ? "追问任务 · " + (projectChatStatuses[flight.status] || flight.status) +
           (flight.diagnostic ? " · " + flight.diagnostic : "") : "回答不会自动修改文件。");
+      if (status !== "paused" && status !== "completed") markChatWork(card, flight);
       if (!main && flight?.status === "paused") {
         // Use the same recovery rules without sharing controls with the legacy interview.
         const panel = document.getElementById("interview-recovery").cloneNode(true);

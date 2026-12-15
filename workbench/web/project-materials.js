@@ -150,6 +150,15 @@ function mainSkillCommand(state, input, focusMode, note) {
   return true;
 }
 
+// AD-8 / ADR-0035. Use live task state only. The second paragraph is the status, not streamed content.
+function markChatWork(row, task) {
+  const label = row.children[1];
+  if (task?.option_current !== false && !task?.diagnostic &&
+      ["starting","session_ready","running"].includes(task?.status)) label.dataset.working = "true";
+  else delete label.dataset.working;
+  return row;
+}
+
 function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat, report) {
   const task = turn.activity || turn.task;
   const point = mainPoint(state, turn);
@@ -160,7 +169,7 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
   const closed = closedResearchReason(task);
   const status = closed || projectChatStatuses[task.status] || "请查看任务";
   const title = turn.kind === "design" && task.gds ? publicDesignLabel(task.gds.workflow_id) : projectChildLabel(turn.kind);
-  const row = message(title, status, "status");
+  const row = markChatWork(message(title, status, "status"), task);
   const link = (label, action) => {
     const button = document.createElement("button");
     button.type = "button";

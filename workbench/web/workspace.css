@@ -28,6 +28,41 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 .app-identity, .button-row, .sidebar-heading, .service { display: flex; align-items: center; gap: 6px; }
 .app-header h1 { font-size: 16px; margin: 0; }
 .service { color: var(--muted); }
+/* AD-8 / ADR-0035. Only the status label moves, never the answer or the composer. */
+:is(#project-chat, #project-chat-children) .project-chat-content[data-working] {
+  width: fit-content;
+  max-width: 100%;
+  font-weight: 500;
+}
+.project-chat-content[data-working]::after {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin-inline: 7px 17px;
+  vertical-align: .18em;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 7px 0 currentColor, 14px 0 currentColor;
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @supports (background-clip: text) {
+    :is(#project-chat, #project-chat-children) .project-chat-content[data-working] {
+      background: linear-gradient(105deg, #515861 35%, #919ba6 46%, #384351 56%, #515861 65%) 100% 0 / 240% 100% no-repeat;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: workbench-sheen 2.2s ease-in-out infinite;
+    }
+    @keyframes workbench-sheen { to { background-position: 0 0; } }
+  }
+  .project-chat-content[data-working]::after { animation: workbench-dots 1.35s ease-in-out infinite; }
+  @keyframes workbench-dots {
+    0%, 100% { background: #465364; box-shadow: 7px 0 #bcc3cb, 14px 0 #bcc3cb; }
+    33% { background: #bcc3cb; box-shadow: 7px 0 #465364, 14px 0 #bcc3cb; }
+    66% { background: #bcc3cb; box-shadow: 7px 0 #bcc3cb, 14px 0 #465364; }
+  }
+}
+
 /* ADR-0035. Temporarily conceal the workspace without unmounting Studio or losing edits. */
 body[data-verifying] > :not(.app-header), body[data-verifying] dialog, body[data-verifying] .app-header button { visibility: hidden !important; }
 #address { font-family: ui-monospace, Consolas, monospace; }

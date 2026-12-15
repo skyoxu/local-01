@@ -49,3 +49,32 @@ test("the child clock uses the discussion turn, independent of the parent activi
   assert.equal(row.children[0].textContent,"用时 8 秒");
   assert.equal(row.children.at(-1).dateTime,"2026-01-02T03:04:13.500Z");
 });
+
+// AD-8 / ADR-0035. Animation follows the status, independently of the reply clock.
+test("only active task labels animate, never the draft, preview or final text",async()=>{
+  for(const status of ["queued","starting","session_ready","running","stopping","paused","cancelled","awaiting_answer","completed"]){
+    const page=browser();
+    page.chat.update();
+    const item=turn(status,status==="completed"?{reply:"Final"}:{preview:"Preview"});
+    await page.response({thread_id:"thread-a",turns:[item]});
+    const rows=page.get("-timeline").children;
+    const working=rows.filter(row=>row.children[1]?.dataset.working);
+    const expected=["starting","session_ready","running"].includes(status);
+    assert.equal(working.length,Number(expected),status);
+    if (expected) assert.equal(working[0].dataset.role,"status");
+    assert.ok(rows.some(row=>row.dataset.role==="assistant" && !row.children[1].dataset.working));
+  }
+});
+test("child discussion marks its own running status when the parent is finished",async()=>{
+  const page=browser();
+  page.chat.update();
+  const discussion=turn("running",{kind:"child_chat",thread_id:"child:workflow",operation_id:"ask",preview:"Draft body"});
+  const parent=turn("completed",{kind:"design",operation_id:"start",task:{...turn("completed").task,task_id:"workflow"},
+    discussion:[discussion]});
+  await page.response({thread_id:"thread-a",turns:[parent]});
+  page.get("-children-toggle").trigger("click");
+  const working=key=>page.get(key).children.filter(row=>row.children[1]?.dataset.working);
+  assert.equal(working("-timeline").length,0);
+  assert.equal(working("-child-timeline").length,1);
+  assert.equal(working("-child-timeline")[0].children[1].textContent,"正在执行");
+});

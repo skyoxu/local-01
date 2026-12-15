@@ -34,8 +34,11 @@ const assert=require("node:assert/strict");
  const stop = at('#project-chat-send[data-action=stop]:enabled');
  const queue = chat("-queue-list"), pause = chat("-queue-pause");
  const count = async value => page.waitForFunction(n=>document.querySelectorAll("#project-chat-queue-list li").length===n,value);
- const geometry=[], durations=[];
+ const geometry=[], durations=[], motion=[];
+ const working = chat("-timeline").locator(".project-chat-content[data-working]:visible");
  for (const text of ["First","Second"]) {
+   const reduced=text==="Second";
+   await page.emulateMedia({reducedMotion:reduced?"reduce":"no-preference"});
    await input.fill(text);
    await page.waitForTimeout(220);
    await start();
@@ -44,6 +47,11 @@ const assert=require("node:assert/strict");
    assert.equal(await chat("-timeline").getByRole("button",{name:"停止任务"}).count(),0);
    const clock=chat("-timeline").locator('.project-chat-author[data-elapsed="live"]:visible');
    await clock.first().waitFor();
+   await working.first().waitFor();
+   const names=await working.first().evaluate(node=>[getComputedStyle(node).animationName,
+     getComputedStyle(node,"::after").animationName,node.closest("article").dataset.role]);
+   assert.deepEqual(names,reduced?["none","none","status"]:["workbench-sheen","workbench-dots","status"]);
+   motion.push(names);
    const initial=await clock.first().innerText();
    assert.match(initial,/^已用时 /);
    await page.waitForFunction(initial=>Array.from(document.querySelectorAll(
@@ -55,6 +63,7 @@ const assert=require("node:assert/strict");
    assert.match(duration,/^用时 [1-9][0-9]* 秒$/);
    assert.equal(await reply.locator("time").count(),1);
    assert.equal(await clock.count(),0);
+   assert.equal(await working.count(),0);
    assert.equal(await chat("-timeline").getByText("助手",{exact:true}).count(),0);
    durations.push(duration);
    const boxes=[...new Set(frames.map(r=>r.split(" ").slice(0,4).join(" ")))];
@@ -101,6 +110,7 @@ const assert=require("node:assert/strict");
  assert.equal(sends.at(-1),"Interrupt");
  assert.equal(sends.length,8);
  assert.deepEqual(await chat("-timeline").locator('[data-elapsed="final"]').allInnerTexts().then(a=>a.slice(0,2)),durations);
- console.log(JSON.stringify({geometry,durations,sends,stopPaused:true,explicitResume:true,draftPreserved:true}));
+ assert.equal(await working.count(),0);
+ console.log(JSON.stringify({geometry,durations,motion,sends,stopPaused:true,explicitResume:true,draftPreserved:true}));
 assert.deepEqual(errors,[]); }catch(e){console.error(errors,sends,(await chat("").innerText({timeout:500}).catch(()=>"")).slice(-540));throw e;}finally{await browser.close()}
 })().catch(e=>{console.error(e.message);process.exitCode=1})

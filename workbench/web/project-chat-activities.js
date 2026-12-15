@@ -221,6 +221,7 @@ function bindProjectChatActivities(document, api, active, getScope, refresh) {
       shown = next;
       request.tasks.set(next.task_id, next);
       row.dataset.status = next.status;
+      markChatWork(row, next);
       const closed = closedResearchReason(next);
       const diagnostic = closed || projectChatDiagnostics[next.diagnostic] || next.diagnostic;
       const searchScope = kind === "research" && next.executor === "opencode" && next.status === "awaiting_answer" ?
@@ -323,6 +324,7 @@ function childAttemptRow(document, api, state, turn, task, label, active, scope,
     task.status === "paused" ? "请先核对原回执，再继续。" :
     task.status === "cancelled" ? "可在原会话继续。" : "";
   const row = projectChatMessage(document, label, [status, diagnostic, next].filter(Boolean).join(" · "), "status");
+  markChatWork(row, task);
   state[slot] = state.childrenOpen && state.rightOpen ? {key, row} : undefined;
   if (current()) {
     const redraw = () => { if (active(state)) refresh(state); };
