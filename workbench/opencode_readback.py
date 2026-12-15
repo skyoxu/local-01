@@ -10,6 +10,9 @@ from .native import NativeOutcome
 from .native_task import NativeTask
 
 
+_INCOMPLETE = object()
+
+
 def _read(work, directory, prompt_id, previous, urls):
     session = work.task["session_id"]
     selected = native._selected_skill(work, directory)
@@ -23,6 +26,10 @@ def _read(work, directory, prompt_id, previous, urls):
         if isinstance(prompt_id, opencode_receipts.Pending):
             prompt_id = prompt_id.identify(messages, session, previous)
         result = native._parse_messages(messages, session, previous, prompt_id)
+        if result is None and getattr(work, "mechanics", None) is not None:
+            from .mechanism_repeat import incomplete
+            if incomplete(messages, previous, prompt_id, session):
+                return _INCOMPLETE
         return native._verified_result(work, result, body, urls) if result is not None else None
 
 
@@ -59,6 +66,9 @@ def reconcile(runtime, store, task):
             operation_access.check_write()
             result = _read(work, directory, prompt_id, previous, urls)
             with operation_access.commit():
+                if result is _INCOMPLETE:
+                    from .mechanism_repeat import offer
+                    return offer(store, task)
                 if result is None:
                     return task
                 execution_results.stage(work, directory, result)

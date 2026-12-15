@@ -249,18 +249,24 @@ def _claim(runtime, store, key, retry):
             return "layers", dict(name=store.name, project_id=store.project_id, operation_id=op,
                                   source_id=job["source_id"], source_revision=job["source_revision"],
                                   base_revision=project["revision"])
-        initialize(db)
-        if job["kind"] == "pillars":
-            intent = ExecutionIntent(op, "", project["revision"], None, role=PILLAR_ROLE,
-                                     pillar_source=job["source_id"], pillar_event=key)
-        else:
-            intent = ExecutionIntent(op, "", project["revision"], None, role=MECHANICS_ROLE,
-                                     mechanics_source=job["source_id"], mechanics_event=key)
-        task = store._insert_task(db, intent, job["executor"], project)
-        store._insert_attempt(db, task, intent)
-        db.execute("""UPDATE save_evidence SET state='running',task_id=?,operation_id=?,attempt=?,last_sent=0,last_generation=0,
-            diagnostic=NULL WHERE workspace_id=? AND project_id=? AND event_id=?""", (task, op, attempt, *store.scope, key))
-        return "native", store._record(db, task)
+        return "native", register_native(db, store, project, job, attempt)
+
+
+def register_native(db, store, project, job, attempt):
+    key = job["event_id"]
+    op = "evidence-" + key + "-" + str(attempt)
+    initialize(db)
+    if job["kind"] == "pillars":
+        intent = ExecutionIntent(op, "", project["revision"], None, role=PILLAR_ROLE,
+                                 pillar_source=job["source_id"], pillar_event=key)
+    else:
+        intent = ExecutionIntent(op, "", project["revision"], None, role=MECHANICS_ROLE,
+                                 mechanics_source=job["source_id"], mechanics_event=key)
+    task = store._insert_task(db, intent, job["executor"], project)
+    store._insert_attempt(db, task, intent)
+    db.execute("""UPDATE save_evidence SET state='running',task_id=?,operation_id=?,attempt=?,last_sent=0,last_generation=0,
+        diagnostic=NULL WHERE workspace_id=? AND project_id=? AND event_id=?""", (task, op, attempt, *store.scope, key))
+    return store._record(db, task)
 
 
 def consume(runtime, store, key, retry=None):
@@ -305,6 +311,9 @@ def consume(runtime, store, key, retry=None):
 
 
 def retry(runtime, store, body):
+    if "confirm_new_extraction" in body:
+        from .mechanism_repeat import start
+        return start(runtime, store, body)
     _check_request(body, {"name", "project_id", "event_id", "version_id", "source_id", "attempt"})
     if type(body["attempt"]) is not int:
         raise ProjectError("invalid_request", "Use the recorded attempt number.")

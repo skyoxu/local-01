@@ -275,6 +275,10 @@ def _control(store, body, inspect_only):
     with store.index.project_transaction(store.name, store.project_id) as (connection, project):
         initialize_execution(connection)
         row = store._task(connection, body["task_id"])
+        if row["role"] == "local01-extract-mechanics":
+            from .mechanism_repeat import retired
+            if retired(connection, store.scope, row["task_id"]):
+                raise ProjectError("operation_conflict", "This original task is retained as history only.")
         if row["operation_id"] != operation:
             raise ProjectError("operation_conflict", "The original operation no longer owns the selected task.")
         saved = read(connection, store.scope, row)
