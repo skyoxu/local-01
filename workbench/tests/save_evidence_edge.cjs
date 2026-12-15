@@ -53,6 +53,20 @@ async function run(){
     await layer.getByText("DBT · 规则表原文").first().click();
     await layer.locator("[data-check-original] > summary").first().click();
     await layer.locator("[data-original-line]").first().waitFor();
+    stage="receipt refresh";
+    const receipts=()=>at("#rule-checks").evaluate(el=>el.evidence.history.map(r=>r.result_id));
+    const original=await receipts();
+    assert.equal(original.length,1);
+    for(let i=0;i<2;i++){
+      const loaded=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith("/gdd-checks") && r.ok());
+      await button("刷新核验回执").click();
+      await loaded;
+      await at("#rule-check-note").filter({hasText:"核验回执已刷新"}).waitFor();
+      assert.deepEqual(await receipts(),original);
+      assert.ok(await layer.locator("[data-original-line]").first().isVisible());
+    }
+    assert.deepEqual(calls,[]);
+    stage="mechanics";
     await button("查看本版核验").click();
     await at("dialog[data-mechanisms][open]").waitFor();
     const facts=await at("[data-mechanisms]").innerText();
@@ -128,7 +142,7 @@ async function run(){
     assert.deepEqual(calls,["revise","retry-evidence"]);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({edge:browser.version(),calls,versions:[first,edited,typing,last].map(j=>j.version_id),
-      layerCount:4,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
+      receiptRefreshes:2,layerCount:4,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
   }catch(error){
     throw new Error(stage+" "+JSON.stringify({errors,calls,summary:(await at(".ls-summary").allTextContents()).join("").slice(0,480)})+" "+error.stack);
   }finally{await browser.close();input.close();}

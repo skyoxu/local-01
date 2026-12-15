@@ -235,3 +235,145 @@ function renderHandoffReview(document, output, view) {
   }
   output.replaceChildren(...nodes);
 }
+
+// ADR-0032. Both live checks and the handoff snapshot render the same layers and original text.
+function ruleLayerRenderer(document, view, readOriginal) {
+  const node = (tag, value) => handoffText(document, tag, value);
+  function identifier(title, value) {
+    const panel = document.createElement("details");
+    panel.className = "ls-identifier";
+    panel.append(node("summary", title), node("code", value));
+    return panel;
+  }
+
+  function sourceContext(ref) {
+    const context = document.createElement("details");
+    context.dataset.checkOriginal = "";
+    const body = document.createElement("div");
+    context.append(node("summary", "查看原文 · " + ref.name + " · 第 " + ref.line + " 行"), body);
+    let busy = false;
+    let loaded = false;
+    context.addEventListener("toggle", async () => {
+      if (!context.open || busy || loaded) return;
+      busy = true;
+      body.textContent = "正在核对原文";
+      try {
+        const lines = await readOriginal(ref);
+        if (lines === null) return;
+        body.replaceChildren(...lines.map(line => {
+          const row = node("pre", line.line + ": " + line.text);
+          row.className = "source-text";
+          row.dataset.originalLine = line.line;
+          if (line.line === ref.line) row.setAttribute("aria-current", "location");
+          return row;
+        }));
+        loaded = true;
+      } catch (error) {
+        body.textContent = error.message;
+      } finally {
+        busy = false;
+      }
+    });
+    return context;
+  }
+
+  function table(report) {
+    if (!report.table?.rows.length) return null;
+    const panel = document.createElement("details");
+    panel.append(node("summary", report.table.kind + " · 规则表原文"));
+    const rows = document.createElement("ul");
+    for (const row of report.table.rows) {
+      const source = row.source;
+      const item = node("li", source.name + " · 第 " + source.line + " 行");
+      const quote = node("blockquote", source.excerpt);
+      quote.className = "source-text";
+      item.append(quote, sourceContext(source));
+      rows.append(item);
+    }
+    panel.append(rows);
+    return panel;
+  }
+
+  function layers(container, reports) {
+    for (const [id, report] of Object.entries(reports)) {
+      const detail = document.createElement("details");
+      detail.dataset.layer = id;
+      detail.dataset.status = report.status;
+      const explanations = {
+        G1: "检查设计正文、同项目附件及章节引用。",
+        G2: "核对同一作用域和单位下的权威取值与引用。",
+        G3: "按原稿顺序重放场景，核对实际命中和兜底。",
+        G4: "使用已声明的数值和单位按原稿顺序复算。",
+      };
+      const reason = report.status === "not_applicable" ? report.reason :
+        report.status === "stale" ? "依据已变更，需重新核验。" : explanations[id];
+      detail.append(node("summary", (ruleStageNames[id] || id) + " · " + ruleCheckStatus[report.status]), node("p", reason));
+      const applies = {applicable:"适用", excluded:"有依据地不适用", unknown:"适用性待核对"};
+      const next = {pass:"保留核验依据", issue:"修订所示原文后再核验", pending:"补充规则或说明不适用的理由",
+        not_applicable:"保留原文理由", stale:"按本版规则重新核验"};
+      detail.append(node("p", applies[report.applicability] + " · 下一步 · " + next[report.status]));
+      if (report.reason && report.reason !== reason) detail.append(node("p", report.reason));
+      if (view.source && !report.table?.rows?.length && !report.findings.some(f => f.sources?.length)) {
+        const gap = report.status === "pass" ? "整稿检查，无单独引文" : "暂无可定位的依据";
+        detail.append(node("p", "核验范围 · " + view.source.filename + " · 原稿 v" + view.source.revision + " · " + gap));
+      }
+      const origin = report.evidence_origin;
+      if (origin?.source) {
+        detail.append(identifier("上次核验版本", "原稿 v" + origin.source.revision + " · 回执 " + origin.result_id));
+      }
+      const original = table(report);
+      if (original) detail.append(original);
+      const list = document.createElement("ul");
+      for (const finding of report.findings) {
+        const item = node("li", ruleCheckStatus[finding.status] + " · " + (ruleFindingTitle[finding.code] || finding.code) +
+          (finding.target ? " · " + finding.target : ""));
+        item.dataset.finding = finding.code;
+        if (finding.evidence_origin?.result_id) {
+          item.append(identifier("保留依据", finding.evidence_origin.result_id));
+        }
+        if (finding.scope) item.append(node("p", "作用域 " + finding.scope));
+        if (finding.route) item.append(node("p", "流程 " + finding.route));
+        if (finding.state) {
+          const state = Object.entries(finding.state).map(([name, value]) => name + " = " + value);
+          item.append(node("p", "初始状态 " + state.join(" · ")));
+        }
+        for (const step of finding.path || []) {
+          const outcome = { match: "命中", false: "未命中", unknown: "条件缺项" }[step.status];
+          item.append(node("p", step.branch + " · " + step.condition + " · " + outcome));
+        }
+        if (finding.coverage) item.append(node("p", "覆盖分支 " + finding.coverage.join(" · ")));
+        if (finding.matched) {
+          const outcome = (finding.fallback ? "兜底命中 " : "首条命中 ") + finding.matched;
+          item.append(node("p", outcome + (finding.action ? " · 动作 " + finding.action : "")));
+        }
+        if (finding.expected_branch) item.append(node("p", "原稿预期 " + finding.expected_branch));
+        for (const step of finding.steps || []) {
+          const operations = { replace: "替换", add: "加", subtract: "减", multiply: "倍率", min: "下限",
+            max: "上限", floor: "向下取整", ceil: "向上取整", truncate: "截断", half_up: "四舍五入",
+            half_even: "银行家舍入", clamp: "上下限", exact: "保持精确增量" };
+          item.append(node("p", step.before + " → " + operations[step.operation] + " " + step.operand +
+            " " + step.operand_unit + " → " + step.after + (step.branch ? " · " + step.branch : "")));
+        }
+        if (finding.computed !== undefined) {
+          item.append(node("p", "复算 " + finding.computed + " " + finding.unit + " · 原稿 " + finding.claim +
+            " " + finding.unit + " · 差值 " + finding.difference));
+        }
+        if (finding.expected !== undefined) {
+          const actual = finding.actual === undefined ? "" :
+            " · 引用 " + finding.actual + " " + finding.consumer_unit;
+          item.append(node("p", "权威 " + finding.expected + " " + finding.unit + actual));
+        }
+        for (const ref of finding.sources || []) {
+          const quote = node("blockquote", ref.excerpt);
+          quote.className = "source-text";
+          item.append(quote, sourceContext(ref));
+        }
+        list.append(item);
+      }
+      if (list.childElementCount) detail.append(list);
+      container.append(detail);
+    }
+  }
+
+  return layers;
+}

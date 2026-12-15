@@ -253,7 +253,9 @@ test("the rule sidebar count follows its own named GDD and source revision", asy
   h.get("rule-check-form").append(new Element("button"));
   const scripts = vm.createContext({ document: h.document, api: h.api, project: () => project,
     request: () => request, isCurrent: item => item === request, currentGddSources: list => list.filter(item=>!item.edit_blocked) });
-  vm.runInContext(fs.readFileSync(path.join(__dirname, "../web/rule-checks.js"), "utf8"), scripts);
+  for (const file of ["rule-checks.js","handoff-review-view.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../web", file), "utf8"), scripts);
+  }
   const controller = vm.runInContext("bindRuleChecks(document, api, project, request, isCurrent)", scripts);
   const summary = h.get("summary-check-counts");
   let inspection;

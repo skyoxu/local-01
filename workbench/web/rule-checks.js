@@ -84,7 +84,19 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     if (receipt.project_id !== request.projectId || receipt.event_id !== event_id) throw new Error("回执不匹配。");
     if (isCurrent(request)) await load({ force:true });
   };
+  // AD-8, ADR-0032. Only a missing receipt or changed rule evidence warrants a new record.
+  // A returned passage requires editing the source, not repeating the same check.
+  function action(view) {
+    if (!view?.source || view.source_status !== "current" || !Array.isArray(view.history) ||
+        view.save_evidence?.jobs?.some(job => job.kind === "layers" && ["pending","running"].includes(job.state)))
+      return "refresh";
+    if (!view.history.length) return "initial";
+    return Object.values(view.layers).some(layer => layer.status === "stale" && !layer.observed_status)
+      ? "changed" : "refresh";
+  }
+
   function summary(view, pendingSource, failure = "") {
+    submit.textContent = {refresh:"刷新核验回执", initial:"首次核验 GDD", changed:"重新核验变更"}[action(view)];
     const source = view?.source ?? pendingSource;
     const inspection = source && {projectId:displayed.projectId, id:source.id, revision:source.revision,
       current:options.get(source.id)?.current && view?.source_status !== "historical"};
@@ -135,7 +147,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       summary(undefined, options.get(picker.value));
     }
     const loading = controller;
-    if (!force && (loading.pending || request.checkingGdd)) return;
+    if (!force && (loading.pending || (request.checkingGdd && !changed))) return;
     const turn = ++loading.turn;
     loading.pending = true;
     const selected = () => isCurrent(request) && loading === controller &&
@@ -148,7 +160,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
         throw new Error("所选修订与核验记录不匹配。");
       }
       const view = JSON.stringify(result);
-      if (loading.view === view) return;
+      if (loading.view === view) return result;
       loading.view = view;
       status();
       summary(result);
@@ -165,6 +177,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
         }
         return reply.context;
       });
+      return result;
     } catch (error) {
       if (current()) {
         loading.view = undefined;
@@ -228,7 +241,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
         picker.value = [...options.keys()].find(id => active.has(id));
       }
     }
-    submit.disabled = Boolean(request.checkingGdd) || (options.size > 0 && !active.has(picker.value));
+    submit.disabled = Boolean(request.checkingGdd) || !active.has(picker.value);
     load();
   }
 
@@ -249,13 +262,33 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     event.preventDefault();
     const request = openRequest();
     if (!request || !isCurrent(request) || submit.disabled) return;
-    request.checkingGdd = true;
-    update();
+    const displayedView = panel.evidence;
+    const intent = action(displayedView);
     const parameters = payload(request);
     const base = Math.max(request.projectRevision, selectedProject().revision);
+    const scope = controller;
+    const selected = () => isCurrent(request) && scope === controller && picker.value === parameters.source_id;
     const key = "local01.ruleCheck." + request.projectId + "." + base + "." + parameters.source_id;
-    const operation = sessionStorage.getItem(key) || crypto.randomUUID();
+    request.checkingGdd = true;
+    update();
     try {
+      status("正在刷新核验回执…");
+      const live = await load({force:true});
+      if (!live || !selected()) return;
+      const pending = sessionStorage.getItem(key);
+      const recovered = pending && live.history?.some(item => item.operation_id === pending);
+      if (recovered) sessionStorage.removeItem(key);
+      const next = action(live);
+      if (intent === "refresh" || next !== intent || recovered || live.project_revision !== base ||
+          live.history?.[0]?.result_id !== displayedView?.history?.[0]?.result_id) {
+        if (next === "changed") status("核验依据已变更，请点击「重新核验变更」。");
+        else if (next === "initial") status("当前原稿还没有核验回执，可进行首次核验。");
+        else if (!live.history?.length) status("暂未生成回执，请稍后刷新。");
+        else status("核验回执已刷新，未新增记录。");
+        return;
+      }
+      status("正在核验 GDD…");
+      const operation = pending || crypto.randomUUID();
       sessionStorage.setItem(key, operation);
       const receipt = await api("/api/projects/execution/check-gdd", {
         ...parameters, base_revision: base, operation_id: operation,
@@ -263,10 +296,10 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       if (!matches(request, parameters, receipt) || receipt.operation_id !== operation ||
           receipt.project_revision !== base) throw new Error("核验回执与所选 GDD 或操作不匹配。");
       sessionStorage.removeItem(key);
-      if (isCurrent(request)) await load({ force: true });
+      if (selected()) await load({ force: true });
     } catch (error) {
       if (error.status >= 400 && error.status < 500) sessionStorage.removeItem(key);
-      if (isCurrent(request)) status(error.message);
+      if (selected()) status(error.message);
     } finally {
       request.checkingGdd = false;
       if (isCurrent(request)) update();
@@ -276,148 +309,8 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
 }
 
 function renderRuleChecks(document, output, view, readOriginal) {
-  function node(tag, value) {
-    const item = document.createElement(tag);
-    item.textContent = value;
-    return item;
-  }
-
-  function identifier(title, value) {
-    const panel = document.createElement("details");
-    panel.className = "ls-identifier";
-    panel.append(node("summary", title), node("code", value));
-    return panel;
-  }
-
-  function sourceContext(ref) {
-    const context = document.createElement("details");
-    context.dataset.checkOriginal = "";
-    const body = document.createElement("div");
-    context.append(node("summary", "查看原文 · " + ref.name + " · 第 " + ref.line + " 行"), body);
-    let busy = false;
-    let loaded = false;
-    context.addEventListener("toggle", async () => {
-      if (!context.open || busy || loaded) return;
-      busy = true;
-      body.textContent = "正在核对原文";
-      try {
-        const lines = await readOriginal(ref);
-        if (lines === null) return;
-        body.replaceChildren(...lines.map(line => {
-          const row = node("pre", line.line + ": " + line.text);
-          row.className = "source-text";
-          row.dataset.originalLine = line.line;
-          if (line.line === ref.line) row.setAttribute("aria-current", "location");
-          return row;
-        }));
-        loaded = true;
-      } catch (error) {
-        body.textContent = error.message;
-      } finally {
-        busy = false;
-      }
-    });
-    return context;
-  }
-
-  function table(report) {
-    if (!report.table?.rows.length) return null;
-    const panel = document.createElement("details");
-    panel.append(node("summary", report.table.kind + " · 规则表原文"));
-    const rows = document.createElement("ul");
-    for (const row of report.table.rows) {
-      const source = row.source;
-      const item = node("li", source.name + " · 第 " + source.line + " 行");
-      const quote = node("blockquote", source.excerpt);
-      quote.className = "source-text";
-      item.append(quote, sourceContext(source));
-      rows.append(item);
-    }
-    panel.append(rows);
-    return panel;
-  }
-
-  function layers(container, reports) {
-    for (const [id, report] of Object.entries(reports)) {
-      const detail = document.createElement("details");
-      detail.dataset.layer = id;
-      detail.dataset.status = report.status;
-      const explanations = {
-        G1: "检查设计正文、同项目附件及章节引用。",
-        G2: "核对同一作用域和单位下的权威取值与引用。",
-        G3: "按原稿顺序重放场景，核对实际命中和兜底。",
-        G4: "使用已声明的数值和单位按原稿顺序复算。",
-      };
-      const reason = report.status === "not_applicable" ? report.reason :
-        report.status === "stale" ? "依据已变更，需重新核验。" : explanations[id];
-      detail.append(node("summary", (ruleStageNames[id] || id) + " · " + ruleCheckStatus[report.status]), node("p", reason));
-      const applies = {applicable:"适用", excluded:"有依据地不适用", unknown:"适用性待核对"};
-      const next = {pass:"保留核验依据", issue:"修订所示原文后再核验", pending:"补充规则或说明不适用的理由",
-        not_applicable:"保留原文理由", stale:"按本版规则重新核验"};
-      detail.append(node("p", applies[report.applicability] + " · 下一步 · " + next[report.status]));
-      if (report.reason && report.reason !== reason) detail.append(node("p", report.reason));
-      if (view.source && !report.table?.rows?.length && !report.findings.some(f => f.sources?.length)) {
-        const gap = report.status === "pass" ? "整稿检查，无单独引文" : "暂无可定位的依据";
-        detail.append(node("p", "核验范围 · " + view.source.filename + " · 原稿 v" + view.source.revision + " · " + gap));
-      }
-      const origin = report.evidence_origin;
-      if (origin?.source) {
-        detail.append(identifier("上次核验版本", "原稿 v" + origin.source.revision + " · 回执 " + origin.result_id));
-      }
-      const original = table(report);
-      if (original) detail.append(original);
-      const list = document.createElement("ul");
-      for (const finding of report.findings) {
-        const item = node("li", ruleCheckStatus[finding.status] + " · " + (ruleFindingTitle[finding.code] || finding.code) +
-          (finding.target ? " · " + finding.target : ""));
-        item.dataset.finding = finding.code;
-        if (finding.evidence_origin?.result_id) {
-          item.append(identifier("保留依据", finding.evidence_origin.result_id));
-        }
-        if (finding.scope) item.append(node("p", "作用域 " + finding.scope));
-        if (finding.route) item.append(node("p", "流程 " + finding.route));
-        if (finding.state) {
-          const state = Object.entries(finding.state).map(([name, value]) => name + " = " + value);
-          item.append(node("p", "初始状态 " + state.join(" · ")));
-        }
-        for (const step of finding.path || []) {
-          const outcome = { match: "命中", false: "未命中", unknown: "条件缺项" }[step.status];
-          item.append(node("p", step.branch + " · " + step.condition + " · " + outcome));
-        }
-        if (finding.coverage) item.append(node("p", "覆盖分支 " + finding.coverage.join(" · ")));
-        if (finding.matched) {
-          const outcome = (finding.fallback ? "兜底命中 " : "首条命中 ") + finding.matched;
-          item.append(node("p", outcome + (finding.action ? " · 动作 " + finding.action : "")));
-        }
-        if (finding.expected_branch) item.append(node("p", "原稿预期 " + finding.expected_branch));
-        for (const step of finding.steps || []) {
-          const operations = { replace: "替换", add: "加", subtract: "减", multiply: "倍率", min: "下限",
-            max: "上限", floor: "向下取整", ceil: "向上取整", truncate: "截断", half_up: "四舍五入",
-            half_even: "银行家舍入", clamp: "上下限", exact: "保持精确增量" };
-          item.append(node("p", step.before + " → " + operations[step.operation] + " " + step.operand +
-            " " + step.operand_unit + " → " + step.after + (step.branch ? " · " + step.branch : "")));
-        }
-        if (finding.computed !== undefined) {
-          item.append(node("p", "复算 " + finding.computed + " " + finding.unit + " · 原稿 " + finding.claim +
-            " " + finding.unit + " · 差值 " + finding.difference));
-        }
-        if (finding.expected !== undefined) {
-          const actual = finding.actual === undefined ? "" :
-            " · 引用 " + finding.actual + " " + finding.consumer_unit;
-          item.append(node("p", "权威 " + finding.expected + " " + finding.unit + actual));
-        }
-        for (const ref of finding.sources || []) {
-          const quote = node("blockquote", ref.excerpt);
-          quote.className = "source-text";
-          item.append(quote, sourceContext(ref));
-        }
-        list.append(item);
-      }
-      if (list.childElementCount) detail.append(list);
-      container.append(detail);
-    }
-  }
-
+  const node = (tag, value) => handoffText(document, tag, value);
+  const layers = ruleLayerRenderer(document, view, readOriginal);
   const expanded = new Set([...output.querySelectorAll(":scope > details[data-layer][open]")].map(item => item.dataset.layer));
   output.replaceChildren();
   output.append(node("p", (view.source?.filename || "暂无 GDD") +

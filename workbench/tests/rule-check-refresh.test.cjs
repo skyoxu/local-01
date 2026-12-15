@@ -1,0 +1,153 @@
+"use strict";
+
+// AD-8, ADR-0032. Refresh may read a newer observation but never mints a new receipt.
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const { harness, Element } = require("./handoff-browser-fixture.cjs");
+const next = () => new Promise(setImmediate);
+const source = {id:"gdd", revision:3, filename:"game.md"};
+const read = "/api/projects/execution/gdd-checks";
+const write = "/api/projects/execution/check-gdd";
+const report = status => ({status, applicability:"applicable", findings:[]});
+const record = id => ({operation_id:"op-"+id, result_id:id, project_revision:3,
+  layers:{G1:report("pass"), G2:report("pending")}});
+const current = {project_id:"one", project_revision:4, source, source_status:"current",
+  counts:{passed:1, applicable:3, unknown:1},
+  layers:{...record("a").layers, G3:report("issue"), G4:report("not_applicable")},
+  history:[record("a"),record("b")]};
+const changed = {...current, layers:{...current.layers, G1:report("stale")}};
+const missing = {...current, history:[], layers:{G1:report("pending")}};
+
+async function panel(view, inputs=[source]) {
+  const h = harness();
+  const project = {status:"ready",revision:4,design_inputs:inputs};
+  const request = {name:"Harbor",projectId:"one",projectRevision:4};
+  const storage = new Map();
+  const form = h.get("rule-check-form"), button = new Element("button");
+  form.append(button);
+  const scripts = vm.createContext({document:h.document, api:h.api, project:()=>project,
+    request:()=>request, isCurrent:item=>item===request, currentGddSources:list=>list.filter(x=>!x.edit_blocked),
+    crypto: require("node:crypto"), sessionStorage:{getItem:id=>storage.get(id),setItem:(id,v)=>storage.set(id,v),
+      removeItem:id=>storage.delete(id)}});
+  for (const file of ["rule-checks.js","handoff-review-view.js"]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../web", file), "utf8"),scripts);
+  }
+  const controller=vm.runInContext("bindRuleChecks(document,api,project,request,isCurrent)",scripts);
+  controller.update();
+  const last=()=>h.requests.at(-1);
+  assert.equal(last().route,read);
+  last().resolve(view);
+  await next();
+  return {...h,button,submit:()=>form.trigger("submit"),last,storage,controller};
+}
+
+test("same GDD refresh and repeated click retain receipt identities, expanded evidence and pending issues",async()=>{
+  const h=await panel(current);
+  const original=h.get("rule-check-output").children[2];
+  original.open=true;
+  assert.equal(h.button.textContent,"刷新核验回执");
+  for(let i=0;i<2;i++){
+    const click=h.submit();
+    assert.equal(h.button.disabled,true);
+    await h.submit();
+    assert.equal(h.last().route,read);
+    h.last().resolve(structuredClone(current));
+    await click;
+    assert.equal(h.button.disabled,false);
+    assert.equal(h.get("rule-check-output").children[2],original);
+    assert.ok(original.open);
+    assert.match(h.get("rule-check-note").textContent,/已刷新/);
+  }
+  assert.deepEqual(h.requests.map(call=>call.route),[read,read,read]);
+  assert.deepEqual(h.get("rule-checks").evidence.history.map(item=>item.result_id),["a","b"]);
+  assert.equal(h.storage.size,0);
+});
+
+test("a stale observation during a refresh needs a separate explicit check before recording",async()=>{
+  const h=await panel(current);
+  const click=h.submit();
+  assert.equal(h.last().route,read);
+  h.last().resolve(changed);
+  await click;
+  assert.deepEqual(h.requests.map(call=>call.route),[read,read]);
+  assert.equal(h.button.textContent,"重新核验变更");
+  assert.match(h.get("rule-check-note").textContent,/变更/);
+});
+
+for(const [label,view] of [["首次核验 GDD",missing],["重新核验变更",changed]]){
+  test(label+" checks the latest observation first, records once and returns to refresh",async()=>{
+    const h=await panel(view);
+    assert.equal(h.button.textContent,label);
+    const click=h.submit();
+    assert.equal(h.last().route,read);
+    h.last().resolve(view);
+    await next();
+    const check=h.last();
+    assert.equal(check.route,write);
+    assert.equal(check.body.source_id,source.id);
+    assert.equal(check.body.base_revision,4);
+    const receipt={...record("new"),project_id:"one",project_revision:4,source,operation_id:check.body.operation_id};
+    check.resolve(receipt);
+    await next();
+    assert.equal(h.last().route,read);
+    h.last().resolve({...current,history:[receipt,...view.history]});
+    await click;
+    assert.equal(h.button.textContent,"刷新核验回执");
+    assert.deepEqual(h.requests.map(call=>call.route),[read,read,write,read]);
+    assert.equal(h.storage.size,0);
+  });
+}
+
+test("an arriving receipt, active automatic check or a returned passage never duplicates a receipt",async()=>{
+  const h=await panel(missing);
+  const click=h.submit();
+  assert.equal(h.last().route,read);
+  h.last().resolve(current);
+  await click;
+  assert.equal(h.button.textContent,"刷新核验回执");
+  assert.equal(h.requests.length,2);
+  for(const view of ["pending","running"].map(state=>({...missing,save_evidence:{jobs:[{kind:"layers",state}]}}))
+    .concat({...changed,layers:{G1:{...report("stale"),observed_status:"pass",returned_passage_ids:["r"]}}})){
+    const p=await panel(view);
+    assert.equal(p.button.textContent,"刷新核验回执");
+    const refresh=p.submit();
+    assert.equal(p.last().route,read);
+    p.last().resolve(view);
+    await refresh;
+    assert.equal(p.requests.length,2);
+  }
+});
+
+test("failed read, switched source, historical GDD and empty selection cannot record checks",async()=>{
+  const h=await panel(changed,[{id:"other",revision:2},source]);
+  const click=h.submit();
+  assert.equal(h.last().route,read);
+  h.last().reject(new Error("read failed"));
+  await click;
+  assert.equal(h.get("rule-check-note").textContent,"read failed");
+  const again=h.submit();
+  h.last().resolve(changed);
+  await again;
+  assert.equal(h.button.textContent,"重新核验变更");
+  const pending=h.submit();
+  const old=h.last();
+  const picker=h.get("rule-check-source");
+  picker.value="other";
+  picker.trigger("change");
+  old.resolve(changed);
+  await pending;
+  assert.equal(h.last().body.source_id,"other");
+  h.last().resolve({...current,source:{id:"other",revision:2}});
+  await next();
+  assert.equal(h.get("rule-checks").evidence.source.id,"other");
+  assert.ok(h.requests.every(call=>call.route===read));
+  for(const inputs of [[{...source,edit_blocked:true}],[]]){
+    const p=await panel({...current,source:null,source_status:"historical"},inputs);
+    assert.ok(p.button.disabled);
+    await p.submit();
+    assert.equal(p.requests.length,1);
+  }
+});
