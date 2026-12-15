@@ -133,7 +133,7 @@ function appendResearchRecall(document, state, rows, report, active) {
       item.phase === "choose" && (item.notice || (closed || task.status === "completed"
         ? "可以激活公开研究，开始新主题，也可以继续聊天。"
         : canAnswerGDSCheckpoint(task) && "激活公开研究后，可以在这里回答上面的问题。"))].filter(Boolean).join("\n\n");
-  const row = projectChatMessage(document, "助手", text, "assistant");
+  const row = projectChatMessage(document, "", text, "assistant");
   row.dataset.savedResearch = item.id;
   row.setAttribute("aria-live","polite");
   rows.push(row);

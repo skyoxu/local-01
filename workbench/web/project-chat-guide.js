@@ -25,13 +25,11 @@ const projectChatDiagnostics = {
   gds_package_missing: "本机尚未准备好这项设计能力。",
   gds_package_invalid: "这项设计能力未通过本机校验。",
 };
-function projectChatMessage(document, label, text, role) {
+function projectChatMessage(document, label, text, role, turn) {
   const row = document.createElement("article");
   row.className = "project-chat-message";
   row.dataset.role = role;
-  const name = document.createElement("p");
-  name.className = "project-chat-author";
-  name.textContent = label;
+  const name = replyHeading(document, label, turn);
   const content = document.createElement("p");
   content.className = "project-chat-content";
   content.textContent = text;

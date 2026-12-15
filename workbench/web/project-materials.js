@@ -66,6 +66,42 @@ function projectMaterialReceipt(document, turn) {
   return row;
 }
 
+// AD-8 / ADR-0035. Timing is display-only. Never treat a whole multi-step task as a reply.
+function replyHeading(document, label, turn) {
+  const name = document.createElement("p");
+  name.className = "project-chat-author";
+  name.textContent = label;
+  name.hidden = !label;
+  if (!turn?.created_utc || turn.original_task) return name;
+  const task = turn.task;
+  if (!task || task.run?.generation > 0 || task.run?.stop_checkpoint ||
+      (turn.operation_id && task.operation_id && task.operation_id !== turn.operation_id)) return name;
+  const live = ["queued","starting","session_ready","running"].includes(task.status);
+  if (!live && !["completed","awaiting_answer"].includes(task.status)) return name;
+  const start = Date.parse(turn.created_utc);
+  const end = live ? Date.now() : Date.parse(task.updated_utc);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return name;
+  name.hidden = false;
+  name.dataset.elapsed = live ? "live" : "final";
+  name.setAttribute("aria-live","off");
+  name.title = "从收到消息到回复的用时";
+  const clock = document.defaultView;
+  function tick(now) {
+    const seconds = Math.max(0,Math.floor((now-start)/1000));
+    const parts = [seconds >= 3600 && Math.floor(seconds/3600) + " 小时",
+      seconds % 3600 >= 60 && Math.floor(seconds/60)%60 + " 分",
+      (seconds%60 || !seconds) && (seconds%60) + " 秒"];
+    const text = live && !seconds ? "已用时 0 秒" : !seconds ? "用时不足 1 秒" :
+      (live ? "已用时 " : "用时 ") + parts.filter(Boolean).join(" ");
+    if (name.textContent !== text) name.textContent = text;
+    if (live) clock?.setTimeout?.(() => {
+      if (name.isConnected && !name.hidden) tick(Date.now());
+    }, 1000 - (now-start)%1000);
+  }
+  tick(end);
+  return name;
+}
+
 // AD-8 / ADR-0035. An interactive target belongs to the conversation, independently of its inspector.
 function mainSkillTurn(state, mode = state.mode) {
   if (mode === "chat") return;
@@ -117,7 +153,9 @@ function mainSkillCommand(state, input, focusMode, note) {
 function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat, report) {
   const task = turn.activity || turn.task;
   const point = mainPoint(state, turn);
-  const message = (name, text, role) => projectChatMessage(document, name, text, role);
+  const message = (...args) => projectChatMessage(document, ...args);
+  const firstReply = !task.replies?.length && !task.main_answers?.length && !task.replies_before
+    ? {created_utc:turn.created_utc, task} : null;
   const current = mainSkillTurn(state) === turn;
   const closed = closedResearchReason(task);
   const status = closed || projectChatStatuses[task.status] || "请查看任务";
@@ -136,11 +174,11 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
   if ((point || interview) && !current) link("在主会话继续", () => focusMainTurn(state, turn, focusMode));
   rows.push(row);
   for (const item of task.main_answers || []) {
-    if (item.question) rows.push(message("助手", item.question.replace("输入「采纳简报」保存", "选择「采纳简报」保存"), "assistant"));
+    if (item.question) rows.push(message("", item.question.replace("输入「采纳简报」保存", "选择「采纳简报」保存"), "assistant"));
     rows.push(message("创作者", item.answer, "creator"));
   }
   if (turn.activity && task.status === "running" && task.gds?.mode === "guided" && task.question_preview)
-    rows.push(message("助手", task.question_preview, "assistant"));
+    rows.push(message("", task.question_preview, "assistant", firstReply));
   if (turn.activity && point && !stageQuestion(state, turn)) {
     const gds = task.gds, cp = gds.checkpoint;
     const reviewing = gds.mode === "guided" && gds.stage_review;
@@ -151,14 +189,14 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
       "确认主题后才会开始搜索。也可以直接补充或修改主题。");
     else if (gds.mode === "guided" && gds.stage_review) details.push("请核对简报，选择「采纳简报」或直接写下修改意见。");
     else if (!cp.question && cp.choices?.length) details.push("请选择下一步。");
-    rows.push(message("助手", details.filter(Boolean).join("\n\n"), "assistant"));
+    rows.push(message("", details.filter(Boolean).join("\n\n"), "assistant", firstReply));
   }
   if (turn.activity && task.status === "completed" && task.gds && task.task_id &&
       task.project_id === state.project.id && task.workspace_id === state.workspace) rows.push(report(state,task));
   if (current && interview) childChat.mainGrill.append(state, interview, rows);
   if (current && task.status === "completed" && (turn.activity || !turn.delegation)) {
     const tip = stageQuestion(state, turn) ? "可以直接回答，也可以稍后继续访谈。" : "这一步已完成，可以继续创作或返回普通聊天。";
-    rows.push(message("助手", tip, "assistant"));
+    rows.push(message("", tip, "assistant"));
   }
 }
 
@@ -225,7 +263,7 @@ function mainReport(document, api, state, scope, task, active) {
   const key = JSON.stringify([state.threadId, task.task_id, task.operation_id, state.reportEpoch]);
   const cache = state.reports ??= new Map();
   if (cache.has(key)) return cache.get(key);
-  const row = projectChatMessage(document, "助手", "正在读取已完成的结果…", "assistant");
+  const row = projectChatMessage(document, "", "正在读取已完成的结果…", "assistant");
   cache.set(key, row);
   const owner = {workspace_id:state.workspace, project_id:state.project.id, task_id:task.task_id};
   const valid = () => active(state) && state.reports?.get(key) === row;

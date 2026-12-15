@@ -34,7 +34,7 @@ const assert=require("node:assert/strict");
  const stop = at('#project-chat-send[data-action=stop]:enabled');
  const queue = chat("-queue-list"), pause = chat("-queue-pause");
  const count = async value => page.waitForFunction(n=>document.querySelectorAll("#project-chat-queue-list li").length===n,value);
- const geometry=[];
+ const geometry=[], durations=[];
  for (const text of ["First","Second"]) {
    await input.fill(text);
    await page.waitForTimeout(220);
@@ -42,8 +42,21 @@ const assert=require("node:assert/strict");
    await input.press("Enter");
    await stop.waitFor();
    assert.equal(await chat("-timeline").getByRole("button",{name:"停止任务"}).count(),0);
+   const clock=chat("-timeline").locator('.project-chat-author[data-elapsed="live"]:visible');
+   await clock.first().waitFor();
+   const initial=await clock.first().innerText();
+   assert.match(initial,/^已用时 /);
+   await page.waitForFunction(initial=>Array.from(document.querySelectorAll(
+     '#project-chat-timeline [data-elapsed="live"]')).some(n=>!n.hidden && n.innerText!==initial),initial);
    await wait(text);
    const frames=await end();
+   const reply=chat("-timeline").locator('article[data-role="assistant"]').filter({hasText:"Received "+text});
+   const duration=await reply.locator('[data-elapsed="final"]').innerText();
+   assert.match(duration,/^用时 [1-9][0-9]* 秒$/);
+   assert.equal(await reply.locator("time").count(),1);
+   assert.equal(await clock.count(),0);
+   assert.equal(await chat("-timeline").getByText("助手",{exact:true}).count(),0);
+   durations.push(duration);
    const boxes=[...new Set(frames.map(r=>r.split(" ").slice(0,4).join(" ")))];
    assert.equal(boxes.length,1,JSON.stringify(boxes));
    geometry.push(boxes[0]);
@@ -87,6 +100,7 @@ const assert=require("node:assert/strict");
  await count(1);
  assert.equal(sends.at(-1),"Interrupt");
  assert.equal(sends.length,8);
- console.log(JSON.stringify({geometry,sends,stopPaused:true,explicitResume:true,draftPreserved:true}));
+ assert.deepEqual(await chat("-timeline").locator('[data-elapsed="final"]').allInnerTexts().then(a=>a.slice(0,2)),durations);
+ console.log(JSON.stringify({geometry,durations,sends,stopPaused:true,explicitResume:true,draftPreserved:true}));
 assert.deepEqual(errors,[]); }catch(e){console.error(errors,sends,(await chat("").innerText({timeout:500}).catch(()=>"")).slice(-540));throw e;}finally{await browser.close()}
 })().catch(e=>{console.error(e.message);process.exitCode=1})

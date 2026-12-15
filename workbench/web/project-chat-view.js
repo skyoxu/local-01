@@ -11,7 +11,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     state.reports.clear();
     state.display = null;
   });
-  const message = (label, text, role) => projectChatMessage(document, label, text, role);
+  const message = (...args) => projectChatMessage(document, ...args);
   const form = get("-form"), timeline = get("-timeline");
   const selector = get("-threads"), input = get("-text");
   const drawActions = globalThis.bindChatActions?.({
@@ -48,7 +48,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const mounted = state.loaded || state.turns.length > 0;
     get("").dataset.right = mounted && state.rightOpen ? (state.childrenOpen ? "child" : "summary") : "closed";
     const pending = state.request;
-    const sourceRows = state.turns.map(turn => [turn.operation_id, turn.text, turn.reply, turn.preview,
+    const sourceRows = state.turns.map(turn => [turn.operation_id, turn.created_utc, turn.task?.updated_utc, turn.text, turn.reply, turn.preview,
       controlsKey(turn.task), turn.kind, turn.material,
       controlsKey(turn.activity), turn.activity?.gds, turn.activity?.main_answers, turn.activity?.question_preview, stageInterview(state, turn), turn.original_task, turn.skill_reference, turn.attachment, turn.mention_error]);
     const recalled = state.recall?.turn?.activity;
@@ -82,7 +82,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
         }
         const text = turn.reply ?? turn.preview;
         if (text || turn.skill_reference) {
-          const row = text ? message("助手", text, "assistant") : message("助手", "已读取子会话", "status");
+          const row = text ? message("", text, "assistant", turn) : message("", "已读取子会话", "status");
           if (turn.skill_reference) {
             const link = document.createElement("button");
             link.type = "button";
@@ -103,11 +103,11 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
             controlsKey(state.nativeTask) === identity &&
             matchesExecutionAttempt({ workspaceId: state.workspace, projectId: state.project.id }, state.nativeTask, task);
           if (currentTask() && previousControl?.identity === identity) {
-            state.liveControl = previousControl;
-            rows.push(previousControl.row);
+            if (text) previousControl.row.children[0].hidden = true;
+            rows.push((state.liveControl = previousControl).row);
             continue;
           }
-          const row = message("助手", status, "status");
+          const row = message("", status, "status", text ? null : turn);
           if (currentTask()) {
             const refresh = () => refreshSoon(state, 0);
             addProjectChatGPTActions(document, api, row, task, scope(state), currentTask, refresh);

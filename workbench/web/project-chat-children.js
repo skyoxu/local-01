@@ -29,7 +29,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     return entry?.pending?.prompt ?? target?.task.gds.pending_reply;
   }
 
-  const message = (label, text, role) => projectChatMessage(document, label, text, role);
+  const message = (...args) => projectChatMessage(document, ...args);
 
   function renderTabs(state, entries, selected) {
     const display = JSON.stringify([entries.map(({ external, ...item }) => [external?.task_id, item]), selected, [...state.hiddenChildren]]);
@@ -123,7 +123,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
         rows.push(creator);
         const body = item.reply || item.preview;
         if (body) {
-          const row = message("助手", body, "assistant");
+          const row = message("", body, "assistant", item);
           if (item.reply && item.task.status === "completed") appendReplyTime(document, row, item);
           rows.push(row);
         }

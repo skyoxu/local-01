@@ -191,3 +191,8 @@ details[open] > .ls-section::before { transform: translateY(-2px) rotate(45deg);
 #project-chat-queue button:hover,#project-chat-enqueue:hover { background:#e6e9ee }
 #project-chat-enqueue { margin-inline-start:auto; background:#f2f3f5; min-height:32px; padding:4px 12px }
 #project-chat-enqueue:not([hidden]) + #project-chat-send { margin-inline-start:0 }
+
+/* AD-8. Keep the clock baseline stable when a streaming reply finishes. */
+#project-chat .project-chat-author[data-elapsed], #project-chat-children .project-chat-author[data-elapsed] {
+  color:var(--muted); font-size:14px; font-weight:400; font-variant-numeric:tabular-nums;
+}

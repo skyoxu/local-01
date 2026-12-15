@@ -78,7 +78,7 @@ function appendOrientations(document, state, rows, scope) {
     const index = entry.after ? rows.findIndex(row=>row.dataset.operationId === entry.after) : -1;
     if (entry.after && index < 0) continue;
     const next = rows.findIndex((row,i)=>i>index && row.dataset.operationId);
-    const reply = projectChatMessage(document, "设计助手 · 入门指南", orientationAnswer(topics, entry.stage, entry.research === true), "assistant");
+    const reply = projectChatMessage(document, "入门指南", orientationAnswer(topics, entry.stage, entry.research === true), "assistant");
     reply.setAttribute("role","status");
     rows.splice(next<0 ? rows.length : next, 0, projectChatMessage(document,"创作者",entry.question,"creator"), reply);
   }
