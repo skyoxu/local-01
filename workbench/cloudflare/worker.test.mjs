@@ -188,3 +188,21 @@ test("guest diagnostics distinguish denial and transport without leaking data", 
     assert.doesNotMatch(JSON.stringify(body), /private|example.org|synthetic.test.token|127.0.0.1/);
   }
 });
+
+test("ADR-0035: exact GDD alias keeps identity, origin and audience checks", async () => {
+  const host = "gdd.example.invalid", alias = "https://" + host;
+  const bindings = { PUBLIC_HOST: "local01.example.invalid" };
+  const options = { ...post({ Origin: alias }), url: alias + "/api/projects/chat/send", bindings };
+  const { result, sent } = await invoke(options);
+  assert.equal(result.status, 200);
+  assert.equal(sent[0].options.headers.get("X-Local01-Public-Host"), host);
+  assert.equal(sent[0].options.headers.get("Origin"), alias);
+  await denied({ ...options, bindings: {} });
+  await denied({ ...options, context: { access: { ...ctx.access, aud: "other" } } });
+  await denied({ ...options, init: post({ Origin: "https://" + bindings.PUBLIC_HOST }).init });
+  await denied({ ...options, init: post({ Origin: alias, Host: bindings.PUBLIC_HOST }).init });
+  await denied({ ...options, init: post({ Origin: alias, "Cf-Access-Jwt-Assertion": "" }).init });
+  for (const value of [alias.replace("gdd.", ""), alias + ".invalid", alias + ":8443", "http://" + host])
+    await denied({ url: value + "/", bindings });
+  assert.equal((await invoke({ url: "https://" + bindings.PUBLIC_HOST + "/", bindings })).result.status, 200);
+});

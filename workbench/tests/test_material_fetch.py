@@ -12,6 +12,7 @@ from workbench.paths import ProjectError
 class SourceTests(TestCase):
     def test_public_https_only(self):
         for url in ("http://example.org/a.txt", "file:///C:/a.txt", "https://user@example.org/a.txt",
+                    "https://gdd.example.invalid/a.txt",
                     "https://github.com/a.txt", "https://raw.githubusercontent.com/a.txt",
                     "https://example.org:8080/a.txt", "https://127.0.0.1/a.txt", "https://example.org/%2fother.txt",
                     "https://example.org/a.PS1.txt", "https://example.org/archive.zip", "https://example.org/f.exe",

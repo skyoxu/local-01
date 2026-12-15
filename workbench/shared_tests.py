@@ -29,6 +29,26 @@ class SharedTests(invited_tests.GatewayFixture, unittest.TestCase):
         self.live = True
         self.gateway = DesktopGateway(access, self.workspace, lambda: self.live)
 
+    def test_secondary_host_requires_exact_primary_origin_and_distinct_browser_session(self):
+        from .invited import GDD_HOST, WORKER_HOST, SESSION_JS, IDENTITY_ROUTE
+        from re import search
+        alias = {"X-Local01-Public-Host": GDD_HOST, "Origin": "https://" + GDD_HOST}
+        self.request("/", 403, **alias)
+        self.access.host = WORKER_HOST
+        self.origin = self.gateway.origin = "https://" + WORKER_HOST
+        self.request("/", 403, **{"X-Local01-Public-Host": GDD_HOST})
+        self.request("/", 403, **{**alias, "X-Local01-Public-Host": GDD_HOST + ".example.org"})
+        self.request("/", 403, **{**alias, "Cf-Access-Jwt-Assertion": self.signed(aud=["b" * 64])})
+        primary = self.browser()
+        self.request(IDENTITY_ROUTE, 403, **primary, **alias)
+        marker = search(rb'"local01.session", "([^"]+)"', self.request(SESSION_JS, **alias))[1].decode()
+        auth = {"Authorization": "Local01Browser " + marker}
+        self.request(IDENTITY_ROUTE, 403, **auth)
+        identity = json.loads(self.request(IDENTITY_ROUTE, **auth, **alias))
+        self.assertEqual(identity["address"], alias["Origin"])
+        self.assertEqual(json.loads(self.request(IDENTITY_ROUTE, **primary))["address"], self.origin)
+        self.request(PROJECTS_ROUTE, 403, {"name": "Wrong"}, **auth, **{"X-Local01-Public-Host": GDD_HOST})
+
     def test_full_page_browser_scope_and_same_desktop(self):
         page = self.request("/")
         self.assertIn(b"/local01-access.js", page)

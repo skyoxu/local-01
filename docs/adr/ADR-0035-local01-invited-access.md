@@ -220,3 +220,12 @@ Private drafts remain participant-scoped. The original author of a preflight
 request remains bound to its replay. Current-round results for the exact
 combination stay visible when the remote editor joins. Existing manual
 confirmation and export checks still apply.
+
+### 2026-12-15 — Local 01 custom hostname
+
+Keep the original workers.dev hostname as the configuration and invitation registry key.
+Only local01.example.invalid may also serve gdd.example.invalid.
+Protect both exact hosts with the same Access application, audience, invitation list and
+expiry. Verify the alias is covered before adding the Worker custom domain. Forward
+the actual checked host. Require matching Origin and bind browser markers to that
+origin. No wildcard, additional tunnel route, automatic extension or apex publication.

@@ -34,8 +34,9 @@ async function identityHash(access) {
 
 function allowed(request, url, env) {
   const headers = request.headers;
-  const host = env.PUBLIC_HOST;
-  if (!host || url.origin !== "https://" + host ||
+  const host = url.host;
+  const alias = env.PUBLIC_HOST === "local01.example.invalid" && host === "gdd.example.invalid";
+  if ((!alias && host !== env.PUBLIC_HOST) || !host || url.origin !== "https://" + host ||
       (headers.has("Host") && headers.get("Host") !== host) ||
       url.search || url.hash || url.username || url.password) return false;
   if (headers.has("Upgrade") || headers.has("Content-Encoding")) return false;
@@ -91,7 +92,7 @@ export default {
         stage = "G3";
         const proof = await env.LOCAL01.fetch(GATEWAY + "/", {
           method: "GET", redirect: "manual", headers: new Headers({
-            "X-Local01-Public-Host": env.PUBLIC_HOST,
+            "X-Local01-Public-Host": url.host,
             "Cf-Access-Jwt-Assertion": jwt,
             "X-Local01-Grant": "exact-email",
           }),
@@ -105,7 +106,7 @@ export default {
       return reject(403, stage);
     }
     const headers = new Headers({
-      "X-Local01-Public-Host": env.PUBLIC_HOST,
+      "X-Local01-Public-Host": url.host,
       "Cf-Access-Jwt-Assertion": jwt, // Independently verified by the gateway.
     });
     for (const key of ["Origin", "Sec-Fetch-Site", "Authorization", "Content-Type"]) {

@@ -39,7 +39,7 @@ const css=live.outputFiles.find(file=>file.path.endsWith('studio.css')).text
 // View selection only. The gateway still authorizes every request and workspace.js
 // only unhides the workbench after the identity request succeeds.
 const local="location.protocol === 'http:' && location.hostname === '127.0.0.1'"
-const invited=`location.origin === 'https://local01.example.invalid' && document.querySelector('script[src="/local01-access.js"]')`
+const invited=`['https://local01.example.invalid','https://gdd.example.invalid'].includes(location.origin) && document.querySelector('script[src="/local01-access.js"]')`
 const studioPage=`typeof document !== 'undefined' && document.getElementById('project-chat-form') && ((${local}) || (${invited}))`
 const banner='/* Generated from workbench-ui/src/live by npm run build. */\n'
 const sources=['workspace-request.js','workspace.css']

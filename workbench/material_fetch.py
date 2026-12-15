@@ -51,7 +51,7 @@ def target(url, read):
         if (parts.scheme != "https" or parts.netloc.lower() not in (host, host + ":443")
                 or not _HOST.fullmatch(host) or len(host) > 253 or not source_allowed(url)
                 or host.endswith((".internal", ".local", ".lan", ".localhost", ".home", ".onion"))
-                or host in ("local01.example.invalid", "ghcr.io", "gh.io")
+                or host in ("local01.example.invalid", "gdd.example.invalid", "ghcr.io", "gh.io")
                 or _FORBIDDEN.search(unquote(parts.path + "?" + parts.query))
                 or re.search(r"[\x00-\x1f\\\x7f]", decoded) or ".." in decoded.split("/")):
             fail("material_url")

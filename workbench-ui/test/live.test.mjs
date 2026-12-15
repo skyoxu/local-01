@@ -33,6 +33,12 @@ test('Studio is limited to the desktop and the named HTTPS invitation page',()=>
   const invited='https://local01.example.invalid'
   assert.equal(mounts('http://127.0.0.1:8765/',{access:false}),true)
   assert.equal(mounts(invited+'/'),true)
+  const alias='https://gdd.example.invalid'
+  assert.equal(mounts(alias+'/'),true)
+  assert.equal(mounts(alias,{access:false}),false)
+  assert.equal(mounts(alias,{chat:false}),false)
+  for (const other of ['http://gdd.example.invalid',alias.replace('gdd.',''),alias+':8443',alias+'.example.org'])
+    assert.equal(mounts(other),false)
   assert.equal(mounts(invited,{access:false}),false)
   assert.equal(mounts(invited,{chat:false}),false)
   assert.equal(mounts(invited.replace('https:', 'http:')),false)

@@ -36,6 +36,9 @@ ROUTES = frozenset({
 })
 STATIC = frozenset({"/", "/workspace.css", "/workspace-request.js", "/project-list.js", "/acceptance.js"})
 LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+# ADR-0035: this alias shares the original Access application and invitation registry.
+WORKER_HOST = "local01.example.invalid"
+GDD_HOST = "gdd.example.invalid"
 SESSION_JS = "/local01-access.js"
 ALLOWED_HEADERS = {
     "content-type", "content-security-policy", "content-disposition",
@@ -69,8 +72,9 @@ class Access:
             return claims["sub"], email
 
     def identify(self, environ):
+        host = environ.get("HTTP_X_LOCAL01_PUBLIC_HOST")
         if (environ.get("HTTP_HOST") != f"{LOOPBACK}:{PORT}"
-                or environ.get("HTTP_X_LOCAL01_PUBLIC_HOST") != self.host):
+                or not (host == self.host or (self.host == WORKER_HOST and host == GDD_HOST))):
             return None
         token = environ.get("HTTP_CF_ACCESS_JWT_ASSERTION", "")
         if not re.fullmatch(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", token):
@@ -228,11 +232,12 @@ class BrowserGateway:
         asset = method == "GET" and (path in self.assets or path == SESSION_JS)
         if env.get("QUERY_STRING") or (not asset and (method, path) not in self.routes):
             return reply(404)
-        if env.get("HTTP_ORIGIN", self.origin) != self.origin:
+        origin = "https://" + env["HTTP_X_LOCAL01_PUBLIC_HOST"]
+        if env.get("HTTP_ORIGIN", origin) != origin:
             return reply(403)
         if path != "/" and env.get("HTTP_SEC_FETCH_SITE", "same-origin") != "same-origin":
             return reply(403)
-        subject = json.dumps(user).encode("ascii")
+        subject = json.dumps([origin, user]).encode("ascii")
         proof = hmac.digest(self.key, subject, "sha256").hex()
         if path == "/acceptance.js" and path in self.assets:
             script = Path(__file__).with_name("cloudflare") / "acceptance.js"
@@ -262,7 +267,7 @@ class BrowserGateway:
         body = None
         headers = {"Sec-Fetch-Site": "same-origin"}
         if method == "POST":
-            if env.get("HTTP_ORIGIN") != self.origin or env.get("CONTENT_TYPE", "").lower() != "application/json":
+            if env.get("HTTP_ORIGIN") != origin or env.get("CONTENT_TYPE", "").lower() != "application/json":
                 return reply(403)
             body = env["wsgi.input"].read(self.max_body + 1)
             if not 0 < len(body) <= self.max_body:
@@ -289,7 +294,7 @@ class BrowserGateway:
                 data = self.render(path, data)
             if status == 200 and path == IDENTITY_ROUTE:
                 identity = json.loads(data)
-                identity["address"] = self.origin
+                identity["address"] = origin
                 data = json.dumps(identity).encode()
             return reply(status, data, outgoing)
         except (ValueError, KeyError, OSError, ProjectError, http.client.HTTPException):
