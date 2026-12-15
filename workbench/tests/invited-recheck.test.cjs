@@ -23,7 +23,12 @@ async function page({access=operator,check,reply=deny,delay=setTimeout}={}) {
   const signals=[];
   const storage=new Map([["local01.session","marker"],["draft","still here"]]), calls=[];
   const body={dataset:{},inert:false};
+  let now=10000;
+  const timer={advance:ms=>{now+=ms;}};
   const context=vm.createContext({
+    Date:{now:()=>now},
+    setInterval:(callback,ms)=>{timer.run=callback;timer.ms=ms;return 7;},
+    clearInterval:id=>{assert.equal(id,7);delete timer.run;},
     AbortSignal,setTimeout:delay,location:{protocol:"https:"},
     document:{getElementById:id=>id==="project-chat-form"?null:get(id),body,
       querySelector:key=>key==='script[src="/local01-access.js"]',createElement:()=>({})},
@@ -46,7 +51,7 @@ async function page({access=operator,check,reply=deny,delay=setTimeout}={}) {
   const api=context.bindWorkbenchRequest("marker");
   await context.connectParticipant(api,()=>{get("workspace").hidden=false;},assert.fail);
   paired=true;
-  return {api,storage,calls,body,get,signals};
+  return {api,storage,calls,body,get,signals,timer};
 }
 
 test("a single unclassified failure rechecks the same invitation without replaying a send",async()=>{
@@ -264,4 +269,52 @@ test("a late explicit revocation still retires the paired workspace",async()=>{
   assert.equal(p.api.closed,true);
   assert.equal(p.get("workspace").hidden,true);
   assert.deepEqual(p.calls,[path,"/api/projects",...probe]);
+});
+
+test("only an idle public operator pulses and a missed signal never resets the page",async()=>{
+  for (const access of [{role:"observer"},{...operator,local:true}]) {
+    const p=await page({access});
+    assert.equal(p.timer.run,undefined);
+  }
+  let attempt=0;
+  const p=await page({check:(_path,data)=>{
+    if (++attempt===1) throw new TypeError("offline");
+    if (attempt===2) return deny();
+    if (attempt===3) return asJson(data);
+    return asJson({error:{code:"round_ended"}},401);
+  },reply:()=>asJson({status:"ok"})});
+  assert.equal(p.timer.ms,60000);
+  p.timer.advance(50000);
+  await p.api("/api/projects");
+  p.timer.advance(10000);
+  await p.timer.run();
+  assert.deepEqual(p.calls,["/api/projects"]);
+  for (let i=0;i<3;i++){
+    p.timer.advance(60000);
+    await p.timer.run();
+    assert.ok(!p.api.closed);
+    assert.equal(p.body.inert,false);
+    assert.equal(p.storage.get("local01.session"),"marker");
+  }
+  assert.deepEqual(p.calls,["/api/projects",...Array(3).fill("/api/operation")]);
+  p.timer.advance(60000);
+  await p.timer.run();
+  assert.equal(p.api.closed,true);
+  assert.equal(p.timer.run,undefined);
+  assert.equal(p.storage.get("draft"),"still here");
+});
+
+test("slow pulse is not duplicated and does not block the foreground",async()=>{
+  let resume;
+  const p=await page({check:()=>new Promise(resolve=>{resume=resolve;}),reply:()=>asJson({ready:true})});
+  p.timer.advance(60000);
+  const pending=p.timer.run();
+  p.timer.advance(60000);
+  await p.timer.run();
+  assert.equal((await p.api("/api/projects")).ready,true);
+  assert.deepEqual(p.calls,["/api/operation","/api/projects"]);
+  resume(asJson(operator));
+  await pending;
+  p.api.close("round_ended");
+  assert.equal(p.timer.run,undefined);
 });

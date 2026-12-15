@@ -70,6 +70,32 @@ function bindWorkbenchRequest(session) {
     if (!api.closed && area && typeof CustomEvent === "function")
       document.dispatchEvent(new CustomEvent("local01-activity", {detail}));
   };
+  // Public operators only. Ordinary traffic already proves presence. An idle
+  // tab gets two quiet opportunities before the three-minute server timeout.
+  let lastContact = Date.now();
+  api.keepOperatorOnline = () => {
+    if (typeof setInterval !== "function" || api.closed) return;
+    let pending = false;
+    const pulse = async () => {
+      const now = Date.now();
+      if (api.closed || checking || pending || (now >= lastContact && now - lastContact < 55000)) return;
+      pending = true;
+      try {
+        const response = await fetch("/api/operation", {
+          method:"GET", headers:{Authorization:"Local01Browser " + session},
+          mode:"same-origin", redirect:"error", cache:"no-store", signal:AbortSignal.timeout(10000),
+        });
+        if (api.closed || !response.ok && response.status !== 401) return;
+        const data = await response.json();
+        if (response.status === 401 && reasons.has(data?.error?.code)) api.close(data.error.code);
+        else if (response.ok && data?.role === "operator" && data.storage_id === api.operation?.storage_id)
+          lastContact = Math.max(lastContact, now);
+      } catch { /* A missing pulse is not a logout. Never replay an operation. */ }
+      finally { pending = false; }
+    };
+    const timer = setInterval(pulse, 60000);
+    api.onClose(() => clearInterval(timer));
+  };
   return api;
 
   function operationName(route, input) {
@@ -151,7 +177,11 @@ function bindWorkbenchRequest(session) {
       throw Object.assign(new Error("请重新登录后核对原操作回执。"), {code: "outcome_unknown"});
     }
     let response;
-    try { response = await fetch(route, options); }
+    const started = Date.now();
+    try {
+      response = await fetch(route, options);
+      if (response.ok) lastContact = Math.max(lastContact, started);
+    }
     catch (error) {
       if (error.name !== "TypeError" || signal?.aborted) throw error;
       checkReceipt();
@@ -315,6 +345,7 @@ async function connectParticipant(api, start, showError) {
     area.hidden = false;
     return;
   }
+  if (api.invitedIdleMs) api.keepOperatorOnline();
   end.hidden = false;
   end.addEventListener("click", async () => {
     if (!globalThis.confirm("结束本轮操作？所有页面都需要重新登录，下一轮由首位公网登录者操作，本机不占名额。")) return;

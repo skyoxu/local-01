@@ -29,12 +29,12 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 .app-header h1 { font-size: 16px; margin: 0; }
 .service { color: var(--muted); }
 /* AD-8 / ADR-0035. Only the status label moves, never the answer or the composer. */
-:is(#project-chat, #project-chat-children) .project-chat-content[data-working] {
+:is(#project-chat, #project-chat-children) :is(.project-chat-content, .chat-actions > strong)[data-working] {
   width: fit-content;
   max-width: 100%;
   font-weight: 500;
 }
-.project-chat-content[data-working]::after {
+:is(.project-chat-content, .chat-actions > strong)[data-working]::after {
   content: "";
   display: inline-block;
   width: 4px;
@@ -47,7 +47,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   @supports (background-clip: text) {
-    :is(#project-chat, #project-chat-children) .project-chat-content[data-working] {
+    :is(#project-chat, #project-chat-children) :is(.project-chat-content, .chat-actions > strong)[data-working] {
       background: linear-gradient(105deg, #515861 35%, #919ba6 46%, #384351 56%, #515861 65%) 100% 0 / 240% 100% no-repeat;
       background-clip: text;
       -webkit-text-fill-color: transparent;
@@ -55,7 +55,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
     }
     @keyframes workbench-sheen { to { background-position: 0 0; } }
   }
-  .project-chat-content[data-working]::after { animation: workbench-dots 1.35s ease-in-out infinite; }
+  :is(.project-chat-content, .chat-actions > strong)[data-working]::after { animation: workbench-dots 1.35s ease-in-out infinite; }
   @keyframes workbench-dots {
     0%, 100% { background: #465364; box-shadow: 7px 0 #bcc3cb, 14px 0 #bcc3cb; }
     33% { background: #bcc3cb; box-shadow: 7px 0 #465364, 14px 0 #bcc3cb; }
