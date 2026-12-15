@@ -35,10 +35,16 @@ async function run(){
     await page.goto(sample.bootstrap,{waitUntil:"commit"});
     await at('.ls-folder button[title="Harbor"]').click();
     await ready();
-    await click("选择交付 GDD");
-    await at('[data-root-choice="'+sample.root+'"]').click();
+    const selector=at("#flow-summary [data-action=review]:not([data-reason])");
+    const writes=[];
+    page.on("request",r=>{
+      if(r.url().endsWith("/delivery/select"))writes.push(r.postDataJSON().action);
+    });
+    await selector.click();
+    await at('.ls-delivery[data-root="'+sample.root+'"]').waitFor();
+    assert.equal(await at("[data-root-choice]").count(),0);
+    assert.deepEqual(writes,["prepare"]);
     await at('[data-option="'+sample.empty+'"]').click();
-    await click("一键匹配关联产物");
     await state("incomplete");
     await at('[data-eligible=true]').waitFor();
     assert.match(await review.innerText(),/no_design_excerpt/);

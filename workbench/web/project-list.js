@@ -326,7 +326,7 @@ function projectProgress(project, { revision, review, delivery, exported, checks
 }
 function bindProjectProgress(document) {
   const list = document.getElementById("project-flow"), summary = document.getElementById("flow-summary");
-  let selected, state = {}, signature;
+  let selected, state = {}, signature, observed, timer;
   const span = (className, textContent = "") => Object.assign(document.createElement("span"), {className, textContent});
   const labels = { exportable: "可手动导出", signable: "可本人签认", ready: "可手动预审", done: "已完成", active: "进行中", answer: "待回复", waiting: "未开始", blocked: "受阻，待处理" };
   let snapshot;
@@ -348,6 +348,20 @@ function bindProjectProgress(document) {
     const progress = projectProgress(selected, projection);
     if (!delivery && !inspected && valid && state.designSource === null && options.guide_inputs?.drafts?.length) progress.draft = "active";
     const steps = projectSteps.filter(([key]) => key !== "narrative" || narrative);
+    const roots = !delivery && state.delivery?.project_id === selected.id ? state.delivery?.roots : undefined;
+    const preparable = valid && roots?.some(root => root.pending_stage === null);
+    const inputs = JSON.stringify([selected.id,state.revision,narrative,options?.guide_inputs?.drafts,
+      state.checks?.save_evidence?.jobs?.map(j=>[j.kind,j.state,j.result_id]),state.tasks?.map(t=>[t.task_id,t.status])]);
+    if (observed !== inputs) {
+      observed = inputs;
+      if (timer) clearTimeout(timer);
+      if (list.preparePreflight && list.refreshDelivery && !delivery && roots) {
+        const project = selected.id;
+        timer = setTimeout(()=>{
+          if (selected?.id === project && !list.delivery?.root_id) list.refreshDelivery?.();
+        },350);
+      }
+    }
     const next = steps.find(([id]) => progress[id] !== "done");
     const source = delivery ? (delivery.root?.filename || "失效版本") + " · " + delivery.root_id.slice(0,12) : historical ? "历史核验 · " + inspected.id.slice(0,12) + " · 不计入当前进度" :
       draft ? draft.filename + " · " + draft.version_id.slice(0,12) +
@@ -357,7 +371,7 @@ function bindProjectProgress(document) {
     const h1 = receipt ? "项目最近签认 · v" + receipt.revision + " · " + receipt.confirmed_utc : savedProjectConfirmation(baseline) ? "项目最近签认 · v" + baseline.project_revision + " · " + baseline.confirmed_utc : "尚无 H1";
     snapshot = valid && !historical || delivery ? { source, reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,
       steps:steps.map(([id,title]) => ({id,title,status:progress[id] || "waiting",label:labels[progress[id] || "waiting"]})) } : undefined;
-    const key = JSON.stringify([steps, progress, source, h1, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
+    const key = JSON.stringify([steps, progress, source, h1, preparable, roots, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
     if (key === signature) return;
     signature = key;
     list.replaceChildren(...steps.map(([id, title], index) => {
@@ -392,7 +406,16 @@ function bindProjectProgress(document) {
         button.disabled = false;
         button.addEventListener("click", () => document.getElementById("delivery-preflight")?.focus());
       }
-      if (id === "review") button.title += " · " + reason;
+      if (id === "review" && preparable) {
+        button.disabled = false;
+        button.title = roots.length === 1 ? "匹配这份 GDD 的预审材料" : "选择本次预审的 GDD 并匹配材料";
+        const generation = state.delivery.generation;
+        button.addEventListener("click", () => { if (button.isConnected) list.preparePreflight?.(generation); });
+      } else if (id === "review") {
+        const pending = roots?.find(r=>r.pending_stage && r.pending_stage !== "historical")?.pending_stage;
+        const title = steps.find(([id])=>id===pending)?.[1];
+        button.title = title ? "请先完成「" + title + "」，再核对预审材料。" : button.title + " · " + reason;
+      }
       button.setAttribute("aria-description", button.title);
       return button;
     }));

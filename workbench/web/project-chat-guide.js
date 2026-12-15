@@ -303,7 +303,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
     };
     if (flow) flow.prepareDelivery = () => active(state) && state.loaded && !blocked && !!delivery(state) && focusMode("design");
     if (delivery(state)) {
-      recommendation = {key:"delivery", label:delivery(state).owner?.current ? "在摘要核对签认版本与导出" : "查看交付选材", reason:delivery(state).reason};
+      recommendation = {key:"delivery", label:delivery(state).owner?.current ? "在摘要核对签认版本与导出" : "查看预审材料", reason:delivery(state).reason};
       state.guidance = recommendation.reason;
     }
     next.textContent = recommendation.label; next.dataset.route = recommendation.key;

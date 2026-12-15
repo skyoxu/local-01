@@ -68,11 +68,9 @@ async function run(){
     const retry = button("仅重试机制提取");
     await retry.waitFor();
     const revisionId = await at(".ls-evidence").getAttribute("data-version");
-    const fresh = page.waitForResponse(r=>r.url().endsWith("/delivery/tree"));
-    await button("刷新选材").click();
-    await (await fresh).finished();
-    await button("选择交付 GDD").click();
-    await at('[data-root-choice="'+revisionId+'"]').click();
+    await button("关闭摘要").click();
+    await next("restore");
+    await at("#studio-summary-toggle").click();
     await at('.ls-delivery[data-root="'+revisionId+'"]').waitFor();
     assert.ok(await retry.isVisible(),"Retry must remain visible under the selected GDD");
     assert.equal(await at("#rule-check-form:visible,.ls-artifacts:visible").count(),0);
@@ -85,7 +83,7 @@ async function run(){
     await at(".ls-evidence summary").filter({hasText:"与上版"}).click();
     assert.match(await at(".ls-evidence").innerText(),/未变输入/);
     await button("返回项目目录").click();
-    await at('.ls-delivery[data-root=""]').waitFor();
+    await at('.ls-delivery[data-root=""]').waitFor({state:'attached'});
     stage="manual selection before new save";
     await at("#rule-check-source").selectOption(first.source_id);
     await displayed(first);

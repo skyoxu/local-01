@@ -1,13 +1,13 @@
 // AD-6/8/11, ADR-0031/32/35. The paired service owns selection and eligibility.
-import {useEffect,useMemo,useState} from 'react'
-import {ArrowLeft,RefreshCw,FileSearch,ChevronUp} from 'lucide-react'
+import {useEffect,useLayoutEffect,useMemo,useState,useRef} from 'react'
+import {ArrowLeft,RefreshCw} from 'lucide-react'
 import {current} from './navigation.ts'
 import {Preflight,nextStep,type Change,type Report,type Interview} from './Preflight.tsx'
 import {DeliveryOwner,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
 import {exportFailure,exportNotice,type ExportNotice} from './exportFeedback.ts'
 import './delivery.css'
 
-type FileRef={filename:string;native_name:string;version_id:string;group_id?:string;revision:number}
+type FileRef={pending_stage?:string|null;filename:string;native_name:string;version_id:string;group_id?:string;revision:number}
 type Option={id:string;files?:FileRef[];ids?:string[];task_id?:string;relation_id?:string}
 type Gap={location:string;expected:string;actual:string;action:string;files?:string[]
   detail?:{mechanic_id?:string;fact_id?:string;reason?:string}}
@@ -17,13 +17,13 @@ export type DeliveryView={root_id:string|null;generation:number;workspace_id:str
   options:Record<string,Option[]>;pins:Record<string,Option>;layers?:Record<string,string>
   source?:{id:string};operation_id?:string;applied_generation?:number}
 type Flow=HTMLElement&{observe:(fields:{delivery?:DeliveryView})=>void;refreshDelivery?:()=>Promise<DeliveryView|undefined>
-  changedDelivery?:()=>void;delivery?:DeliveryView;prepareDelivery?:()=>boolean}
+  preparePreflight?:(generation:number)=>void;changedDelivery?:()=>void;delivery?:DeliveryView;prepareDelivery?:()=>boolean}
 type Action={action:string;snapshot_id?:string;kind?:string;id?:string;version_id?:string}
 declare function saveHandoffZip(document:Document, blob:Blob, confirmationId:string):void
 const short=(id:string)=>id?.slice(0,12)
 const words:Record<string,string>={
   gdd:'设计稿',brief:'简报',mechanics:'机制与规则',pillars:'支柱评审',narrative:'叙事设计',ux:'视觉与交互',
-  source:'引用来源',decision:'退回项',unavailable:'缺少可用版本',ambiguous:'有多版，请选一版',unselected:'待选',
+  draft:'设计稿正文',direction:'视觉与交互',unverified:'所选版本',source:'引用来源',decision:'退回项',unavailable:'缺少可用版本',ambiguous:'有多版，请选一版',unselected:'待选',
   missing_members:'缺件或内容变化',selection_changed:'失效或组别不符',root_changed:'原稿失效',historical:'历史版本',
   loop:'核心循环',experience:'目标体验',incomplete:'未写全',verified_version:'本稿的有效材料',one_version:'一个版本',
   reuse_unverified:'复用关系未核实',mechanics_required:'须先核对机制',insufficient_direction:'证据不足',
@@ -39,7 +39,7 @@ const gaps=(view:DeliveryView)=>view.gaps.map(g=>[label(g.location),'需要 '+la
 const reason=(view:DeliveryView)=>view.owner?.current?'已签认修订 '+view.owner.current.revision+' · '+short(view.owner.current.snapshot_id)+
   (view.owner.can_export?'。请在摘要点击「导出此快照并下载」，单独导出交付包。':'。请重新登录并核对签认快照。'):
   view.snapshot_id?'快照无法核实，请返回项目目录。':view.eligible?nextStep(view.preflight):
-  '待补齐 '+gaps(view).join('。')+'。请在摘要中核对选材。'
+  '待补齐 '+gaps(view).join('。')+'。请在摘要中核对预审材料。'
 
 // Keep the paired read available to the main composer while the right panel is closed or showing a child.
 export function useDelivery(visible:boolean){
@@ -137,9 +137,39 @@ export function useDelivery(visible:boolean){
 export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>}){
   const {view,busy,error,update,recovery}=controller
   const [query,search]=useState(''),[choosing,choose]=useState(false)
+  const modal=useRef<HTMLDialogElement>(null)
+  const section=useRef<HTMLElement>(null)
+  const requested=useRef('')
+  const [entry,enter]=useState<number>()
   useEffect(()=>{choose(false);search('')},[view?.root_id])
+  function prepareRoot(file:FileRef){
+    if(!view||locked||file.pending_stage!==null)return
+    choose(false)
+    requested.current=file.version_id
+    void update({action:'prepare',version_id:file.version_id})
+  }
+  useLayoutEffect(()=>{
+    const flow=document.getElementById('project-flow') as Flow
+    flow.preparePreflight=enter
+    return ()=>{delete flow.preparePreflight}
+  })
+  useLayoutEffect(()=>{
+    // A read may already be in flight. Keep one explicit click until its matching view settles.
+    if(entry===undefined||busy)return
+    enter(undefined)
+    if(error||!view||view.root_id||view.generation!==entry)return
+    if(view.roots.length===1)prepareRoot(view.roots[0])
+    else if(view.roots.length>1)choose(true)
+  },[entry,busy,view,error])
+  useLayoutEffect(()=>{
+    if(choosing&&!modal.current?.open)modal.current?.showModal()
+    if(error||requested.current&&requested.current===view?.root_id){
+      requested.current=''
+      section.current?.focus({preventScroll:true})
+      section.current?.scrollIntoView({block:'start'})
+    }
+  },[choosing,view?.root_id,error])
   const locked=busy||!!error
-  const pickReason=!view?.roots.length?'请先保存或导入一份设计稿。':error||(busy?'正在读取交付选材，请稍候。':undefined)
   const matches=(value:string)=>value.toLowerCase().includes(query.trim().toLowerCase())
   const selected=new Set(view?.members.map(f=>f.version_id))
   const [message,note]=useState('')
@@ -174,21 +204,24 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
     </div>
   }
   return <>
-    <section className="ls-delivery" aria-label="交付选材" data-generation={view?.generation} data-root={view?.root_id||''}>
-      <div className="ls-row"><b>交付选材</b>
+    {choosing&&view&&!view.root_id&&<dialog className="ls-root-dialog" aria-labelledby="delivery-dialog-title" ref={modal}
+      onCancel={()=>choose(false)}>
+      <h3 id="delivery-dialog-title">本次预审使用哪份 GDD？</h3>
+      <p>选定后只匹配这份设计稿的关联材料。核对后再手动启动预审。</p>
+      {view.roots.map(f=><button type="button" key={f.version_id} data-root-choice={f.version_id}
+        disabled={locked||f.pending_stage!==null} onClick={()=>prepareRoot(f)}>
+        {describe(f)} · 修订 {f.revision}
+        {f.pending_stage&&<small>待核对 · {label(f.pending_stage)}</small>}
+      </button>)}
+      <button type="button" onClick={()=>choose(false)}>取消</button>
+    </dialog>}
+    <section className="ls-delivery" aria-label="预审材料" ref={section} tabIndex={-1}
+      hidden={!view?.root_id&&!view?.owner?.history.length&&!error&&!recovery&&!controller.feedback.summary} data-generation={view?.generation} data-root={view?.root_id||''}>
+      <div className="ls-row"><b>{view?.root_id&&!view.snapshot_id?"预审材料":"交付记录"}</b>
         <button type="button" disabled={busy} onClick={()=>void update()}><RefreshCw/>刷新选材</button></div>
       {recovery&&<p role="status">{recovery}</p>}
       {error&&<p role="alert">{error}</p>}
       {controller.feedback.summary&&<p role="status">{controller.feedback.summary}</p>}
-      {!view&&!error&&<small>正在读取交付树…</small>}
-      {view&&!view.root_id&&<>
-        {!choosing||!view.roots.length?<button type="button" className="delivery-action"
-          title={pickReason||'选择本次交付使用的设计稿'} data-reason={pickReason} aria-description={pickReason}
-          onClick={()=>{if(!pickReason)choose(true)}}><FileSearch aria-hidden="true"/>选择交付 GDD</button>:
-        <><button type="button" className="delivery-action" onClick={()=>choose(false)}><ChevronUp aria-hidden="true"/>收起选稿</button>
-          {view.roots.map(f=><button type="button" key={f.version_id} data-root-choice={f.version_id}
-            disabled={locked} onClick={()=>void update({action:'root',version_id:f.version_id})}>{describe(f)}</button>)}</>}
-      </>}
       {view?.snapshot_id&&<button type="button" disabled={locked} onClick={()=>void update({action:'directory'})}>返回项目目录</button>}
       {view&&!error&&(view.root_id||view.owner?.history.length)?<DeliveryOwner catalog={controller.catalog} key={view.owner?.seen||view.generation}
         view={view} locked={locked} feedback={controller.feedback.inline} download={()=>void controller.download()} confirm={command=>void update(undefined,command)}
@@ -196,8 +229,13 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
       {view?.root_id&&!view.snapshot_id&&<>
         <button type="button" disabled={locked} onClick={()=>void update({action:'directory'})}><ArrowLeft/>返回项目目录</button>
         <h3>{view.root?describe(view.root):'原稿已失效 · '+short(view.root_id)}</h3>
-        <button type="button" className="primary" disabled={locked||!view.root}
-          onClick={()=>void update({action:'match'})}>一键匹配关联产物</button>
+        {!view.eligible&&<button type="button" disabled={locked||!view.root}
+          onClick={()=>void update({action:'match'})}>重新匹配关联产物</button>}
+        {view.eligible&&<div className="delivery-matched">
+          <b>请核对本次材料</b>
+          {view.members.map(f=><small key={f.version_id}>{describe(f)}</small>)}
+          {['mechanics','pillars'].map(k=>view.pins[k]&&<small key={k}>{label(k)} · {short(view.pins[k].id)}</small>)}
+        </div>}
         {!error&&<p role="status" data-eligible={String(view.eligible)}>{reason(view)}</p>}
         {!error&&<Preflight key={view.generation+'-'+view.combination_id+'-'+view.preflight?.operation_id}
           view={view} locked={locked} submit={command=>void update(undefined,command)}/>}

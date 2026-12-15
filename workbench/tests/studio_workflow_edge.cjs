@@ -278,7 +278,7 @@ async function run(){
     }
     assert.equal(await at(".ls-item>button:first-child").first().evaluate(e=>getComputedStyle(e).paddingBlock),"8px");
     const rows=at("#flow-summary button, .ls-delivery button.delivery-action");
-    await rows.nth(3).locator('svg[aria-hidden=true]').waitFor();
+    await rows.nth(2).locator('svg[aria-hidden=true]').waitFor();
     for(const row of await rows.all()){
       const box=await row.boundingBox();
       const alignment=await row.evaluate(el=>{
@@ -301,7 +301,7 @@ async function run(){
     assert.deepEqual(actions.map(x=>x.label),["交付预审","创作者签认（H1）","导出交付包"]);
     assert.ok(actions.every((x,i)=>x.title && x.color==="rgb(17, 17, 17)" && x.bg==="rgb(228, 230, 233)" &&
       (!i || x.top>actions[i-1].bottom)));
-    assert.match(await button("选择交付 GDD").getAttribute("title"),/请先/);
+    assert.equal(await at(".ls-delivery:visible").count(),0);
     const tip=at(".ls-summary-tip");
     const writes=[];
     const record=req=>{
@@ -325,7 +325,7 @@ async function run(){
       return [effect.getTiming().delay,effect.getTiming().duration,effect.getKeyframes().at(-1).opacity];
     });
     assert.deepEqual(timer,[5000,260,"0"]);
-    await button("选择交付 GDD").click();
+    await rows.first().click();
     assert.equal(await firstTip.evaluate(el=>el.isConnected),false);
     assert.ok(await tip.evaluate(el=>el.getAnimations()[0].currentTime<1000));
     const content=tip.locator(".ls-tip-content");
@@ -352,24 +352,18 @@ async function run(){
       .evaluate(el=>[getComputedStyle(el).textDecorationLine,getComputedStyle(el).color]);
     assert.deepEqual(done,["line-through","rgb(104, 115, 110)"]);
     // AD-10/11. Keep the real running job visible before an eligible combination exists.
-    const refreshed = page.waitForResponse(r=>r.url().endsWith("/delivery/tree"));
-    await button("刷新选材").click();
-    await (await refreshed).finished();
-    await at(".ls-delivery button.delivery-action:not([data-reason])").waitFor();
-    assert.deepEqual(await button("选择交付 GDD").evaluate(e=>[getComputedStyle(e).backgroundColor,getComputedStyle(e).color]),
-      ["rgb(20, 121, 75)","rgb(255, 255, 255)"]);
-    const pickerRow=button("选择交付 GDD");
-    await pickerRow.focus();
-    await pickerRow.hover({position:{x:10,y:20}});
-    await page.waitForFunction(el=>getComputedStyle(el).backgroundColor==="rgb(14, 99, 60)",await pickerRow.elementHandle());
-    await pickerRow.click({position:{x:21,y:21}});
-    await at('[data-root-choice="'+first.version+'"]').click();
-    await at('.ls-delivery[data-root="'+first.version+'"]').waitFor();
-    await active.waitFor();
-    const selectedRunning = await active.evaluate(el=>getComputedStyle(el).backgroundColor);
-    assert.equal(selectedRunning,lamp);
+    await at('#flow-summary [data-action=review][data-reason*="机制"]').waitFor();
+    await at('#flow-summary [data-action=review]').click();
+    await tip.filter({hasText:"机制"}).waitFor();
+    assert.equal(await at(".ls-delivery:visible, [data-root-choice]").count(),0);
+    await page.waitForFunction(color=>getComputedStyle(document.querySelector(
+      '#project-flow [data-step=mechanics][data-status=active] .flow-icon')).backgroundColor===color,lamp);
+    const selectedRunning = lamp;
     assert.equal(await at("#flow-summary button[data-reason]").count(),3);
+    await button("关闭摘要").click();
     await next("active");
+    await at("#studio-summary-toggle").click();
+    await at('.ls-delivery[data-root="'+first.version+'"]').waitFor();
     await displayed(first.version);
     await at('#studio-activity [data-state=completed]').filter({hasText:'机制提取'}).first().waitFor();
     const draft=at(main+"-text");
@@ -385,7 +379,7 @@ async function run(){
     assert.equal(await at("#rule-check-source:visible").count(),0);
     assert.equal(await at(".ls-delivery").getAttribute("data-root"),first.version);
     await button("返回项目目录").click();
-    await at('.ls-delivery[data-root=""]').waitFor();
+    await at('.ls-delivery[data-root=""]').waitFor({state:'attached'});
     await button("关闭摘要").click();
     const closed=await next("closed");
     await alert(closed.version);

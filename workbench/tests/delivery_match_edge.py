@@ -98,6 +98,12 @@ class PairedStudio(DeliveryFixture, unittest.TestCase):
             self.assertNotIn("ux", cleared["pins"])
             self.assertEqual(first["combination_id"], cleared["combination_id"])
             send({})
+            expect("recover")
+            def change(action, **fields):
+                return self.instance.request("POST", delivery_selection.CHANGE, dict(self.address, action=action,
+                    operation_id="restore-" + action, generation=tree()["generation"], **fields))
+            change("root", version_id=c["root"])
+            send(change("match"))
 
         result = harness(self.server, "delivery", self.root / "profile", sync,
                          script=Path(__file__).with_suffix(".cjs"), a=a, b=b, incomplete=dict(root=c['root'], group=c['ux'][0]), anchor=anchor)

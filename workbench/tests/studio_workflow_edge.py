@@ -136,6 +136,10 @@ def evidence(server, counts, profile):
         root, = [r for r in post(artifact_catalog.LIST_ROUTE,scope)["artifacts"] if r["native_name"] == "gdd.md"]
         send(dict(version=root["version_id"]))
         expect("active")
+        # Existing CLI selections still resume in Studio, even while prerequisites need attention.
+        from workbench import delivery_selection
+        post(delivery_selection.CHANGE, dict(scope, operation_id="original-choice", generation=0,
+                                              action="root", version_id=root["version_id"]))
         gate.set()
         until(lambda: len(rows()) == 3 and all(r["state"] == "completed" for r in rows()))
         send({})

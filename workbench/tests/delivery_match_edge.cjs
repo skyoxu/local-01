@@ -24,15 +24,21 @@ async function run(){
     await item.click();
     const receipt=await (await reply).json();
     assert.ok(receipt.generation,JSON.stringify(receipt.error));
-    await at('.ls-delivery[data-generation="'+receipt.generation+'"]').waitFor();
+    await at('.ls-delivery[data-generation="'+receipt.generation+'"]').waitFor({state:"attached"});
     return receipt;
   }
   async function select(data){
-    await button("选择交付 GDD").click();
-    await choose(at('[data-root-choice="'+data.root+'"]'));
+    const entry=at("#flow-summary [data-action=review]:not([data-reason])");
+    await entry.click();
+    const dialog=page.getByRole("dialog",{name:"本次预审使用哪份 GDD？"});
+    await dialog.waitFor();
+    await dialog.getByText("取消").click();
+    assert.equal(await section.getAttribute("data-root"),"");
+    assert.equal(await at(".ls-artifacts:visible").count(),1);
+    await entry.click();
+    const report=await choose(at('[data-root-choice="'+data.root+'"]'));
     assert.equal(await at(".ls-artifacts:visible").count(),0);
     assert.equal(await at("[data-root-choice]").count(),0);
-    const report=await choose(button("一键匹配关联产物"));
     assert.equal(report.root_id,data.root);
     const actual=await at("[data-file]").evaluateAll(nodes=>nodes.map(n=>n.dataset.file).sort());
     assert.deepEqual(actual,Object.keys(data.files).sort());
@@ -105,9 +111,16 @@ async function run(){
     assert.equal(await section.locator("small").filter({hasText:"no_design_excerpt"}).count(),2);
     await choose(button("返回项目目录"));
     phase="missing pair before first selection";
-    await button("选择交付 GDD").click();
-    await choose(at('[data-root-choice="'+sample.incomplete.root+'"]'));
-    const missing=await choose(button("一键匹配关联产物"));
+    await at("#flow-summary [data-action=review]:not([data-reason])").click();
+    const incomplete=at('[data-root-choice="'+sample.incomplete.root+'"]');
+    assert.ok(await incomplete.isDisabled());
+    assert.match(await incomplete.innerText(),/视觉与交互/);
+    await page.getByRole("dialog").getByText("取消").click();
+    // Recover a previously selected tree with material loss after the original choice.
+    await button("关闭摘要").click();
+    const missing=await next("recover");
+    await at("#studio-summary-toggle").click();
+    await at('.ls-delivery[data-root="'+sample.incomplete.root+'"]').waitFor();
     const gap=missing.gaps.find(g=>g.actual==="missing_members");
     assert.equal(gap.expected,sample.incomplete.group);
     assert.deepEqual(gap.files,["EXPERIENCE.md"]);

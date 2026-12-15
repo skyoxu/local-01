@@ -103,7 +103,12 @@ def sample(server, counts):
             api.request("POST", RUN_ROUTE, original)
             snapshot("replay")
             assert history["first"] == history["replay"]
-            exchange(initial, "edited")
+            exchange(initial, "restore")
+            from workbench import delivery_selection
+            current = next(r for r in jobs() if r["kind"] == "mechanics" and r["version_id"] != initial["version_id"])
+            api.request("POST", delivery_selection.CHANGE, dict(scope, generation=0, operation_id="restore-choice",
+                        action="root", version_id=current["version_id"]))
+            exchange({}, "edited")
             final = complete(2)
             snapshot("retry")
             exchange(final, "typing")
