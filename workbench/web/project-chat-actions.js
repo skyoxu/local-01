@@ -290,6 +290,10 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         if (gds?.workflow_id === routes.draft) action("返回游戏简报",()=>visit(state,"brief"));
         if ([routes.direction,routes.narrative].includes(gds?.workflow_id)) action("返回设计稿",()=>visit(state,"draft"));
         action("退出流程",leave);
+      } else if (pausedResearch(turn)) {
+        title.textContent = "公开研究已暂停";
+        action("查看暂停步骤",()=>revealPausedResearch(timeline, task.task_id),true);
+        action("退出流程",leave);
       } else if (state.mode === "research") {
         title.textContent = point ? "请在子会话核对上次回复" : "公开研究";
         if (!point) action("填写研究主题",()=>input.focus(),true);

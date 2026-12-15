@@ -169,7 +169,8 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const taskLocked = modeBlocked && !localExit && !canAskProgress(document, state, input);
     composer.update(state.mode, state.isMain, state.loaded, Boolean(state.record?.restricted || blocked || taskLocked || unavailable || readingAttachment),
       Boolean(allowsAttachment && state.loaded && !pending && !readingAttachment));
-    if (mainPoint(state, mainSkillTurn(state))) input.placeholder = "回复当前问题，或选择下方操作";
+    if (pausedResearch(mainSkillTurn(state))) input.placeholder = "当前研究已暂停。填写新主题会另开研究";
+    else if (mainPoint(state, mainSkillTurn(state))) input.placeholder = "回复当前问题，或选择下方操作";
     const limit = get("-send-limit");
     const waiting = pending || state.mainSending || !state.loaded && mounted ||
       ["queued","starting","session_ready","running","stopping"].includes(state.nativeTask?.status);
@@ -395,6 +396,5 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       state.childrenLoading = false;
     }
   });
-
   return {render, applyHistory};
 }

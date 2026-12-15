@@ -99,6 +99,8 @@ async function pausedStudy(overrides={}) {
   page.chat.update();
   const study=result({operation_id:"original",text:"Research"});
   const activity=study.activity;
+  // A research turn and its activity both describe the same underlying task.
+  study.task=activity;
   Object.assign(activity,{status:"paused",executor:"opencode",operation_id:"last-search",base_revision:4,
     diagnostic:"outcome_unknown",run:{generation:2,dispatch_state:"uncertain"},updated_utc:"2026-12-15T08:39:40Z",...overrides});
   Object.assign(activity.gds.checkpoint,{step:"domain-steps/step-06-research-synthesis.md",completed_steps:["a","b","c","d","e"]});
@@ -138,4 +140,31 @@ test("stale, superseded and confirmed unsent research cannot issue an uncertain 
   const unsent=await pausedStudy({diagnostic:"dispatch_not_sent",run:{generation:2,dispatch_state:"not_sent"}});
   assert.match(unsent.row.children[1].textContent,/已确认原请求未发送/);
   assert.equal(unsent.row.children[3],undefined);
+});
+
+test("continuing paused research reselects the skill on every visit without dispatching",async()=>{
+  const {page}=await pausedStudy();
+  const next=page.get("-next-action"),input=page.get("-text");
+  input.value="Ordinary draft";
+  input.trigger("input");
+  for(const n of [0,1]) {
+    assert.equal(next.textContent,"继续公开研究");
+    assert.equal(next.disabled,false);
+    await next.trigger("click");
+    assert.equal(page.get("-mode-label").hidden,false);
+    assert.equal(page.get("-mode-name").textContent,"公开研究");
+    assert.equal(page.get("-children").hidden,true);
+    assert.match(input.placeholder,/研究已暂停/);
+    assert.equal(input.value,n?"继续":"");
+    input.value="继续";
+    input.trigger("input");
+    page.get("-form").trigger("submit");
+    await tick();
+    assert.match(page.get("-note").textContent,/核对原结果/);
+    assert.equal(input.value,"继续");
+    page.get("-mode-exit").trigger("click");
+    assert.equal(input.value,"Ordinary draft");
+    assert.equal(page.get("-mode-label").hidden,true);
+    assert.equal(page.calls.length,0);
+  }
 });

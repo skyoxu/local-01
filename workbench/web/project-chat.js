@@ -320,7 +320,6 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     draw(state, options);
     if (active(state) && state.viewError) setNote(state.viewError);
   }
-
   function focusResearch() {
     const project = selectedProject();
     if (!project || !view || view.request) return false;
@@ -349,20 +348,21 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     state.mainEdit = input.value && mainTargetKey(state, mainSkillTurn(state));
     if (!state.request) { state.nameError = ""; setNote(); }
   }
-  function focusMode(mode) {
+  function focusMode(mode, researchTask) {
     if (!view || !active(view)) return false;
     if (!view.loaded) view.earlyMode = true;
     switchMode(view, mode);
     render(view);
     input.focus();
+    if (researchTask) revealPausedResearch(timeline, researchTask);
     return true;
   }
-
   function focusActivity(task) {
     if (!view || !active(view) || task.project_id !== view.project.id || task.workspace_id !== view.workspace) return false;
     const choose = turn => { selectChild(view, turn); render(view); childChat.focus(); };
     const known = [...view.turns, view.detachedTurn].find(item => item?.activity?.task_id === task.task_id);
-    if (known && mainPoint(view, known) && view.turns.includes(known)) return focusMainTurn(view, known, focusMode);
+    if (known && view.turns.includes(known) && !known.inherited && known.activity.option_current !== false &&
+        (mainPoint(view, known) || pausedResearch(known))) return focusMainTurn(view, known, focusMode);
     if (known) { view.childSelection++; choose(known); return true; }
     if (!canAnswerGDSCheckpoint(task)) return false;
     if (view.record) locateConversationTask(view, task, api, active, readChild, choose, setNote);

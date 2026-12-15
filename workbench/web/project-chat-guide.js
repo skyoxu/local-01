@@ -204,7 +204,7 @@ function guideIntent(state, text, attachment, explain) {
 function projectChatNextAction(state, project, revision, designSource) {
   const matches = gds => !gds?.checkpoint?.branch_input && !["gds-ux","gds-create-narrative"].includes(gds?.workflow_id) ||
     (designSource ? (gds.checkpoint?.branch_input?.source_id || gds.source_id) === designSource : designSource !== null && !(state.guideInputs?.drafts?.length > 1));
-  const inProgress = state.turns.findLast(({ activity }) => activity && activity.option_current !== false && matches(activity.gds) && (
+  const inProgress = state.turns.findLast(({ activity, inherited }) => !inherited && activity && activity.option_current !== false && matches(activity.gds) && (
     ["queued", "starting", "session_ready", "running", "stopping", "awaiting_answer", "paused", "retryable", "invalid_result"]
       .includes(activity.status) || canResumeResearchWithoutSession(activity)));
   if (inProgress) {
@@ -213,7 +213,8 @@ function projectChatNextAction(state, project, revision, designSource) {
     const verb = ["awaiting_answer", "retryable", "paused", "invalid_result"].includes(task.status) ||
       canResumeResearchWithoutSession(task) ? "继续" : "查看";
     return { key: "activity", task, label: verb + kind,
-      reason: canAnswerGDSCheckpoint(task) ? "直接回答当前问题，或选择下方操作。" : "在右侧子会话查看任务状态。" };
+      reason: pausedResearch(inProgress) ? "回到主会话查看暂停的研究，不会重新搜索。" :
+        canAnswerGDSCheckpoint(task) ? "直接回答当前问题，或选择下方操作。" : "在右侧子会话查看任务状态。" };
   }
   const savedResearch = !state.isMain || state.branch ? null : project.option_state?.research_task;
   const last = state.turns.findLast(turn => turn.kind === "research")?.activity;

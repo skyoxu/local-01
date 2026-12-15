@@ -127,7 +127,7 @@ function mainTargetKey(state, turn) {
 function focusMainTurn(state, turn, focusMode) {
   state.stageScreen = null;
   (state.mainTarget ??= {})[turn.kind] = turn.operation_id;
-  return focusMode(turn.kind);
+  return focusMode(turn.kind, pausedResearch(turn) ? turn.activity.task_id : null);
 }
 
 function mainSkillCommand(state, input, focusMode, note) {
@@ -143,7 +143,7 @@ function mainSkillCommand(state, input, focusMode, note) {
     note("已回到普通聊天，后台任务不受影响。输入「继续上次工作」可返回。");
   } else {
     const task = state.turns.findLast(t => !t.inherited && t.activity?.option_current !== false &&
-      (mainPoint(state, t) || ["running","queued","starting","session_ready"].includes(t.activity?.status)));
+      (mainPoint(state, t) || pausedResearch(t) || ["running","queued","starting","session_ready"].includes(t.activity?.status)));
     if (state.lastSkill || task) focusMode(state.lastSkill || task.kind);
     note(state.lastSkill || task ? "已恢复，未发送消息。" : "当前会话暂无可恢复的步骤。");
   }
@@ -372,10 +372,7 @@ function mainComposerIntent(state, input, {document, active, render, focusMode, 
     input.focus();
     return;
   }
-  if (new TextEncoder().encode(prompt).byteLength > 8192) {
-    setNote("消息不能超过 8 KiB。");
-    return;
-  }
+  if (new TextEncoder().encode(prompt).byteLength > 8192) return setNote("消息不能超过 8 KiB。");
   // History polling guards dispatch, but a local delivery question only reads the current tree.
   if (answerProgress(document, state, input, active, render)) return;
   if (mainSkillCommand(state, input, focusMode, setNote)) return;
@@ -391,6 +388,8 @@ function mainComposerIntent(state, input, {document, active, render, focusMode, 
   const newTask = state.mode === "design" && /^(?:请|帮我|先|重新|\s)*(?:新建|创建|生成|核对|制作|create\s+|generate\s+)(?:一份|新的|新|\s)*(?:简报|设计稿|叙事|视觉|交互|brief|gdd|ux|narrative)/i.test(prompt.trim());
   if (target && !newTask && !state.referenceChoice && !attachment && !aside && mainPoint(state, target))
     return {reply:childChat.sendMain(state, target, input, setNote)};
+  if (pausedResearch(target) && !aside && /^(?:c|continue|继续)$/i.test(prompt.trim()))
+    return setNote("研究仍在暂停中。请先在原研究卡片查看原因，结果不明时可点「核对原结果」。");
   const busy = target && ["running","starting","session_ready","queued","stopping"].includes(visibleTask(target)?.status);
   if (/^(?:c|continue|继续)$/i.test(prompt.trim())) {
     if (busy) return setNote("正在处理上一步，请等待下一条问题。");

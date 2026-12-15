@@ -346,10 +346,21 @@ function mergeChatSkills(state, incoming) {
   state.skills = [...previous.values()].sort((a, b) => b.sequence - a.sequence);
 }
 
+// AD-8 / ADR-0035. Selecting a paused task does not make its checkpoint answerable.
+function revealPausedResearch(timeline, id) {
+  Array.from(timeline.children).find(row => row.dataset.researchTask === id)?.scrollIntoView({block:"nearest"});
+}
+
+function pausedResearch(turn) {
+  return turn?.kind === "research" && !turn.inherited && turn.activity?.option_current !== false &&
+    turn.activity?.gds?.workflow_id === "gds-domain-research" && turn.activity.status === "paused";
+}
+
 // AD-8 / ADR-0035. An uncertain research operation can only be reconciled, never replayed.
 function researchReceiptRow(document, row, state, turn, {api, active, refreshSoon}) {
   const task = turn.activity || turn.task;
   if (task?.status !== "paused" || task.gds?.workflow_id !== "gds-domain-research") return row;
+  row.dataset.researchTask = task.task_id;
   const diagnostic = projectChatDiagnostics[task.diagnostic];
   const label = row.children[1];
   if (task.diagnostic !== "outcome_unknown" || task.run?.dispatch_state !== "uncertain") {
