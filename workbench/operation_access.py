@@ -13,6 +13,12 @@ from .paths import ProjectError
 
 
 _current = ContextVar("operation", default=None)
+_browser = ContextVar("workbench_browser_action", default=False)
+
+
+def browser_action():
+    """Propagate only the entry type, never the browser ticket, to the approved background job."""
+    return _browser.get()
 
 
 def participation():
@@ -116,6 +122,7 @@ def operation(handler):
     _decision.server = server
     _decision.request = access
     token = _current.set(access)
+    browser = _browser.set(handler.browser_token is not None)
     try:
         with ExitStack() as stack:
             handler.boundaries = stack
@@ -136,6 +143,7 @@ def operation(handler):
     finally:
         _decision.request = _decision.server = _decision.entrance = None
         _decision.delivery = False
+        _browser.reset(browser)
         _current.reset(token)
 
 

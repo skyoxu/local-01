@@ -148,6 +148,25 @@ class ExecutionIntent:
         return sha256(payload).hexdigest()
 
 
+def validate_resume(task, intent):
+    from . import delivery_preflight, gdd_focus
+
+    if tuple(task[field] for field in _OWNER) != intent.ownership:
+        raise ProjectError("session_mismatch", "The saved task does not match the requested session ownership.")
+    if task["role"] == CHAT_ROLE:
+        raise ProjectError("session_mismatch", "The saved project conversation cannot be verified.")
+    if task["role"] == MECHANICS_ROLE:
+        raise ProjectError("mechanics_resume_denied", "Start a separate extraction for the selected GDD.")
+    if task["role"] == PILLAR_ROLE:
+        raise ProjectError("pillar_resume_denied", "Start a separate review for the selected GDD.")
+    if task["role"] == delivery_preflight.ROLE:
+        raise ProjectError("delivery_changed", "Start a manual preflight from the selected tree.")
+    if task["role"] == INTERVIEW_ROLE:
+        raise ProjectError("interview_resume_denied", "Use the dedicated interview controls for the current decision.")
+    if task["role"] == gdd_focus.ROLE:
+        raise ProjectError("session_mismatch", "Refresh the GDD focus from its own receipt.")
+
+
 def _operation(body):
     operation = body["operation_id"]
     if not isinstance(operation, str) or not _TOKEN.fullmatch(operation):

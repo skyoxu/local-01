@@ -290,7 +290,8 @@ def consume(runtime, store, key, retry=None):
                 return
             kind, request = work
             if kind == "layers":
-                return rule_checks.run(store.index, store.scope, request, event=key, on_evaluate=evaluating)
+                from .gdd_focus import check
+                return check(runtime, store, request, event=key, on_evaluate=evaluating)
             if kind == "native":
                 return runtime._schedule(store, request, "")
             resumed = runtime._recover(store, request)

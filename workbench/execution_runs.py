@@ -148,7 +148,7 @@ def stale_diagnostic(row):
 
 
 def dispatch_boundary(store, task, *, running=False):
-    from . import chat_inputs, delivery_preflight, delivery_receipts, session_replacement
+    from . import chat_inputs, delivery_preflight, delivery_receipts, gdd_focus, session_replacement
 
     with ExitStack() as pins, store.index.project_transaction(
             store.name, store.project_id, include_path=True) as (connection, project, path):
@@ -169,6 +169,8 @@ def dispatch_boundary(store, task, *, running=False):
                     raise NativeOutcome("paused", "interview_superseded")
         if row["role"] == delivery_preflight.ROLE:
             delivery_receipts.before_send(store, connection, project, path, row, saved, pins)
+        if row["role"] == gdd_focus.ROLE:
+            gdd_focus.validate(store, connection, path, row, saved)
         # A search and the subsequent prompt are separate handoffs within one attempt.
         try:
             _require_research_choice(connection, store.scope, project, row)
@@ -237,8 +239,9 @@ def research_auth_blocked(card):
 def can_retry_unsent(card):
     from . import chat_inputs
 
+    from . import gdd_focus
     from .delivery_preflight import ROLE
-    if card.get("run", {}).get("dispatch_state") != "not_sent" or card["role"] in (ROLE, interview_recovery.interviews.COMMAND):
+    if card.get("run", {}).get("dispatch_state") != "not_sent" or card["role"] in (ROLE, gdd_focus.ROLE, interview_recovery.interviews.COMMAND):
         return False
     status, diagnostic = card["status"], card["diagnostic"]
     if status == "paused" and diagnostic in (NOT_SENT, chat_inputs.CHANGED):

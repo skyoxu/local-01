@@ -183,26 +183,37 @@ def evidence_view(project_path, document_inputs, source, prior, *, current, obse
     return {"layers": layers, "counts": counts, "next_action": next_action}
 
 
-def view(index, scope, body, *, worker=None, interrupted=()):
-    from .evidence_report import project as saved_report
+def observe(connection, scope, project_path, body):
+    """Use the same current material and return flags for the UI and its optional model task."""
     from .handoff_passages import passage_receipts, resolve_passages, review_lineages
+
+    document_inputs, source = load_source(connection, scope, body)
+    current = _current(connection, scope, source)
+    history = rule_check_lineage.check_history(connection, scope, source)
+    prior = history[0] if history else rule_check_lineage.current_record(connection, scope, source)
+    lineage, returns = review_lineages(connection, scope, source if current else None)
+    returned = passage_receipts(connection, scope, returns)
+    originals = []
+    evidence = evidence_view(project_path, document_inputs, source, prior, current=current,
+                             observe_inventory=originals.extend if returned and prior is not None else None)
+    if originals:
+        passages, active, ambiguous, _ = resolve_passages(
+            {"source": source, "rule_evidence": evidence}, originals, lineage, returns, returned,
+        )
+        passages.rule_impact(evidence, active, ambiguous)
+    return document_inputs, source, current, history, prior, evidence
+
+
+def view(index, scope, body, *, worker=None, interrupted=()):
+    from . import gdd_focus
+    from .evidence_report import project as saved_report
 
     _check_request(body, _SCOPE)
     with index.project_transaction(body["name"], scope[1], include_path=True) as (connection, project, project_path):
-        document_inputs, source = load_source(connection, scope, body)
-        current = _current(connection, scope, source)
-        history = rule_check_lineage.check_history(connection, scope, source)
-        prior = history[0] if history else rule_check_lineage.current_record(connection, scope, source)
-        lineage, returns = review_lineages(connection, scope, source if current else None)
-        returned = passage_receipts(connection, scope, returns)
-        originals = []
-        evidence = evidence_view(project_path, document_inputs, source, prior, current=current,
-                                 observe_inventory=originals.extend if returned and prior is not None else None)
-        if originals:
-            passages, active, ambiguous, _ = resolve_passages(
-                {"source": source, "rule_evidence": evidence}, originals, lineage, returns, returned,
-            )
-            passages.rule_impact(evidence, active, ambiguous)
+        observation = observe(connection, scope, project_path, body)
+        document_inputs, source, current, history, prior, evidence = observation
+        if gdd_focus.eligible(source, current, history, evidence):
+            evidence["prototype_focus"] = gdd_focus.summary(connection, scope, history[0]["result_id"], worker)
         return {"workspace_id": scope[0], "project_id": scope[1], "project_revision": project["revision"],
                 "source": source, "source_status": "current" if current else "historical",
                 "save_evidence": saved_report(connection, scope, source, document_inputs, current, prior, worker, interrupted),

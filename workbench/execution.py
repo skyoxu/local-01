@@ -11,11 +11,11 @@ from pathlib import Path
 from uuid import uuid4
 
 from . import artifact_catalog, artifact_lineage, artifact_revisions, design_portfolio, execution_answers, execution_choice, execution_history, execution_results, execution_runs
-from . import evidence_runtime, gds_execution_state as gds_state, gds_publications, guide_inputs
+from . import gdd_focus, evidence_runtime, gds_execution_state as gds_state, gds_publications, guide_inputs
 from .opencode_research_login import CHAT_ROUTE as OPENCODE_CHAT_LOGIN_ROUTE, ROUTE as OPENCODE_RESEARCH_LOGIN_ROUTE
 from . import mechanics_state, pillars_state, project_chat, project_chat_branch, project_chat_context, project_options, rule_checks, session_replacement
 from .design_flow import DESIGN_FLOW_ROLE, DESIGN_FLOW_ROUTE, DesignFlowTurn
-from .execution_intent import INTERVIEW_ROLE, ExecutionIntent, _OWNER, _ROLE, _check_request, _json, _operation
+from .execution_intent import INTERVIEW_ROLE, ExecutionIntent, validate_resume, _OWNER, _ROLE, _check_request, _json, _operation
 from . import interview_recovery, interview_rounds, interviews
 from .execution_schema import initialize as _initialize
 from .gds_sources import current_design_inputs, list_design_inputs
@@ -31,7 +31,7 @@ RUN_ROUTE = "/api/projects/execution/run"
 EVENTS_ROUTE = "/api/projects/execution/events"
 RESUME_ROUTE = "/api/projects/execution/resume"
 PARENT_RESULT_ROUTE = "/api/projects/execution/parent-result"
-EXECUTION_ROUTES = {delivery_preflight.ROUTE} | delivery_owner.ROUTES | delivery_selection.ROUTES | artifact_catalog.ROUTES | artifact_catalog.OPERATOR_ROUTES | {evidence_runtime.RETRY, artifact_lineage.REUSE_ROUTE, artifact_revisions.ROUTE, RUN_ROUTE, EVENTS_ROUTE, RESUME_ROUTE, PARENT_RESULT_ROUTE, DESIGN_FLOW_ROUTE, GDS_ADAPTER_ROUTE,
+EXECUTION_ROUTES = {delivery_preflight.ROUTE, gdd_focus.ROUTE} | delivery_owner.ROUTES | delivery_selection.ROUTES | artifact_catalog.ROUTES | artifact_catalog.OPERATOR_ROUTES | {evidence_runtime.RETRY, artifact_lineage.REUSE_ROUTE, artifact_revisions.ROUTE, RUN_ROUTE, EVENTS_ROUTE, RESUME_ROUTE, PARENT_RESULT_ROUTE, DESIGN_FLOW_ROUTE, GDS_ADAPTER_ROUTE,
                     MECHANICS_ROUTE, mechanics_state.DISCARD_ROUTE, PILLAR_ROUTE, pillars_decisions.DECISION_ROUTE,
                     design_portfolio.PORTFOLIO_ROUTE, rule_checks.CHECK_ROUTE, rule_checks.CHECK_VIEW_ROUTE,
                     rule_checks.CHECK_ORIGINAL_ROUTE, interviews.NEXT_ROUTE, interviews.RECOVERY_ROUTE,
@@ -91,18 +91,7 @@ class ExecutionStore:
             else:
                 task_id = intent.ownership[_OWNER.index("task_id")]
                 task = self._task(connection, task_id)
-                if tuple(task[field] for field in _OWNER) != intent.ownership:
-                    raise ProjectError("session_mismatch", "The saved task does not match the requested session ownership.")
-                if task["role"] == project_chat.ROLE:
-                    raise ProjectError("session_mismatch", "The saved project conversation cannot be verified.")
-                if task["role"] == MECHANICS_ROLE:
-                    raise ProjectError("mechanics_resume_denied", "Start a separate extraction for the selected GDD.")
-                if task["role"] == PILLAR_ROLE:
-                    raise ProjectError("pillar_resume_denied", "Start a separate review for the selected GDD.")
-                if task["role"] == delivery_preflight.ROLE:
-                    raise ProjectError("delivery_changed", "Start a manual preflight from the selected tree.")
-                if task["role"] == INTERVIEW_ROLE:
-                    raise ProjectError("interview_resume_denied", "Use the dedicated interview controls for the current decision.")
+                validate_resume(task, intent)
                 task = self._reconcile(connection, task)
                 session_replacement.require_initial_receipt(connection, self.scope, task)
                 workflow = gds_state.read(connection, self.scope, task_id)

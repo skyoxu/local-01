@@ -8,7 +8,7 @@ from contextvars import copy_context
 from contextlib import nullcontext
 
 from . import artifact_catalog, artifact_lineage, artifact_revisions, execution_answers, execution_results, execution_runs, interview_recovery, interview_rounds, interviews, rule_checks
-from . import delivery_owner, delivery_preflight, delivery_receipts, delivery_selection, material_delegation, evidence_runtime, chat_inputs, operation_access, opencode_readback, project_chat, project_chat_branch, request_policy, session_replacement
+from . import delivery_owner, delivery_preflight, delivery_receipts, delivery_selection, material_delegation, evidence_runtime, gdd_focus, operation_access, opencode_readback, project_chat, project_chat_branch, request_policy, session_replacement
 from .codex_native import run_codex
 from .design_flow import DESIGN_FLOW_ROLE, DESIGN_FLOW_ROUTE
 from .design_portfolio import PORTFOLIO_ROUTE
@@ -76,7 +76,9 @@ class ExecutionRuntime:
         if route == project_chat.HISTORY_ROUTE:
             return project_chat.history(store, body, self.answers)
         if route == rule_checks.CHECK_ROUTE:
-            return rule_checks.run(index, store.scope, body)
+            return gdd_focus.check(self, store, body)
+        if route == gdd_focus.ROUTE:
+            return gdd_focus.request(self, store, body)
         if route == rule_checks.CHECK_ORIGINAL_ROUTE:
             return rule_checks.read_original(index, store.scope, body)
         if route == rule_checks.CHECK_VIEW_ROUTE:
@@ -288,8 +290,9 @@ class ExecutionRuntime:
 
     def _configure(self, work):
         if not work.recovered:
-            if work.task["role"] == delivery_preflight.ROLE:
-                work.review_prompt = delivery_receipts.model_prompt(work)
+            reviews = {delivery_preflight.ROLE: delivery_receipts, gdd_focus.ROLE: gdd_focus}
+            if work.task["role"] in reviews:
+                work.review_prompt = reviews[work.task["role"]].model_prompt(work)
             if work.task["role"] == project_chat.ROLE:
                 work.chat_prompt = project_chat.prompt(work.store, work.task, work.prompt)
             work.replacement_memory = session_replacement.memory(work.store, work.task)
@@ -301,23 +304,14 @@ class ExecutionRuntime:
             work.pillars = work.store.load_pillars(work.task)
         if work.task["role"] == interviews.COMMAND:
             work.interview = work.store.load_interview(work.task)
-        if work.task.get("gds") is not None:
-            try:
-                work.workflow = work.store.load_workflow(work.task, self.gds)
-                if not work.recovered:
-                    with work.store.index.project_observation(work.store.name, work.store.project_id) as (connection, project, *_):
-                        work.design_context = chat_inputs.require(connection, work.store, project, work.task, work.prompt)
-            except ProjectError as error:
-                if error.code == chat_inputs.CHANGED:
-                    raise NativeOutcome("paused", chat_inputs.CHANGED) from error
-                if error.code in ("gds_package_missing", "gds_package_invalid", "gds_original_changed"):
-                    raise NativeOutcome("unavailable", error.code) from error
-                raise
+        work.configure_workflow(self.gds)
 
     def _publish(self, work, result):
         text = result.get("text") if isinstance(result, dict) else None
         if work.task["role"] == delivery_preflight.ROLE:
             delivery_receipts.publish(work, result)
+        elif work.task["role"] == gdd_focus.ROLE:
+            gdd_focus.publish(work, result)
         elif work.task["role"] == project_chat.ROLE:
             project_chat.publish(work.store, work.task, result, recovered=work.recovered)
         elif work.design_flow is not None:
