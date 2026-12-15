@@ -224,6 +224,10 @@ async function sendMainPoint(state, turn, input, sendReply, active, render, note
   if (turn.activity.gds?.pending_reply !== undefined)
     return note("原回复待核对，请在子会话核对后重试。");
   if (interview && /^(c|continue|继续)$/i.test(text.trim())) return note("请写下具体决定，或输入 X 离开。");
+  const checkpoint = turn.activity.gds?.checkpoint;
+  if (mode === "research" && checkpoint?.step === "domain-steps/step-01-init.md" && !checkpoint.topic_proposal
+      && /^(?:c|continue|继续)$/i.test(text.trim()))
+    return note("还没有待确认的主题。请先说明想研究的游戏和目标。");
   const versions = state.pins.get(mode) || [];
   Object.assign(entry, {text, versions, checkpoint:point, key:projectChildCheckpoint(turn)?.key, edit:entry.edit+1});
   const edit = entry.edit;
@@ -388,6 +392,9 @@ function mainComposerIntent(state, input, {document, active, render, focusMode, 
   if (target && !newTask && !state.referenceChoice && !attachment && !aside && mainPoint(state, target))
     return {reply:childChat.sendMain(state, target, input, setNote)};
   const busy = target && ["running","starting","session_ready","queued","stopping"].includes(visibleTask(target)?.status);
-  if (busy && /^(?:c|continue|继续)$/i.test(prompt.trim())) return setNote("正在处理上一步，请等待下一条问题。");
+  if (/^(?:c|continue|继续)$/i.test(prompt.trim())) {
+    if (busy) return setNote("正在处理上一步，请等待下一条问题。");
+    if (kind === "research") return setNote("当前没有可确认的研究步骤。请先查看已保存的公开研究，或输入新的研究主题。");
+  }
   return {kind:busy || target && aside ? "chat" : guide.intent(state, prompt, attachment), attachment, prompt};
 }

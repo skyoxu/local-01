@@ -160,6 +160,10 @@ class ProjectMainConversationTests(unittest.TestCase):
             self.assertEqual(unavailable.exception.code, "research_skipped")
             self.post(instance, "/api/projects/options", **harbor, scope="research", action="start",
                       operation_id="explicit-research", generation=0)
+            for index, command in enumerate(("C", " continue ", "继续")):
+                with self.assertRaises(ProjectError) as missing:
+                    self.send(instance, harbor, f"unbound-{index}", command, kind="research", main=True)
+                self.assertEqual(missing.exception.code, "research_topic_required")
             start = self.send(instance, harbor, "research-first", "Public puzzle conventions", kind="research", main=True)
             waiting = self.finished(instance, harbor, "research-first")["activity"]
             self.assertEqual(waiting["status"], "awaiting_answer")

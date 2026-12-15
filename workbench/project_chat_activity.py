@@ -39,6 +39,9 @@ def research_intent(connection, project, scope, intent):
     GDSRegistry.require(RESEARCH_ID)
     if project_options.choices(connection, project, scope)["choices"]["research"]["choice"] != "enabled":
         raise ProjectError("research_skipped", "Enable public research in this project before sending its topic.")
+    # ADR-0035. Continue belongs to a verified checkpoint, never a fresh chat dispatch.
+    if intent.prompt.strip().casefold() in {"c", "continue", "继续"}:
+        raise ProjectError("research_topic_required", "请先查看已保存的公开研究，或输入新的研究主题。")
     return replace(intent, role=_ROLE, workflow=WorkflowRequest.parse(RESEARCH_ID, "create", None))
 
 

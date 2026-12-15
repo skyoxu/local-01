@@ -23,6 +23,9 @@ async function run() {
     await page.locator(".ls-folder button[title=Harbor]").click();
     await chat("mode-toggle").click();
     await chat("mode-research").click();
+    await say("C");
+    await chat("note").filter({hasText:/当前没有可确认的研究步骤/}).waitFor();
+    assert.equal(await chat("text").inputValue(),"C");
     await say("你是谁？");
     await chat("timeline").getByText(/尚未启动新的公开研究/).waitFor();
     // ADR-0035. Hold the background poll through the click, then lose its response.
@@ -41,6 +44,8 @@ async function run() {
     await chat("mode-label").waitFor();
     assert.doesNotMatch(await chat("note").textContent(),/Failed to fetch/);
     // ADR-0035. A plain reply revises a proposal without any action or search confirmation.
+    await say("继续");
+    await chat("note").filter({hasText:/还没有待确认的主题/}).waitFor();
     await say("Harbor game");
     await wait("待确认的公开检索主题 · Harbor game");
     const confirmSearch = page.getByRole("button",{name:"确认并开始公开搜索"});
