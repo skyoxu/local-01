@@ -1,4 +1,4 @@
-"""ADR-0031/35. Re-enter the same narrative from an adopted interview in isolated Edge."""
+"""ADR-0031/35/36. Re-enter the same narrative from an adopted interview in isolated Edge."""
 
 from collections import Counter
 import json
@@ -10,6 +10,8 @@ from uuid import uuid4
 from workbench import artifact_catalog, artifact_revisions, brief_progress, delivery_tree, interviews
 from workbench.browser import TICKET_ROUTE, bootstrap_form
 from workbench.gds_registry import GDSRegistry
+from workbench.gdd_focus import ROLE as FOCUS_ROLE
+from workbench.tests.test_gdd_focus import reply as focus_reply
 from workbench.gds_stage_sequence import native_steps
 from workbench.instance import PROJECTS_ROUTE, Workspace
 from workbench.tests.resume_edge import ROOT, service
@@ -17,12 +19,15 @@ from workbench.tests.guided_design_edge import PLOT, NARRATIVE, DRAFT, DATA, env
 
 
 def exercise(server):
-    stories, references, failures = [], [], []
+    stories, references, failures, analyses = [], [], [], []
 
     def respond(work, _):
         run, task = work.workflow, work.task
         work.transition("session_ready", session_id=task["session_id"] or "ses_" + task["task_id"])
         work.before_send(running=True)
+        if task["role"] == FOCUS_ROLE:
+            analyses.append(task["task_id"])
+            return focus_reply("Turn a dial.")
         if work.pillars:
             return {"text": json.dumps(insufficient())}
         if work.mechanics:
@@ -88,6 +93,7 @@ def exercise(server):
     run = subprocess.run(["node", str(Path(__file__).with_suffix(".cjs"))], cwd=ROOT, input=json.dumps(browser),
                          capture_output=True, timeout=240, encoding="utf-8")
     assert run.returncode == 0, (failures, run.stderr[-1800:])
+    assert len(analyses) == 1
     assert not failures and len(stories) == 2 and server.browser_sessions.used(ticket)
     result = json.loads(run.stdout)
     items = api.request("POST", artifact_catalog.LIST_ROUTE, scope)["artifacts"]
@@ -108,7 +114,7 @@ def exercise(server):
                                                {"ux_options": []}, {"choice": "enabled"})
         selectable = {f["version_id"] for option in choices["narrative"].values() for f in option["files"]}
         assert selectable == {r["version_id"] for r in plots if r["publication"] == "current"}
-    print(json.dumps(dict(**result, candidates=len(selectable), adopted=references[0], verified_versions=2, live_models=0, h1=0)))
+    print(json.dumps(dict(**result, prototype_dispatches=len(analyses), candidates=len(selectable), adopted=references[0], verified_versions=2, live_models=0, h1=0)))
 
 
 if __name__ == "__main__":

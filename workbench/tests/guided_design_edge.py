@@ -1,4 +1,4 @@
-"""AD-6/8/9, ADR-0031/35. Paired Windows Edge and isolated synthetic model replies."""
+"""AD-6/8/9, ADR-0031/35/36. Paired Windows Edge and isolated synthetic model replies."""
 
 from collections import Counter
 from datetime import datetime, timezone
@@ -12,6 +12,8 @@ from uuid import uuid4
 from workbench import artifact_catalog, brief_progress, ux_progress
 from workbench.browser import TICKET_ROUTE, bootstrap_form
 from workbench.gds_registry import GDSRegistry
+from workbench.gdd_focus import ROLE as FOCUS_ROLE
+from workbench.tests.test_gdd_focus import reply as focus_reply
 from workbench.gds_stage_sequence import native_steps
 from workbench.instance import PROJECTS_ROUTE, Workspace
 from workbench.tests.resume_edge import ROOT, service, snapshot
@@ -35,6 +37,9 @@ def run_sample(server, counts):
         calls.append(role)
         work.transition("session_ready", session_id=work.task["session_id"] or "ses_" + task)
         work.before_send(running=True)
+        if role == FOCUS_ROLE:
+            assert ("Other dial." in work.model_prompt) != (PLOT in work.model_prompt)
+            return focus_reply("Turn a dial.", 2 if "Other dial." in work.model_prompt else 1)
         if work.pillars:
             return {"text": json.dumps(insufficient())}
         if work.mechanics:
@@ -152,9 +157,11 @@ def run_sample(server, counts):
     assert calls.count("local01-extract-mechanics") == 2
     reviews = calls.count("local01-review-pillars")
     assert reviews == 2
-    assert len(calls) - calls.count("local01-extract-mechanics") - reviews == 29
+    analyses = calls.count(FOCUS_ROLE)
+    assert analyses == 2
+    assert len(calls) - calls.count("local01-extract-mechanics") - reviews - analyses == 29
     return dict(browser=view, originals=originals, counts=dict(counts), controlled_requests=dict(Counter(calls)),
-                prior_dispatches=len(calls) - reviews, pillar_dispatches=reviews,
+                prior_dispatches=len(calls) - reviews - analyses, pillar_dispatches=reviews, prototype_dispatches=analyses,
                 reload={**measurements, "delta": delta})
 
 

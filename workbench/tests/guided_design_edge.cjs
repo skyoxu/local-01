@@ -28,7 +28,7 @@ async function run() {
   page.on("pageerror", e => errors.push(e.message));
   page.on("request", request => {
     const path = new URL(request.url()).pathname;
-    if (/\/(send|resume|run|retry|control|replace|check-gdd|design-flow|gds-adapter|fork|hook)$/.test(path)) calls.push(path);
+    if (/\/(send|resume|run|retry|control|replace|check-gdd|gdd-focus|design-flow|gds-adapter|fork|hook)$/.test(path)) calls.push(path);
   });
   page.on("response", async response => {
     if (!response.url().endsWith("/api/projects/chat/history")) return;
@@ -268,6 +268,8 @@ async function run() {
       await chooseDraft.waitFor({state:"hidden"});
       await saved();
       await page.waitForFunction(v=>document.querySelector(".ls-evidence")?.dataset.version===v,choice.version_id);
+      const expected=choice.version_id===draft?1:2;
+      await at("[data-prototype-focus]").getByText("experience answer "+expected,{exact:true}).waitFor();
       const task = await at("#rule-checks").evaluate(el=>el.evidence.save_evidence.jobs.find(j=>j.kind==="mechanics").task_id);
       await stageRow("mechanics").click();
       await at("#mechanics-agent-"+task+"[data-status=completed]").waitFor();
@@ -283,7 +285,7 @@ async function run() {
     assert.equal(selectedSources[1],before.branchInput.source_id);
     assert.equal(calls.length,prior);
     assert.deepEqual(errors,[]);
-    process.stdout.write(JSON.stringify({brief,draft,selectedSources,before,after,original,alternate,returned,switchRequests,restoreRequests:after.requests-before.requests,
+    process.stdout.write(JSON.stringify({brief,draft,selectedSources,prototypeBySource:true,before,after,original,alternate,returned,switchRequests,restoreRequests:after.requests-before.requests,
       operations:calls.length}));
   } catch(error) {
     const details=await Promise.all(["-note","-guide-note","-child-note","-child-timeline","-timeline"].map(
