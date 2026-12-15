@@ -209,5 +209,5 @@ details[open] > .ls-section::before { transform: translateY(-2px) rotate(45deg);
 #project-flow li:hover { background: var(--hover, var(--line)); }
 .flow-icon { flex: none; width: 12px; height: 12px; margin-inline: 3px; border-radius: 50%; background: #a8afb9; }
 #project-flow [data-status="blocked"] .flow-icon { background: #cf4141; }
-#project-flow :is([data-status="active"],[data-status="answer"],[data-status="done"]) .flow-icon { background: #16864c; }
+#project-flow :is([data-status="available"],[data-status="active"],[data-status="answer"],[data-status="done"]) .flow-icon { background: #16864c; }
 #project-flow [data-status="done"] > :not(.flow-icon) { color: #68736e; text-decoration: line-through; }

@@ -84,7 +84,6 @@ function appendOrientations(document, state, rows, scope) {
   }
 }
 
-
 // Read-only status questions must never become research topics or checkpoint answers.
 function asksProjectProgress(text) {
   const query = text.trim().toLowerCase().replace(/[。？?！!]+$/u,"").replace(/\s+/g," ");
@@ -109,7 +108,7 @@ function progressText(state, view, turn) {
   const {steps, source, reason, chooseDraft} = view;
   const done = steps.filter(step => step.status === "done");
   const pending = steps.filter(step => step.status !== "done");
-  const activeSteps = pending.filter(step => ["active","answer","blocked"].includes(step.status));
+  const activeSteps = pending.filter(step => ["active","answer","available","blocked"].includes(step.status));
   const current = activeSteps.length ? activeSteps : pending.slice(0,1);
   const lines = ["「" + state.project.name + "」已完成 " + done.length + "/" + steps.length + " 步 · " + source,
     "当前阶段 · " + (current.map(step => step.title + "（" + step.label + "）").join("、") || "全部完成")];
@@ -119,7 +118,7 @@ function progressText(state, view, turn) {
     const status = projectChatStatuses[task.status] || (task.status === "awaiting_answer" ? "待回复" : "");
     if (status) lines.push("子会话 · " + publicDesignLabel(task.gds.workflow_id) + "（" + status + "）");
   }
-  const next = pending[0];
+  const next = pending.find(step => step.status === "available") || pending[0];
   const hints = {
     brief:state.guideInputs?.briefs?.length ? "选择简报版本后继续设计。" :
       (state.needsResearch ? "建议先做公开研究，也可直接输入「创建简报」。" : "在「开始GDD创作」中输入「创建简报」。"),

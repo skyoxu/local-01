@@ -17,6 +17,10 @@ async function run(){
     await at('.ls-folder button[title=Harbor]').click();
     await at('#project-flow [data-step=draft][data-status=done]').waitFor();
     await at('#project-flow [data-step=mechanics][data-status=blocked]').waitFor();
+    const ux=at('#project-flow [data-step=direction]');
+    const light=el=>el.locator(".flow-icon").evaluate(node=>getComputedStyle(node).backgroundColor);
+    assert.equal(await ux.getAttribute("data-status"),"waiting");
+    assert.equal(await light(ux),"rgb(168, 175, 185)");
     await at("#project-chat-mode-toggle").click();
     await at("#project-chat-mode-design").click();
     const primary=at(".chat-actions .action-go");
@@ -86,6 +90,15 @@ async function run(){
     assert.match(await at("#project-flow [data-step=mechanics]").getAttribute("title"),/已提取，待核对/);
     await at("#project-chat-guide-text").filter({hasText:"下一步 · 核对视觉与交互"}).waitFor();
     await primary.filter({hasText:"核对视觉与交互"}).waitFor();
+    // AD-8/10, ADR-0035. A green next step must not imply completion or dispatch.
+    const green=await light(ux);
+    assert.equal(green,"rgb(22, 134, 76)");
+    assert.equal(await ux.getAttribute("data-status"),"available");
+    assert.match(await ux.getAttribute("aria-label"),/可开始/);
+    assert.equal(await ux.locator(".flow-number").textContent(),"4.");
+    assert.equal(await ux.locator(".flow-title").evaluate(el=>getComputedStyle(el).textDecorationLine),"none");
+    assert.equal(await light(at("#project-flow [data-step=mechanics]")),green);
+    assert.equal(await at("#project-flow [data-step=review]").getAttribute("data-status"),"waiting");
     await at(".chat-actions").getByRole("button",{name:"查看待核对机制"}).click();
     const agent=at("#mechanics-agent-"+fresh.task.task_id);
     await agent.waitFor();
@@ -104,7 +117,7 @@ async function run(){
     assert.equal(await bottom.evaluate(el=>el.open),false);
     assert.deepEqual(writes,["/api/projects/execution/control","/api/projects/execution/retry-evidence"]);
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),exactTask:true,checks:1,dismissed:1,confirmed:1,extracted:true,awaitingReview:true}));
+    console.log(JSON.stringify({edge:browser.version(),exactTask:true,checks:1,dismissed:1,confirmed:1,extracted:true,awaitingReview:true,uxAvailable:true,green}));
   }catch(e){
     console.error(await page.evaluate(()=>({
       layout:document.getElementById("project-chat")?.dataset.right,

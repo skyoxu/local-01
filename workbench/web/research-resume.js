@@ -294,6 +294,15 @@ function chooseGuideFile(document, state, active, slot, selected) {
   dialog.showModal();
 }
 
+// ADR-0031/35. A completed extraction may still require a human check of facts on this exact draft.
+function currentMechanicsJob(state, projectId, draft) {
+  const check = state.checks;
+  return draft && check?.project_id === projectId && check.project_revision === state.revision &&
+    check.source_status === "current" && check.source?.id === draft.source_id && check.source.sha256 === draft.sha256 &&
+    check.source.revision === state.revision && check.save_evidence?.version_id === draft.version_id ?
+    check.save_evidence.jobs.find(j=>j.kind==="mechanics") : undefined;
+}
+
 // The same version-bound projection drives the flow, the next-step explanation and its primary action.
 function designStep(progress, draft) {
   if (!draft || draftStage(draft)!=="ready" || progress?.version!==draft.version_id) return;

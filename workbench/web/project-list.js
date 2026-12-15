@@ -330,10 +330,9 @@ function projectProgress(project, { revision, review, delivery, exported, checks
 }
 function bindProjectProgress(document) {
   const list = document.getElementById("project-flow"), summary = document.getElementById("flow-summary");
-  let selected, state = {}, signature, observed, timer;
+  let selected, state = {}, signature, observed, timer, snapshot;
   const span = (className, textContent = "") => Object.assign(document.createElement("span"), {className, textContent});
-  const labels = { exportable: "可手动导出", signable: "可本人签认", ready: "可手动预审", done: "已完成", active: "进行中", answer: "待回复", waiting: "未开始", blocked: "受阻，待处理" };
-  let snapshot;
+  const labels = { available: "可开始", exportable: "可手动导出", signable: "可本人签认", ready: "可手动预审", done: "已完成", active: "进行中", answer: "待回复", waiting: "未开始", blocked: "受阻，待处理" };
   list.readProgress = id => id === selected?.id ? snapshot : undefined;
   list.observe = changes => {
     Object.assign(state, changes);
@@ -373,16 +372,17 @@ function bindProjectProgress(document) {
     const baseline = state.review && state.review.project_id === selected.id && state.review.comparison?.baseline;
     const receipt = state.delivery?.owner?.history?.find(r => r.status === "confirmed" && r.project_id === selected.id);
     const h1 = receipt ? "项目最近签认 · v" + receipt.revision + " · " + receipt.confirmed_utc : savedProjectConfirmation(baseline) ? "项目最近签认 · v" + baseline.project_revision + " · " + baseline.confirmed_utc : "尚无 H1";
-    const check = state.checks;
-    const job = draft && check?.project_id === selected.id && check.project_revision === state.revision &&
-      check.source_status === "current" && check.source?.id === draft.source_id && check.source.sha256 === draft.sha256 &&
-      check.source.revision === state.revision && check.save_evidence?.version_id === draft.version_id ?
-      check.save_evidence.jobs.find(j=>j.kind==="mechanics") : undefined;
+    const job = currentMechanicsJob(state, selected.id, draft);
     const stepLabel = id => id === "mechanics" && progress[id] === "answer" && job?.state === "completed"
       ? "已提取，待核对" : labels[progress[id] || "waiting"];
     snapshot = valid && !historical || delivery ? { source, version:draft?.version_id,
       mechanic:job && {state:job.state,task:job.task_id,retry:!!job.retry}, reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,
       steps:steps.map(([id,title]) => ({id,title,status:progress[id] || "waiting",label:stepLabel(id)})) } : undefined;
+    if (!delivery && draft && draft.version_id === state.draftVersion && draft.source_id === state.designSource &&
+        !progress.direction && designStep(snapshot, draft)?.id === "direction") {
+      progress.direction = "available";
+      Object.assign(snapshot.steps.find(step => step.id === "direction"), {status:"available",label:labels.available});
+    }
     const key = JSON.stringify([steps, progress, snapshot?.mechanic, source, h1, preparable, roots, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
     if (key === signature) return;
     signature = key;
