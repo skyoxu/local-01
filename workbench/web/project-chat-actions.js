@@ -205,13 +205,14 @@ function bindChatActions({document, api, current, active, form, input, timeline,
          merged && (session.status !== "offered" || !guides.drafts?.length))) {
       guide.hidden = byId("project-chat-guide-show").hidden = true;
     }
+    const help = childChat.mainGrill.guidance(state,merged ? session : null,waiting,answering);
     const choiceKey = mainTargetKey(state,turn);
     const pendingChoice = sendingChoice?.state === state && sendingChoice.key === choiceKey;
     const detail = choiceNote?.state === state && choiceNote.key === choiceKey ? choiceNote.text : "";
     const disabled = Boolean(pendingChoice || state.request || state.mainSending || state.record?.dispatch ||
       state.forking || state.grillBusy || state.replacing);
     const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
-      choiceKey, session?.status, session?.in_flight?.status, merged, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, resume, waiting?.operation_id, task?.status, busy(turn), disabled,
+      choiceKey, help, session?.status, session?.in_flight?.status, merged, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, resume, waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
       guides.briefs?.map(x=>x.version_id), guides.drafts?.map(x=>[x.version_id,x.ready]), signed]);
     if (["loading","choose","checking"].includes(state.recall?.phase) || !state.loaded || api.operation?.role === "observer" || state.threadId === null && state.mode === "chat" ||
@@ -231,6 +232,12 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       feedback.hidden = !detail;
       feedback.textContent = detail;
       card.replaceChildren(title,buttons,feedback);
+      if (help) {
+        const hint = document.createElement("span");
+        hint.className = "chat-step-help";
+        hint.textContent = help;
+        title.after(hint);
+      }
       function action(label, click, primary=false, submit=false) {
         const button = document.createElement("button");
         button.type = "button";
@@ -285,7 +292,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         title.textContent = "正在处理，可以继续聊天";
         action("返回普通聊天",leave);
       } else if (merged && session.status !== "offered") {
-        childChat.mainGrill.controls(state,session,title,buttons,action,leave);
+        childChat.mainGrill.controls(state,session,title,action,leave);
       } else if (point && gds?.pending_reply === undefined) {
         title.textContent = interview ? "深入访谈" : publicDesignLabel(gds.workflow_id);
         if (task.previous_question && !interview) action("上一步",()=>previous(state,target(state)),false,true);
@@ -364,7 +371,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
           if (drafts.some(item=>item.ready)) start("核对视觉与交互","核对视觉与交互","draft",false);
           action("返回游戏简报",()=>visit(state,"brief"));
         }
-        if (merged) childChat.mainGrill.controls(state,session,title,buttons,action,leave);
+        if (merged) childChat.mainGrill.controls(state,session,title,action,leave);
         action("继续讨论",leave);
       }
     }

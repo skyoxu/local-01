@@ -373,7 +373,7 @@
 #project-chat .chat-actions .action-go:hover { background: #3c4347; }
 #project-chat .chat-actions button:focus-visible { outline: 2px solid #188764; outline-offset: 2px; }
 
-#project-chat .chat-actions summary {cursor:pointer;padding:7px 10px;color:var(--muted,#616b78);font-size:14px}
+#project-chat .chat-step-help {flex:1 1 280px; min-width:0; color:var(--muted,#616b78); font-size:14px; line-height:1.5; overflow-wrap:anywhere}
 #project-chat .chat-actions [role=status] { flex-basis:100%; font-size:14px; color:#9a450a; }
 #project-chat-guide.has-design-actions #project-chat-next-action[data-route="compose"] {display:none}
 #project-chat-guide.has-design-actions #project-chat-guide-text {white-space:pre-line}
@@ -392,7 +392,7 @@ dialog.chat-previous::backdrop { background:#10152252; }
 
 .chat-previous :is(textarea,select):focus {outline:none;box-shadow:none;background:#edf0f2}
 #project-chat-guide.answer-here #project-chat-next-action[data-route="activity"] { display:none }
-#project-chat .chat-actions details[open] summary {display:inline-block}
+#project-chat .chat-step-help + div {flex-basis:100%; min-width:0}
 #project-chat .recall-choices { border:0; padding:10px 0 0; gap:8px }
 @media (prefers-reduced-motion:no-preference) {
   #project-chat [data-saved-research] { animation: recall-in .18s ease-out }

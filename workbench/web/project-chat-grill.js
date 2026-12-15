@@ -164,7 +164,39 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     return main && globalThis.bindChatActions && api.operation?.role !== "observer" && !session?.stale_reason &&
       ["offered","active","paused"].includes(session?.status) && (session.status !== "offered" || !state.stageScreen);
   }
-  function controls(state, session, title, buttons, action, leave) {
+  function purpose(offer, short = false) {
+    const focus = {
+      "gds-create-game-brief":["明确简报中的设计取舍","先服务哪类玩家、第一版保留哪些玩法"],
+      "gds-gdd":["补全设计稿中的玩法规则","一轮何时结束、受限操作怎么处理"],
+      "gds-create-narrative":["理清玩家选择与剧情的关系","哪个决定会改变剧情、何时让玩家看到后果"],
+      "gds-ux":["明确界面与操作反馈","先显示什么、操作失败后怎样重试"],
+    }[offer.stage] || ["明确稿件里的设计取舍","哪些内容需要优先验证"];
+    return short ? "这轮帮你" + focus[0] + "。" :
+      "访谈能帮你" + focus[0] + "，比如" + focus[1] + "。可跳过，不影响后续创作。";
+  }
+
+  function guidance(state, session, waiting, answering) {
+    if (state.mode === "chat" && waiting) {
+      const saved = stageInterview(state,waiting);
+      if (saved?.status === "paused") return "访谈已暂停。选「继续上次工作」可回到访谈，再决定是否继续。";
+      if (stageQuestion(state,waiting)) return "原问题已保留。选「继续上次工作」回到访谈，或留在这里自由讨论。";
+      if (mainPoint(state,waiting)) return "选「继续上次工作」回到原问题。普通聊天不会提交回答。";
+    }
+    if (session?.status === "offered") return purpose(session.offer);
+    if (session?.status === "paused") return "问题和回答已保留。选「继续访谈」接着上次的进度，或退出流程去聊天。";
+    if (session?.status === "active") {
+      if (session.asked?.some(q => q.status === "awaiting_answer"))
+        return purpose(session.offer,true) + "直接在下方回答，采纳后才会修订稿件。退出后可点「继续上次工作」回来。";
+      if (session.in_flight?.status === "paused") return "请先核对原追问的结果，避免重复提交。";
+      if (session.in_flight && !["failed","invalid_result","unavailable"].includes(session.in_flight.status))
+        return "可以先退出流程去聊天，稍后用「继续上次工作」查看进度。";
+      return "可采纳上方的回答来修订稿件，也可以继续追问。暂停会保留问题和回答。";
+    }
+    if (answering) return "在下方直接回答或提出修改。退出流程后，可用「继续上次工作」回到这里。";
+    return "";
+  }
+
+  function controls(state, session, title, action, leave) {
     const {status, offer, asked=[], in_flight:flight} = session;
     function command(label, name, fields, primary=false) {
       return action(label,()=>change(state,session,name,fields),primary,true);
@@ -187,14 +219,9 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       else if (flight.status === "paused") title.textContent = "追问已暂停，请在子会话核对";
       else { title.textContent = "正在准备追问"; title.dataset.working = "true"; }
     }
+    if (!paused) command("暂停并返回原步骤","pause");
+    command("不采纳，结束访谈","end");
     action("退出流程",leave);
-    const options = document.createElement("details"), summary = document.createElement("summary");
-    summary.textContent = "更多";
-    summary.title = "访谈选项";
-    options.append(summary);
-    if (!paused) options.append(command("暂停并返回原步骤","pause"));
-    options.append(command("不采纳，结束访谈","end"));
-    buttons.append(options);
   }
 
   function append(state, session, rows) {
@@ -222,7 +249,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
         if (state.grillNote?.id === session.id) row("请核对访谈",state.grillNote.text);
         return;
       }
-      const prompt = row("深入访谈", fresh ? "成稿已保存。要针对这份材料再追问几句吗？可随时离开。" : "已跳过访谈。");
+      const prompt = row("深入访谈", fresh ? purpose(offer) : "已跳过访谈。");
       for (const file of offer.materials)
         action(prompt, (fresh ? "开始访谈 · " : "重新打开访谈 · ") + name(file), "accept", {version_id:file.version_id});
       if (fresh) action(prompt, "跳过访谈", "decline");
@@ -283,5 +310,5 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     }
     if (state.grillNote?.id === session.id) row("请核对访谈", main ? "请在子会话核对原操作，未自动重发。" : state.grillNote.text);
   }
-  return {append, answer, compact, controls};
+  return {append, answer, compact, controls, guidance};
 }

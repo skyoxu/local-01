@@ -45,6 +45,7 @@ async function run() {
     const invitation = main.getByRole("button",{name:/^开始访谈/});
     await invitation.waitFor();
     assert.equal(await invitation.count(),1);
+    assert.match(await main.locator(".chat-step-help").innerText(),/访谈.*哪类玩家.*可跳过/);
   };
   const saved = async () => {
     await page.waitForFunction(()=>!Object.keys(sessionStorage).some(k=>k.startsWith("local01.unsaved.")));
@@ -85,11 +86,23 @@ async function run() {
     assert.equal(await actions.count(),1);
     assert.match(await actions.innerText(),/深入访谈/);
     assert.doesNotMatch(await chat("-timeline").innerText(),/访谈操作|可以直接回答|直接回答当前问题/);
-    await actions.locator("summary").click();
-    await actions.getByRole("button",{name:"暂停并返回原步骤"}).waitFor();
-    await actions.locator("summary").click();
+    const hint = actions.locator(".chat-step-help");
+    assert.match(await hint.innerText(),/明确简报中的设计取舍.*直接在下方回答.*采纳后.*继续上次工作/);
+    assert.equal(await actions.locator("details,summary").count(),0);
+    for (const width of [1540,960]) {
+      await page.setViewportSize({width,height:980});
+      for (const name of ["暂停并返回原步骤","不采纳，结束访谈","退出流程"]) {
+        const button = actions.getByRole("button",{name,exact:true});
+        await button.waitFor();
+        const box = await button.boundingBox();
+        assert.ok(box.x>=0 && box.x+box.width<=width && box.y+box.height<=980);
+      }
+      assert.ok(await actions.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    }
+    await page.setViewportSize({width:1540,height:980});
     const checkpoint=calls.length;
     await actions.getByRole("button",{name:"退出流程"}).click();
+    await hint.filter({hasText:"原问题已保留"}).waitFor();
     await actions.getByRole("button",{name:"继续上次工作"}).click();
     await chat("-timeline").getByText(/哪类玩家/).first().waitFor();
     assert.equal(await chat("-guide").isVisible(),false);
@@ -128,7 +141,9 @@ async function run() {
     await send("Puzzle veterans");
     await question(/Puzzle veterans/);
     stage="second round";
-    await action("下一轮追问").click();
+    await actions.getByRole("button",{name:"下一轮追问"}).waitFor();
+    assert.match(await hint.innerText(),/采纳.*继续追问/);
+    await actions.getByRole("button",{name:"下一轮追问"}).click();
     await question(/失败后/);
     await inputBox.fill("Retry hint");
     await saved();
@@ -142,7 +157,10 @@ async function run() {
     await saved();
     await chat("-discussion").click();
     await draft("Retry hint");
-    await action("暂停并返回原步骤").click();
+    await actions.getByRole("button",{name:"暂停并返回原步骤"}).click();
+    await actions.getByRole("button",{name:"继续访谈"}).waitFor();
+    assert.match(await hint.innerText(),/问题和回答已保留/);
+    assert.equal(await actions.locator("details,summary").count(),0);
     await action("继续访谈").waitFor();
     await draft("Separate discussion");
     stage="different instance";
