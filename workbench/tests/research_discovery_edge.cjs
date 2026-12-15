@@ -92,6 +92,13 @@ async function run() {
     assert.equal(await suggest.count(),0);
     await chat("timeline").getByRole("button",{name:"打开子会话",exact:true}).first().click();
     await chat("child-timeline").waitFor();
+    const tab = chat("children-list").getByRole("tab",{selected:true});
+    const metrics = await tab.evaluate(node=>{
+      const style = getComputedStyle(node);
+      return {width:node.offsetWidth/parseFloat(style.fontSize), clipped:node.scrollWidth>node.clientWidth,
+        overflow:style.textOverflow, full:node.title===node.textContent && node.title.includes("Discuss a game")};
+    });
+    assert.deepEqual(metrics,{width:8,clipped:true,overflow:"ellipsis",full:true});
     await say("What does scope mean?",true);
     await wait("Scope means coverage.");
     await wait("当前主题 · Tide game");

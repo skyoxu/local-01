@@ -35,10 +35,10 @@
   padding-block: 3px 5px;
   border-block-end: 1px solid var(--line);
 }
-#project-chat-children-list button {
+#project-chat-children-list button[role="tab"] {
   flex: 0 0 auto;
-  min-width: 5rem;
-  max-width: min(16rem, 76%);
+  width: 8em; box-sizing: border-box;
+  padding-inline: 0; min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
