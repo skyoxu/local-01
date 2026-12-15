@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const {browser, turn} = require("./project-chat-fixture.cjs");
+const {browser, turn, waitForChildRequest} = require("./project-chat-fixture.cjs");
 
 async function open(child, panel, skills=[]) {
   const page = browser(new Map(), "workspace", null, true);
@@ -136,7 +136,7 @@ test("An unchanged restored discussion or answer sends its original view guard a
       const input = page.get("-child-text");
       assert.equal(input.value,"message");
       const done = page.get("-child-form").trigger("submit");
-      for (let i=0;i<50 && !page.calls.length;i++) await new Promise(resolve=>setImmediate(resolve));
+      await waitForChildRequest(page);
       const action = page.calls.shift();
       assert.equal(action.route,discussion ? "/api/projects/chat/send" : "/api/projects/execution/resume");
       assert.deepEqual(JSON.parse(JSON.stringify(action.body.view_guard)),{
