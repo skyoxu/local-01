@@ -97,7 +97,7 @@ function guidePicker(document, id, project, items, active, disabled, title, stat
   const row = document.getElementById(id + "-row");
   const picker = document.getElementById(id);
   if (!row || !picker) return;
-  row.hidden = !active;
+  row.hidden = !active || id === "guide-brief";
   picker.disabled = !active || disabled;
   const slot = id.slice("guide-".length);
   const pin = state?.designInputs?.[slot];
@@ -123,7 +123,7 @@ function guidePicker(document, id, project, items, active, disabled, title, stat
   };
   const withdrawn = scoped ? pin && !retained : same && (old && !retained || !old && picker.dataset.withdrawn === "true");
   const text = withdrawn ? "原版本失效，请重选" : items.length ? "请选择" + title + "版本" : "请先整理" + title;
-  picker.replaceChildren(option("", text), ...items.map(item =>
+  picker.replaceChildren(...(slot === "brief" && !withdrawn ? [] : [option("", text)]), ...items.map(item =>
     option(item.version_id, item.filename + " · " + item.version_id.slice(0, 12))));
   picker.value = retainExact ? old : !scoped && !withdrawn && items.length === 1 ? items[0].version_id : "";
   if (!same || !picker.value) picker.dataset.explicit = "";

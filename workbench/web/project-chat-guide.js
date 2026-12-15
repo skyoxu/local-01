@@ -233,7 +233,7 @@ function projectChatNextAction(state, project, revision, designSource) {
     reason: "当前修订已有 GDD。先查看原稿核验结果，再处理需要修改的地方。" };
   const brief = state.guideInputs?.briefs?.length || state.turns.some(turn => turn.activity?.gds?.workflow_id === "gds-create-game-brief" &&
     turn.activity.status === "completed" && turn.activity.option_current !== false);
-  if (brief) return {key:"compose", mode:"design", label:"继续设计", reason:"简报已保存。下一步可选择简报版本，或继续讨论设计。"};
+  if (brief) return {key:"compose", mode:"design", label:"继续设计", reason:"简报已保存。可以开始编写 GDD，或继续讨论设计。"};
   if (state.needsResearch && (state.mode === "design" || !state.suggested)) return {
     key: "research", mode: "research", label: "填写公开研究主题", reason: "可以从同类游戏的玩法或玩家反馈入手。只填写适合公开检索的主题。",
   };
@@ -285,7 +285,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
       const intro = offer + "「" + project.name + "」的 GDD 创作将参考本次输入" + draft + reference +
         "。发送前可调整。直接输入想法或问题即可发散讨论，输入「创建简报 + 已确定内容」启动创作。例如，失败后什么会让玩家愿意再试一次？";
       if (recommendation.key === "compose" && !recommendation.mode) recommendation.mode = "design";
-      const prepare = briefs.length ? " 输入「生成 GDD」使用所选简报。" : " 请先从已有想法整理简报，再生成 GDD。";
+      const prepare = briefs.length ? " 输入「生成 GDD」使用游戏简报。" : " 请先从已有想法整理简报，再生成 GDD。";
       const options = project.option_state;
       const fit = options?.draft_narratives?.find(s => s.source.source_id === draftChoice?.source_id);
       const story = options?.choices?.narrative?.choice === "declined" ? "" :
@@ -374,8 +374,8 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
     if (kind === "design" && state.guideInputs && guideCreatesGDD(text)) {
       const brief = document.getElementById("guide-brief").value;
       if (!brief) {
-        notice.textContent = state.guideInputs.briefs.length ? "请先选择一份简报版本。" :
-          "还没有可用简报。请直接输入「创建简报」，沿用已讨论的想法。";
+        notice.textContent = state.guideInputs.briefs.length ? "请先选定本次写作的来源文件。" : "还没有可用简报。请直接输入「创建简报」，沿用已讨论的想法。";
+        if (state.guideInputs.briefs.length) chooseBriefFile(document,state,active);
         return;
       }
       state.designSelection = {brief};

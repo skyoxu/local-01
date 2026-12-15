@@ -29,6 +29,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
   function deliver(state, text, slot) {
     if (!empty(state)) return tell("保留了输入框里的草稿或引用。请先处理，再点击操作。");
     if (slot && !byId("guide-"+slot).value) {
+      if (slot === "brief" && state.guideInputs?.briefs?.length) return chooseBriefFile(document,state,active);
       reveal(slot);
       return setNote(slot === "brief" ? "请先选择一份简报，再开始编写 GDD。" : "请先选择一份 GDD。");
     }
@@ -47,6 +48,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
   function inspect(state, id, slot) {
     const picker = slot && byId("guide-"+slot);
     if (picker && !picker.value) {
+      if (slot === "brief") return chooseBriefFile(document,state,active);
       reveal(slot);
       return setNote("请先选定要查看的版本。");
     }
@@ -318,6 +320,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         if (stage === "brief") {
           if (briefs.length) {
             action("查看简报",()=>inspect(state,"catalog","brief"));
+            if (briefs.length > 1) action("切换简报",()=>chooseBriefFile(document,state,active));
             action("返回设计稿",()=>visit(state,"draft"),true);
           }
           start(briefs.length ? "另建简报" : "创建游戏简报","创建简报",null,!briefs.length);

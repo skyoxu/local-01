@@ -51,6 +51,7 @@ test("Existing project briefs take precedence over attached or saved research in
     resume(page,"继续上次工作");
     assert.equal(page.get("-next-action").textContent,"继续设计");
     assert.equal(page.get("-research-skip").hidden,true);
+    assert.equal(page.element("guide-brief-row").hidden,true);
   }
 });
 

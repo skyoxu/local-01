@@ -60,7 +60,7 @@ async function run() {
   };
 
   const options = async (id,n) => {
-    await page.waitForFunction(([id,n])=>document.getElementById(id)?.options.length===n+1,[id,n]);
+    await page.waitForFunction(([id,n])=>document.getElementById(id)?.options.length===n+(id==="guide-brief"?0:1),[id,n]);
     return at("#"+id).inputValue();
   };
   const artifact = async text => {
@@ -110,6 +110,7 @@ async function run() {
     await artifact("One room");
     const brief=await options("guide-brief",1);
     assert.equal(brief.length,64);
+    assert.equal(await at("#guide-brief-row").isVisible(),false);
     await actions.getByRole("button",{name:"开始编写 GDD"}).waitFor();
     const box = await actions.boundingBox();
     assert.ok(box.y>0 && box.y+box.height<page.viewportSize().height);
@@ -133,9 +134,14 @@ async function run() {
     assert.equal(await options("guide-brief",2),"");
     const count=calls.length;
     await send("Create GDD B");
-    assert.match(await chat("-guide-note").innerText(),/选择一份简报/);
+    const dialog=page.getByRole("dialog",{name:"使用哪份游戏简报？"});
+    await dialog.waitFor();
+    assert.equal(await at("#guide-brief-row").isVisible(),false);
+    assert.equal(await dialog.locator("[data-version]").count(),2);
     assert.equal(calls.length,count);
-    await at("#guide-brief").selectOption(brief);
+    await dialog.locator("[data-version='"+brief+"']").click();
+    await dialog.waitFor({state:"hidden"});
+    assert.equal(await at("#guide-brief").inputValue(),brief);
     await press("开始编写 GDD");
     await actions.getByText(/草稿或引用已保留/).waitFor();
     assert.equal(await chat("-text").inputValue(),"Create GDD B");
@@ -169,7 +175,11 @@ async function run() {
       assert.equal(await options(id,2),"");
       const other=(await at("#"+id+" option").evaluateAll(nodes=>nodes.map(n=>n.value)))
         .find(key=>key && key!==original[slot].version_id);
-      await at("#"+id).selectOption(other);
+      if (slot === "brief") {
+        await press("开始编写 GDD");
+        await dialog.locator("[data-version='"+other+"']").click();
+        await dialog.waitFor({state:"hidden"});
+      } else await at("#"+id).selectOption(other);
     }
     await saved();
     const alternate=await readPins();

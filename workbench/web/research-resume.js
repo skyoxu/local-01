@@ -235,3 +235,47 @@ function resumeCreation(state, focusMode) {
   }
   return focusMode("design");
 }
+
+// Let the creator pick an exact file only at the point of use. Never dispatch from this dialog.
+function chooseBriefFile(document, state, active) {
+  const picker = document.getElementById("guide-brief");
+  const choices = state.guideInputs?.briefs;
+  if (!document.body || !choices?.length || picker.disabled || !active(state)) return;
+  if (document.querySelector("dialog.chat-brief-files[open]")) return;
+  const dialog = document.createElement("dialog");
+  dialog.className = "chat-previous chat-brief-files";
+  const heading = document.createElement("h3");
+  heading.textContent = "使用哪份游戏简报？";
+  dialog.setAttribute("aria-label",heading.textContent);
+  const note = document.createElement("p");
+  note.setAttribute("role","status");
+  note.textContent = picker.dataset.withdrawn === "true" ? "原简报已变化，请重新核对。草稿已保留。" : "选定后保留草稿，不会立即发送。";
+  dialog.append(heading,note);
+  const original = picker.dataset.choices;
+  for (const file of choices) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.dataset.version = file.version_id;
+    item.textContent = file.filename + " · " + file.version_id.slice(0,10);
+    item.setAttribute("aria-pressed",String(file.version_id === picker.value));
+    item.addEventListener("click",()=>{
+      if (!active(state) || state.mode !== "design" || picker.disabled || picker.dataset.choices !== original ||
+          !state.guideInputs.briefs.some(i => i.version_id === file.version_id && i.sha256 === file.sha256)) {
+        note.textContent = "简报或会话已变化，请关闭后重新选择。";
+        return;
+      }
+      picker.value = file.version_id;
+      picker.dispatchEvent(new Event("change",{bubbles:true}));
+      dialog.close();
+    });
+    dialog.append(item);
+  }
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "取消";
+  cancel.addEventListener("click",()=>dialog.close());
+  dialog.append(cancel);
+  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+  document.body.append(dialog);
+  dialog.showModal();
+}
