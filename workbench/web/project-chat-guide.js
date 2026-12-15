@@ -202,24 +202,23 @@ function guideIntent(state, text, attachment, explain) {
   return direct.test(goal) || (object && target.test(object)) ? "design" : "chat";
 }
 function projectChatNextAction(state, project, revision, designSource) {
-  const matches = gds => !gds?.checkpoint?.branch_input && !["gds-ux","gds-create-narrative"].includes(gds?.workflow_id) ||
-    (designSource ? (gds.checkpoint?.branch_input?.source_id || gds.source_id) === designSource : designSource !== null && !(state.guideInputs?.drafts?.length > 1));
-  const inProgress = state.turns.findLast(t => !t.inherited && t.activity && t.activity.option_current !== false &&
-    !obsoleteResearchStart(state,t) && matches(t.activity.gds) && (
-    ["queued", "starting", "session_ready", "running", "stopping", "awaiting_answer", "paused", "retryable", "invalid_result"]
-      .includes(t.activity.status) || canResumeResearchWithoutSession(t.activity)));
+  const started = designStarted(state);
+  const inProgress = designResumePoint(state, designSource) || (!started && state.mode !== "design" &&
+    state.turns.findLast(t => t.kind === "research" && !t.inherited && t.activity && t.activity.option_current !== false &&
+      !obsoleteResearchStart(state,t) && (["queued","starting","session_ready","running","stopping","awaiting_answer",
+        "paused","retryable","invalid_result"].includes(t.activity.status) || canResumeResearchWithoutSession(t.activity))));
   if (inProgress) {
     const task = inProgress.activity;
     const kind = inProgress.kind === "research" ? "公开研究" : "设计任务";
-    const verb = ["awaiting_answer", "retryable", "paused", "invalid_result"].includes(task.status) ||
+    const verb = stageQuestion(state,inProgress) || ["awaiting_answer", "retryable", "paused", "invalid_result"].includes(task.status) ||
       canResumeResearchWithoutSession(task) ? "继续" : "查看";
     return { key: "activity", task, label: verb + kind,
       reason: pausedResearch(inProgress) ? "回到主会话查看暂停的研究，不会重新搜索。" :
-        canAnswerGDSCheckpoint(task) ? "直接回答当前问题，或选择下方操作。" : "在右侧子会话查看任务状态。" };
+        stageQuestion(state,inProgress) || canAnswerGDSCheckpoint(task) ? "直接回答当前问题，或选择下方操作。" : "在右侧子会话查看任务状态。" };
   }
-  const savedResearch = !state.isMain || state.branch ? null : project.option_state?.research_task;
+  const savedResearch = started || !state.isMain || state.branch ? null : project.option_state?.research_task;
   const last = state.turns.findLast(turn => turn.kind === "research")?.activity;
-  if (state.isMain && !state.branch && state.research?.choice === "enabled" && closedResearchReason(last) &&
+  if (!started && state.isMain && !state.branch && state.research?.choice === "enabled" && closedResearchReason(last) &&
       last.option_current !== false && (!savedResearch || savedResearch.current && savedResearch.task_id === last.task_id))
     return {key:"compose", mode:"research", label:"新建公开研究", reason:"可先讨论游戏、目标和范围，确认主题后再搜索。"};
   if (savedResearch?.current && savedResearch.task_id && !state.turns.some(t => t.activity?.task_id === savedResearch.task_id && obsoleteResearchStart(state,t)) &&
@@ -232,7 +231,7 @@ function projectChatNextAction(state, project, revision, designSource) {
   if (designSource === null) return {key:"compose", mode:"design", label:"选择 GDD", reason:"请先选定一份 GDD。"};
   if (designSource || hasDraft) return { key: "checks", designSource, label: "查看 GDD 核验",
     reason: "当前修订已有 GDD。先查看原稿核验结果，再处理需要修改的地方。" };
-  const brief = state.turns.some(turn => turn.activity?.gds?.workflow_id === "gds-create-game-brief" &&
+  const brief = state.guideInputs?.briefs?.length || state.turns.some(turn => turn.activity?.gds?.workflow_id === "gds-create-game-brief" &&
     turn.activity.status === "completed" && turn.activity.option_current !== false);
   if (brief) return {key:"compose", mode:"design", label:"继续设计", reason:"简报已保存。下一步可选择简报版本，或继续讨论设计。"};
   if (state.needsResearch && (state.mode === "design" || !state.suggested)) return {
@@ -258,8 +257,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
     guide.hidden = (!state.loaded && !state.turns.length) || !state.isMain && !designing || state.mode === "research";
     const navigation = projectChatPanels.get(document);
     const project = navigation?.project() || state.project;
-    // A prior hint is not evidence that the project has actually started research.
-    state.needsResearch = state.isMain && !state.branch && state.research?.choice === "enabled" &&
+    state.needsResearch = state.isMain && !state.branch && !designStarted(state) && state.research?.choice === "enabled" &&
       !project.option_state?.research_task && !state.turns.some(turn => turn.kind === "research");
     const briefs = state.guideInputs?.briefs || [];
     const changed = () => { if (active(state)) { notice.textContent = ""; render(state, blocked); } };
@@ -275,6 +273,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
     if (state.loaded) {
       const flow = document.getElementById("project-flow");
       const briefVersion = document.getElementById("guide-brief").value;
+      state.guideSource = designSource; state.guideBrief = briefVersion;
       flow?.observe?.({designSource, briefVersion, draftVersion:draftChoice?.version_id});
       if (flow?.observe && designSource && state.revealDraft === draftChoice.version_id &&
           document.getElementById("rule-checks")?.selectSource?.(designSource)) delete state.revealDraft;
@@ -308,7 +307,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
     next.textContent = recommendation.label; next.dataset.route = recommendation.key;
     next.disabled = !state.loaded || (["compose", "research"].includes(recommendation.key) && blocked);
     hint.textContent = designing ? state.guidance : recommendation.reason;
-    skip.hidden = !state.isMain || recommendation.key !== "research" &&
+    skip.hidden = !state.isMain || designStarted(state) || recommendation.key !== "research" &&
       (state.research?.choice !== "undecided" || recommendation.key !== "compose");
     skip.disabled = blocked || pending;
     visibility(state, recommendation.task);
@@ -320,6 +319,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
       globalThis.studioNavigation?.().setRight(true);
     } else if (recommendation.key === "activity") {
       const task = recommendation.task;
+      if (designResumePoint(shown)?.activity === task) return resumeCreation(shown,focusMode);
       if (focusCheckpoint(task)) return;
       const card = document.getElementById("project-chat-activity-" + task.task_id);
       card?.focus();

@@ -12,8 +12,6 @@ function bindChatActions({document, api, current, active, form, input, timeline,
   const busy = turn => ["queued","starting","session_ready","running","stopping"].includes(
     (turn?.activity || turn?.task)?.status);
   const target = state => mainSkillTurn(state);
-  const pending = state => state.turns.findLast(t => !t.inherited && t.activity?.option_current !== false &&
-    (mainPoint(state,t) || busy(t)) && ["research","design"].includes(t.kind));
   const empty = state => !input.value && !state.attachment && !state.attachmentReading &&
     !state.pins.get(state.mode)?.length && !state.referenceChoice;
   function tell(message) {
@@ -194,7 +192,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const point = mainPoint(state,turn), interview = stageQuestion(state,turn);
     const proposal = gds?.checkpoint?.topic_proposal;
     const guides = state.guideInputs || {};
-    const waiting = pending(state);
+    const waiting = designResumePoint(state), resume = Boolean(waiting || designStarted(state));
     const signed = flow?.delivery?.project_id === state.project.id && flow.delivery.root_id;
     const choiceKey = mainTargetKey(state,turn);
     const pendingChoice = sendingChoice?.state === state && sendingChoice.key === choiceKey;
@@ -202,7 +200,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const disabled = Boolean(pendingChoice || state.request || state.mainSending || state.record?.dispatch ||
       state.forking || state.grillBusy || state.replacing);
     const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
-      choiceKey, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, waiting?.operation_id, task?.status, busy(turn), disabled,
+      choiceKey, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, resume, waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
       guides.briefs?.map(x=>x.version_id), guides.drafts?.map(x=>[x.version_id,x.ready]), signed]);
     if (["loading","choose","checking"].includes(state.recall?.phase) || !state.loaded || api.operation?.role === "observer" || state.threadId === null && state.mode === "chat" ||
@@ -267,9 +265,8 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         focusMode("chat");
       };
       if (state.mode === "chat") {
-        title.textContent = waiting ? "还有一项创作任务" : "把讨论带入游戏设计";
-        if (waiting) action("继续上次工作",()=>focusMainTurn(state,waiting,focusMode),true);
-        if (waiting?.kind !== "design") action("开始GDD创作",()=>focusMode("design"),!waiting);
+        title.textContent = waiting ? publicDesignLabel(waiting.activity.gds.workflow_id) : resume ? "GDD 创作" : "把讨论带入游戏设计";
+        action(resume ? "继续上次工作" : "开始GDD创作",()=>resumeCreation(state,focusMode),true);
         action("继续讨论",leave);
       } else if (busy(turn)) {
         title.dataset.working = "true";

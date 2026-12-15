@@ -181,22 +181,57 @@ function mainSkillCommand(state, input, focusMode, note) {
   const text = input.value.trim();
   if (state.attachment || state.pins.get(state.mode)?.length) return false;
   const exit = state.mode !== "chat" && /^(?:x|exit|退出|暂停)$/i.test(text);
-  if (!exit && !/^(?:继续上次工作|恢复上次工作)$/.test(text)) return false;
+  if (!exit && !/^(?:继续|恢复)上(?:次|一份)工作$/.test(text)) return false;
   input.value = "";
   state.drafts.delete(state.mode);
   if (exit) {
     state.lastSkill = state.mode;
     focusMode("chat");
-    note("已回到普通聊天，后台任务不受影响。输入「继续上次工作」可返回。");
+    note("已回到普通聊天，后台任务不受影响。可从加号再次打开。");
   } else {
-    const task = state.turns.findLast(t => !t.inherited && t.activity?.option_current !== false &&
-      (mainPoint(state, t) || pausedResearch(t) || ["running","queued","starting","session_ready"].includes(t.activity?.status)));
-    if (state.lastSkill || task) focusMode(state.lastSkill || task.kind);
-    note(state.lastSkill || task ? "已恢复，未发送消息。" : "当前会话暂无可恢复的步骤。");
+    resumeCreation(state,focusMode);
+    note("已回到 GDD 创作，未发送消息。");
   }
   return true;
 }
 
 function preferredDefaultResearch(state, mode, turn) {
   return mode === "research" && turn ? preferredResearch(state,turn) : turn;
+}
+
+// AD-8/9. Resume creation in this conversation. Research requires a separate, explicit choice.
+function designStarted(state) {
+  return Boolean(state.stageScreen || state.guideInputs?.briefs?.length || state.guideInputs?.drafts?.length ||
+    state.turns.some(t => !t.inherited && t.kind === "design" && t.activity?.option_current !== false &&
+      ["gds-create-game-brief","gds-gdd","gds-ux","gds-create-narrative"].includes(t.activity?.gds?.workflow_id)));
+}
+
+function designResumePoint(state, source = state.guideSource) {
+  const candidates = state.turns.filter(t => {
+    if (t.kind !== "design" || t.inherited || t.activity?.option_current === false) return false;
+    const task = t.activity, g = task?.gds;
+    if (!g) return false;
+    const input = g.checkpoint?.branch_input?.source_id || g.source_id;
+    if (g.checkpoint?.branch_input || ["gds-ux","gds-create-narrative"].includes(g.workflow_id)) {
+      if (source ? input !== source : source === null || state.guideInputs?.drafts?.length > 1) return false;
+    }
+    const brief = g.checkpoint?.gdd_brief?.version_id;
+    if (brief && state.guideBrief && brief !== state.guideBrief) return false;
+    const session = stageInterview(state,t);
+    return ["queued","starting","session_ready","running","stopping","awaiting_answer","paused","retryable","invalid_result"]
+      .includes(task.status) || session && !session.stale_reason && ["active","paused"].includes(session.status);
+  });
+  return candidates.find(t => t.operation_id === state.mainTarget?.design) ||
+    candidates.findLast(t => stageQuestion(state,t) || mainPoint(state,t)) || candidates.at(-1);
+}
+
+function resumeCreation(state, focusMode) {
+  const point = designResumePoint(state);
+  if (point) return focusMainTurn(state,point,focusMode);
+  // A completed brief can be used in another conversation without borrowing any child session.
+  if (state.guideInputs?.briefs?.length && !state.guideInputs?.drafts?.length) {
+    state.stageScreen = "draft";
+    state.stageOperation = null;
+  }
+  return focusMode("design");
 }

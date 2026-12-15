@@ -59,7 +59,10 @@ async function run() {
     await say("X");
     await chat("mode-label").waitFor({state:"hidden"});
     await say("继续上次工作");
-    await chat("mode-label").waitFor();
+    await chat("mode-name").filter({hasText:"开始GDD创作"}).waitFor();
+    await chat("mode-toggle").click();
+    await chat("mode-research").click();
+    await chat("mode-name").filter({hasText:"公开研究"}).waitFor();
     assert.doesNotMatch(await chat("note").textContent(),/Failed to fetch/);
     // ADR-0035. A plain reply revises a proposal without any action or search confirmation.
     await say("继续");
