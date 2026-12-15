@@ -166,7 +166,7 @@ async function run() {
         await main.getByText("Who plays this game?",{exact:true}).first().waitFor();
       }
       await main.getByText(/Who plays this game.*puzzle fans/).first().waitFor();
-      await main.getByText("打开子会话",{exact:true}).last().click();
+      await main.getByRole("button",{name:"打开子会话",exact:true}).last().click();
       await wait("Who plays this game? Example: puzzle fans.");
       assert.match(await main.innerText(),/游戏简报/);
       assert.doesNotMatch(await main.innerText(),/gds-create-game-brief/i);

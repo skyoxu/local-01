@@ -209,7 +209,8 @@ async function run() {
     stage="UX pair";
     await artifact("DESIGN.md");
     await artifact("EXPERIENCE.md");
-    await child.getByRole("button",{name:"在主会话继续"}).last().click();
+    assert.equal(await child.getByRole("button",{name:"在主会话继续"}).count(),0);
+    await chat("-next-action").filter({hasText:"继续设计任务"}).click();
     for (let i=1;i<=11;i++) {
       stage="plot "+i;
       await wait("Plot "+i+"?");

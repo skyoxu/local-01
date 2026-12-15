@@ -19,8 +19,17 @@ async function run() {
   const wait = text => chat("timeline").getByText(text, {exact:false}).first().waitFor();
   const checkOrder = async answer => {
     const rows = chat("timeline").locator("[data-role]");
-    const status = rows.filter({hasText:"打开子会话"});
+    const status = rows.filter({has:page.locator("button.chat-child-open")});
     assert.equal(await status.count(),1);
+    const label = status.locator(".project-chat-content");
+    const open = status.getByRole("button",{name:"打开子会话",exact:true});
+    assert.equal(await label.innerText(),"等待您确认...");
+    assert.equal(await open.innerText(),"");
+    assert.equal(await open.getAttribute("title"),"打开子会话");
+    assert.equal(await status.getByRole("button",{name:"在主会话继续"}).count(),0);
+    const a=await label.boundingBox(), b=await open.locator("svg").boundingBox();
+    assert.ok(b.x>=a.x+a.width && b.x-a.x-a.width<16 && Math.abs(a.y+a.height/2-b.y-b.height/2)<1,
+      JSON.stringify({a,b}));
     const previous = status.locator("xpath=preceding-sibling::*[1]");
     assert.equal(await previous.getAttribute("data-role"),"creator");
     assert.ok((await previous.innerText()).includes(answer));
@@ -81,7 +90,7 @@ async function run() {
     await wait("Review Tide game");
     assert.equal(await chat("text").inputValue(),draft);
     assert.equal(await suggest.count(),0);
-    await chat("timeline").getByText("打开子会话").first().click();
+    await chat("timeline").getByRole("button",{name:"打开子会话",exact:true}).first().click();
     await chat("child-timeline").waitFor();
     await say("What does scope mean?",true);
     await wait("Scope means coverage.");
@@ -117,7 +126,7 @@ async function run() {
     // ADR-0035. A previous report section must survive refresh in both histories.
     await page.reload();
     await wait("Competitive Landscape");
-    await chat("timeline").getByText("打开子会话").first().click();
+    await chat("timeline").getByRole("button",{name:"打开子会话",exact:true}).first().click();
     await chat("child-timeline").waitFor();
     for (const name of ["timeline","child-timeline"]) {
       const history = await chat(name).innerText();

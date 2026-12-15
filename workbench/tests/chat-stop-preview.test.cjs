@@ -70,7 +70,7 @@ test("late activity cannot undo a final or a newer operation on a completed desi
   assert.match(status(), /正在执行/);
   await page.poll();
   await show({...later, status:"awaiting_answer"});
-  assert.match(status(), /等待你确认/);
+  assert.match(status(), /等待您确认\.\.\./);
   await page.poll();
   await show({...later, status:"cancelled", run:{generation:1}});
   await page.poll();

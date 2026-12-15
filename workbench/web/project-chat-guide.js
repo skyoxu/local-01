@@ -3,7 +3,7 @@ const projectChatStatuses = {
   queued: "已排队", starting: "正在连接执行器", session_ready: "已连接原生会话",
   running: "正在执行", stopping: "正在停止", paused: "已暂停", cancelled: "已取消",
   unavailable: "执行器不可用", invalid_result: "结果未通过校验", missing_session: "原生会话不可用",
-  awaiting_answer: "等待你确认", retryable: "这一步可以重试", completed: "已完成",
+  awaiting_answer: "等待您确认...", retryable: "这一步可以重试", completed: "已完成",
 };
 const projectChatDiagnostics = {
   restricted_request: "安全限制已拦截此请求，未提交给模型。请只输入设计内容或公开研究主题。",
@@ -183,7 +183,7 @@ function guideIntent(state, text, attachment, explain) {
   if (/(?:不要|不用|不需要|不想|暂不|先不|别|停止|取消|无需|禁止)\s*(?:再|直接|立即|继续|自动|帮我|给我|去)*\s*(?:生成|新建|制作|创建|编写|整理|起草|撰写|写|修改|更新|执行|启动|派工|做)|\b(?:do not|don['’]t|never)\s+(?:generate|create|draft|write|make|start|run)\b/i.test(goal)) return explain("已保留原文。要先讨论什么？尚未派工。");
   if (projectMaterialQuestion(text)) return "public";
   if (/^(?:c|continue|继续)[.!。！]*$/i.test(goal)) {
-    explain("请在原问题下选择「在主会话继续」，再输入 C 或 continue。");
+    explain("请先回到待确认的步骤，再直接输入回答或选择「继续」。");
     return;
   }
   // Free-form ideas belong to the main chat even when they mention a design artifact.

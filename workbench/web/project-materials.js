@@ -140,7 +140,16 @@ function markChatWork(row, task) {
   return row;
 }
 
-function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat, report, view) {
+function childSessionButton(document, open) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "chat-child-open";
+  replyIcon(document, button, "打开子会话");
+  button.addEventListener("click", open);
+  return button;
+}
+
+function mainSkillInfo(document, state, turn, rows, openChild, childChat, report, view) {
   const task = turn.activity || turn.task;
   const point = mainPoint(state, turn);
   const message = (...args) => projectChatMessage(document, ...args);
@@ -151,17 +160,9 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
   const status = closed || projectChatStatuses[task.status] || "请查看任务";
   const title = turn.kind === "design" && task.gds ? publicDesignLabel(task.gds.workflow_id) : projectChildLabel(turn.kind);
   const row = markChatWork(message(title, status, "status"), task);
-  const link = (label, action) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "quiet project-chat-reference-link";
-    button.textContent = label;
-    button.addEventListener("click", action);
-    row.append(button);
-  };
-  link("打开子会话", () => openChild(state, turn));
+  row.dataset.childStatus = task.status;
+  row.append(childSessionButton(document, () => openChild(state, turn)));
   const interview = stageInterview(state, turn);
-  if ((point || interview) && !current) link("在主会话继续", () => focusMainTurn(state, turn, focusMode));
   const history = [];
   for (const item of task.main_answers || []) {
     const prior = [item.draft, item.question?.replace("输入「采纳简报」保存", "选择「采纳简报」保存")].filter(Boolean);
@@ -316,12 +317,7 @@ function mainMaterial(document, turn, state, openChild) {
       unverified:"没有找到相关依据。"})[outcome] || "暂时无法确认结果。";
   const row = projectChatMessage(document, "公开资料核对", text, "assistant");
   row.dataset.materialOutcome = outcome;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "quiet project-chat-reference-link";
-  button.textContent = "打开子会话";
-  button.addEventListener("click", () => openChild(state, turn));
-  row.append(button);
+  row.append(childSessionButton(document, () => openChild(state, turn)));
   appendReplyTime(document, row, turn);
   return row;
 }

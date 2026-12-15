@@ -322,7 +322,7 @@ test("the main conversation launches research, resumes the exact checkpoint and 
   assert.equal(page.get("-heading").textContent, "项目主对话");
   assert.match(page.get("-timeline").children[2].children[1].textContent, /Confirm scope/);
   const card = page.get("-child-timeline").children[1];
-  assert.match(card.children[1].textContent, /等待你确认/);
+  assert.match(card.children[1].textContent, /等待您确认\.\.\./);
   assert.equal(card.children[2].children[0].textContent, "Confirm scope?");
   assert.equal(card.children[2].children.some(node => ["form", "select", "button"].includes(node.tagName)), false);
   assert.equal(page.get("-mode-label").hidden, false);

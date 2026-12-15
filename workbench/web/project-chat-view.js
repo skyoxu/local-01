@@ -71,7 +71,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
           continue;
         }
         if (turn.kind === "design" || turn.kind === "research") {
-          mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat, report, {api, active, refreshSoon, deliveries});
+          mainSkillInfo(document, state, turn, rows, openChild, childChat, report, {api, active, refreshSoon, deliveries});
           continue;
         }
         if (turn.original_task) {

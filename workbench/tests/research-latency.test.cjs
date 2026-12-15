@@ -315,7 +315,7 @@ test("a finished original study supersedes only the mistaken step navigation and
   const {page,rows}=await returnedStudy();
   const text=()=>rows().map(r=>r.children[1]?.textContent);
   assert.ok(rows().some(r=>r.children[0]?.textContent==="历史记录 · 已定位到原研究"));
-  assert.ok(!text().includes("等待你确认") && !text().includes("Old request"));
+  assert.ok(!text().includes("等待您确认...") && !text().includes("Old request"));
   assert.ok(!page.get("-next-action").textContent.includes("继续公开研究"));
   assert.equal(rows().at(-1).dataset.resultTask,"1".repeat(32));
   const before=page.calls.length;
@@ -330,7 +330,7 @@ for (const options of [{question:"Study B"},{confirmed:"B"},{kind:"design"}])
   test("retain independent prompts and put the child return between earlier and later chat "+JSON.stringify(options),async()=>{
     const {rows}=await returnedStudy({...options,later:true});
     const text=rows().map(r=>r.children[1]?.textContent);
-    assert.ok(text.includes("等待你确认") && text.some(value=>value?.includes("Old request")));
+    assert.ok(text.includes("等待您确认...") && text.some(value=>value?.includes("Old request")));
     const index=rows().findIndex(r=>r.dataset.resultTask==="1".repeat(32));
     assert.ok(text.indexOf("Reply 3")<index && index<text.indexOf("Ask 5"));
     assert.equal(text.at(-1),"Reply 5");
