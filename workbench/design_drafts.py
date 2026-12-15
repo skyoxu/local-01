@@ -19,6 +19,13 @@ _EMPTY = re.compile(r"(?:待定|暂无|未知|尚未|待补|占位|示例|待确
                     r"(?:tbd|todo|unknown|none|n/a|pending|placeholder|example|not yet|open decision)\b)", re.I)
 
 
+def _decision(value):
+    # A separate caveat about test values does not cancel a concrete decision earlier in the paragraph.
+    # Never promote filler following an unresolved label, nor use a question as the decision.
+    first = re.split(r"(?<=[。！？])|(?<=[.!?])\s+", value, maxsplit=1)[0].strip()
+    return re.search(r"[^\W\d_]", first) and not _EMPTY.search(first) and not first.endswith(("?", "？"))
+
+
 def evidence(text):
     """Read labelled body lines, excluding headings without content, examples, comments and code."""
     result, section, excluded = {}, None, None
@@ -46,6 +53,13 @@ def evidence(text):
             value = cells[0] + ": " + cells[1]
         match = _LABEL.match(value)
         field = section
+        if header and match:
+            # Bilingual headings may repeat the same field in either kind of parentheses.
+            alias = re.fullmatch(r"\s*(?:（([^（）]+)）|\(([^()]+)\))", value[match.end():])
+            translated = alias and _LABEL.fullmatch((alias[1] or alias[2]).strip())
+            if translated and translated.lastgroup == match.lastgroup:
+                section = match.lastgroup
+                continue
         if match and (not value[match.end():] or value[match.end()] in " \t:：—-"):
             field = match.lastgroup
             suffix = value[match.end():].strip()
@@ -55,7 +69,7 @@ def evidence(text):
                 continue
         elif header:
             continue
-        if field and re.search(r"[^\W\d_]", value) and not _EMPTY.search(value) and not value.endswith(("?", "？")):
+        if field and _decision(value):
             result.setdefault(field, number)
     return result
 

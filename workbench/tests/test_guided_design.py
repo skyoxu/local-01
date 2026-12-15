@@ -128,6 +128,15 @@ class GuidedDesignTests(fixture.CatalogFixture):
         self.assertEqual(design_drafts.evidence("核心循环：推箱、解谜、重试\n主要机制：碰撞\n目标体验：探索"),
                          {"loop":1, "mechanics":2, "experience":3})
 
+    def test_bilingual_draft_keeps_decisions_before_a_separate_tuning_caveat(self):
+        draft = ("### 目标体验（Target Experience）\n玩家能预判危险并决定何时撤退。具体数值尚未确认。\n"
+                 "### 核心玩法循环（Core Gameplay Loop）\n观察、行动、再尝试。\n"
+                 "### 主要机制(Primary Mechanics)\n拉动开关改变门的位置。")
+        self.assertEqual(design_drafts.evidence(draft), {"experience": 2, "loop": 4, "mechanics": 6})
+        for text in ["", "尚未确认。后续补充。", "何时撤退？具体数值待定。", "示例：每局五分钟。"]:
+            self.assertFalse(design_drafts.evidence("### 目标体验（Target Experience）\n" + text))
+        self.assertFalse(design_drafts.evidence("### 目标体验（Primary Mechanics）\n操作开关。"))
+
     def test_headings_only_are_not_decisions_but_labelled_table_rows_are(self):
         headings = "## Core Loop Overview\n## Main Mechanics Overview\n## Target Experience Overview"
         self.assertEqual(design_drafts.evidence(headings), {})
