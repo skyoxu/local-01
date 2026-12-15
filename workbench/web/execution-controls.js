@@ -300,8 +300,8 @@ function bindExecutionResultRecovery(document, api, request, isCurrent, redraw) 
       } else if (["active", "unknown"].includes(receipt.run.process_state)) {
         message("原执行仍在运行或无法核对，暂未恢复回执。");
       } else {
-        message(receipt.gds?.workflow_id === "gds-domain-research" ?
-          "未找到可恢复的研究结果。此前进度已保留，本次核对没有重新搜索或调用模型。" : "原结果仍待核对。");
+        message(!retry && !cancelling && receipt.gds?.workflow_id === "gds-domain-research" ?
+          missingResearchReply(receipt) : "原结果仍待核对。");
       }
     } catch (error) {
       if (!isCurrent(request) || !sameAttempt(task, target)) return;

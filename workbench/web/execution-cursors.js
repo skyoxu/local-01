@@ -356,6 +356,15 @@ function pausedResearch(turn) {
     turn.activity?.gds?.workflow_id === "gds-domain-research" && turn.activity.status === "paused";
 }
 
+// ADR-0035. Scope a missing reply to one attempt, independently of the approved sections.
+function missingResearchReply(task) {
+  const checkpoint = task.gds?.checkpoint;
+  const section = checkpoint?.step === "domain-steps/step-06-research-synthesis.md" ? "第 6 步（研究汇总）" : "当前步骤";
+  const completed = checkpoint?.completed_steps;
+  const kept = Array.isArray(completed) && completed.length ? "已保存的 " + completed.length + " 个步骤仍在。" : "";
+  return section + "上次请求的答复未能找回。" + kept + "本次只核对记录，没有重新搜索或调用模型。";
+}
+
 // AD-8 / ADR-0035. An uncertain research operation can only be reconciled, never replayed.
 function researchReceiptRow(document, row, state, turn, {api, active, refreshSoon}) {
   const task = turn.activity || turn.task;
@@ -370,9 +379,9 @@ function researchReceiptRow(document, row, state, turn, {api, active, refreshSoo
   const checkpoint = task.gds.checkpoint;
   const steps = checkpoint?.completed_steps;
   const progress = Array.isArray(steps) && steps.length ? "已保留 " + steps.length + " 个已完成步骤。" : "";
-  const stage = checkpoint?.step === "domain-steps/step-06-research-synthesis.md" ? "研究汇总" : "公开研究";
+  const stage = checkpoint?.step === "domain-steps/step-06-research-synthesis.md" ? "第 6 步 · 研究汇总" : "公开研究";
   label.textContent = stage + "已暂停。上次请求可能已发送，尚未收到可核对的结果。" + progress +
-    "核对原结果不会重新发送请求。";
+    "「核对原结果」会尝试找回上次的答复，不会重新发送请求。";
   if (!turn.activity || turn.inherited || task.option_current === false || api.operation?.role === "observer") return row;
   const request = {workspaceId:state.workspace, projectId:state.project.id, name:state.project.name,
     tasks:new Map([[task.task_id,task]])};

@@ -112,7 +112,7 @@ async function pausedStudy(overrides={}) {
 
 test("a paused research summary exposes progress and only checks the original receipt",async()=>{
   const {page,row,activity}=await pausedStudy();
-  assert.match(row.children[1].textContent,/研究汇总已暂停.*可能已发送.*5 个.*不会重新发送/);
+  assert.match(row.children[1].textContent,/第 6 步.*研究汇总已暂停.*可能已发送.*5 个.*找回上次的答复.*不会重新发送/);
   const [check,note]=row.children[3].children;
   assert.equal(check.textContent,"核对原结果");
   assert.equal(check.hidden,false);
@@ -126,7 +126,8 @@ test("a paused research summary exposes progress and only checks the original re
     operation_id:"last-search",generation:2,action:"reconcile"});
   call.resolve({...activity});
   await pending;
-  assert.match(note.textContent,/未找到.*没有重新搜索/);
+  assert.match(note.textContent,/第 6 步.*上次请求的答复未能找回.*已保存的 5 个步骤仍在.*没有重新搜索/);
+  assert.doesNotMatch(note.textContent,/未找到可恢复的研究结果/);
   assert.equal(page.calls.length,0);
 });
 test("stale, superseded and confirmed unsent research cannot issue an uncertain check",async()=>{
