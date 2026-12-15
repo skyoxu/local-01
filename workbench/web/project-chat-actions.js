@@ -278,7 +278,6 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       } else if (point && gds?.pending_reply === undefined) {
         title.textContent = interview ? "深入访谈" : publicDesignLabel(gds.workflow_id);
         if (task.previous_question && !interview) action("上一步",()=>previous(state,target(state)),false,true);
-        const choicesStart = buttons.children.length;
         if (!interview) {
           if (gds.mode === "guided" && gds.stage_review) send("采纳简报","采纳简报");
           else if (proposal) send("确认并开始公开搜索","C");
@@ -287,7 +286,6 @@ function bindChatActions({document, api, current, active, form, input, timeline,
             if (label) send(label,choice,i===0);
           }
         }
-        if (interview || buttons.children.length===choicesStart) action("回答问题",()=>input.focus());
         if (gds?.workflow_id === routes.draft) action("返回游戏简报",()=>visit(state,"brief"));
         if ([routes.direction,routes.narrative].includes(gds?.workflow_id)) action("返回设计稿",()=>visit(state,"draft"));
         action("退出流程",leave);

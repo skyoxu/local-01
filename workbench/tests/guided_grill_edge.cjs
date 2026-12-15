@@ -39,7 +39,8 @@ async function run() {
   const createBrief = async title => {
     await send(title);
     const main = chat("-timeline");
-    await main.getByText(/选择「采纳简报」/).first().waitFor();
+    // Prior briefs remain in the timeline. Wait for the current prompt before replying.
+    await chat("").locator(".chat-actions").getByRole("button",{name:"采纳简报",exact:true}).waitFor();
     await send("采纳简报");
     const invitation = main.getByRole("button",{name:/^开始访谈/});
     await invitation.waitFor();
@@ -75,6 +76,10 @@ async function run() {
     assert.equal(await chat("-children").isVisible(),false);
     await chat("-timeline").getByRole("button",{name:/^开始访谈/}).click();
     await chat("-timeline").getByText(/哪类玩家/).first().waitFor();
+    const actions = chat("").locator(".chat-actions");
+    await actions.getByRole("button",{name:"退出流程",exact:true}).waitFor();
+    assert.equal(await actions.getByRole("button",{name:"回答问题",exact:true}).count(),0);
+    assert.equal(await chat("-text").isEditable(),true);
     assert.equal(await chat("-children").isVisible(),false);
     await at("#studio-children-toggle").click();
     await question(/哪类玩家/);
