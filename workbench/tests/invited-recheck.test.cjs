@@ -233,3 +233,35 @@ test("unclassified grace is shared across stages and stops on explicit denial or
     assert.equal(n,reason==="P1"?4:reason==="G4"?2:1);
   }
 });
+
+test("late ambiguous responses share the completed check but do not authorize a later request",async()=>{
+  let release;
+  const slow=new Promise(resolve=>{release=resolve;});
+  const path="/api/projects/chat/history";
+  const p=await page({reply:url=>url===path ? slow : deny()});
+  assert.equal(p.api.invitedIdleMs,15000);
+  const lost=assert.rejects(p.api(path),e=>e.code==="connection_interrupted");
+  await assert.rejects(p.api("/api/projects"),e=>e.code==="connection_interrupted");
+  release(deny());
+  await lost;
+  assert.deepEqual(p.calls,[path,"/api/projects",...probe]);
+  await assert.rejects(p.api("/api/projects"),e=>e.code==="connection_interrupted");
+  assert.deepEqual(p.calls,[path,"/api/projects",...probe,"/api/projects",...probe]);
+  assert.equal(p.body.inert,false);
+  const local=await page({access:{...operator,local:true}});
+  assert.equal(local.api.invitedIdleMs,undefined);
+});
+
+test("a late explicit revocation still retires the paired workspace",async()=>{
+  let release;
+  const slow=new Promise(resolve=>{release=resolve;});
+  const path="/api/projects/chat/history";
+  const p=await page({reply:url=>url===path ? slow : deny()});
+  const lost=assert.rejects(p.api(path),e=>e.code==="invitation_required");
+  await assert.rejects(p.api("/api/projects"),e=>e.code==="connection_interrupted");
+  release(asJson({error:{code:"invitation_required",ref:"G4"}},403));
+  await lost;
+  assert.equal(p.api.closed,true);
+  assert.equal(p.get("workspace").hidden,true);
+  assert.deepEqual(p.calls,[path,"/api/projects",...probe]);
+});

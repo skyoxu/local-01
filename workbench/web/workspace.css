@@ -63,8 +63,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
   }
 }
 
-/* ADR-0035. Temporarily conceal the workspace without unmounting Studio or losing edits. */
-body[data-verifying] > :not(.app-header), body[data-verifying] dialog, body[data-verifying] .app-header button { visibility: hidden !important; }
+/* ADR-0035. Keep the paired page in place and inert during a read-only challenge. */
+body[data-verifying]::after {
+  content: "正在恢复连接，请稍候…"; position: fixed; inset: 12px auto auto 50%; transform: translateX(-50%);
+  z-index: 2147483647; pointer-events: none; padding: 7px 14px; border-radius: 18px;
+  background: #263238; color: white; font-size: 14px; box-shadow: 0 2px 8px #0002;
+  animation: show-verification 0s .6s backwards;
+}
+@keyframes show-verification { from { opacity: 0; } to { opacity: 1; } }
 #address { font-family: ui-monospace, Consolas, monospace; }
 .workspace {
   --projects-width: clamp(154px, 17vw, 224px);

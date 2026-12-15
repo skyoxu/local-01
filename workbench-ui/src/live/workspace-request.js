@@ -26,7 +26,7 @@ function bindWorkbenchRequest(session) {
     ["G7", "网关核验响应异常。请稍后重开首页，若仍失败，请联系管理员检查连接器。"],
   ]);
   const cleanup = new Set();
-  let failure, checking;
+  let failure, checking, verifiedRound = 0;
   api.onClose = callback => cleanup.add(callback);
   api.close = (code, status = 401, ref) => {
     if (api.closed) return;
@@ -134,6 +134,7 @@ function bindWorkbenchRequest(session) {
     if (typeof route !== "string" || !/^\/api\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(route)) {
       throw new Error("仅允许访问工作台内部接口。");
     }
+    const startedRound = verifiedRound;
     const options = { headers: { Authorization: "Local01Browser " + session }, cache: "no-store",
       redirect: "error", mode: "same-origin", signal };
     if (input !== undefined) {
@@ -180,8 +181,15 @@ function bindWorkbenchRequest(session) {
       if (response.status === 403 && code === "invitation_required" && data?.error?.ref == null &&
           api.operation && !api.operation.local && api.pairedWorkspace && api.pairedInstance &&
           globalThis.location?.protocol === "https:" && document.querySelector?.('script[src="/local01-access.js"]')) {
-        checking ??= confirmInvitedPage(api, session).finally(() => { checking = null; });
-        const verified = await checking;
+        // ADR-0035. A slow response from the same batch may arrive after its challenge completed.
+        // Count it as interrupted, never successful. Later requests still require their own authorization.
+        if (!checking && startedRound === verifiedRound) {
+          checking = confirmInvitedPage(api, session).then(ok => {
+            if (ok) verifiedRound++;
+            return ok;
+          }).finally(() => { checking = null; });
+        }
+        const verified = checking ? await checking : startedRound !== verifiedRound;
         if (verified && !api.closed) {
           const message = input?.operation_id ? "访问已恢复，原操作结果待核对。请勿重复提交。" :
             "访问已恢复。上次请求未完成，请稍后查看。";
@@ -294,6 +302,8 @@ async function connectParticipant(api, start, showError) {
   const access = await api("/api/operation");
   if (!["observer", "operator"].includes(access.role)) throw new Error("无法确认本轮访问身份。");
   api.operation = access;
+  if (!access.local && globalThis.location?.protocol === "https:" &&
+      document.querySelector?.('script[src="/local01-access.js"]')) api.invitedIdleMs = 15000;
   api.pairedWorkspace = identity.workspace_id;
   api.pairedInstance = identity.instance_id;
   const observer = access.role === "observer";

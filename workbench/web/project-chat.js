@@ -198,7 +198,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
       if (active(state)) {
         const pending = state.request || state.turns.some(t => running(visibleTask(t))) || running(state.nativeTask);
         const discussing = running(projectChatSkillTurn(state)?.discussion?.at(-1)?.task);
-        refreshSoon(state, pending || discussing ? 650 : 2400);
+        refreshSoon(state, pending || discussing || running(state.externalActivity?.activity) || state.mainSending || state.record?.dispatch ? 650 : api.invitedIdleMs || 2400);
       }
     }
   }

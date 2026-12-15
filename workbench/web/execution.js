@@ -212,6 +212,8 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
       observeReviewInputs();
       history.render(request);
       await readAnswerPreviews(request);
+      if (api.invitedIdleMs && ![...request.tasks.values()].some(task =>
+        ["queued","starting","session_ready","running","stopping"].includes(task.status))) nextDelay = api.invitedIdleMs;
       if (updates.has_more) nextDelay = 0;
       else if ([...request.tasks.values()].some(task => task.role === "design-child" && !task.gds &&
         ["queued", "starting", "session_ready", "running"].includes(task.status))) nextDelay = 350;

@@ -368,7 +368,14 @@ function bindInterview(document, api, selectedProject, selection) {
       interview_id: observed?.interview?.id,
     }));
   }
-  const poll = setInterval(() => void refresh(), 2000);
+  // ADR-0035. Leave active interviews responsive while reducing idle gateway traffic.
+  const poll = setInterval(() => void refresh(), api.invitedIdleMs || 2000);
+  if (api.invitedIdleMs) {
+    const fast = setInterval(() => {
+      if (["queued","starting","session_ready","running","stopping"].includes(observed?.interview?.in_flight?.status)) void refresh();
+    }, 2000);
+    api.onClose?.(() => clearInterval(fast));
+  }
   api.onClose?.(() => clearInterval(poll));
   return { update };
 }

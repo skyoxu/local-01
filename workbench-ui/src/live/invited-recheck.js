@@ -64,6 +64,7 @@ async function confirmInvitedPage(api, session) {
     }
   };
   const wasInert = body.inert;
+  const focused = document.activeElement;
   body.inert = true;
   body.dataset.verifying = "true";
   status.textContent = "正在重新核对访问权限…";
@@ -85,6 +86,8 @@ async function confirmInvitedPage(api, session) {
     if (!api.closed) status.textContent = previous;
     delete body.dataset.verifying;
     body.inert = wasInert;
+    if (verified && !api.closed && !wasInert && focused?.isConnected && document.activeElement === body)
+      focused.focus({preventScroll:true});
   }
 }
 
