@@ -108,16 +108,30 @@ export function useEvidence(tree?:DeliveryView){
   return {view:view?.project_id===current().active?view:undefined,notice,reveal}
 }
 
+// ADR-0031/35. Native modal dialogs live in the browser top layer, above the split panes.
+function DialogHeader({title}:{title:string}){
+  return <header><strong>{title}</strong>
+    <button type="button" aria-label="关闭" onClick={e=>e.currentTarget.closest('dialog')?.close()}>×</button>
+  </header>
+}
+
 function Advice({job}:{job:Job}){
+  const dialog=useRef<HTMLDialogElement>(null)
   const list=useRef<HTMLOListElement>(null)
   useLayoutEffect(()=>{
     if(list.current)panel().pillarReview(job,list.current)
   },[job.event_id,job.review?.result_id,job.review?.dispositions.length])
-  return <details data-advice="">
-    <summary>查看六类支柱建议 · 已记录 {job.review?.dispositions.length} 次决定</summary>
-    <p>建议仅供参考。记录决定不会修改原稿，也不会重新评审。</p>
-    <ol ref={list}/>
-  </details>
+  return <>
+    <button type="button" className="ls-inspect" aria-haspopup="dialog"
+      onClick={()=>dialog.current?.showModal()}>查看六类支柱建议</button>
+    <dialog ref={dialog} className="ls-inspection" aria-label="六类支柱建议" data-advice="">
+      <DialogHeader title="六类支柱建议"/>
+      <div className="ls-inspection-body">
+        <p>已记录 {job.review?.dispositions.length} 次决定。记录决定不会修改原稿，也不会重新评审。</p>
+        <ol ref={list}/>
+      </div>
+    </dialog>
+  </>
 }
 
 function JobCard({job}:{job:Job}){
@@ -153,8 +167,8 @@ const inactive:Record<string,string>={needs_review:'待复核',discarded:'已弃
 function Mechanics({data}:{data:Evidence}){
   const impact=data.mechanics?.comparison?.affected
   if(!data.mechanics)return null
-  return <details data-mechanisms="">
-    <summary>玩家操作与规则 · {data.mechanics.mechanisms.length}</summary>
+  return <>
+    <h3>玩家操作与规则 · {data.mechanics.mechanisms.length}</h3>
     {!!impact?.length&&<p>上一稿受影响的条目 · {impact.map(row=>row.id+(row.dependency?' ← '+row.dependency:'')).join('、')}</p>}
     {data.mechanics.mechanisms.map(entry=><section key={entry.id}>
       <h4>{entry.title} · {entry.id}</h4>
@@ -167,7 +181,43 @@ function Mechanics({data}:{data:Evidence}){
       {['trigger','condition','result','constraint','exception'].filter(kind=>!entry.facts.some(f=>f.kind===kind&&!inactive[f.evidence_status]))
         .map(kind=><div key={kind}>{kinds[kind]} · 未决，未提取到依据</div>)}
     </section>)}
-  </details>
+  </>
+}
+
+export function VersionInspection({view}:{view?:Snapshot}){
+  const dialog=useRef<HTMLDialogElement>(null)
+  const [selected,select]=useState<string>()
+  const data=view?.save_evidence
+  const identity=JSON.stringify([view?.project_id,view?.source?.id,data?.version_id])
+  useLayoutEffect(()=>{
+    function open(event:Event){
+      const {project,source,version}=(event as CustomEvent).detail
+      if(!data || !view?.source || project!==current().active || project!==view.project_id ||
+          source!==view.source.id || version!==data.version_id)return
+      event.preventDefault()
+      select(identity)
+    }
+    document.addEventListener('local01-inspect-version',open)
+    return ()=>document.removeEventListener('local01-inspect-version',open)
+  },[view,identity,data])
+  useLayoutEffect(()=>{
+    if(selected && selected===identity && dialog.current){
+      dialog.current.showModal()
+      return ()=>dialog.current?.close()
+    }
+    if(selected)select(undefined)
+  },[selected,identity])
+  if(!selected||selected!==identity||!data||!view?.source)return null
+  return <dialog ref={dialog} className="ls-inspection" aria-label="本版核验" data-mechanisms=""
+    onClose={()=>select(undefined)}>
+    <DialogHeader title="本版核验"/>
+    <div className="ls-inspection-body ls-evidence">
+      <strong>{view.source.filename}</strong>
+      <p>GDD各阶段核验 · 已通过 {view.counts.passed} 项 · 待确定 {view.counts.unknown} 项</p>
+      {data.mechanics?<Mechanics data={data}/>:<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
+      <EvidenceMeta version={data.version_id} hash={view.source.sha256}/>
+    </div>
+  </dialog>
 }
 
 const stages:Record<string,string>={G1:'文档结构与引用',G2:'数值与单位一致性',G3:'规则分支与场景',G4:'数值叠加与复算'}
@@ -198,7 +248,9 @@ function EvidenceSummary({view}:{view?:Snapshot}){
       {Object.entries(comparison.reused??{}).map(([name,row])=><p key={name}>
         {stages[name]??name} 沿用依据 · 规约 {row.rule} · 未变输入 {row.inputs}</p>)}
     </details>}
-    <Mechanics data={data}/>
+    <button type="button" className="ls-inspect" aria-haspopup="dialog" onClick={()=>document.dispatchEvent(
+      new CustomEvent('local01-inspect-version',{cancelable:true,detail:{
+        project:view.project_id,source:view.source?.id,version:data.version_id}}))}>查看本版核验</button>
     <EvidenceMeta key={data.version_id} version={data.version_id} hash={view.source.sha256}/>
   </section>
 }

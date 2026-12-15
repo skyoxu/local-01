@@ -87,7 +87,20 @@ async function run(){
     await at("#project-chat-guide-text").filter({hasText:"下一步 · 核对视觉与交互"}).waitFor();
     await primary.filter({hasText:"核对视觉与交互"}).waitFor();
     await at(".chat-actions").getByRole("button",{name:"查看待核对机制"}).click();
-    await at("#mechanics-agent-"+fresh.task.task_id).waitFor();
+    const agent=at("#mechanics-agent-"+fresh.task.task_id);
+    await agent.waitFor();
+    for(const title of ["查看机制与出处","查看本版核验"]){
+      await at("#project-chat-mechanism").getByRole("button",{name:title,exact:true}).click();
+      const dialog=at("dialog.ls-inspection[open]");
+      await dialog.waitFor();
+      const box=await dialog.boundingBox();
+      assert.ok(Math.abs(box.width-1560*.8)<1 && Math.abs(box.height-970*.8)<1, JSON.stringify(box));
+      assert.ok(await dialog.evaluate(el=>el.matches(":modal")));
+      if(title==="查看本版核验")await dialog.locator("[data-fact]").first().waitFor();
+      else await dialog.locator("[data-mechanics-status]").waitFor();
+      await dialog.getByRole("button",{name:"关闭",exact:true}).click();
+      await agent.waitFor();
+    }
     assert.equal(await bottom.evaluate(el=>el.open),false);
     assert.deepEqual(writes,["/api/projects/execution/control","/api/projects/execution/retry-evidence"]);
     assert.deepEqual(errors,[]);

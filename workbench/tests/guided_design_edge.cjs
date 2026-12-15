@@ -87,6 +87,7 @@ async function run() {
     await send("Create UX");
     assert.match(await chat("-guide-note").innerText(),/请先保存/);
     await send("Create GDD");
+    await chat("-guide-note").filter({hasText:"创建简报"}).waitFor();
     assert.match(await chat("-guide-note").innerText(),/创建简报/);
     assert.equal(calls.length,0);
     const actions = page.getByRole("region",{name:"创作操作"});
@@ -272,7 +273,9 @@ async function run() {
       await at("#mechanics-agent-"+task+"[data-status=completed]").waitFor();
       assert.equal(await at("#project-view").evaluate(el=>el.open),false);
       await at("#project-chat-mechanism").getByRole("button",{name:"查看本版核验"}).click();
-      await at(".ls-evidence [data-mechanisms][open]").waitFor();
+      await at("dialog[data-mechanisms][open]").waitFor();
+      await page.keyboard.press("Escape");
+      await at("#mechanics-agent-"+task).waitFor();
       selectedSources.push(await at("#rule-check-source").inputValue());
       assert.equal(await at("#guide-brief").inputValue(),brief);
     }

@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { Group,Panel,Separator,usePanelRef,type LayoutChangedMeta } from 'react-resizable-panels'
 import { Bot,ChevronDown,CircleX,ClipboardCheck,PackageOpen,Signature,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
 import { id,chat,childTabs,ready,childrenOpen,keyboard,observe } from './native.ts'
-import { ScopedEvidence,useEvidence } from './Evidence.tsx'
+import { ScopedEvidence,useEvidence,VersionInspection } from './Evidence.tsx'
 import { Observer } from './Observer.tsx'
 import { Finder } from './Search.tsx'
 import { Delivery,useDelivery } from './Delivery.tsx'
@@ -255,6 +255,7 @@ function Studio(){
     {narrow&&<><div className="ls-drawer" hidden={!drawer}>{nav}</div>
       {drawer&&<button className="ls-dim" aria-label="收起导航" onClick={()=>slide(false)}/>}
       {right&&<div className="ls-drawer ls-full">{detail}</div>}</>}
+    <VersionInspection view={evidence.view}/>
     {navigation.dialog}
     {search&&<Finder close={()=>find(false)}/>}
   </>

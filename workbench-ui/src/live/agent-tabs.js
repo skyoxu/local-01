@@ -67,17 +67,15 @@ function bindAgentTabs(document,api,active,get,open,redraw,shown) {
     const note = Object.assign(document.createElement("p"),{textContent:"正在读取原任务…"});
     note.setAttribute("role","status");
     const summary = Object.assign(document.createElement("button"),{type:"button",className:"quiet",textContent:"查看本版核验"});
+    summary.setAttribute("aria-haspopup","dialog");
     summary.addEventListener("click",()=>{
       if (!active(state) || tab!==state.mechanismTab || state.guideSource!==tab.source) return;
-      globalThis.studioNavigation?.().setRight(true);
-      requestAnimationFrame(()=>{
-        if (!active(state) || state.guideSource!==tab.source) return;
-        const section = document.querySelector(".ls-summary .ls-evidence");
-        if (section?.dataset.version!==tab.version) return;
-        const details = section.querySelector("[data-mechanisms]");
-        if (details) details.open = true;
-        (details || section.querySelector("[data-job=mechanics]"))?.scrollIntoView({block:"nearest"});
-      });
+      const unhandled = document.dispatchEvent(new CustomEvent("local01-inspect-version",{cancelable:true,
+        detail:{project:state.project.id,source:tab.source,version:tab.version}}));
+      if (unhandled) {
+        note.textContent="尚未读到这版核验记录，请稍后重试。";
+        summary.before(note);
+      } else note.remove();
     });
     mechanismPanel.replaceChildren(heading,file,note,summary);
     if (!tab.task) {

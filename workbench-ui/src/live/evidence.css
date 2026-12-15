@@ -26,3 +26,24 @@
 .ls .ls-check-meta>div>button:is(:hover,[aria-expanded=true]){color:var(--accent);border-color:currentColor}
 .ls-check-meta>div+div{white-space:pre-wrap;user-select:text;margin-top:6px;overflow-wrap:anywhere;font-family:monospace}
 .ls-check-meta>[hidden]{display:none}
+
+.ls .ls-inspect{display:block;padding:7px 12px;border-radius:9px;margin:6px 0;color:var(--ink);background:var(--pale);border:1px solid var(--line)}
+.ls .ls-inspect:hover{border-color:var(--accent);color:var(--accent)}
+body.ls dialog.ls-inspection{box-sizing:border-box;position:fixed;inset:0;margin:auto;padding:0;width:80vw;height:80vh;
+  max-width:none;max-height:none;overflow:hidden;border:1px solid var(--line,#ddd);border-radius:16px;
+  color:var(--ink,#212622);background:white;box-shadow:0 18px 64px #132d2436;text-align:left;font-size:14px;line-height:1.65}
+body.ls dialog.ls-inspection[open]{display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr)}
+body.ls dialog.ls-inspection:not([open]){display:none}
+.ls-inspection::backdrop{background:rgb(15 27 24 / 42%)}
+body.ls .ls-inspection>header{display:flex;align-items:center;justify-content:space-between;padding:10px 16px 10px 22px;border-bottom:1px solid var(--line)}
+body.ls .ls-inspection>header strong{font-size:16px}
+body.ls .ls-inspection>header button[aria-label]{display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:50%;
+  color:inherit;background:transparent;font:22px/1 system-ui;padding:0;cursor:pointer}
+body.ls .ls-inspection>header button[aria-label]:hover{background:var(--pale,#eff5f1)}
+body.ls .ls-inspection>.ls-inspection-body{margin:0;padding:16px clamp(12px,2vw,34px) 32px;min-height:0;min-width:0;
+  max-height:none;overflow:auto;overflow-wrap:anywhere;overscroll-behavior:contain;scrollbar-gutter:stable}
+body.ls .ls-inspection-body>summary[hidden]{display:none}
+.ls-inspection-body section,.ls-inspection-body [data-pillar-aspect]{padding:12px 0;border-top:1px solid var(--line)}
+.ls-inspection-body :is(pre,blockquote){white-space:pre-wrap;overflow-wrap:anywhere}
+.ls-inspection-body :is(input,textarea,select){max-width:100%;box-sizing:border-box}
+body:has(.ls-inspection[open]){overflow:hidden}

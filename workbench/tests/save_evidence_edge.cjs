@@ -53,9 +53,11 @@ async function run(){
     await layer.getByText("DBT · 规则表原文").first().click();
     await layer.locator("[data-check-original] > summary").first().click();
     await layer.locator("[data-original-line]").first().waitFor();
-    await at("[data-mechanisms] > summary").click();
+    await button("查看本版核验").click();
+    await at("dialog[data-mechanisms][open]").waitFor();
     const facts=await at("[data-mechanisms]").innerText();
     for(const text of ["原文","推断","未决","触发","条件","结果","限制","例外","10 件"]) assert.ok(facts.includes(text),text);
+    await at("dialog[open]").getByRole("button",{name:"关闭",exact:true}).click();
     stage="revision";
     await at('.ls-artifact[data-version="'+first.version_id+'"]').click();
     await button("修订此版本").click();
@@ -103,12 +105,14 @@ async function run(){
     await button("查看新核验").click();
     await displayed(last);
     stage="invalidated feedback";
-    await at("[data-mechanisms] > summary").click();
+    await button("查看本版核验").click();
+    await at("dialog[data-mechanisms][open]").waitFor();
     const dependent=at("[data-fact=feedback]");
     await dependent.getByText("反馈 · 待复核",{exact:true}).waitFor();
     assert.doesNotMatch(await dependent.innerText(),/原文/);
     assert.equal(await dependent.locator("blockquote").count(),0);
     assert.match(await at("[data-mechanisms]").innerText(),/限制 · 未决/);
+    await page.keyboard.press("Escape");
     stage="exact history";
     await at("#rule-check-source").selectOption(first.source_id);
     await displayed(first);

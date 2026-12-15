@@ -32,7 +32,8 @@ async function run(){
   const labels=["individual_validation","proposed_rewrite","whole_set_coverage",
     "cross_pillar_conflicts","additional_pillar","mechanic_fit"];
   async function inspect(){
-    await completed.locator("[data-advice] > summary").click();
+    await completed.getByRole("button",{name:"查看六类支柱建议"}).click();
+    await completed.locator("dialog[data-advice][open]").waitFor();
     const aspects=completed.locator("[data-pillar-aspect]");
     assert.deepEqual(await aspects.evaluateAll(items=>items.map(el=>el.dataset.pillarAspect)),labels);
     for(const label of labels){
@@ -76,6 +77,9 @@ async function run(){
       await reason.fill("Unsaved draft");
     }
     await editDraft();
+    await page.keyboard.press("Escape");
+    await inspect();
+    assert.equal(await reason.inputValue(),"Unsaved draft");
     await page.route("**/dispose-pillar-finding",async route=>{
       await reason.focus();
       await route.continue();

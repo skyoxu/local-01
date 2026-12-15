@@ -84,6 +84,32 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
     appendTaskHeading(document,row,child,title,id,operation);
     row.append(workflow,
       diagnostic, login.button, loginFeedback, sessionHistory.panel, stop.panel, recovery.panel, slot, continueInChat, reply.details, result.details);
+    if (child && initialTask.mechanics) {
+      const trigger = Object.assign(document.createElement("button"),{
+        type:"button",className:"quiet ls-inspect",textContent:"查看机制与出处",
+      });
+      trigger.setAttribute("aria-haspopup","dialog");
+      const dialog = document.createElement("dialog");
+      dialog.className = "ls-inspection";
+      dialog.setAttribute("aria-label","机制与出处");
+      const header = document.createElement("header");
+      const heading = Object.assign(document.createElement("strong"),{textContent:"机制与出处"});
+      const close = Object.assign(document.createElement("button"),{type:"button",textContent:"×"});
+      close.setAttribute("aria-label","关闭");
+      header.append(heading,close);
+      result.details.className = "ls-inspection-body";
+      result.details.querySelector("summary").hidden = true;
+      dialog.append(header,result.details);
+      row.append(trigger,dialog);
+      trigger.addEventListener("click",()=>{
+        if (!isCurrent(current) || !row.isConnected) return;
+        dialog.showModal();
+        result.details.open = true;
+        result.details.scrollTop = 0;
+      });
+      close.addEventListener("click",()=>dialog.close());
+      dialog.addEventListener("close",()=>{ result.details.open=false; });
+    }
     let latest, actionable, wasResearchUnsupported;
     let checkpointKey = null;
 
