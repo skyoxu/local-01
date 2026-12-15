@@ -72,8 +72,14 @@ async function run() {
     await confirmSearch.waitFor();
     assert.equal(await suggest.count(),0);
     await checkOrder("Tide game");
+    const draft = "Unsent feedback. Keep private.";
+    await chat("text").fill(draft);
     await confirmSearch.click();
     await wait("Review Tide game");
+    assert.equal(await chat("text").inputValue(),draft);
+    await page.reload();
+    await wait("Review Tide game");
+    assert.equal(await chat("text").inputValue(),draft);
     assert.equal(await suggest.count(),0);
     await chat("timeline").getByText("打开子会话").first().click();
     await chat("child-timeline").waitFor();
@@ -86,7 +92,12 @@ async function run() {
     await say("continue");
     await wait("Review Puzzle game");
     await wait("当前主题 · Puzzle game");
+    await chat("text").fill(draft);
+    await page.getByRole("region",{name:"创作操作"}).getByRole("button",{name:"继续",exact:true}).click();
+    await wait("Competitive Landscape");
+    assert.equal(await chat("text").inputValue(),draft);
     const timeline = await chat("timeline").innerText();
+    assert.ok(!timeline.includes(draft));
     assert.match(timeline,/改题：Puzzle game/);
     assert.doesNotMatch(timeline,/What does scope mean|TinyFish|domain-steps|gds-domain-research/);
     assert.deepEqual(errors,[]);

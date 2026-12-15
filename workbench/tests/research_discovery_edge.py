@@ -27,8 +27,9 @@ def main():
             searches.append(topic)
             url = "https://example.com/games/" + str(len(searches))
             urls.append(url)
+            heading = "Competitive Landscape" if "step-03-" in run.steps[0] else "Game Industry Analysis"
             result = dict(state="awaiting_answer", step=run.steps[0], choices=["C"], question="Review " + topic,
-                          stage_output=f"## Game Industry Analysis\n[Findings]({url})", citations=[], records=[], artifacts=[])
+                          stage_output=f"## {heading}\n[Findings]({url})", citations=[], records=[], artifacts=[])
         elif work.prompt == "Discuss a game":
             result = scope(question="Which game shall we research?")
         elif work.prompt == "What does scope mean?":
@@ -55,10 +56,10 @@ def main():
                 raise AssertionError(str([x[1] for x in calls]) + run.stderr[-1650:])
             assert server.browser_sessions.used(ticket)
             assert len({key for key, _ in calls}) == 1
-            assert searches == ["Tide game", "Puzzle game"]
+            assert searches == ["Tide game", "Puzzle game", "Puzzle game"]
             assert [value for _, value in calls] == [
-                "Discuss a game", "Harbor game", "Tide game", "C", "What does scope mean?", "改题：Puzzle game", "continue"]
-            print(run.stdout.strip(), len(calls), "synthetic turns, 2 approved searches, 0 provider calls")
+                "Discuss a game", "Harbor game", "Tide game", "C", "What does scope mean?", "改题：Puzzle game", "continue", "C"]
+            print(run.stdout.strip(), len(calls), "synthetic turns, 3 approved searches, 0 provider calls")
 
 
 if __name__ == "__main__":

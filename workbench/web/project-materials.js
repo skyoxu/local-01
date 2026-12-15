@@ -211,13 +211,12 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
 }
 
 // Move only the submitted text into the existing checkpoint transaction. Never overwrite an inspector edit.
-async function sendMainPoint(state, turn, input, sendReply, active, render, note) {
-  const point = mainPoint(state, turn);
-  const text = input.value, mode = state.mode;
-  const id = projectChildId(turn);
+async function sendMainPoint(state, turn, input, sendReply, active, render, note, choice) {
+  const point = mainPoint(state, turn), id = projectChildId(turn);
+  const text = choice ?? input.value, mode = state.mode;
   const entry = childDraftEntry({...state, discussion:false}, turn);
   const interview = stageQuestion(state, turn);
-  if (state.mainEdit && state.mainEdit !== mainTargetKey(state, turn))
+  if (choice === undefined && state.mainEdit && state.mainEdit !== mainTargetKey(state, turn))
     return note("问题已更新，请核对后编辑再发送。");
   if (entry.pending || entry.request || entry.inFlight || entry.text || entry.attachment || entry.attachmentReading ||
       entry.versions?.length || state.earlierDrafts.some(d => d.child === id && d.checkpoint === point))
@@ -228,28 +227,29 @@ async function sendMainPoint(state, turn, input, sendReply, active, render, note
   const checkpoint = turn.activity.gds?.checkpoint;
   if (mode === "research" && checkpoint?.step === "domain-steps/step-01-init.md" && !checkpoint.topic_proposal && /^(?:c|continue|继续)$/i.test(text.trim()))
     return note("还没有待确认的主题。请先说明想研究的游戏和目标。");
-  const versions = state.pins.get(mode) || [];
+  const versions = choice === undefined ? state.pins.get(mode) || [] : [];
   Object.assign(entry, {text, versions, checkpoint:point, key:projectChildCheckpoint(turn)?.key, edit:entry.edit+1});
   const edit = entry.edit;
-  state.pins.delete(mode);
-  state.drafts.delete(mode);
-  input.value = "";
-  state.mainEdit = null;
-  state.scrollToEnd = true;
-  state.mainSending = true;
-  state.display = null;
+  if (choice === undefined) {
+    state.pins.delete(mode);
+    state.drafts.delete(mode);
+    input.value = "";
+    state.mainEdit = null;
+  }
+  Object.assign(state, {scrollToEnd:true, mainSending:true, display:null});
   try {
     await sendReply(false, turn);
   } finally {
     state.mainSending = false;
     if (active(state)) {
       if (!entry.pending && !entry.inFlight && entry.edit === edit && entry.text === text &&
-          !input.value && state.mode === mode && !state.pins.get(mode)?.length && state.childReplies.get(id) === entry) {
-        input.value = text;
-        state.pins.set(mode, versions);
-        entry.text = "";
-        entry.versions = [];
-        state.mainEdit = mainTargetKey(state, turn);
+          state.childReplies.get(id) === entry && (choice !== undefined || !input.value && state.mode === mode && !state.pins.get(mode)?.length)) {
+        if (choice === undefined) {
+          input.value = text;
+          state.pins.set(mode, versions);
+          state.mainEdit = mainTargetKey(state, turn);
+        }
+        Object.assign(entry, {text:"", versions:[]});
       }
       render(state);
       if (entry.note) note(entry.note);

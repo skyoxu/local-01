@@ -230,7 +230,14 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         });
         buttons.append(button);
       }
-      const send = (label,text,primary=true) => action(label,()=>deliver(state,text),primary,true);
+      // ADR-0035. Submit only the trusted choice against the still-visible checkpoint.
+      const send = (label,text,primary=true) => action(label,()=>{
+        const live = target(state);
+        if (state.mainSending || state.request || state.record?.dispatch || !point || mainPoint(state,live)!==point ||
+            live?.activity?.task_id!==task.task_id || byId("project-chat-send").dataset.action==="stop" ||
+            byId("project-chat-send").disabled) return tell("请先等待当前操作完成。");
+        childChat.sendMain(state,live,input,setNote,text);
+      },primary,true);
       const start = (label,text,slot,primary=true) => action(label,()=>runDesign(state,text,slot),primary,true);
       const leave = () => {
         state.dismissedActions = state.turns.at(-1)?.operation_id;
