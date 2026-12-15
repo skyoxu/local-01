@@ -71,3 +71,42 @@ function preferredResearch(state, latest) {
   const matches = matchingResearch(state, step);
   return matches.length === 1 ? matches[0] : latest;
 }
+
+// ADR-0033. A fresh search on the original session is separate from checking its receipt.
+function appendResearchRepeat(document,row,state,turn,request,current,api,refreshSoon) {
+  const task = turn.activity, generation = task.run.generation;
+  const count = task.gds.checkpoint?.completed_steps?.length;
+  if (!Number.isSafeInteger(generation) || !count || count > 5) return;
+  const button = document.createElement("button"), note = document.createElement("span");
+  const step = "第 " + (count+1) + " 步";
+  button.type = "button";
+  button.textContent = "重新搜索并继续" + step;
+  note.setAttribute("role","status");
+  const eligible = () => current() && state.turns.find(t => t.operation_id === turn.operation_id)
+    ?.activity?.can_repeat_search === true;
+  button.addEventListener("click", async () => {
+    if (button.disabled || !eligible()) return;
+    if (!document.defaultView.confirm("上次公开搜索可能已经执行，尚未向模型提交。保留已完成的 " +
+        count + " 步，在原研究中重新搜索并继续" + step + "？这可能重复搜索并消耗模型额度。") || !eligible()) return;
+    button.disabled = true;
+    note.textContent = "正在提交" + step + "…";
+    try {
+      const result = await api("/api/projects/execution/control", {
+        ...executionScope(request), task_id:task.task_id, operation_id:task.operation_id,
+        generation, action:"repeat_search",
+      });
+      if (!current()) return;
+      if (!matchesExecutionAttempt(request, {...task,run:{generation:generation+1}}, result)) {
+        throw new Error("Research attempt changed");
+      }
+      (state.mainTarget ??= {}).research = turn.operation_id;
+      state.recall = null;
+      note.textContent = "已提交" + step + "，请在原研究中查看进度。";
+    } catch {
+      if (current()) note.textContent = "无法确认本次提交。请先核对原研究进度，系统不会自动重发。";
+    } finally {
+      if (current()) refreshSoon(state,0);
+    }
+  });
+  row.append(button,note);
+}

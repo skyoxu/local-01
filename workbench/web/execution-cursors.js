@@ -365,7 +365,7 @@ function missingResearchReply(task) {
   return section + "上次请求的答复未能找回。" + kept + "本次只核对记录，没有重新搜索或调用模型。";
 }
 
-// AD-8 / ADR-0035. An uncertain research operation can only be reconciled, never replayed.
+// AD-8 / ADR-0035. Reconciliation never repeats a search. A new attempt needs separate consent.
 function researchReceiptRow(document, row, state, turn, {api, active, refreshSoon}) {
   const task = turn.activity || turn.task;
   if (task?.status !== "paused" || task.gds?.workflow_id !== "gds-domain-research") return row;
@@ -395,5 +395,6 @@ function researchReceiptRow(document, row, state, turn, {api, active, refreshSoo
   const recovery = bindExecutionResultRecovery(document, api, request, current, () => refreshSoon(state, 0));
   recovery.update(task);
   row.append(recovery.panel);
+  if (task.can_repeat_search) appendResearchRepeat(document,row,state,turn,request,current,api,refreshSoon);
   return row;
 }

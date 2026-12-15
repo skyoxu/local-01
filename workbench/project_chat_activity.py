@@ -89,6 +89,10 @@ def receipt(store, connection, kind, task, delegation, previews=None):
     card = execution_choice.mark_card(connection, store.scope, card, state)
     from . import previous_question
     previous_question.describe(connection, store.scope, card)
+    if workflow_id == RESEARCH_ID and card["status"] == "paused":
+        from . import research_repeat
+        if research_repeat.allowed(store, connection, project, store._task(connection, task_id)):
+            card["can_repeat_search"] = True
     history = _research_history(connection, store.scope, task_id)
     card["main_answers"] = _main_answers(connection, store.scope, task_id, history)
     page = answers(connection, store.scope, task_id, research=history or {})

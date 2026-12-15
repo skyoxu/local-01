@@ -270,7 +270,7 @@ def _control(store, body, inspect_only):
     generation = body.get("generation")
     if type(generation) is not int or not -1 <= generation < 2**63:
         raise ProjectError("invalid_request", "Use the observed generation of the selected attempt.")
-    if action not in ("stop", "recover", "reconcile", "retry_unsent", "cancel_unsent"):
+    if action not in ("stop", "recover", "reconcile", "retry_unsent", "cancel_unsent", "repeat_search"):
         raise ProjectError("invalid_request", "Choose a supported control for the exact execution operation.")
     with store.index.project_transaction(store.name, store.project_id) as (connection, project):
         initialize_execution(connection)
@@ -311,7 +311,11 @@ def _control(store, body, inspect_only):
             return card, None
         if row["role"] == interview_recovery.interviews.COMMAND:
             raise ProjectError("interview_resume_denied", "Use the dedicated interview recovery controls.")
-        if not can_retry_unsent(card) or observe_process(saved) in ("active", "unknown"):
+        if action == "repeat_search":
+            from . import research_repeat
+            if not research_repeat.allowed(store, connection, project, row):
+                raise ProjectError("operation_conflict", "Cannot verify a paused search before model dispatch.")
+        elif not can_retry_unsent(card) or observe_process(saved) in ("active", "unknown"):
             return card, None
         # Legacy recover may have been a check of this generation's write review.
         # Only a fresh, explicit retry can dispatch after that review has cleared.
@@ -352,7 +356,7 @@ def _control(store, body, inspect_only):
         if job:
             require_grant(store.scope, job)
             check_input(connection, store.scope, project, job)
-        update(connection, store.scope, row, {"generation": saved["generation"] + 1,
+        update(connection, store.scope, row, {"generation": saved["generation"] + 1, "uncertain": 0,
                                             "pid": None, "created": None, "stop_checkpoint": None})
         store._update(connection, row["task_id"], status="queued", diagnostic=None, worker_id=store.worker_id)
         return store._record(connection, row["task_id"]), saved["prompt"]

@@ -226,3 +226,41 @@ test("ambiguous and missing step commands never dispatch or select a different p
   assert.equal(input.value,"继续第五步");
   assert.equal(page.calls.length,0);
 });
+
+test("repeating a search needs fresh confirmation and advances only the paused attempt",async()=>{
+  const {page,row,activity}=await pausedStudy({can_repeat_search:true});
+  const [button,note]=row.children.slice(-2);
+  assert.equal(button.textContent,"重新搜索并继续第 6 步");
+  await button.trigger("click");
+  assert.equal(page.calls.length,0);
+  page.approve();
+  const pending=button.trigger("click");
+  button.trigger("click");
+  assert.equal(page.calls.length,1);
+  const call=page.calls.shift();
+  assert.equal(call.route,"/api/projects/execution/control");
+  assert.deepEqual({...call.body},{name:"Harbor",project_id:"a",task_id:activity.task_id,
+    operation_id:"last-search",generation:2,action:"repeat_search"});
+  call.resolve({...activity,status:"queued",run:{generation:3}});
+  await pending;
+  assert.match(note.textContent,/已提交第 6 步/);
+  assert.equal(page.calls.length,0);
+});
+
+test("a stale research action and a dropped reply never repeat a request",async()=>{
+  const {page,row}=await pausedStudy({can_repeat_search:true});
+  page.approve();
+  const [button,note]=row.children.slice(-2);
+  const pending=button.trigger("click");
+  page.calls.shift().reject(new TypeError("Failed to fetch"));
+  await pending;
+  assert.match(note.textContent,/不会自动重发/);
+  await button.trigger("click");
+  assert.equal(page.calls.length,0);
+  const other=await pausedStudy({can_repeat_search:true});
+  other.page.approve();
+  other.page.select("b","Other");
+  const before=other.page.calls.length;
+  await other.row.children.at(-2).trigger("click");
+  assert.equal(other.page.calls.length,before);
+});

@@ -25,7 +25,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
   const checkButton = get("-check"), replaceButton = get("-replace");
   const controlsKey = task => task && JSON.stringify([api.operation?.role, task.workspace_id, task.project_id,
     task.task_id, task.operation_id, task.base_revision, task.role, task.directory, task.session_id, task.executor,
-    task.status, task.diagnostic, task.write_review, task.run]);
+    task.status, task.diagnostic, task.write_review, task.can_repeat_search, task.run]);
   function render(state, { keepPosition = false } = {}) {
     if (!active(state)) return;
     rememberMainSkill(state, api.cacheScope);
