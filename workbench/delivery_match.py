@@ -133,6 +133,51 @@ def _decisions(db, scope, source, rules, originals, pending, direction, mechanic
     return report
 
 
+def pending_stage(db, scope, items, root, narrative, current):
+    """Read progress for one exact branch, without running checks or issuing a preflight receipt."""
+    identity = artifact_mentions._design(scope, root)
+    if (identity, root["base_revision"]) not in current:
+        return "historical"
+    docs, source = rule_checks.load_source(db, scope, dict(source_id=identity, source_revision=root["base_revision"]))
+    if not design_drafts.brief_lineage(db, scope, items, root):
+        return "brief"
+    if len(design_drafts.evidence(docs[0].text)) != 3:
+        return "draft"
+    if not any(not r.get("focused_rule") and r.get("input_scope", {}).get("kind") in ("complete_gdd", "revision_sections")
+               for r in evidence._mechanics(db, scope, source).values()):
+        return "mechanics"
+    portfolio = design_portfolio.bound_evidence(db, scope, evidence._pillar_source(source), docs)
+    _, choices, pairs, _ = delivery_tree.graph(db, scope, items, root, portfolio, narrative)
+    briefs = set(choices["brief"])
+    if not briefs:
+        return "brief"
+    if narrative["choice"] == "enabled":
+        briefs.intersection_update(o["brief"] for o in choices["narrative"].values())
+        if not briefs:
+            return "narrative"
+    if evidence._direction_blockers(portfolio["gdd"], None) and not any(
+            o["brief"] in briefs and not evidence._direction_blockers(portfolio["gdd"], pairs[key])
+            for key, o in choices["ux"].items()):
+        return "direction"
+    return None
+
+
+def stage_map(db, scope, project, only=None):
+    items, _ = artifact_revisions.history(db, scope, project)
+    roots = delivery_tree.roots(scope, items)
+    current = {(i["id"], i["revision"]) for i in gds_sources.current_design_inputs(db, scope[1], scope[0])}
+    narrative = project_options.choices(db, project, scope)["choices"]["narrative"]
+    result = {}
+    for key, root in roots.items():
+        if only is not None and key != only:
+            continue
+        try:
+            result[key] = pending_stage(db, scope, items, root, narrative, current)
+        except ProjectError:
+            result[key] = "unverified"
+    return result
+
+
 def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_pins=None):
     """Reconstruct the exact combination inside the caller's observation or write transaction."""
     items, _ = artifact_revisions.history(db, scope, project)

@@ -195,6 +195,27 @@ class DeliveryServiceTests(DeliveryFixture, unittest.TestCase):
         body = dict(self.address, generation=generation, action=action, operation_id="edit-" + str(generation), **fields)
         return self.instance.request("POST", selection.CHANGE, body)
 
+    def test_preparation_pins_only_ready_branch_once_without_review(self):
+        self.assertEqual(self.get()["roots"][0]["pending_stage"], "brief")
+        link_brief(self.store, self.source)
+        self.assertEqual(self.get()["roots"][0]["pending_stage"], "mechanics")
+        with self.assertRaises(ProjectError):
+            self.change(0, "prepare", version_id=self.root_id)
+        self.selected("local01-check-gdd", "--operation-id", "rules")
+        self.save_mechanics()
+        self.save_pillars()
+        with patch.object(self.server.execution, "_schedule", side_effect=AssertionError):
+            start = self.get()
+            self.assertEqual(start["generation"], 0)
+            self.assertIsNone(start["roots"][0]["pending_stage"])
+            prepared = self.change(0, "prepare", version_id=self.root_id)
+            self.assertTrue(prepared["eligible"], prepared["gaps"])
+            self.assertEqual(set(prepared["pins"]), {"brief", "mechanics", "pillars"})
+            self.assertEqual(prepared["generation"], 1)
+            self.assertFalse(prepared["preflight"].get("review_id"))
+            self.assertFalse(prepared["owner"]["can_confirm"])
+            self.assertEqual(prepared, self.change(0, "prepare", version_id=self.root_id))
+
     def test_replay_stale_window_recovery_and_no_legacy_clearance(self):
         self.ready()
         project = self.cli("create", "Tower")["project"]

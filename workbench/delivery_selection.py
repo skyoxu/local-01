@@ -12,7 +12,7 @@ READ = "/api/projects/delivery/tree"
 CHANGE = "/api/projects/delivery/select"
 ROUTES = {READ, CHANGE}
 _FIELDS = {"name", "project_id"}
-_ACTIONS = {"snapshot": {"snapshot_id"}, "root": {"version_id"}, "directory": set(), "select": {"kind", "id"}, "clear": {"kind"}, "match": set()}
+_ACTIONS = {"snapshot": {"snapshot_id"}, "root": {"version_id"}, "prepare": {"version_id"}, "directory": set(), "select": {"kind", "id"}, "clear": {"kind"}, "match": set()}
 _TABLE = """CREATE TABLE IF NOT EXISTS delivery_selection (
     workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, generation INTEGER NOT NULL,
     operation_id TEXT NOT NULL, fingerprint TEXT NOT NULL, root_id TEXT, pins TEXT NOT NULL, digest TEXT NOT NULL,
@@ -144,9 +144,11 @@ def _update(db, scope, project, path, state, body):
         return dict(root_id="snapshot:" + key, pins={"snapshot_id": key})
     if "snapshot_id" in pins and action != "directory":
         _changed()
-    if action == "root":
+    if action in ("root", "prepare"):
         root = body["version_id"]
         if state["root_id"] or not isinstance(root, str) or not root:
+            _changed()
+        if action == "prepare" and delivery_match.stage_map(db, scope, project, root).get(root, "missing") is not None:
             _changed()
         previous = _read(db, scope, target=root)
         pins = previous["pins"] if previous else {}
@@ -168,8 +170,8 @@ def _update(db, scope, project, path, state, body):
             if not option:
                 _changed()
             pins[kind] = option
-    view, _ = delivery_match.evaluate(db, scope, project, path, root, pins, match=action == "match")
-    if action == "root" and not view.get("root"):
+    view, _ = delivery_match.evaluate(db, scope, project, path, root, pins, match=action in ("match", "prepare"))
+    if action in ("root", "prepare") and not view.get("root"):
         _changed()
     return view
 
@@ -185,6 +187,10 @@ def request(store, route, body):
             view = delivery_frozen.view(db, scope, state)
         else:
             view = delivery_receipts.project_view(db, scope, project, *current(db, scope, project, path), store.worker_id)
+        if not view.get("root_id") and view.get("roots"):
+            pending = delivery_match.stage_map(db, scope, project)
+            for root in view["roots"]:
+                root["pending_stage"] = pending.get(root["version_id"], "unverified")
         return delivery_export.attach(db, scope, view)
 
     if route == READ:
