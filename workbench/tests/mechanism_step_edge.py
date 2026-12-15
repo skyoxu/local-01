@@ -5,7 +5,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from workbench.native import NativeOutcome
+from unittest.mock import patch
+from workbench import opencode_readback
+from workbench.tests.test_mechanism_repeat import timeout
+from workbench.tests.save_evidence_edge import insufficient, native_result
 from workbench.tests.studio_workflow_edge import (ROOT, DRAFT, TEXT, RUN_ROUTE, Workspace, create,
     harness, native_text, save_evidence, seed, service, until)
 
@@ -15,10 +18,16 @@ def run():
 
     def respond(work, _):
         work.transition("session_ready", session_id="ses_" + work.task["task_id"])
-        work.before_send(running=True)
         if work.mechanics:
             counts["attempts"] += 1
-            raise NativeOutcome("paused", "outcome_unknown")
+            if counts["attempts"] == 1:
+                timeout(work)
+        work.before_send(running=True)
+        if work.pillars:
+            counts["reviews"] += 1
+            return {"text": json.dumps(insufficient())}
+        if work.mechanics:
+            return {"text": json.dumps(native_result(work.mechanics.source_id))}
         result = native_text("completed", "SKILL.md", artifacts=work.workflow.filenames)
         if work.workflow.workflow.id == "gds-gdd":
             data = json.loads(result["text"])
@@ -46,9 +55,13 @@ def run():
 
             until(unknown)
             task = unknown()
-            result = harness(server, "mechanism", root / "profile", lambda *_: None,
-                             script=Path(__file__).with_suffix(".cjs"), task=task)
-            assert task and unknown() == task and counts["attempts"] == 1
+            with patch.object(opencode_readback, "_read", return_value=opencode_readback._INCOMPLETE):
+                result = harness(server, "mechanism", root / "profile", lambda *_: None,
+                                 script=Path(__file__).with_suffix(".cjs"), task=task)
+            until(lambda: counts["reviews"] == 1 and not server.execution.running)
+            assert task and not unknown() and counts["attempts"] == 2
+            with server.project_index().project_observation(**scope) as (db, *_):
+                assert db.execute("SELECT status FROM executor_task WHERE task_id=?", (task,)).fetchone()[0] == "paused"
             print(result)
 
 

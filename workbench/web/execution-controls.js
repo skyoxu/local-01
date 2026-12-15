@@ -216,7 +216,11 @@ function bindExecutionResultRecovery(document, api, request, isCurrent, redraw) 
   const cancel = Object.assign(document.createElement("button"), {
     type: "button", className: "quiet", textContent: "取消未发送的消息",
   });
-  panel.append(check, note, difference, cancel);
+  const repeat = Object.assign(document.createElement("button"), {
+    type: "button", className: "quiet", textContent: "重新提取机制", hidden: true,
+  });
+  panel.append(check, note, difference, cancel, repeat);
+  let offer;
 
   let task;
   let pending = false;
@@ -245,6 +249,9 @@ function bindExecutionResultRecovery(document, api, request, isCurrent, redraw) 
   function update(next) {
     if (task && !sameAttempt(next, task)) message();
     task = next;
+    if (offer && (!sameAttempt(offer, task) || !canReview(task) || task.diagnostic !== "outcome_unknown")) offer = null;
+    repeat.hidden = !offer;
+    repeat.disabled = pending;
     cancel.hidden = !canCancel(task);
     cancel.disabled = pending;
     check.hidden = !canReview(task);
@@ -258,11 +265,34 @@ function bindExecutionResultRecovery(document, api, request, isCurrent, redraw) 
 
   check.addEventListener("click", () => control(false));
   cancel.addEventListener("click", () => control(true));
+  repeat.addEventListener("click", async () => {
+    if (!offer || pending || !isCurrent(request) || !canReview(task) || !sameAttempt(offer, task)) return;
+    if (!globalThis.confirm("保留原任务，使用这版 GDD 重新提取一次机制？这会使用模型额度，成功后会自动评审设计支柱。")) return;
+    const target = offer;
+    offer = null;
+    pending = true;
+    update(task);
+    message("正在核对原回执，若仍未完成将新建提取任务…");
+    try {
+      const recovered = await document.getElementById("rule-checks").repeatMechanics(target);
+      if (isCurrent(request) && sameAttempt(task, target)) {
+        rejected = target;
+        message(recovered ? "原结果已恢复，没有重新提取。" : "已保留原任务，请查看新的机制提取进度。");
+      }
+    } catch {
+      if (isCurrent(request) && sameAttempt(task, target)) message("未确认新任务，请先刷新并核对当前版本的提取进度。");
+    } finally {
+      pending = false;
+      if (isCurrent(request)) update(task);
+    }
+  });
   async function control(cancelling) {
     if (!isCurrent(request) || pending || !(cancelling ? canCancel(task) : canReview(task))) return;
     const target = task;
     const retry = !cancelling && (canRetryStoppedTask(target) || canRetryOpenCodeAuth(target));
     pending = true;
+    offer = null;
+    repeat.hidden = true;
     cancel.disabled = check.disabled = true;
     message(cancelling ? "正在取消未发送的消息…" : retry ? "正在重试原任务…" : "正在核对原结果…");
     try {
@@ -283,7 +313,11 @@ function bindExecutionResultRecovery(document, api, request, isCurrent, redraw) 
         request.tasks.set(target.task_id, receipt);
         redraw();
       }
-      if (receipt.status === "completed") {
+      if (receipt === result && result.new_extraction && receipt.status === "paused" &&
+          receipt.diagnostic === "outcome_unknown" && receipt.mechanics?.source_id === result.new_extraction.source_id) {
+        offer = receipt;
+        message("原任务未返回完整结果。可以保留原任务，重新提取一次。");
+      } else if (receipt.status === "completed") {
         message("原任务回执已恢复。");
       } else if (retry && ["queued", "starting", "session_ready", "running"].includes(receipt.status)) {
         message("原任务已重新排队。");

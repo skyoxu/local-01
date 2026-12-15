@@ -66,8 +66,28 @@ async function run(){
     assert.equal(request.postDataJSON().task_id,sample.task);
     assert.ok((await request.response()).ok());
     assert.deepEqual(writes,["/api/projects/execution/control"]);
+    const repeat=task.getByRole("button",{name:"重新提取机制",exact:true});
+    page.once("dialog",dialog=>dialog.dismiss());
+    await repeat.click();
+    assert.deepEqual(writes,["/api/projects/execution/control"]);
+    const sent=page.waitForRequest(r=>new URL(r.url()).pathname.endsWith("/execution/retry-evidence"));
+    page.once("dialog",dialog=>dialog.accept());
+    await repeat.click();
+    const retry=await sent;
+    assert.equal(retry.postDataJSON().confirm_new_extraction,true);
+    assert.equal(retry.postDataJSON().task_id,sample.task);
+    const response=await retry.response();
+    assert.ok(response.ok(),await response.text());
+    const fresh=await response.json();
+    assert.notEqual(fresh.task.task_id,sample.task);
+    await at("#mechanics-agent-"+fresh.task.task_id+"[data-status=completed]").waitFor();
+    // The fixture contains an inferred fact. A completed extraction still needs human review.
+    await at("#project-flow [data-step=mechanics][data-status=blocked]").waitFor({state:"detached"});
+    await at("#project-chat-guide-text").filter({hasText:"请核对本版机制的原文依据与未决项"}).waitFor();
+    assert.equal(await bottom.evaluate(el=>el.open),false);
+    assert.deepEqual(writes,["/api/projects/execution/control","/api/projects/execution/retry-evidence"]);
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),exactTask:true,dispatches:0,checks:writes.length}));
+    console.log(JSON.stringify({edge:browser.version(),exactTask:true,checks:1,dismissed:1,confirmed:1,extracted:true,awaitingReview:true}));
   }catch(e){
     console.error(await page.evaluate(()=>({
       layout:document.getElementById("project-chat")?.dataset.right,

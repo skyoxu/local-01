@@ -13,9 +13,9 @@ function bindAgentTabs(document,api,active,get,open,redraw,shown) {
     const draft = state.guideInputs?.drafts?.find(d=>d.version_id===progress?.version);
     const task = progress?.mechanic?.task;
     const tab = state.mechanismTab;
-    if (tab && !tab.task && task && tab.version===draft?.version_id && tab.source===draft.source_id)
+    if (tab && tab.task!==task && task && tab.version===draft?.version_id && tab.source===draft.source_id)
       state.mechanismTab = {...tab,task};
-    if (tab && ((progress?.version && tab.version!==progress.version) ||
+    else if (tab && ((progress?.version && tab.version!==progress.version) ||
         (task && tab.task && task!==tab.task) || !state.guideInputs?.drafts?.some(d=>d.source_id===tab.source && d.version_id===tab.version))) {
       if (tab.selected) state.childrenOpen = false;
       state.mechanismTab = null;

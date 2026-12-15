@@ -42,6 +42,24 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     globalThis.sessionStorage?.setItem(key(), value);
   };
   panel.pillarReview = (job, list) => renderEvidenceReview(document, panel, job, list, api, openRequest, isCurrent, load);
+  panel.repeatMechanics = async task => {
+    const request = openRequest();
+    const { source_id, version_id, event_id, attempt } = task.new_extraction;
+    const job = panel.evidence?.save_evidence?.jobs.find(j => j.kind === "mechanics" && j.event_id === event_id);
+    if (!request || !isCurrent(request) || request.projectId !== task.project_id || !job ||
+        job.task_id !== task.task_id || job.source_id !== source_id || job.version_id !== version_id ||
+        job.attempt !== attempt || picker.value !== source_id || job.state !== "unknown") {
+      throw new Error("请核对当前版本的机制任务。");
+    }
+    const receipt = await api("/api/projects/execution/retry-evidence", {
+      name: request.name, project_id: request.projectId, source_id, version_id, event_id, attempt,
+      task_id: task.task_id, operation_id: task.operation_id, generation: task.run.generation, confirm_new_extraction: true,
+    });
+    if (receipt.project_id !== request.projectId || receipt.event_id !== event_id ||
+        typeof receipt.recovered !== "boolean") throw new Error("回执不匹配。");
+    if (isCurrent(request)) await load({force:true});
+    return receipt.recovered;
+  };
   panel.retryEvidence = async job => {
     const request = openRequest();
     if (!request || !isCurrent(request) || !panel.evidence?.save_evidence.jobs.includes(job) ||
