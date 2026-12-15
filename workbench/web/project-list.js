@@ -396,8 +396,18 @@ function bindProjectProgress(document) {
       !next ? "所选版本已有签认和导出记录" :
       next[0] === "review" ? "交付预审尚未就绪，请先核对本版证据" :
       (progress[next[0]] === "active" ? "查看进度" : progress[next[0]] === "answer" ? "继续回复" : "待补") + " · " + next[1];
-    const line = document.createElement("p");
-    line.textContent = source + " · " + h1;
+    const line = document.createElement("div");
+    const version = delivery?.root_id || (historical ? inspected.id : draft?.version_id);
+    const name = delivery ? delivery.root?.filename || "失效版本" : historical ? "历史核验 · 不计入当前进度" :
+      draft ? draft.filename + (draft.source_id !== state.designSource ? " · 仅浏览，生成来源见设计流程" : "") : source;
+    line.textContent = name + " · " + h1;
+    if (version) {
+      const meta = document.createElement("details");
+      meta.className = "ls-identifier";
+      meta.append(Object.assign(document.createElement("summary"), {textContent:"版本"}),
+        Object.assign(document.createElement("code"), {textContent:version}));
+      line.append(meta);
+    }
     summary.replaceChildren(line, ...steps.slice(-3).map(([id,title],i) => {
       const button = document.createElement("button");
       button.disabled = true; button.type = "button";

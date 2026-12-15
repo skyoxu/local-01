@@ -1,3 +1,4 @@
+import {Identifier} from './Identifier.tsx'
 // AD-7/11/12, ADR-0031/32/35. An explicit action is the only writer.
 import {useState} from 'react'
 import type {DeliveryView} from './Delivery.tsx'
@@ -139,7 +140,7 @@ export function DeliveryOwner({catalog,view,locked,confirm,open,download,downloa
         <Differences title="上次签认对照" data={state.signature_comparison}/>
         {state.signer_id?<small>签认将记录当前登录标识 · {state.signer_id}</small>:
           <small>请重新登录或配对，再核对当前版本。</small>}
-        {review&&<small>预审依据 · {review}</small>}
+        {review&&<small><Identifier label="预审依据" value={review}/></small>}
         {!review&&<small>当前组合须先通过交付预审。</small>}
         {state.members&&<Members items={state.members} read={can?read:undefined}/>}
         {state.sections&&<details><summary>所见版本与决定</summary>
@@ -155,18 +156,18 @@ export function DeliveryOwner({catalog,view,locked,confirm,open,download,downloa
           }}>确认所见版本并签认 H1</button>
         </>}
       </>}
-    {state.current&&<p role="status">本组合已签认 · {short(state.current.snapshot_id)}。导出须另行操作。</p>}
+    {state.current&&<p role="status">本组合已签认。导出须另行操作。</p>}
     {state.current&&<div id="delivery-export" tabIndex={-1} className="delivery-file">
-      <b>交付包 · 修订 {state.current.revision} · {short(state.current.snapshot_id)}</b>
+      <b>交付包 · 修订 {state.current.revision} <Identifier label="快照" value={state.current.snapshot_id}/></b>
       <button type="button" className="primary" disabled={!state.can_export} onClick={download}>导出此快照并下载</button>
       {!state.can_export&&<small>请重新登录并核对这份签认快照。</small>}
       {feedback&&<p role="status">{feedback}</p>}
     </div>}
     {state.history.map(r=>r.status!=='confirmed'?<p role="alert" key={r.snapshot_id}>快照核验失败 · {r.reason}</p>:
       <article key={r.snapshot_id} data-snapshot={r.snapshot_id} className="delivery-file">
-        <b>H1 回执 · 修订 {r.revision} · {short(r.root_id)}</b>
+        <b>H1 回执 · 修订 {r.revision} <Identifier label="版本" value={r.root_id}/></b>
         <small>{r.confirmed_utc} · 签认标识 {r.creator}</small>
-        <small>快照 {r.snapshot_id}</small>
+        <Identifier label="快照" value={r.snapshot_id}/>
         <details><summary>核对回执与原始依据</summary>
           <small>决定 {r.decision} · {r.confirmation_id}</small>
           <small>操作 {r.operation_id}</small>
@@ -181,8 +182,8 @@ export function DeliveryOwner({catalog,view,locked,confirm,open,download,downloa
             <small>记录仅表示生成成功，保存结果请查看浏览器下载列表。</small>
           </details>)}
         {downloadHistory&&state.current?.snapshot_id!==r.snapshot_id&&
-          <button type="button" onClick={()=>downloadHistory(r)}>导出此历史快照 · {short(r.snapshot_id)}</button>}
-        {open&&view.snapshot_id!==r.snapshot_id&&<button type="button" onClick={()=>open(r.snapshot_id)}>打开只读快照 · {short(r.snapshot_id)}</button>}
+          <button type="button" onClick={()=>downloadHistory(r)}>导出此历史快照</button>}
+        {open&&view.snapshot_id!==r.snapshot_id&&<button type="button" onClick={()=>open(r.snapshot_id)}>打开只读快照</button>}
       </article>)}
   </fieldset>
 }

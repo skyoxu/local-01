@@ -48,7 +48,7 @@ async function run(){
     await state("incomplete");
     await at('[data-eligible=true]').waitFor();
     assert.match(await review.innerText(),/no_design_excerpt/);
-    assert.equal(await review.getByRole("button").count(),0);
+    assert.equal(await review.locator("button:not(.ls-identifier button)").count(),0);
     await at('[data-option="'+sample.brief+'"]').click();
     await state("ready");
     const reviewShortcut=summary.getByRole("button",{name:/交付预审/});

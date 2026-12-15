@@ -272,9 +272,10 @@ test("inspection follows a same-revision source without replacing the selected g
   const inspect=(id,current=true)=>list.observe({inspection:{projectId:"clock",id,revision:4,current}});
   inspect("B");
   assert.equal(row("draft").dataset.status,"active");
-  assert.match(summary.children[0].textContent,/Bv.*仅浏览/);
+  assert.match(summary.children[0].textContent,/仅浏览/);
+  assert.doesNotMatch(summary.children[0].textContent,/Bv/);
   pick("A");
-  assert.match(summary.children[0].textContent,/Bv/);
+  assert.equal(summary.children[0].children[0].children[1].textContent,"Bv");
   inspect("A",false);
   assert.match(summary.children[0].textContent,/历史核验/);
   assert.equal(row("draft").dataset.status,"waiting");

@@ -35,3 +35,15 @@
   background:white;color:var(--ink);border-radius:7px;border:1px solid var(--line)}
 .ls .ls-source-preview{padding:8px;margin:10px 0;border:1px solid var(--line);border-radius:8px}
 .ls .ls-source-preview input{vertical-align:middle;margin:0 5px 0 0}
+
+.ls .ls-summary .ls-identifier{display:inline;margin-right:8px;color:var(--muted);font-size:14px;font-weight:400}
+.ls .ls-summary .ls-identifier>button,.ls .ls-summary details.ls-identifier>summary{
+  display:inline-block;padding:2px 4px;border:0;border-radius:5px;background:transparent;color:inherit;
+  font:inherit;cursor:pointer;text-align:left;list-style:none;min-height:0;margin:0;width:auto}
+.ls .ls-summary .ls-identifier>button::after,.ls .ls-summary details.ls-identifier>summary::after{content:" ⌄"}
+.ls .ls-summary .ls-identifier>button[aria-expanded=true]::after,.ls .ls-summary details.ls-identifier[open]>summary::after{content:" ⌃"}
+.ls .ls-summary .ls-identifier>:is(button,summary):hover{background:var(--pale);color:var(--ink)}
+.ls .ls-summary .ls-identifier code{display:block;user-select:text;white-space:pre-wrap;overflow-wrap:anywhere;
+  font:14px/1.5 Consolas,monospace;color:var(--ink);padding:4px 6px}
+.ls .ls-summary .ls-identifier code[hidden]{display:none}
+.ls-artifact-entry{margin:0 0 8px}

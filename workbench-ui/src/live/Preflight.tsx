@@ -1,3 +1,4 @@
+import {Identifier} from './Identifier.tsx'
 // AD-7/9/11, ADR-0031/32/35. Explicit user commands only. Polling reads the tree.
 import {useState} from 'react'
 import type {DeliveryView} from './Delivery.tsx'
@@ -41,8 +42,8 @@ export function FindingCard({item,submit}:{item:Finding;submit?:Submit}){
   const labels:Record<string,string>={consistent:'一致',conflict:'矛盾',uncertain:'待核实',preference:'偏好提醒'}
   return <article className="delivery-file" data-finding={item.finding}>
     <b>{item.exclusion?'已记录排除依据':labels[item.finding]} · {item.decision}</b>
-    {[item.left,item.right].map((p,i)=><p key={i}><small>{p.filename} · {p.version_id.slice(0,12)} · 第 {p.line} 行
-      {p.evidence&&' · 机制 '+p.evidence.slice(0,10)}</small>{p.excerpt}</p>)}
+    {[item.left,item.right].map((p,i)=><p key={i}><small>{p.filename} · 第 {p.line} 行 <Identifier label="版本" value={p.version_id}/>
+      <Identifier label="机制编号" value={p.evidence}/></small>{p.excerpt}</p>)}
     <p>依据 · {item.reason}</p><p>处理 · {item.action}</p>
     {item.exclusion?<p>引文{item.exclusion.line&&` · 第 ${item.exclusion.line} 行第 ${(item.exclusion.offset||0)+1} 字起`}「{item.exclusion.quote}」 · {item.exclusion.reason}</p>:submit&&item.finding==='conflict'&&
       <details><summary>有据排除这项矛盾</summary>
@@ -109,7 +110,7 @@ export function Preflight({view,locked,submit}:{view:DeliveryView;locked:boolean
   }
   return <fieldset id="delivery-preflight" disabled={locked||s.status==='running'} data-review={s.status} tabIndex={-1}>
     <legend>交付预审</legend>
-    {s.issues?.map((i,n)=><small key={n}>{i.filename} · {i.version_id?.slice(0,12)} · {i.location} · {i.actual} · {i.action}</small>)}
+    {s.issues?.map((i,n)=><small key={n}>{i.filename} · {i.location} · {i.actual} · {i.action} <Identifier label="版本" value={i.version_id}/></small>)}
     {view.eligible&&s.reason!=='local'&&<>
       <small>已核实 {s.covered} / {s.pairs} 个关联 · 本次复用 {s.reused||0} 个</small>
       {s.findings.filter(i=>i.finding!=='consistent').map(i=><FindingCard key={i.id} item={i} submit={submit}/>)}

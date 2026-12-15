@@ -1,3 +1,4 @@
+import {Identifier} from './Identifier.tsx'
 // AD-6, ADR-0031, ADR-0035. The paired controller owns project selection and transport.
 import {useEffect,useEffectEvent,useRef,useState} from 'react'
 import {ArrowLeft,ChevronRight,FileText,RefreshCw} from 'lucide-react'
@@ -24,20 +25,19 @@ function message(error:unknown){
   const value=error as {code?:string;message?:string}
   return (value.code&&errors[value.code])||value.message||'无法读取项目成果。'
 }
-function short(id:string){return id.slice(0,10)}
 function Description({item}:{item:Artifact}){
   const nav=current()
   const project=nav.projects.find(p=>p.navigation?.project_id===nav.active)
   const thread=project?.navigation?.threads.find(t=>t.thread_id===item.thread_id)
-  const origin=thread&&project?title(project,thread):item.thread_id?'会话 '+short(item.thread_id):
-    item.task_id?'任务 '+short(item.task_id):'原件 · 项目修订 '+item.base_revision
+  const origin=thread&&project?title(project,thread):item.thread_id?'来自会话':
+    item.task_id?'来自项目任务':'项目原件'
   return <div className="ls-artifact-meta">
     <div><span data-state={item.status}>{statuses[item.status]}</span>{workflows[item.workflow_id]||item.workflow_id}
-      {item.publication==='late'&&' · 迟到结果'} · {short(item.version_id)}</div>
+      {item.publication==='late'&&' · 迟到结果'}</div>
     <div>{item.saved_utc?new Date(item.saved_utc).toLocaleString('zh-CN',{hour12:false}):'保存时间未记录'} · {item.parent?'手工修订':item.executor||item.encoding}</div>
     {item.origin_status==='unverified'&&<div className="ls-lineage-warning">历史来源待核对</div>}
     <div data-origin={item.thread_id||item.task_id}>{item.parent?'原件来自 ':''}{origin}</div>
-    {item.parent&&<div>修订自 {item.parent.filename} · {short(item.parent.version_id)}</div>}
+    {item.parent&&<div>修订自 {item.parent.filename}</div>}
   </div>
 }
 
@@ -98,7 +98,7 @@ function Editor({item,api,journal,prior,saved,cancel,reset}:EditorProps){
       onChange={event=>rename(event.target.value)}/></label>
     <label>修订正文<textarea disabled={busy||!!pending} value={body} rows={12} required
       onChange={event=>change(event.target.value)}/></label>
-    {pending&&<p role="status">待核对原保存 · {pending.request.operation_id}</p>}
+    {pending&&<p role="status">待核对原保存 · <Identifier label="操作编号" value={pending.request.operation_id}/></p>}
     {error&&<p role="alert">{error}</p>}
     <div className="ls-row">
       <button type="button" disabled={busy||!!pending} onClick={cancel}>取消</button>
@@ -207,7 +207,7 @@ export function ArtifactCatalog({thread,prepared}:{thread?:string|null;prepared?
     {problem&&<p role="alert">{problem}</p>}
     {issue&&<p role="alert">{issue}</p>}
     {pending&&!editing&&<div>
-      <p role="status">有一份保存回执待核对 · {pending.request.filename} · {short(pending.request.version_id)}</p>
+      <p role="status">有一份保存回执待核对 · {pending.request.filename} · <Identifier label="版本" value={pending.request.version_id}/></p>
       {parent?<button type="button" disabled={reading} onClick={()=>void open(parent,false,true)}>恢复待核对的修订</button>:
         items&&<details>
           <summary>暂时无法核实原件。刷新目录或取回修订正文</summary>
@@ -252,11 +252,15 @@ export function ArtifactCatalog({thread,prepared}:{thread?:string|null;prepared?
       {!items&&!problem&&<p role="status">正在读取项目成果…</p>}
       {items?.length===0&&!rejected&&<p>还没有已保存的成果。</p>}
       {items&&<p>仅已生成并核实的版本可单件下载，未生成的成果请先完成对应步骤。</p>}
-      {items?.map(item=><button className="ls-artifact" key={item.version_id} data-version={item.version_id}
+      {items?.map(item=><div className="ls-artifact-entry" key={item.version_id}>
+        <button className="ls-artifact" data-version={item.version_id}
         data-sha256={item.sha256} onClick={()=>void open(item)}>
         <div className="ls-row"><FileText/><strong>{item.filename}</strong><ChevronRight/></div>
         <Description item={item}/>
-      </button>)}
+        </button>
+        <Identifier label="版本" value={item.version_id}/><Identifier label="哈希" value={item.sha256}/>
+        {item.task_id&&<Identifier label="任务" value={item.task_id}/>}
+      </div>)}
     </>}
   </section>
 }

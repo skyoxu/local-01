@@ -1,3 +1,4 @@
+import {Identifier} from './Identifier.tsx'
 // AD-8/10, ADR-0031/35. Only scoped readback and explicit retries reach the paired controller.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { current } from './navigation.ts'
@@ -131,7 +132,7 @@ function JobCard({job}:{job:Job}){
   return <div data-job={job.kind} data-state={job.state}>
     <b>{title}</b> · {states[job.state]??job.state} · 已派工 {job.dispatches} 次
     {job.kind==='pillars'&&<>
-      {job.mechanics_result_id&&<div>对应机制 · {job.mechanics_result_id.slice(0,12)}</div>}
+      {job.mechanics_result_id&&<Identifier label="对应机制" value={job.mechanics_result_id}/>}
       {!job.review&&job.state!=='historical'&&<div>本次评审未完成</div>}
       {job.review&&<Advice job={job}/>}
     </>}
@@ -173,10 +174,10 @@ function EvidenceSummary({view}:{view?:Snapshot}){
   const comparison=data.comparison
   return <section className="ls-evidence" data-version={data.version_id} aria-label="本版核验与机制">
     <h3>本版核验与机制</h3>
-    <strong>{view.source.filename} · {data.version_id.slice(0,10)}</strong>
+    <strong>{view.source.filename}</strong> <Identifier label="版本" value={data.version_id}/>
     <div>通过 {view.counts.passed} / 适用 {view.counts.applicable} · 待判定 {view.counts.unknown}</div>
     {data.jobs.map(job=><JobCard job={job} key={job.event_id}/>)}
-    {comparison?.parent_version&&<details><summary>与上版 {comparison.parent_version.slice(0,10)} 对照</summary>
+    {comparison?.parent_version&&<details><summary>与上版对照</summary><div>上版 · {comparison.parent_version}</div>
       {!!comparison.changed?.length&&<div>依据已变更 · {comparison.changed.join('、')}</div>}
       {Object.entries(comparison.reused??{}).map(([name,row])=><p key={name}>
         {name} 沿用依据 · 规约 {row.rule} · 未变输入 {row.inputs}</p>)}

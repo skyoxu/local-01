@@ -1,3 +1,4 @@
+import {Identifier} from './Identifier.tsx'
 // AD-6, ADR-0031, ADR-0035. Read exact material before an explicit, version-bound reuse.
 import {useEffect,useRef,useState} from 'react'
 import {ref,sameRef,verifyOriginal,verifyReuse,type reuseJournal,
@@ -5,7 +6,6 @@ import {ref,sameRef,verifyOriginal,verifyReuse,type reuseJournal,
 
 type Journal=ReturnType<typeof reuseJournal>
 type Props={item:Original;items:Artifact[];api:Catalog;journal:Journal;linked:(item:Original)=>void;prepared?:()=>void}
-const short=(value:string)=>value.slice(0,10)
 const errors:Record<string,string>={
   artifact_changed:'文件或版本有变化。请刷新目录，重新核对两份原文。',
   artifact_confirmation_required:'请先核对来源原文是否适用于这份设计稿。',
@@ -176,7 +176,7 @@ export function ArtifactLineage({item,items,api,journal,linked,prepared}:Props){
       <h5>保存时的来源 · {lineage.sources.length}</h5>
       {lineage.sources.map(source=><button type="button" key={source.version_id} disabled={busy||!!pending}
         data-source={source.version_id} onClick={()=>void inspect(source)}>
-        {source.filename} · {short(source.version_id)}</button>)}
+        {source.filename}</button>)}
     </div>}
     {lineage.unverified_count>0&&<p role="alert">{lineage.unverified_count} 条关联待核对，请补齐原件后刷新目录。</p>}
     {lineage.can_reuse&&<>
@@ -184,17 +184,17 @@ export function ArtifactLineage({item,items,api,journal,linked,prepared}:Props){
       {lineage.reuses.map(row=><div className="ls-reuse-record" data-relation={row.relation_id}
         data-source={row.source.version_id} key={row.relation_id}>
         <button type="button" disabled={busy||!!pending} onClick={()=>void inspect(row.source)}>
-          {row.source.filename} · {short(row.source.version_id)}</button>
-        <div>版本 · {row.source.version_id}</div>
-        <div>{new Date(row.verified_utc).toLocaleString('zh-CN',{hour12:false})} · 操作 {row.operation_id}</div>
+          {row.source.filename}</button>
+        <Identifier label="版本" value={row.source.version_id}/>
+        <div>{new Date(row.verified_utc).toLocaleString('zh-CN',{hour12:false})} · <Identifier label="操作编号" value={row.operation_id}/></div>
       </div>)}
       {initial.issue&&<p role="alert">{initial.issue}</p>}
       <label>核对其他来源
         <select disabled={busy||!!pending||!!initial.issue} value={material?selection:''}
           onChange={event=>void inspect(choices.find(other=>other.version_id===event.target.value)??null)}>
           <option value="">请选择简报或研究报告</option>
-          {choices.map(row=><option key={row.version_id} value={row.version_id}>
-            {row.filename} · {row.native_name==='brief.md'?'简报':'研究'} · {short(row.version_id)}
+          {choices.map((row,index)=><option key={row.version_id} value={row.version_id}>
+            {row.filename} · {row.native_name==='brief.md'?'简报':'研究'} · 候选 {index+1}
             {row.status==='draft'?' · 草稿':''}</option>)}
         </select>
       </label>
@@ -204,19 +204,19 @@ export function ArtifactLineage({item,items,api,journal,linked,prepared}:Props){
     {busy&&<p role="status">正在核对…</p>}
     {error&&<p role="alert">{error}</p>}
     {preview&&<div className="ls-source-preview" data-preview={preview.version_id}>
-      <h5>{preview.filename} · {short(preview.version_id)}</h5>
-      <div>SHA-256 · {preview.sha256}</div>
+      <h5>{preview.filename}</h5><Identifier label="版本" value={preview.version_id}/>
+      <Identifier label="哈希" value={preview.sha256}/>
       <pre aria-label="来源预览">{preview.markdown}</pre>
       {material&&!initial.issue&&<>
         <label><input type="checkbox" checked={checked} disabled={busy||!!pending}
-          onChange={event=>confirm(event.target.checked)}/>我已核对原文，确认此来源适用于 {item.filename} · {short(item.version_id)}</label>
+          onChange={event=>confirm(event.target.checked)}/>我已核对原文，确认此来源适用于 {item.filename}</label><Identifier label="目标版本" value={item.version_id}/>
         <p>只给当前版本追加关联，保留原依据和草稿状态。</p>
         {!pending&&<button className="primary" type="button" disabled={!checked||busy}
           onClick={()=>void submit()}>确认复用</button>}
       </>}
       {!pending&&<button type="button" disabled={busy} onClick={()=>void inspect(null)}>取消预览</button>}
     </div>}
-    {pending&&<p role="status">待核对原操作 · {pending.operation_id} · {pending.source.filename} · {short(pending.source.version_id)}</p>}
+    {pending&&<p role="status">待核对原操作 · {pending.source.filename} <Identifier label="操作编号" value={pending.operation_id}/><Identifier label="版本" value={pending.source.version_id}/></p>}
     {pending&&<div className="ls-row">
       <button className="primary" type="button" disabled={busy} onClick={()=>void submit()}>核对原操作</button>
       <button type="button" disabled={busy} onClick={leave}>离开核对</button>

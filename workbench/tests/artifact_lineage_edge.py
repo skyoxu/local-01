@@ -42,7 +42,7 @@ def adapter_for(calls):
                 "workflow_id": "gds-create-game-brief" if brief else "gds-gdd", "mode": "create" if brief else "draft",
             })}
         if not work.workflow:
-            calls.append("chat")
+            calls.append("evidence" if work.task["operation_id"].startswith("evidence-") else "chat")
             return {"text": "Answer " + work.prompt[-1], "messages": [
                 {"type": "idle", "id": "msg_" + work.task["operation_id"], "outcome": "succeeded"}]}
         run = work.workflow
@@ -137,13 +137,17 @@ def verify(server, project, names, observed):
         assert db.execute("SELECT count(*) FROM artifact_reuse").fetchone()[0] == 3
         assert db.execute("SELECT count(*) FROM artifact_group").fetchone()[0] == 4
         assert db.execute("SELECT count(*) FROM artifact_revision").fetchone()[0] == 1
-        assert db.execute("SELECT count(*) FROM executor_task").fetchone()[0] == 9
+        # Each published GDD now also starts one automatic evidence check.
+        tasks = [row[0] for row in db.execute("SELECT operation_id FROM executor_task")]
+        assert sum(op.startswith("evidence-") for op in tasks) == 2
+        assert len(tasks) == 9 + 2
     old = instance.request("POST", OPEN_ROUTE, {"name": "Clock"})["project"]
     scope = {"name": old["name"], "project_id": old["id"]}
     with server.project_index().project_observation("Clock", old["id"]) as (db, *_):
         original, = db.execute("SELECT original FROM intake_source").fetchall()
         assert original[0] == RAW
-        assert db.execute("SELECT count(*) FROM executor_task").fetchone()[0] == 1
+        tasks = [row[0] for row in db.execute("SELECT operation_id FROM executor_task")]
+        assert sum(op.startswith("evidence-") for op in tasks) == 1 and len(tasks) == 2, tasks
     assert old["revision"] == 1
     items = instance.request("POST", catalog.LIST_ROUTE, scope)["artifacts"]
     assert len(items) == 2 and {i["native_name"] for i in items} == {"Clock.txt", "validation-report.md"}
@@ -195,8 +199,8 @@ def main():
                 server.shutdown()
                 worker.join(5)
                 assert not worker.is_alive()
-    assert sorted(calls) == sorted(["chat"] * 2 + ["design"] * 3 + ["gds-create-game-brief/create",
-                                   "gds-gdd/draft", "gds-gdd/draft", "gds-ux/create", "gds-gdd/validate"])
+    assert sorted(calls) == sorted(["chat"] * 2 + ["evidence"] * 3 + ["design"] * 3 + ["gds-create-game-brief/create",
+                                   "gds-gdd/draft", "gds-gdd/draft", "gds-ux/create", "gds-gdd/validate"]), calls
     report = {"story": "E06.2", "run_id": run_id, "finished_utc": datetime.now(timezone.utc).isoformat(),
               "real": "Edge, paired loopback service, Studio, pinned GDS registry and SQLite",
               "controlled": "Synthetic chat and GDS outputs, login status, publication second, delayed and lost responses, "

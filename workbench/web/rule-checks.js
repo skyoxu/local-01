@@ -174,10 +174,10 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       added.forEach(id => awaiting.add(id));
       activeInputs = signature;
       options = new Map([...all].reverse().map(item => [item.id, { ...item, current: active.has(item.id) }]));
-      picker.replaceChildren(...Array.from(options.values(), item => {
+      picker.replaceChildren(...Array.from(options.values(), (item,index) => {
         const option = document.createElement("option");
         option.value = item.id;
-        option.textContent = (item.current ? "当前" : "历史") + " · " + item.filename + " · v" + item.revision + " · " + item.id.slice(0, 10);
+        option.textContent = (item.current ? "当前" : "历史") + " · " + item.filename + " · v" + item.revision + " · 稿件 " + (index+1);
         return option;
       }));
       if (!options.size) {
@@ -249,6 +249,13 @@ function renderRuleChecks(document, output, view, readOriginal) {
     const item = document.createElement(tag);
     item.textContent = value;
     return item;
+  }
+
+  function identifier(title, value) {
+    const panel = document.createElement("details");
+    panel.className = "ls-identifier";
+    panel.append(node("summary", title), node("code", value));
+    return panel;
   }
 
   function sourceContext(ref) {
@@ -324,7 +331,7 @@ function renderRuleChecks(document, output, view, readOriginal) {
       }
       const origin = report.evidence_origin;
       if (origin?.source) {
-        detail.append(node("p", "上次验证原稿 v" + origin.source.revision + " · 回执 " + origin.result_id));
+        detail.append(identifier("上次核验版本", "原稿 v" + origin.source.revision + " · 回执 " + origin.result_id));
       }
       const original = table(report);
       if (original) detail.append(original);
@@ -334,7 +341,7 @@ function renderRuleChecks(document, output, view, readOriginal) {
           (finding.target ? " · " + finding.target : ""));
         item.dataset.finding = finding.code;
         if (finding.evidence_origin?.result_id) {
-          item.append(node("small", "保留依据 " + finding.evidence_origin.result_id));
+          item.append(identifier("保留依据", finding.evidence_origin.result_id));
         }
         if (finding.scope) item.append(node("p", "作用域 " + finding.scope));
         if (finding.route) item.append(node("p", "流程 " + finding.route));
@@ -382,10 +389,10 @@ function renderRuleChecks(document, output, view, readOriginal) {
 
   const expanded = new Set([...output.querySelectorAll(":scope > details[data-layer][open]")].map(item => item.dataset.layer));
   output.replaceChildren();
-  const heading = view.source ? view.source.filename + " · 原稿 v" + view.source.revision : "暂无 GDD";
-  output.append(node("p", heading + " · 编辑 v" + view.project_revision +
+  output.append(node("p", (view.source?.filename || "暂无 GDD") +
     (view.source_status === "historical" ? " · 历史原稿" : "")));
-  if (view.source) output.append(node("p", "SHA-256 " + view.source.sha256));
+  if (view.source) output.append(identifier("版本", "原稿 v" + view.source.revision + " · 编辑 v" +
+    view.project_revision + " · " + view.source.id), identifier("哈希", "SHA-256 " + view.source.sha256));
   const counts = node("p", "通过 " + view.counts.passed + " / 适用 " + view.counts.applicable +
     (view.counts.unknown ? " · 待确定 " + view.counts.unknown : ""));
   counts.dataset.checkCounts = "";
@@ -394,10 +401,11 @@ function renderRuleChecks(document, output, view, readOriginal) {
   for (const item of output.querySelectorAll(":scope > details[data-layer]")) {
     item.open = expanded.has(item.dataset.layer);
   }
-  for (const check of view.history || []) {
+  for (const [index,check] of (view.history || []).entries()) {
     const past = document.createElement("details");
     past.dataset.checkReceipt = check.result_id;
-    past.append(node("summary", "核验回执 · " + check.operation_id + " · 编辑 v" + check.project_revision));
+    past.append(node("summary", "核验回执 " + (index+1)),
+      node("code", check.operation_id + " · 编辑 v" + check.project_revision));
     layers(past, check.layers);
     output.append(past);
   }

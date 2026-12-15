@@ -395,7 +395,12 @@ async function run(){
       await button("切换设计稿").click();
       await page.getByRole("dialog",{name:"使用哪份 GDD？"}).locator("[data-version='"+version+"']").click();
       await displayed(version);
-      await text("#flow-summary",version.slice(0,12));
+      const meta=at("#flow-summary .ls-identifier");
+      await meta.locator("code").filter({hasText:version}).waitFor({state:"attached"});
+      assert.ok(!((await at("#flow-summary").innerText()).includes(version.slice(0,12))));
+      await meta.locator("summary").click();
+      assert.equal(await meta.locator("code").innerText(),version);
+      await meta.locator("summary").click();
     }
     await at("#project-view > summary").click();
     await at("#project-chat-action-options > summary").click();

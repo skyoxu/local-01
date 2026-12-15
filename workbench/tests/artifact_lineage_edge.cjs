@@ -96,6 +96,7 @@ async function run(){
             const pending={workspace:journalScope,project:sent.project_id,operation_id:sent.operation_id,
               target:sent.target,source:sent.source}
             assert.deepEqual(await journal(),pending)
+            await list.getByText(/待核对原操作/).getByRole("button",{name:"操作编号"}).click()
             assert.ok((await list.getByText(/待核对原操作/).innerText()).includes(sent.operation_id))
             assert.equal(counts.reuse,count+1)
             await page.reload()
@@ -126,6 +127,7 @@ async function run(){
       assert.equal(sent.verified,true)
       const row=list.locator('[data-relation][data-source="'+material+'"]')
       assert.equal(await row.count(),1)
+      await row.getByRole("button",{name:"操作编号"}).click()
       assert.ok((await row.innerText()).includes(sent.operation_id))
       const receipt={operation_id:sent.operation_id,relation_id:await row.getAttribute('data-relation'),
         source:material,target,posts:counts.reuse-count}
@@ -140,8 +142,9 @@ async function run(){
       for(const row of await relationships.all()){
         const relation_id=await row.getAttribute('data-relation')
         const version_id=await row.getAttribute('data-source')
-        const filename=(await row.locator('button').innerText()).split(' · ')[0]
+        const filename=(await row.locator(':scope > button').innerText()).split(' · ')[0]
         assert.match(relation_id,/^[0-9a-f]{64}$/)
+        await row.getByRole("button",{name:"版本",exact:true}).click()
         assert.ok((await row.innerText()).includes(version_id))
         refs.push({relation_id,version_id,filename})
       }

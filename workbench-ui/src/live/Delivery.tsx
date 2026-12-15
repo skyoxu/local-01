@@ -1,3 +1,4 @@
+import {Identifier} from './Identifier.tsx'
 // AD-6/8/11, ADR-0031/32/35. The paired service owns selection and eligibility.
 import {useEffect,useLayoutEffect,useMemo,useState,useRef} from 'react'
 import {ArrowLeft,RefreshCw} from 'lucide-react'
@@ -36,7 +37,7 @@ const label=(value:string)=>words[value]||(/^[a-f0-9]{64}$/.test(value)?short(va
 const describe=(file:FileRef)=>file.filename+' · '+short(file.version_id)
 const gaps=(view:DeliveryView)=>view.gaps.map(g=>[label(g.location),'需要 '+label(g.expected),label(g.actual),
   ...g.files||[],g.detail?.mechanic_id,g.detail?.fact_id,g.detail?.reason].filter(Boolean).join(' · '))
-const reason=(view:DeliveryView)=>view.owner?.current?'已签认修订 '+view.owner.current.revision+' · '+short(view.owner.current.snapshot_id)+
+const reason=(view:DeliveryView)=>view.owner?.current?'已签认修订 '+view.owner.current.revision+
   (view.owner.can_export?'。请在摘要点击「导出此快照并下载」，单独导出交付包。':'。请重新登录并核对签认快照。'):
   view.snapshot_id?'快照无法核实，请返回项目目录。':view.eligible?nextStep(view.preflight):
   '待补齐 '+gaps(view).join('。')+'。请在摘要中核对预审材料。'
@@ -192,15 +193,16 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
     return <div className="delivery-options" key={kind} data-kind={kind}>
       <b>{label(kind)}</b>
       {pin&&<button type="button" disabled={locked} onClick={()=>void update({action:'clear',kind})}>
-        取消选择{label(kind)} · {short(pin.id)}</button>}
+        取消选择{label(kind)}</button>}
       {options.filter(item=>matches([label(kind),item.id,...item.ids||[],...item.files?.map(f=>f.version_id+describe(f)+f.native_name)||[]].join(' ')))
-        .map(item=><button type="button" key={item.id} data-option={item.id} aria-pressed={pin?.id===item.id}
+        .map(item=><div key={item.id}><button type="button" data-option={item.id} aria-pressed={pin?.id===item.id}
           disabled={locked||pin?.id===item.id} onClick={()=>void update({action:'select',kind,id:item.id})}>
-          {pin?.id===item.id?'已选':'选择'} · {short(item.id)} {item.relation_id?'已核实复用':''}
-          {item.files?.map(file=><small key={file.version_id}>{describe(file)}</small>)}
+          {pin?.id===item.id?'已选':'选择'} · 候选 {options.indexOf(item)+1} {item.relation_id?'已核实复用':''}
+          {item.files?.map(file=><small key={file.version_id}>{file.filename}</small>)}
           {item.ids&&<small>{item.ids.join('、')}</small>}
-          {item.task_id&&<small>任务 {short(item.task_id)}</small>}
-        </button>)}
+        </button>
+        <Identifier label="版本" value={item.id}/><Identifier label="任务" value={item.task_id}/>
+        </div>)}
     </div>
   }
   return <>
@@ -228,13 +230,13 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
         open={snapshot_id=>void update({action:'snapshot',snapshot_id})}/>:null}
       {view?.root_id&&!view.snapshot_id&&<>
         <button type="button" disabled={locked} onClick={()=>void update({action:'directory'})}><ArrowLeft/>返回项目目录</button>
-        <h3>{view.root?describe(view.root):'原稿已失效 · '+short(view.root_id)}</h3>
+        <h3>{view.root?.filename||'原稿已失效'} <Identifier label="版本" value={view.root_id}/></h3>
         {!view.eligible&&<button type="button" disabled={locked||!view.root}
           onClick={()=>void update({action:'match'})}>重新匹配关联产物</button>}
         {view.eligible&&<div className="delivery-matched">
           <b>请核对本次材料</b>
-          {view.members.map(f=><small key={f.version_id}>{describe(f)}</small>)}
-          {['mechanics','pillars'].map(k=>view.pins[k]&&<small key={k}>{label(k)} · {short(view.pins[k].id)}</small>)}
+          {view.members.map(f=><small key={f.version_id}>{f.filename} <Identifier label="版本" value={f.version_id}/></small>)}
+          {['mechanics','pillars'].map(k=>view.pins[k]&&<small key={k}>{label(k)} <Identifier label="版本" value={view.pins[k].id}/></small>)}
         </div>}
         {!error&&<p role="status" data-eligible={String(view.eligible)}>{reason(view)}</p>}
         {!error&&<Preflight key={view.generation+'-'+view.combination_id+'-'+view.preflight?.operation_id}
@@ -251,8 +253,8 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
         <label>搜索本树<input type="search" value={query} onChange={e=>search(e.target.value)} placeholder="文件名、类型或版本"/></label>
         {view.files.filter(f=>matches(f.filename+' '+f.version_id+' '+f.native_name)).map(f=>
           <div key={f.version_id} data-file={f.version_id} className="delivery-file">
-            {selected.has(f.version_id)?'已采用':'候选'} · {describe(f)}
-            <small>{f.native_name} · 修订 {f.revision}{f.group_id&&' · 组 '+short(f.group_id)}</small>
+            {selected.has(f.version_id)?'已采用':'候选'} · {f.filename}
+            <small>{f.native_name} · 修订 {f.revision} <Identifier label="版本" value={f.version_id}/><Identifier label="组号" value={f.group_id}/></small>
           </div>)}
         {Object.entries(view.options).map(([k,v])=>actions(k,v))}
       </>}
