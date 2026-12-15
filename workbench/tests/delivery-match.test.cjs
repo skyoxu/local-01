@@ -69,7 +69,7 @@ test("Only explicit missing-branch sends use the active root and selected brief"
   assert.deepEqual({...page.calls[0].body.design_selection},{draft:"root",delivery_brief:"second"});
 });
 
-test("An enabled next-step question reads delivery while a history poll still guards ordinary sends",async()=>{
+test("A delivery query remains local and an explicit send supersedes a background history poll",async()=>{
   const page=browser();
   page.chat.update();
   await page.response();
@@ -86,9 +86,13 @@ test("An enabled next-step question reads delivery while a history poll still gu
   await tick();
   assert.equal(reads,1);
   assert.equal(page.get("-guide-note").textContent,"Manual preflight");
+  assert.deepEqual(page.calls.map(c=>c.route),["/api/projects/chat/history"]);
   page.get("-text").value="Discuss this design";
   await page.get("-form").trigger("submit");
-  assert.equal(page.calls.length,1);
+  assert.deepEqual(page.calls.map(c=>c.route),["/api/projects/chat/history","/api/projects/chat/send"]);
+  const send=page.calls[1];
+  assert.equal(send.body.text,"Discuss this design");
   await page.response();
-  assert.equal(page.calls.length,0);
+  assert.deepEqual(page.calls,[send]);
+  assert.equal(reads,1);
 });
