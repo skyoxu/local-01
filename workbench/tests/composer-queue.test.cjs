@@ -105,3 +105,28 @@ test("a definite rejection keeps both a later draft and the unsent queue item",a
   assert.equal(page.get("-queue-list").children[0].children[0].textContent,"1. Reject");
   assert.match(page.get("-queue-status").textContent,/已暂停/);
 });
+
+test("typing changes stop to send, never stops on a stale press and returns to stop after enqueue",async()=>{
+  const page=browser();
+  install(page);
+  await feed(page);
+  const button=page.get("-send");
+  assert.equal(button.dataset.action,"stop");
+  button.trigger("pointerdown");
+  write(page,"Next");
+  await button.trigger("click");
+  assert.equal(page.calls.length,0);
+  assert.equal(button.dataset.action,"send");
+  assert.equal(button.disabled,false);
+  assert.equal(page.get("-text").value,"Next");
+  page.get("-form").trigger("submit");
+  assert.equal(page.get("-text").value,"");
+  assert.equal(button.dataset.action,"stop");
+  assert.equal(page.get("-queue-list").children.length,1);
+  write(page,"More");
+  button.trigger("pointerdown");
+  write(page,"  ");
+  await button.trigger("click");
+  assert.equal(button.dataset.action,"stop");
+  assert.equal(page.calls.length,0);
+});

@@ -230,10 +230,8 @@ details[open] > .ls-section::before { transform: translateY(-2px) rotate(45deg);
 #project-chat-queue-status { color:var(--muted) }
 #project-chat-queue-list { margin:2px 0 0; padding:0; max-height:min(17vh,148px); overflow:auto; list-style:none }
 #project-chat-queue span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-#project-chat-queue button, #project-chat-enqueue { background:transparent; color:inherit; border:0; border-radius:14px; padding:4px 8px; min-height:28px; font-size:14px }
-#project-chat-queue button:hover,#project-chat-enqueue:hover { background:#e6e9ee }
-#project-chat-enqueue { margin-inline-start:auto; background:#f2f3f5; min-height:32px; padding:4px 12px }
-#project-chat-enqueue:not([hidden]) + #project-chat-send { margin-inline-start:0 }
+#project-chat-queue button { background:transparent; color:inherit; border:0; border-radius:14px; padding:4px 8px; min-height:28px; font-size:14px }
+#project-chat-queue button:hover { background:#e6e9ee }
 
 /* AD-8. Keep the clock baseline stable when a streaming reply finishes. */
 #project-chat .project-chat-author[data-elapsed], #project-chat-children .project-chat-author[data-elapsed] {

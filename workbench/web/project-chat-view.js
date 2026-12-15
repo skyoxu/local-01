@@ -18,8 +18,8 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     document, api, current, active, form, input, timeline, focusMode, setNote, render, childChat, refreshSoon,
   });
   const sendButton = get("-send"), newButton = get("-new");
-  const queue = bindComposerQueue({document, api, active, current, input, form, get, setNote});
   const drawStop = bindComposerStop(document, api, current, active, sendButton, refreshSoon, setNote);
+  const queue = bindComposerQueue({document, api, active, current, input, form, get, setNote, drawStop});
   const more = get("-more"), moreThreads = get("-more-threads");
   const referenceLabel = get("-reference"), referenceTitle = get("-reference-title");
   const checkButton = get("-check"), replaceButton = get("-replace");
@@ -182,8 +182,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     get("-recovery").hidden = !uncertain(state.nativeTask) || canRetryChatGPTMessage(state.nativeTask);
     replaceButton.hidden = !verifiedGap(tail);
     replaceButton.disabled = Boolean(state.replacing);
-    drawStop(state);
-    queue.draw(state);
+    queue.draw(state, sendButton.disabled);
     drawActions?.(state);
   }
   function applyHistory(state, result, older = false) {
@@ -396,5 +395,5 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       state.childrenLoading = false;
     }
   });
-  return {render, applyHistory};
+  return {render, applyHistory, updateButton:queue.updateButton};
 }

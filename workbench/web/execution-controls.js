@@ -358,14 +358,14 @@ function bindComposerStop(document, api, current, active, button, refreshSoon, n
   let owner, target, stop, pressed, locked;
   const same = (state, task) => state === owner && matchesExecutionAttempt(
     {workspaceId:state.workspace,projectId:state.project.id}, task, target);
-  const remember = () => { pressed = {owner,target}; };
+  const remember = () => { pressed = {owner,target,action:button.dataset.action}; };
   button.addEventListener("pointerdown", remember);
   button.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") remember(); });
   button.addEventListener("click", async event => {
     const prior = pressed;
     pressed = null;
-    if (prior && (prior.owner !== owner || prior.target !== target)) return event.preventDefault();
-    if (!target) return;
+    if (prior && (prior.owner !== owner || prior.target !== target || prior.action !== button.dataset.action)) return event.preventDefault();
+    if (!target || button.dataset.action !== "stop") return;
     event.preventDefault();
     const state = current(), control = stop;
     if (!state || !active(state) || !same(state,composerAttempt(state)) || locked || button.disabled) return;
@@ -374,10 +374,10 @@ function bindComposerStop(document, api, current, active, button, refreshSoon, n
     await control.stopNow();
     if (control !== stop || !active(state)) return;
     locked = control.stopped();
-    button.disabled = locked || !control.available();
+    if (button.dataset.action === "stop") button.disabled = locked || !control.available();
     refreshSoon(state,0);
   });
-  return state => {
+  return (state, draft, queued, disabled) => {
     let task = composerAttempt(state);
     if (!Number.isSafeInteger(task?.run?.generation) || api.operation?.role === "observer") task = null;
     if (!task || !same(state,task)) {
@@ -389,11 +389,12 @@ function bindComposerStop(document, api, current, active, button, refreshSoon, n
         stop = bindExecutionStop(document,api,request,valid,projectChatStatuses,()=>refreshSoon(state,0),note);
       }
     }
-    if (stop) { stop.update(task); button.disabled = locked || !stop.available(); }
-    const label = stop ? "停止生成" : "发送";
-    button.dataset.action = stop ? "stop" : "send";
+    stop?.update(task);
+    const stopping = stop && !draft, label = stopping ? "停止生成" : "发送";
+    button.disabled = stopping ? locked || !stop.available() : !queued && disabled;
+    button.dataset.action = stopping ? "stop" : "send";
     button.setAttribute("aria-label",label);
-    button.title = label;
+    button.title = queued ? "发送（加入队列）" : label;
     if (button.textContent !== label) button.textContent = label;
   };
 }

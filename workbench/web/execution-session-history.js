@@ -149,10 +149,10 @@ async function replaceProjectChatHistory(api, scope, workspaceId, task) {
 
 // ADR-0031 / ADR-0035. Only the active tab may advance a queue it explicitly started.
 // A restored queue contains text, never an executable request or a saved credential.
-function bindComposerQueue({document, api, active, current, input, form, get, setNote}) {
+function bindComposerQueue({document, api, active, current, input, form, get, setNote, drawStop}) {
   const panel = get("-queue"), list = get("-queue-list"), status = get("-queue-status");
-  const toggle = get("-queue-pause"), add = get("-enqueue"), send = get("-send");
-  let owner, last;
+  const toggle = get("-queue-pause"), send = get("-send");
+  let owner, last, disabled;
   const live = state => active(state) && api.operation?.role !== "observer" && !state.record?.halted;
   const waiting = state => Boolean(composerAttempt(state) || state.request || state.inFlight || state.mainSending);
   const extra = state => state.attachment || state.attachmentReading || state.referenceChoice || state.pins.get(state.mode)?.length;
@@ -233,22 +233,22 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
     input.focus({preventScroll:true});
     draw(state);
   }
+  const shouldQueue = state => waiting(state) && !canAskProgress(document,state,input) &&
+    (state.mode === "chat" || !/^(?:x|exit|退出|暂停)$/i.test(input.value.trim()));
+  function updateButton(state) {
+    const draft = Boolean(input.value.trim());
+    drawStop(state, draft, draft && live(state) && shouldQueue(state), disabled);
+  }
   function intercept(state) {
-    if (state.outbox?.sending || !waiting(state) || canAskProgress(document,state,input)) return false;
-    if (state.mode !== "chat" && /^(?:x|exit|退出|暂停)$/i.test(input.value.trim())) return false;
+    if (state.outbox?.sending || !shouldQueue(state)) return false;
     enqueue(state);
     return true;
   }
-  add.addEventListener("click", () => {
-    const state = current();
-    if (state && !add.hidden && !add.disabled) enqueue(state);
-  });
   input.addEventListener("keydown", event => {
     const state = current();
     if (event.key !== "Enter" || event.defaultPrevented || event.isComposing || event.repeat ||
         event.keyCode === 229 || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
-        !state || !waiting(state) || canAskProgress(document,state,input)) return;
-    if (state.mode !== "chat" && /^(?:x|exit|退出|暂停)$/i.test(input.value.trim())) return;
+        !state || !shouldQueue(state)) return;
     event.preventDefault();
     enqueue(state);
   });
@@ -301,10 +301,11 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
       draw(state);
     }
   }
-  function draw(state) {
+  function draw(state, blocked = disabled) {
     if (!active(state)) return;
+    disabled = blocked;
+    updateButton(state);
     const busy = waiting(state);
-    add.hidden = !busy || !live(state);
     if (!state.loaded && !state.outbox && !state.request) { panel.hidden = true; return; }
     const q = attach(state);
     const first = q.items[0];
@@ -343,5 +344,5 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
     }
     if (!q.paused && !busy && !manual && !q.sending) Promise.resolve().then(()=>advance(state));
   }
-  return {draw,intercept};
+  return {draw,intercept,updateButton};
 }

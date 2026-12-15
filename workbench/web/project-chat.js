@@ -34,7 +34,10 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     if (view?.nameError) { view.nameError = ""; setNote(); }
     if (view) view.mainEdit = input.value && mainTargetKey(view, mainSkillTurn(view));
     drafts.save(view);
-    if (view?.progressOnly && active(view)) render(view, {keepPosition:true});
+    if (view && active(view)) {
+      if (view.progressOnly) render(view, {keepPosition:true});
+      else updateButton(view);
+    }
   }
   input.addEventListener("input", edited);
   bindArtifactMentions(document, api, () => view, active, render);
@@ -311,7 +314,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     return open(project, hidden && !request ? undefined : thread, request);
   }
 
-  const {render:draw, applyHistory} = bindChatView({
+  const {render:draw, applyHistory, updateButton} = bindChatView({
     current:() => view, document, api, selectedProject, revision, navigation, onConversationChange, branchKey,
     get, composer, setNote, active, attachments, scope, key, latest, uncertain, canContinue, visibleTask,
     guide, childChat, branches, validate, blockedTask, openChild, refreshSoon, open, submit, focusMode,
