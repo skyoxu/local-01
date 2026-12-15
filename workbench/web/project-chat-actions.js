@@ -192,17 +192,26 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const stage = state.mode === "design" && state.stageScreen;
     const turn = target(state), task = turn?.activity, gds = task?.gds;
     const point = mainPoint(state,turn), interview = stageQuestion(state,turn);
+    const session = stageInterview(state,turn);
+    const merged = childChat.mainGrill.compact(state,session);
     const proposal = gds?.checkpoint?.topic_proposal;
     const guides = state.guideInputs || {};
     const waiting = designResumePoint(state), resume = Boolean(waiting || designStarted(state));
     const signed = flow?.delivery?.project_id === state.project.id && flow.delivery.root_id;
+    const guide = byId("project-chat-guide");
+    const answering = point && state.mode === "design" && (waiting === turn || !waiting);
+    if (!signed && api.operation?.role !== "observer" &&
+        (state.mode === "chat" && state.turns.length && resume || answering ||
+         merged && (session.status !== "offered" || !guides.drafts?.length))) {
+      guide.hidden = byId("project-chat-guide-show").hidden = true;
+    }
     const choiceKey = mainTargetKey(state,turn);
     const pendingChoice = sendingChoice?.state === state && sendingChoice.key === choiceKey;
     const detail = choiceNote?.state === state && choiceNote.key === choiceKey ? choiceNote.text : "";
     const disabled = Boolean(pendingChoice || state.request || state.mainSending || state.record?.dispatch ||
       state.forking || state.grillBusy || state.replacing);
     const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
-      choiceKey, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, resume, waiting?.operation_id, task?.status, busy(turn), disabled,
+      choiceKey, session?.status, session?.in_flight?.status, merged, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, resume, waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
       guides.briefs?.map(x=>x.version_id), guides.drafts?.map(x=>[x.version_id,x.ready]), signed]);
     if (["loading","choose","checking"].includes(state.recall?.phase) || !state.loaded || api.operation?.role === "observer" || state.threadId === null && state.mode === "chat" ||
@@ -233,6 +242,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
           click();
         });
         buttons.append(button);
+        return button;
       }
       // ADR-0035. Submit only the trusted choice against the still-visible checkpoint.
       const send = (label,text,primary=true) => action(label,async ()=>{
@@ -263,17 +273,19 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       },primary,true);
       const start = (label,text,slot,primary=true) => action(label,()=>runDesign(state,text,slot),primary,true);
       const leave = () => {
-        state.dismissedActions = state.turns.at(-1)?.operation_id;
+        state.dismissedActions = state.mode === "chat" ? state.turns.at(-1)?.operation_id : null;
         focusMode("chat");
       };
       if (state.mode === "chat") {
-        title.textContent = waiting ? publicDesignLabel(waiting.activity.gds.workflow_id) : resume ? "GDD 创作" : "把讨论带入游戏设计";
+        title.textContent = stageQuestion(state,waiting) ? "深入访谈" : waiting ? publicDesignLabel(waiting.activity.gds.workflow_id) : resume ? "GDD 创作" : "把讨论带入游戏设计";
         action(resume ? "继续上次工作" : "开始GDD创作",()=>resumeCreation(state,focusMode),true);
         action("继续讨论",leave);
       } else if (busy(turn)) {
         title.dataset.working = "true";
         title.textContent = "正在处理，可以继续聊天";
         action("返回普通聊天",leave);
+      } else if (merged && session.status !== "offered") {
+        childChat.mainGrill.controls(state,session,title,buttons,action,leave);
       } else if (point && gds?.pending_reply === undefined) {
         title.textContent = interview ? "深入访谈" : publicDesignLabel(gds.workflow_id);
         if (task.previous_question && !interview) action("上一步",()=>previous(state,target(state)),false,true);
@@ -352,11 +364,11 @@ function bindChatActions({document, api, current, active, form, input, timeline,
           if (drafts.some(item=>item.ready)) start("核对视觉与交互","核对视觉与交互","draft",false);
           action("返回游戏简报",()=>visit(state,"brief"));
         }
+        if (merged) childChat.mainGrill.controls(state,session,title,buttons,action,leave);
         action("继续讨论",leave);
       }
     }
     if (card.parentNode !== form.parentNode) form.before(card);
-    const guide = byId("project-chat-guide");
     guide.classList.toggle("has-design-actions",state.mode==="design" && !signed);
     guide.classList.toggle("answer-here",Boolean(point && state.mode==="design" && !signed));
     if (atBottom) timeline.scrollTop = timeline.scrollHeight;

@@ -198,8 +198,8 @@ function mainSkillInfo(document, state, turn, rows, openChild, childChat, report
   if (turn.activity && task.status === "completed" && task.gds && task.task_id &&
       task.project_id === state.project.id && task.workspace_id === state.workspace) rows.push(report(state,task,turn));
   if (current && interview) childChat.mainGrill.append(state, interview, rows);
-  if (current && task.status === "completed" && (turn.activity || !turn.delegation)) {
-    const tip = stageQuestion(state, turn) ? "可以直接回答，也可以稍后继续访谈。" : "这一步已完成，可以继续创作或返回普通聊天。";
+  if (current && !interview && task.status === "completed" && (turn.activity || !turn.delegation)) {
+    const tip = "这一步已完成，可以继续创作或返回普通聊天。";
     rows.push(message("", tip, "assistant"));
   }
 }

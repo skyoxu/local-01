@@ -158,8 +158,48 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     });
   }
 
+
+  // Main conversation has one action row. Keep question text, citations and decisions in the transcript.
+  function compact(state, session) {
+    return main && globalThis.bindChatActions && api.operation?.role !== "observer" && !session?.stale_reason &&
+      ["offered","active","paused"].includes(session?.status) && (session.status !== "offered" || !state.stageScreen);
+  }
+  function controls(state, session, title, buttons, action, leave) {
+    const {status, offer, asked=[], in_flight:flight} = session;
+    function command(label, name, fields, primary=false) {
+      return action(label,()=>change(state,session,name,fields),primary,true);
+    }
+    if (status === "offered") {
+      for (const file of offer.materials) {
+        const suffix = offer.materials.length > 1 ? " · " + file.filename : "";
+        const button = command("开始访谈" + suffix, "accept", {version_id:file.version_id});
+        button.title = "围绕「" + file.filename + "」继续追问";
+      }
+      command("跳过访谈","decline");
+      return;
+    }
+    const paused = status === "paused";
+    title.textContent = paused ? "访谈已暂停" : "深入访谈 · 第 " + session.round + " 轮";
+    if (paused) command("继续访谈","resume",{},true);
+    else if (!asked.some(q=>q.status === "awaiting_answer")) {
+      if (!flight || ["failed","invalid_result","unavailable"].includes(flight.status))
+        command("下一轮追问","next",{},true);
+      else if (flight.status === "paused") title.textContent = "追问已暂停，请在子会话核对";
+      else { title.textContent = "正在准备追问"; title.dataset.working = "true"; }
+    }
+    action("退出流程",leave);
+    const options = document.createElement("details"), summary = document.createElement("summary");
+    summary.textContent = "更多";
+    summary.title = "访谈选项";
+    options.append(summary);
+    if (!paused) options.append(command("暂停并返回原步骤","pause"));
+    options.append(command("不采纳，结束访谈","end"));
+    buttons.append(options);
+  }
+
   function append(state, session, rows) {
     const {status, source, offer, asked=[], in_flight:flight} = session;
+    const merged = compact(state,session);
     const action = (row, label, command, fields) => {
       if (session.stale_reason) return;
       const button = document.createElement("button");
@@ -178,6 +218,10 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     const name = file => file.filename + " · " + file.version_id.slice(0, 10);
     if (status === "offered" || status === "declined") {
       const fresh = status === "offered";
+      if (merged) {
+        if (state.grillNote?.id === session.id) row("请核对访谈",state.grillNote.text);
+        return;
+      }
       const prompt = row("深入访谈", fresh ? "成稿已保存。要针对这份材料再追问几句吗？可随时离开。" : "已跳过访谈。");
       for (const file of offer.materials)
         action(prompt, (fresh ? "开始访谈 · " : "重新打开访谈 · ") + name(file), "accept", {version_id:file.version_id});
@@ -189,7 +233,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
           "尚未进入交付包。准备后，请核对引用并发送。完成新叙事并核验后，在原 GDD 的交付树选入新版本，再预审。"));
       }
     } else {
-      row("深入访谈", name(source) + " · 第 " + session.round + " 轮 · 最多三轮，每轮至多六问");
+      if (!merged) row("深入访谈", name(source) + " · 第 " + session.round + " 轮 · 最多三轮，每轮至多六问");
       for (const q of asked) {
         const citation = q.sources[0];
         row("第 " + q.round + " 轮 · " + name(source) + " · 第 " + citation.line + " 行",
@@ -202,6 +246,10 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       if (session.stale_reason) {
         const reason = session.stale_reason === "project_revision_changed" ? "项目修订已变化" : "原材料已失效";
         row("历史访谈", reason + "，仅可查看原问题和回答。请在新的成稿上开始访谈。");
+        return;
+      }
+      if (merged) {
+        if (state.grillNote?.id === session.id) row("请核对访谈",state.grillNote.text);
         return;
       }
       const card = row("访谈操作", status === "paused" ? "已暂停，答案和问题已保留。" :
@@ -235,5 +283,5 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     }
     if (state.grillNote?.id === session.id) row("请核对访谈", main ? "请在子会话核对原操作，未自动重发。" : state.grillNote.text);
   }
-  return {append, answer};
+  return {append, answer, compact, controls};
 }

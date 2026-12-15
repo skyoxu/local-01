@@ -38,7 +38,7 @@ async function run() {
   const question = text => child.getByText(text).first().waitFor();
   const createBrief = async title => {
     await send(title);
-    const main = chat("-timeline");
+    const main = chat("").locator(".chat-actions");
     // Prior briefs remain in the timeline. Wait for the current prompt before replying.
     await chat("").locator(".chat-actions").getByRole("button",{name:"采纳简报",exact:true}).waitFor();
     await send("采纳简报");
@@ -74,12 +74,26 @@ async function run() {
     stage="first invitation";
     await createBrief("Create brief A");
     assert.equal(await chat("-children").isVisible(),false);
-    await chat("-timeline").getByRole("button",{name:/^开始访谈/}).click();
+    await chat("").locator(".chat-actions").getByRole("button",{name:/^开始访谈/}).click();
     await chat("-timeline").getByText(/哪类玩家/).first().waitFor();
     const actions = chat("").locator(".chat-actions");
     await actions.getByRole("button",{name:"退出流程",exact:true}).waitFor();
     assert.equal(await actions.getByRole("button",{name:"回答问题",exact:true}).count(),0);
     assert.equal(await chat("-text").isEditable(),true);
+    assert.equal(await chat("-guide").isVisible(),false);
+    assert.equal(await at("#guide-brief-row").isVisible(),false);
+    assert.equal(await actions.count(),1);
+    assert.match(await actions.innerText(),/深入访谈/);
+    assert.doesNotMatch(await chat("-timeline").innerText(),/访谈操作|可以直接回答|直接回答当前问题/);
+    await actions.locator("summary").click();
+    await actions.getByRole("button",{name:"暂停并返回原步骤"}).waitFor();
+    await actions.locator("summary").click();
+    const checkpoint=calls.length;
+    await actions.getByRole("button",{name:"退出流程"}).click();
+    await actions.getByRole("button",{name:"继续上次工作"}).click();
+    await chat("-timeline").getByText(/哪类玩家/).first().waitFor();
+    assert.equal(await chat("-guide").isVisible(),false);
+    assert.equal(calls.length,checkpoint);
     assert.equal(await chat("-children").isVisible(),false);
     await at("#studio-children-toggle").click();
     await question(/哪类玩家/);

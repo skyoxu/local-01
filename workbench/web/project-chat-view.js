@@ -171,7 +171,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     composer.update(state.mode, state.isMain, state.loaded, Boolean(state.record?.restricted || blocked || taskLocked || unavailable || readingAttachment),
       Boolean(allowsAttachment && state.loaded && !pending && !readingAttachment));
     if (pausedResearch(mainSkillTurn(state))) input.placeholder = "当前研究已暂停。直接输入可讨论，输入「新研究 + 主题」另开研究";
-    else if (mainPoint(state, mainSkillTurn(state))) input.placeholder = "回复当前问题，或选择下方操作";
+    else if (mainPoint(state, mainSkillTurn(state))) input.placeholder = "回复当前问题…";
     const limit = get("-send-limit");
     const waiting = pending || state.mainSending || !state.loaded && mounted ||
       ["queued","starting","session_ready","running","stopping"].includes(state.nativeTask?.status);
