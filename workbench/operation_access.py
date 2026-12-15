@@ -110,7 +110,7 @@ def operation(handler):
         if binding is None:
             access = server.rounds.enter(epoch)
         else:
-            access = server.rounds.enter(epoch, binding.subject, binding.valid)
+            access = server.rounds.enter(epoch, binding.subject, binding.valid, binding.page)
     _decision.entrance = owner_identity.entrance(handler, access, binding)
     _decision.delivery = handler.command == "POST" and handler.path in delivery_actions()
     _decision.server = server

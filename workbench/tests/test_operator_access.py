@@ -65,6 +65,28 @@ class OperatorAccessTests(GatewayFixture, unittest.TestCase):
         self.assertEqual(json.loads(self.request(operation_rounds.STATUS, **self.browser()))["role"], "operator")
         self.assertEqual(self.desktop.rounds.operator, first)
 
+    def test_silent_remote_timeout_requires_new_pairing_and_keeps_local_editor(self):
+        status = operation_rounds.STATUS
+        rounds = self.desktop.rounds
+        with patch("workbench.operation_rounds.monotonic", return_value=1000) as clock:
+            editor = self.browser()
+            self.assertEqual(json.loads(self.request(status, **editor))["role"], "operator")
+            self.token = self.signed(sub="second")
+            viewer = self.browser()
+            self.assertEqual(json.loads(self.request(status, **viewer))["role"], "observer")
+            clock.return_value += 180
+            self.desktop.service_actions()
+            self.assertIsNone(rounds.operator)
+            self.assertEqual(self.cli("GET", status)["role"], "operator")
+            self.assertEqual(json.loads(self.request(status, **viewer))["role"], "observer")
+            self.assertIsNone(rounds.operator)
+            fresh = self.browser()
+            self.assertEqual(json.loads(self.request(status, **fresh))["role"], "operator")
+            self.request(PROJECTS_ROUTE, 403, {"name": "Denied"}, **viewer)
+            self.token = self.signed()
+            self.assertEqual(json.loads(self.request(status, 401, **editor))["error"]["code"], "round_ended")
+            self.assertEqual(self.desktop.project_index().scan(), [])
+
     def test_competing_entrances(self):
         remote = self.browser()
         start = Barrier(2)

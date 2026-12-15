@@ -1,6 +1,6 @@
 """Private pairing metadata for verified gateway sessions. AD-7 and ADR-0035."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 import hmac
 import json
@@ -10,7 +10,7 @@ import re
 import secrets
 import time
 
-from .operation_rounds import LOCAL
+from .operation_rounds import LOCAL, RemotePage
 from .paths import ProjectError, plain_file
 
 
@@ -58,6 +58,7 @@ class Binding:
     expires: float
     elapsed: float
     grant: list | None
+    page: RemotePage = field(default_factory=RemotePage, init=False, compare=False, repr=False)
 
     def valid(self):
         try:

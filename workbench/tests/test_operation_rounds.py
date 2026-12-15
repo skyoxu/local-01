@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from workbench.instance import Workspace
-from workbench.operation_rounds import OperationRounds, LOCAL
+from workbench.operation_rounds import OperationRounds, LOCAL, RemotePage
 from workbench.paths import ProjectError
 
 
@@ -97,6 +97,50 @@ class OperationTests(unittest.TestCase):
         with patch("workbench.operation_rounds.os.replace", side_effect=AssertionError):
             self.assertIsNone(OperationRounds(self.ws).operator)
         self.assertTrue(restored.enter(epoch, GUEST).check())
+
+    def test_only_live_remote_operator_renews_and_expired_pages_never_claim(self):
+        rounds = self.rounds
+        epoch = rounds.epoch
+        with patch("workbench.operation_rounds.monotonic", return_value=1000) as clock:
+            first, observer = RemotePage(), RemotePage()
+            old = rounds.enter(epoch, GUEST, page=first)
+            self.assertFalse(rounds.enter(epoch, SECOND, page=observer).check())
+            clock.return_value += 165
+            rounds.enter(epoch, GUEST, page=first)
+            clock.return_value += 179
+            self.assertTrue(rounds.enter(epoch).check(write=True))
+            self.assertFalse(rounds.enter(epoch, SECOND, page=observer).check())
+            self.assertTrue(old.check())
+            self.denied("access_expired", lambda: rounds.enter(epoch, GUEST, lambda: False, first))
+            clock.return_value += 1
+            rounds.sweep()
+            self.assertIsNone(rounds.operator)
+            self.assertEqual(epoch, rounds.epoch)
+            self.assertFalse(rounds.enter(epoch, SECOND, page=observer).check())
+            self.denied("round_ended", lambda: rounds.enter(epoch, GUEST, page=first))
+            self.assertIsNone(rounds.operator)
+            self.assertTrue(rounds.enter(epoch, SECOND).check(write=True))
+            self.denied("observer_only", lambda: rounds.enter(epoch, SECOND, page=observer).check(write=True))
+            clock.return_value += 181
+            self.assertTrue(rounds.enter(epoch, GUEST).check(write=True))
+            self.denied("round_ended", lambda: old.check(write=True))
+
+    def test_stale_legacy_reservation_and_storage_failure(self):
+        epoch = self.rounds.epoch
+        self.rounds.enter(epoch, GUEST)
+        last = self.rounds.path.stat().st_mtime
+        with patch("workbench.operation_rounds.time", return_value=last + 181):
+            restored = OperationRounds(self.ws)
+        self.assertEqual(epoch, restored.epoch)
+        self.assertIsNone(restored.operator)
+        restored.enter(epoch, SECOND)
+        with patch("workbench.operation_rounds.monotonic", return_value=restored.last_seen + 180):
+            with patch("workbench.operation_rounds.os.replace", side_effect=OSError):
+                restored.sweep()
+                self.assertEqual(restored.operator, SECOND)
+                self.denied("round_unavailable", lambda: restored.enter(epoch, GUEST))
+            restored.sweep()
+            self.assertIsNone(restored.operator)
 
     def test_release_before_commit_and_after_commit(self):
         access = self.rounds.enter(self.rounds.epoch)

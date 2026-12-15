@@ -74,6 +74,9 @@ class WorkspaceServer(ThreadingHTTPServer):
         self.execution = ExecutionRuntime(workspace, self.instance.instance_id)
         self.execution.check_saved(self.project_index())
 
+    def service_actions(self):
+        self.rounds.sweep()
+
     def server_bind(self) -> None:
         self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
