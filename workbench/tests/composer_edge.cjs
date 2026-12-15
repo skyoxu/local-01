@@ -34,16 +34,28 @@ const assert=require("node:assert/strict");
  const stop = at('#project-chat-send[data-action=stop]:enabled');
  const queue = chat("-queue-list"), pause = chat("-queue-pause");
  const count = async value => page.waitForFunction(n=>document.querySelectorAll("#project-chat-queue-list li").length===n,value);
- const geometry=[], durations=[], motion=[];
+ const geometry=[], durations=[], motion=[], icons=[];
+ const centered=async action=>{
+   const box=await send.evaluate(node=>{
+     const icon=getComputedStyle(node,"::before"), px=parseFloat;
+     const dx=px(icon.left)+px(icon.marginLeft)+px(icon.width)/2-node.clientWidth/2;
+     const dy=px(icon.top)+px(icon.marginTop)+px(icon.height)/2-node.clientHeight/2;
+     return {action:node.dataset.action,dx,dy,size:px(icon.width),height:px(icon.height)};
+   });
+   assert.deepEqual(box,{action,dx:0,dy:0,size:action==="stop"?14:18,height:action==="stop"?14:18});
+   icons.push(box);
+ };
  const working = chat("-timeline").locator(".project-chat-content[data-working]:visible");
  for (const text of ["First","Second"]) {
    const reduced=text==="Second";
    await page.emulateMedia({reducedMotion:reduced?"reduce":"no-preference"});
    await input.fill(text);
    await page.waitForTimeout(220);
+   await centered("send");
    await start();
    await input.press("Enter");
    await stop.waitFor();
+   await centered("stop");
    assert.equal(await chat("-timeline").getByRole("button",{name:"停止任务"}).count(),0);
    const clock=chat("-timeline").locator('.project-chat-author[data-elapsed="live"]:visible');
    await clock.first().waitFor();
@@ -111,6 +123,6 @@ const assert=require("node:assert/strict");
  assert.equal(sends.length,8);
  assert.deepEqual(await chat("-timeline").locator('[data-elapsed="final"]').allInnerTexts().then(a=>a.slice(0,2)),durations);
  assert.equal(await working.count(),0);
- console.log(JSON.stringify({geometry,durations,motion,sends,stopPaused:true,explicitResume:true,draftPreserved:true}));
+ console.log(JSON.stringify({geometry,icons,durations,motion,sends,stopPaused:true,explicitResume:true,draftPreserved:true}));
 assert.deepEqual(errors,[]); }catch(e){console.error(errors,sends,(await chat("").innerText({timeout:500}).catch(()=>"")).slice(-540));throw e;}finally{await browser.close()}
 })().catch(e=>{console.error(e.message);process.exitCode=1})

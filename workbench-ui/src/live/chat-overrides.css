@@ -4,9 +4,9 @@
 .ls #project-chat-timeline { scrollbar-gutter:stable }
 
 /* AD-8. A single stable button retains keyboard focus throughout the stream. */
-#project-chat #project-chat-send { display:grid; place-items:center; width:36px; height:36px; padding:0; border-radius:50%; font-size:0 }
-#project-chat-send::before { content:""; width:18px; height:18px; background:currentColor; clip-path:polygon(50% 3%,94% 47%,85% 56%,57% 28%,57% 97%,43% 97%,43% 28%,15% 56%,6% 47%) }
-#project-chat-send[data-action=stop]::before { width:13px; height:13px; border-radius:3px; clip-path:none }
+#project-chat #project-chat-send { position:relative; display:grid; place-items:center; width:36px; height:36px; padding:0; border-radius:50%; font-size:0 }
+#project-chat-send::before { content:""; position:absolute; inset:0; margin:auto; width:18px; height:18px; background:currentColor; clip-path:polygon(50% 3%,94% 47%,85% 56%,57% 28%,57% 97%,43% 97%,43% 28%,15% 56%,6% 47%) }
+#project-chat-send[data-action=stop]::before { width:14px; height:14px; border-radius:3px; clip-path:none }
 
 /* AD-8. Queued drafts stay in the composer, outside the conversation log. */
 #project-chat-queue { margin:0 4px 7px; padding:7px 12px; border-radius:14px; background:var(--pale,#f6f7f9); font-size:14px }
