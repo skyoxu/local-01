@@ -3,7 +3,7 @@ import { useEffect,useLayoutEffect,useRef,useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPortal } from 'react-dom'
 import { Group,Panel,Separator,usePanelRef,type LayoutChangedMeta } from 'react-resizable-panels'
-import { Bot,CircleX,ClipboardCheck,PackageOpen,Signature,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
+import { Bot,ChevronDown,CircleX,ClipboardCheck,PackageOpen,Signature,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
 import { id,chat,childTabs,ready,childrenOpen,keyboard,observe } from './native.ts'
 import { ScopedEvidence,useEvidence } from './Evidence.tsx'
 import { Observer } from './Observer.tsx'
@@ -70,6 +70,21 @@ function SummaryIcons(){
     return Icon?createPortal(<Icon aria-hidden="true"/>,button,key):null
   })
 }
+function ChildSessions(){
+  const tabs=childTabs(),more=chat('-more-children')
+  return <details className="ls-child-sessions" open>
+    <summary><Bot aria-hidden="true"/>子会话<ChevronDown aria-hidden="true"/></summary>
+    <div className="ls-child-list" onScroll={event=>{
+      const list=event.currentTarget
+      if(!more.hidden && list.scrollTop+list.clientHeight>=list.scrollHeight-24)more.click()
+    }}>
+      {!tabs.length&&<small>暂无子会话</small>}
+      {tabs.map((tab,index)=><button key={index} type="button" title={tab.title}
+        onClick={()=>{if(tab.isConnected)tab.click()}}>{tab.textContent}</button>)}
+      {!more.hidden&&<button type="button" onClick={()=>more.click()}>更多子会话</button>}
+    </div>
+  </details>
+}
 function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useActivity>;close:()=>void;delivery:ReturnType<typeof useDelivery>;view:ReturnType<typeof useEvidence>["view"]}){
   const nav=current()
   const [tip,setTip]=useState<{seq:number;text:string;project?:string}>()
@@ -94,6 +109,7 @@ function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useA
     <h2>{id('active-title').textContent}</h2>
     <Slot node={id("flow-summary")}/>
     <SummaryIcons/>
+    {nav.active&&<ChildSessions key={nav.active+":"+nav.thread}/>}
     {nav.active&&<>
       <Delivery controller={delivery} key={nav.active+nav.generation}/>
       <ScopedEvidence tree={delivery.view} view={view}><Slot node={id("rule-checks")}/></ScopedEvidence>
@@ -224,7 +240,7 @@ function Studio(){
                 <button id="studio-summary-toggle" aria-label="对话摘要" title="对话摘要" aria-pressed={summary} onClick={()=>{
                   current().setRight(!summary)
                 }}><NotebookText/><span>摘要</span></button>
-                {!!childTabs().length&&<button id="studio-children-toggle" aria-label="子智能体" title="子智能体" aria-pressed={child}
+                {childTabs().some(tab=>!tab.hidden)&&<button id="studio-children-toggle" aria-label="子智能体" title="子智能体" aria-pressed={child}
                   onClick={()=>chat('-children-toggle').click()}><Bot/><span>子智能体</span></button>}
               </>}
             </div>

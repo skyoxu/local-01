@@ -5,12 +5,10 @@ function stageInterview(state, turn) {
   const task = turn?.activity;
   if (task?.status === "completed") return state.guideInputs?.interviews?.[task.task_id];
 }
-
 function stageQuestion(state, turn) {
   const session = stageInterview(state, turn);
   return session?.status === "active" && !session.stale_reason && session.asked.find(q => q.status === "awaiting_answer");
 }
-
 function draftPoint(state, turn) {
   const question = stageQuestion(state, turn);
   if (!state.discussion && question) return question.id;
@@ -18,12 +16,10 @@ function draftPoint(state, turn) {
   return !state.discussion && canAnswerGDSCheckpoint(task) && task.gds.pending_reply === undefined
     ? task.gds.checkpoint.id : null;
 }
-
 function boundDraftPoint(entry) {
   if (entry.checkpoint !== undefined) return entry.checkpoint;
   return entry.key?.split(".")[1] || entry.pending?.key?.split(".")[1] || null;
 }
-
 function resumeDraft(state, turn, entry) {
   if (!entry || entry.pending || entry.request || entry.inFlight) return entry;
   const id = projectChildId(turn);
@@ -45,7 +41,6 @@ function resumeDraft(state, turn, entry) {
   state.childReplies.set(id, next);
   return next;
 }
-
 function bindChildFiles(document, shown, active, render) {
   function current() {
     const {state, entry} = shown() || {};
@@ -62,7 +57,6 @@ function bindChildFiles(document, shown, active, render) {
       row => row === entry || row.discussionFile === entry);
   }, () => render(shown().state), "project-chat-child");
 }
-
 function bindConversationPanels(get, current, active, render) {
   const update = (change, focus) => {
     const state = current();
@@ -82,13 +76,6 @@ function bindConversationPanels(get, current, active, render) {
     right(false);
     globalThis.document?.getElementById("studio-children-toggle")?.focus();
   });
-  get("-child-hide").addEventListener("click", () => update(state => {
-    const id = projectChildId(projectChatSkillTurn(state));
-    if (id) state.hiddenChildren.add(id);
-    state.childrenOpen = false;
-    state.rightOpen = true;
-    globalThis.document?.getElementById("studio-children-toggle")?.focus();
-  }));
   get("-discussion").addEventListener("click", () => update(state => {
     state.discussion = !state.discussion;
   }, "-child-text"));
@@ -102,6 +89,19 @@ function bindConversationPanels(get, current, active, render) {
   return right;
 }
 
+async function closeChildTab(state, entries, index, open, redraw, active) {
+  const id = item => item.operation_id || item.external.task_id;
+  const closing = id(entries[index]);
+  if (!active(state) || !state.loaded || state.hiddenChildren.has(closing)) return;
+  state.hiddenChildren.add(closing);
+  if (closing !== projectChildId(projectChatSkillTurn(state))) return redraw(state);
+  state.childSelection++;
+  state.childrenOpen = false;
+  const available = item => !state.hiddenChildren.has(id(item));
+  const next = entries.slice(index+1).find(available) || entries.slice(0,index).findLast(available);
+  if (next) await open(state, next);
+  if (active(state) && !state.childrenOpen) redraw(state);
+}
 function displayResume(document, state, render, turn, entry) {
   const get = suffix => document.getElementById("project-chat-" + suffix);
   const id = projectChildId(turn);

@@ -101,7 +101,7 @@ test("Equivalent history during a pending save allows exactly one submission, re
     await page.poll();
     assert.equal(page.calls[0].route,"/api/projects/chat/history");
     await page.response({thread_id:"thread-a",turns:[child(refreshed)]});
-    if (change === "selection") page.get("-children-list").children[0].trigger("click");
+    if (change === "selection") page.get("-children-list").children[0].children[0].trigger("click");
     if (change === "edit") edit(page,"new input");
     save.resolve({...save.body,workspace_id:"workspace",revision:5});
     await tick();

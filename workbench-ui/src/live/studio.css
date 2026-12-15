@@ -83,6 +83,15 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls #project-chat-children{height:100%;min-height:0;background:white;padding:8px 13px;display:flex;flex-direction:column;overflow:auto}
 .ls #project-chat-child-conversation{display:flex;flex-direction:column;min-height:0;flex:1}
 .ls #project-chat-children-list{flex-shrink:0}
+#project-chat-children-list>span:not([hidden]){display:inline-flex;align-items:center;gap:2px;flex:none}
+#project-chat-children-list .child-tab-close{width:22px;height:22px;min-height:0;padding:0;border-radius:50%;font-size:17px;line-height:1}
+.ls-child-sessions{margin-block:12px;border-top:1px solid var(--line);padding-top:8px}
+.ls-child-sessions summary{display:flex;align-items:center;gap:7px;cursor:pointer;font-weight:600;min-height:32px}
+.ls-child-sessions summary svg:last-child{margin-left:auto}
+.ls-child-sessions:not([open]) summary svg:last-child{transform:rotate(-90deg)}
+.ls-child-list{max-height:320px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.ls .ls-child-list button{display:block;width:100%;height:32px;box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;text-align:left;white-space:nowrap}
+.ls-child-list small{padding:6px 9px}
 .ls #project-chat-children-list button[aria-selected=true]{background:transparent;border-radius:0;box-shadow:inset 0 -2px var(--ink)}
 .ls #project-chat-child-title{font-size:14px;font-weight:500;max-height:4em;overflow:auto}
 .ls #project-chat-children .project-chat-message{font-size:14px}

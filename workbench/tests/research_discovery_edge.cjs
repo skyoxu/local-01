@@ -99,6 +99,34 @@ async function run() {
         overflow:style.textOverflow, full:node.title===node.textContent && node.title.includes("Discuss a game")};
     });
     assert.deepEqual(metrics,{width:8,clipped:true,overflow:"ellipsis",full:true});
+    // Closing a tab must not discard the question or either draft.
+    const childDraft="Keep this unsent child draft";
+    await chat("child-text").fill(childDraft);
+    await chat("children-list").getByRole("button",{name:/^关闭标签/}).click();
+    const section=page.locator(".ls-child-sessions");
+    const restore=section.getByRole("button",{name:/Discuss a game/});
+    await restore.waitFor();
+    // Size the scroll viewport with synthetic labels only, never create extra tasks.
+    const sizes=await section.locator(".ls-child-list").evaluate(list=>{
+      const items=Array.from({length:11},()=>list.firstElementChild.cloneNode(true));
+      list.append(...items);
+      const result=[list.clientHeight,list.firstElementChild.offsetHeight,list.scrollHeight];
+      items.forEach(item=>item.remove());
+      return result;
+    });
+    assert.deepEqual(sizes,[320,32,384]);
+    await section.locator("summary").click();
+    await restore.waitFor({state:"hidden"});
+    await section.locator("summary").click();
+    await restore.waitFor();
+    await page.waitForFunction(()=>!Object.keys(sessionStorage).some(k=>k.startsWith("local01.unsaved.")));
+    await page.reload();
+    await restore.waitFor();
+    assert.equal(await page.locator("#studio-children-toggle").count(),0);
+    await restore.click();
+    await tab.waitFor();
+    assert.equal(await chat("child-text").inputValue(),childDraft);
+    assert.equal(await chat("text").inputValue(),draft);
     await say("What does scope mean?",true);
     await wait("Scope means coverage.");
     await wait("当前主题 · Tide game");

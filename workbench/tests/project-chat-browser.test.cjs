@@ -476,7 +476,7 @@ test("switching child tabs during a send preserves each draft and its task bindi
   page.get("-children-toggle").trigger("click");
   const tabs = page.get("-children-list");
   const child = page.get("-child-text");
-  assert.equal(tabs.children[0]["aria-selected"], "true");
+  assert.equal(tabs.children[0].children[0]["aria-selected"], "true");
   child.value = "Draft for design only";
   child.trigger("input");
   page.get("-child-form").trigger("submit");
@@ -488,7 +488,7 @@ test("switching child tabs during a send preserves each draft and its task bindi
   assert.notEqual(child.readOnly, true);
   child.value = "A second design draft during the send";
   child.trigger("input");
-  await tabs.children[1].trigger("click");
+  await tabs.children[1].children[0].trigger("click");
   assert.equal(child.value, "");
   child.value = "Draft for research only";
   child.trigger("input");
@@ -496,12 +496,33 @@ test("switching child tabs during a send preserves each draft and its task bindi
   await tick();
   assert.equal(child.value, "Draft for research only");
   assert.equal(main.value, "Main draft");
-  assert.equal(tabs.children[1]["aria-selected"], "true");
-  await tabs.children[0].trigger("click");
+  assert.equal(tabs.children[1].children[0]["aria-selected"], "true");
+  await tabs.children[0].children[0].trigger("click");
   assert.equal(child.value, "A second design draft during the send");
-  assert.equal(tabs.children[0]["aria-selected"], "true");
-  await tabs.children[1].trigger("click");
+  assert.equal(tabs.children[0].children[0]["aria-selected"], "true");
+  await tabs.children[1].children[0].trigger("click");
   assert.equal(child.value, "Draft for research only");
+});
+
+test("closing selected and background tabs keeps every child and its draft",async()=>{
+  const page=browser();
+  page.chat.update();
+  const turns=Array.from({length:12},(_,i)=>turn("completed",{kind:"design",sequence:i+1,operation_id:"tab-"+i,text:"Brief "+i}));
+  await page.response({thread_id:"thread-a",turns});
+  page.get("-children-toggle").trigger("click");
+  const list=page.get("-children-list"), input=page.get("-child-text");
+  assert.equal(list.children.length,12);
+  input.value="My note";input.trigger("input");
+  await list.children[1].children[1].trigger("click");
+  assert.equal(list.children[1].hidden,true);
+  assert.equal(input.value,"My note");
+  await list.children[0].children[1].trigger("click");
+  assert.equal(list.children[2].children[0]["aria-selected"],"true");
+  assert.equal(input.value,"");
+  await list.children[0].children[0].trigger("click");
+  assert.equal(list.children[0].hidden,false);
+  assert.equal(input.value,"My note");
+  assert.equal(page.calls.length,0);
 });
 
 test("a completed task opens its own verified report and citations inside the conversation", async () => {
@@ -594,7 +615,7 @@ test("the child history can open an older task without borrowing another thread'
   await load;
   const list = page.get("-children-list");
   assert.equal(list.children.length, 2);
-  const button = list.children[1];
+  const button = list.children[1].children[0];
   const denied = button.trigger("click");
   await page.response({ turn: turn("completed", { ...item, thread_id: "foreign", text: "Do not show this" }) });
   await denied;
@@ -935,7 +956,7 @@ test("two child tabs restore their own edits and do not replace the main draft",
   editDraft(page, "Main");
   page.get("-children-toggle").trigger("click");
   editDraft(page, "Design", "-child-text");
-  page.get("-children-list").children[1].trigger("click");
+  page.get("-children-list").children[1].children[0].trigger("click");
   editDraft(page, "Research", "-child-text");
   page.select("b", "Clock");
   await page.response();
@@ -945,7 +966,7 @@ test("two child tabs restore their own edits and do not replace the main draft",
   await reload.response(history);
   assert.equal(reload.get("-children").hidden, false);
   assert.equal(reload.get("-child-text").value, "Research");
-  reload.get("-children-list").children[0].trigger("click");
+  reload.get("-children-list").children[0].children[0].trigger("click");
   assert.equal(reload.get("-child-text").value, "Design");
   assert.equal(reload.get("-text").value, "Main");
   assert.equal(reload.calls.length, 0);

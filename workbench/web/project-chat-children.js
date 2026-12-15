@@ -19,22 +19,18 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
   const upload = get("child-upload");
   const attachments = bindChildFiles(document, () => shown, active, render);
   upload.addEventListener("click", () => attachments.pick());
-
   function blocked(entry, target) {
     return !target || entry.inFlight || entry.submitted === target.key ||
       Boolean(entry.pending && entry.pending.key !== target.key);
   }
-
   function savedReply(entry, target) {
     return entry?.pending?.prompt ?? target?.task.gds.pending_reply;
   }
-
   const message = (...args) => projectChatMessage(document, ...args);
-
   function renderTabs(state, entries, selected) {
     const display = JSON.stringify([entries.map(({ external, ...item }) => [external?.task_id, item]), selected, [...state.hiddenChildren]]);
     if (display === tabsDisplay && shown?.state === state) return;
-    const items = entries.map(item => {
+    const items = entries.map((item,index) => {
       const id = item.operation_id || item.external.task_id;
       const button = document.createElement("button");
       button.type = "button";
@@ -50,12 +46,22 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       button.setAttribute("aria-selected", String(id === selected));
       button.setAttribute("aria-controls", "project-chat-child-conversation");
       button.addEventListener("click", () => open(state, item));
-      return button;
+      const group = document.createElement("span"), close = document.createElement("button");
+      group.hidden = button.hidden;
+      group.setAttribute("role","presentation");
+      Object.assign(close,{type:"button",className:"quiet child-tab-close",title:"关闭标签",textContent:"×"});
+      close.setAttribute("aria-label","关闭标签 · "+button.title);
+      close.addEventListener("click", () => tabsDisplay === display && closeChildTab(state,entries,index,open,redraw,active));
+      group.append(button,close);
+      return group;
     });
     tabs.replaceChildren(...items);
     tabsDisplay = display;
+    if (selected && state.childrenOpen) globalThis.requestAnimationFrame?.(() => {
+      if (tabsDisplay === display && !panel.hidden) tabs.querySelector('[aria-selected="true"]')?.parentElement
+        ?.scrollIntoView({block:"nearest",inline:"nearest"});
+    });
   }
-
   function render(state) {
     const turn = projectChatSkillTurn(state);
     const selected = projectChildId(turn);
@@ -72,12 +78,10 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     if (input.value !== (entry?.text || ""))
       input.value = entry?.text || "";
     shown = { state, entry };
-
     const task = turn?.activity || turn?.task;
     title.textContent = turn ? projectChildLabel(turn.kind) : "选择一个子会话";
     const subject = turn?.text?.trim() || turn?.attachment?.filename;
     if (subject) title.textContent += " · " + subject.replace(/\s+/g, " ").slice(0, 96);
-
     const discussion = turn?.discussion || [];
     const last = discussion.at(-1);
     const session = stageInterview(state, turn);
@@ -142,7 +146,6 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       if (entry) entry.scroll = false;
       timelineDisplay = display;
     }
-
     const target = state.discussion ? null : projectChildCheckpoint(turn);
     const saved = savedReply(entry, target);
     const locked = !entry || blocked(entry, target);
@@ -181,7 +184,6 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     note.hidden = !note.textContent;
     state.saveDraft(state);
   }
-
   function accepted(state, entry, revision) {
     finishChildDispatch(state, entry, revision);
     const pending = entry.pending;

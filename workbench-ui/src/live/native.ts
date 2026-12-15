@@ -6,7 +6,7 @@ export const threads=()=>chat('-threads') as HTMLSelectElement
 export const ready=()=>!chat('').hidden
 export const childrenOpen=()=>ready()&&!chat('-children').hidden
 export const buttons=(selector:string)=>Array.from(document.querySelectorAll<HTMLButtonElement>(selector))
-export const childTabs=()=>ready()?buttons('#project-chat-children-list button'):[]
+export const childTabs=()=>ready()?buttons('#project-chat-children-list button[role=tab]'):[]
 export const messages=(child=false)=>Array.from(chat(child?'-child-timeline':'-timeline')
   .querySelectorAll<HTMLElement>('.project-chat-message'))
 export const content=(row:HTMLElement)=>row.querySelector('.project-chat-content')?.textContent||''
@@ -71,7 +71,7 @@ export function observe(refresh:()=>void){
     refresh()
   })
   for(const node of [id('projects'),id('active-title'),chat('-threads'),chat('-timeline'),chat('-child-timeline'),
-      chat('-children-list'),chat('-new'),chat('-children'),chat('')]){
+      chat('-children-list'),chat('-more-children'),chat('-new'),chat('-children'),chat('')]){
     const detail=![chat(''),chat('-children')].includes(node)
     observer.observe(node,{subtree:detail,childList:detail,characterData:detail,attributes:true,
       attributeFilter:['hidden','disabled','aria-selected','aria-current','data-right']})

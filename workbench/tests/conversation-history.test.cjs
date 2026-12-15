@@ -297,7 +297,7 @@ test("Pending child sends keep independent edits and explicit exit through repea
     page.get("-mode-exit").trigger("click");
     page.get("-text").value="main edit";
     page.get("-text").trigger("input");
-    page.get("-children-list").children[0].trigger("click");
+    page.get("-children-list").children[0].children[0].trigger("click");
     page.get("-child-text").value="other edit";
     page.get("-child-text").trigger("input");
     assert.equal(page.calls.length,0);
