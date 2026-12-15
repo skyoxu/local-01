@@ -28,6 +28,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible {
 .app-identity, .button-row, .sidebar-heading, .service { display: flex; align-items: center; gap: 6px; }
 .app-header h1 { font-size: 16px; margin: 0; }
 .service { color: var(--muted); }
+/* ADR-0035. Temporarily conceal the workspace without unmounting Studio or losing edits. */
+body[data-verifying] > :not(.app-header), body[data-verifying] dialog, body[data-verifying] .app-header button { visibility: hidden !important; }
 #address { font-family: ui-monospace, Consolas, monospace; }
 .workspace {
   --projects-width: clamp(154px, 17vw, 224px);

@@ -10,6 +10,10 @@ function bindWorkbenchRequest(session) {
   ]);
   // ADR-0035. Only display known diagnostics, never upstream text or redirect URLs.
   const diagnostics = new Map([
+    ["P1", "再次核验仍被拒绝。请重新打开工作台，若仍失败，请联系管理员核对邀请。"],
+    ["P2", "无法完成访问核验。请检查网络和连接器，再重新打开工作台。"],
+    ["P3", "工作台或当前会话信息已变化。请从首页重新登录。"],
+    ["P4", "访问核验收到非预期页面。请直接打开工作台首页。"],
     ["R1", "请求来源或格式不符合要求。请直接打开工作台首页。"],
     ["R2", "未收到有效的登录凭证。请从工作台首页重新登录。"],
     ["R3", "公网入口配置异常。请联系管理员核对访问设置。"],
@@ -22,7 +26,7 @@ function bindWorkbenchRequest(session) {
     ["G7", "网关核验响应异常。请稍后重开首页，若仍失败，请联系管理员检查连接器。"],
   ]);
   const cleanup = new Set();
-  let failure;
+  let failure, checking;
   api.onClose = callback => cleanup.add(callback);
   api.close = (code, status = 401, ref) => {
     if (api.closed) return;
@@ -125,6 +129,7 @@ function bindWorkbenchRequest(session) {
   }
 
   async function request(route, input, { raw = false, signal, keepalive = false } = {}) {
+    if (checking) await checking;
     if (api.closed) throw failure;
     if (typeof route !== "string" || !/^\/api\/[a-z0-9-]+(?:\/[a-z0-9-]+)*$/.test(route)) {
       throw new Error("仅允许访问工作台内部接口。");
@@ -170,6 +175,19 @@ function bindWorkbenchRequest(session) {
         const message = input?.operation_id ? "工作台连接中断，操作结果待核对。请恢复连接后查看原记录，勿重复提交。" :
           "暂时无法连接工作台。请稍后再试，若仍无法连接，请联系管理员检查工作台和连接器。";
         throw Object.assign(new Error(message), {code:"gateway_unavailable",status:response.status});
+      }
+      // ADR-0035. Only a previously verified invitation may recheck an unclassified 403.
+      if (response.status === 403 && code === "invitation_required" && data?.error?.ref == null &&
+          api.operation && !api.operation.local && api.pairedWorkspace && api.pairedInstance &&
+          globalThis.location?.protocol === "https:" && document.querySelector?.('script[src="/local01-access.js"]')) {
+        checking ??= confirmInvitedPage(api, session).finally(() => { checking = null; });
+        const verified = await checking;
+        if (verified && !api.closed) {
+          const message = input?.operation_id ? "访问已恢复，原操作结果待核对。请勿重复提交。" :
+            "访问已恢复。上次请求未完成，请稍后查看。";
+          throw Object.assign(new Error(message), {code:input?.operation_id ? "outcome_unknown" : "connection_interrupted"});
+        }
+        if (api.closed) throw failure;
       }
       // The worker also uses invitation_required for oversized requests (413).
       if (response.status === 401 || (code === "invitation_required" ? response.status === 403 : reasons.has(code))) {
@@ -277,6 +295,7 @@ async function connectParticipant(api, start, showError) {
   if (!["observer", "operator"].includes(access.role)) throw new Error("无法确认本轮访问身份。");
   api.operation = access;
   api.pairedWorkspace = identity.workspace_id;
+  api.pairedInstance = identity.instance_id;
   const observer = access.role === "observer";
   area.dataset.operation = access.role;
   byId("address").textContent = identity.address;

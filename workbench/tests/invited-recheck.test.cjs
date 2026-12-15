@@ -1,0 +1,129 @@
+"use strict";
+
+// ADR-0035. Test the delivered controller and helper without real invitations.
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const {readFileSync}=require("node:fs");
+const {join}=require("node:path");
+const vm=require("node:vm");
+const script=new vm.Script(readFileSync(join(__dirname,"../web/workspace-request.js"),"utf8"));
+const identity={instance_id:"b".repeat(32),workspace_id:"a".repeat(64)};
+const operator={role:"operator",storage_id:"c".repeat(64)};
+const asJson=(body,status=200)=>new Response(JSON.stringify(body),{status});
+const deny=()=>new Response(null,{status:403});
+const probe=["/api/browser/identity","/api/operation"];
+
+async function page({access=operator,check,reply=deny}={}) {
+  const nodes=new Map();
+  function get(id) {
+    if(!nodes.has(id)) nodes.set(id,{dataset:{},addEventListener(){},append(){}});
+    return nodes.get(id);
+  }
+  let paired=false;
+  const storage=new Map([["local01.session","marker"],["draft","still here"]]), calls=[];
+  const body={dataset:{},inert:false};
+  const context=vm.createContext({
+    AbortSignal,location:{protocol:"https:"},
+    document:{getElementById:id=>id==="project-chat-form"?null:get(id),body,
+      querySelector:key=>key==='script[src="/local01-access.js"]',createElement:()=>({})},
+    sessionStorage:{getItem:k=>storage.get(k),removeItem:k=>storage.delete(k)},
+    fetch:async(path,opts)=>{
+      assert.equal(opts.headers.Authorization,"Local01Browser marker");
+      assert.equal(opts.mode,"same-origin");
+      assert.equal(opts.redirect,"error");
+      assert.equal(opts.cache,"no-store");
+      if(paired) calls.push(path);
+      if(!probe.includes(path)) return reply(path);
+      assert.equal(opts.method||"GET","GET");
+      assert.equal(opts.body,undefined);
+      const data=path===probe[0]?identity:access;
+      return paired && check ? check(path,data) : asJson(data);
+    },
+  });
+  script.runInContext(context);
+  const api=context.bindWorkbenchRequest("marker");
+  await context.connectParticipant(api,()=>{get("workspace").hidden=false;},assert.fail);
+  paired=true;
+  return {api,storage,calls,body,get};
+}
+
+test("a single unclassified failure rechecks the same invitation without replaying a send",async()=>{
+  for(const access of [operator,{role:"observer"}]) {
+    for(const response of [deny,()=>asJson({error:{code:"invitation_required"}},403),
+      ()=>new Response("<html>private</html>",{status:403})]) {
+      const p=await page({access,reply:response});
+      const send="/api/projects/chat/send";
+      await assert.rejects(p.api(send,{operation_id:"id"}),e=>e.code==="outcome_unknown" && !e.status);
+      assert.deepEqual(p.calls,[send,...probe]);
+      assert.equal(p.storage.get("local01.session"),"marker");
+      assert.equal(p.get("workspace").hidden,false);
+      assert.equal(p.body.inert,false);
+      assert.ok(!p.api.closed);
+    }
+  }
+});
+
+test("concurrent rejections share one check and do not dispatch while unverified",async()=>{
+  let release;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const p=await page({check:async(_,data)=>{await pending;return asJson(data);},
+    reply:path=>path==="/api/projects/open"?asJson({status:"ok"}):deny()});
+  const path="/api/projects";
+  const lost=[1,2].map(()=>assert.rejects(p.api(path),e=>e.code==="connection_interrupted"));
+  await new Promise(setImmediate);
+  assert.equal(p.body.inert,true);
+  assert.equal(p.body.dataset.verifying,"true");
+  const later=p.api("/api/projects/open");
+  assert.deepEqual(p.calls,[path,path,probe[0]]);
+  release();
+  await Promise.all(lost);
+  assert.equal((await later).status,"ok");
+  assert.deepEqual(p.calls,[path,path,...probe,"/api/projects/open"]);
+  assert.equal(p.body.dataset.verifying,undefined);
+});
+
+test("failed, mismatched or revoked verification closes the page and retains draft",async()=>{
+  for(const check of [deny,()=>asJson({error:{code:"round_ended"}},401),
+    ()=>{throw new TypeError("offline");},()=>asJson({...identity,instance_id:"other"}),
+    ()=>asJson({...identity,workspace_id:"other"}),
+    ...[{role:"observer"},{...operator,storage_id:"other"},{...operator,local:true}].map(bad=>
+      (path,data)=>asJson(path===probe[0]?data:bad))]) {
+    const p=await page({check});
+    await assert.rejects(p.api("/api/projects"));
+    assert.equal(p.api.closed,true);
+    assert.equal(p.get("workspace").hidden,true);
+    assert.equal(p.storage.get("draft"),"still here");
+    assert.equal(p.storage.has("local01.session"),false);
+    assert.equal(p.body.inert,false);
+    assert.ok(p.calls.length<=3);
+  }
+});
+
+test("failed rechecks give bounded reasons without forwarding upstream text",async()=>{
+  for(const [check,reason] of [[deny,"P1"],[()=>{throw Error("private");},"P2"],
+    [()=>asJson({...identity,instance_id:"stale"}),"P3"],[()=>new Response("<html>private</html>",{status:403}),"P4"],
+    [()=>asJson({error:{ref:"G4",message:"private"}},403),"G4"],[()=>new Response(null,{status:401}),"重新登录"]]){
+    const p=await page({check});
+    await assert.rejects(p.api("/api/projects"));
+    const message=p.get("connection").textContent;
+    assert.ok(message.includes(reason),message);
+    assert.doesNotMatch(message,/private|<html>/);
+    assert.equal(p.calls.length,2);
+    assert.equal(p.api.closed,true);
+  }
+});
+
+test("explicit denials, replaced markers and business errors never trigger a challenge",async()=>{
+  for(const [status,code,ref] of [[401,"access_expired"],[403,"invitation_required","G4"],[403,"observer_only"]]){
+    const p=await page({reply:()=>asJson({error:{code,ref}},status)});
+    await assert.rejects(p.api("/api/projects"));
+    assert.equal(p.calls.length,1);
+    assert.equal(!!p.api.closed,code!=="observer_only");
+  }
+  const p=await page();
+  p.storage.set("local01.session","replacement");
+  await assert.rejects(p.api("/api/projects"));
+  assert.equal(p.storage.get("local01.session"),"replacement");
+  assert.equal(p.calls.length,1);
+  assert.equal(p.api.closed,true);
+});

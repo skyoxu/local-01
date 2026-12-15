@@ -1,5 +1,5 @@
 // ADR-0031. Release only local, version-locked assets, never a dev server or CDN.
-import { build } from 'esbuild'
+import { build, transform } from 'esbuild'
 import { mkdirSync,writeFileSync,readFileSync } from 'node:fs'
 mkdirSync('dist',{recursive:true})
 await build({entryPoints:['src/main.tsx'],bundle:true,format:'iife',platform:'browser',target:'es2022',
@@ -44,7 +44,9 @@ const studioPage=`typeof document !== 'undefined' && document.getElementById('pr
 const banner='/* Generated from workbench-ui/src/live by npm run build. */\n'
 const sources=['workspace-request.js','workspace.css']
 const clean=path=>readFileSync('src/live/'+path,'utf8').replaceAll('\r\n','\n').trimEnd()+'\n'
-const bundles=[clean(sources[0])+banner+'if ('+studioPage+') {\n'+main+'\n}\n',clean(sources[1])+banner+css.trimEnd()+'\n']
+// Keep the read-only invitation check in the same authorized asset as its caller.
+const challenge=await transform(clean('invited-recheck.js'),{minify:true,target:'es2022'})
+const bundles=[clean(sources[0])+challenge.code+banner+'if ('+studioPage+') {\n'+main+'\n}\n',clean(sources[1])+banner+css.trimEnd()+'\n']
 for(const [i,file] of sources.entries()){
   const path='../workbench/web/'+file
   const before=readFileSync(path,'utf8').replaceAll('\r\n','\n')
