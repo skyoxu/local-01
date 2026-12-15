@@ -255,7 +255,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
   function render(state, blocked) {
     if (state !== shown) notice.textContent = "";
     const designing = (shown = state).mode === "design";
-    guide.hidden = !state.loaded || !state.isMain && !designing || state.mode === "research";
+    guide.hidden = (!state.loaded && !state.turns.length) || !state.isMain && !designing || state.mode === "research";
     const navigation = projectChatPanels.get(document);
     const project = navigation?.project() || state.project;
     // A prior hint is not evidence that the project has actually started research.

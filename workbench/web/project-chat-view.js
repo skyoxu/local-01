@@ -45,7 +45,8 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
         state.navSignature = signature;
       }
     }
-    get("").dataset.right = state.loaded && state.rightOpen ? (state.childrenOpen ? "child" : "summary") : "closed";
+    const mounted = state.loaded || state.turns.length > 0;
+    get("").dataset.right = mounted && state.rightOpen ? (state.childrenOpen ? "child" : "summary") : "closed";
     const pending = state.request;
     const sourceRows = state.turns.map(turn => [turn.operation_id, turn.text, turn.reply, turn.preview,
       controlsKey(turn.task), turn.kind, turn.material,
@@ -171,7 +172,9 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       Boolean(allowsAttachment && state.loaded && !pending && !readingAttachment));
     if (mainPoint(state, mainSkillTurn(state))) input.placeholder = "回复当前问题，或选择下方操作";
     const limit = get("-send-limit");
-    limit.textContent = !sendButton.disabled ? "" : !state.loaded ? "正在恢复会话，仍可编辑。" :
+    const waiting = pending || state.mainSending || !state.loaded && mounted ||
+      ["queued","starting","session_ready","running","stopping"].includes(state.nativeTask?.status);
+    limit.textContent = !sendButton.disabled || waiting ? "" : !state.loaded ? "正在恢复会话，仍可编辑。" :
       readingAttachment ? "正在读取附件。" : modeBlocked ? "请等待原任务完成或核对回执，仍可编辑。" :
       unavailable ? "当前会话暂不可发送，请核对原会话状态。" : "请先核对当前操作，仍可编辑。";
     limit.hidden = !limit.textContent;
@@ -181,7 +184,6 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     replaceButton.disabled = Boolean(state.replacing);
     drawActions?.(state);
   }
-
   function applyHistory(state, result, older = false) {
     if (older) {
       const turns = new Map(result.turns.map(turn => [turn.sequence, turn]));
@@ -218,7 +220,6 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     state.threads = [...threads.values()].sort((left, right) => right.sequence - left.sequence);
     if (!state.threadsPaged) state.threadsBefore = result.threads_before;
   }
-
   form.addEventListener("submit", event => {
     event.preventDefault();
     const state = current();
@@ -253,7 +254,6 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     state.freshRequest = state.request;
     submit(state);
   });
-
   checkButton.addEventListener("click", () => { if (current()?.check && current().request) submit(current()); });
   replaceButton.addEventListener("click", async () => {
     const state = current();

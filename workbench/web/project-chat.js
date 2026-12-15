@@ -215,7 +215,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     state.inFlight = true;
     state.check = false;
     const request = state.request;
-    setNote("正在发送…");
+    setNote();
     render(state);
     try {
       drafts.hold(state, request);
