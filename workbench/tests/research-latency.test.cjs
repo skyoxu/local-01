@@ -65,3 +65,30 @@ test("an interrupted research send only reads the original receipt without movin
   assert.equal(page.get("-check").hidden,true);
   assert.equal(page.calls.length,0);
 });
+
+test("a lost view receipt only permits an unchanged revision to save the same draft again",async()=>{
+  for (const revision of [4,5,6]) {
+    const page=browser(new Map(),"workspace",null,true);
+    page.chat.update();
+    await page.response();
+    const view={mode:"chat",discussion:false,right_open:true,panel:"summary",selected:null,hidden:[],reference:null,drafts:[]};
+    const reply=async(revision,view)=>page.response({...page.calls[0].body,revision,view,children:[],references:[],issues:[]});
+    await reply(4,view);
+    page.get("-text").value="Private draft";
+    page.get("-text").trigger("input");
+    const save=page.calls.shift();
+    assert.equal(save.route,"/api/projects/chat/view");
+    save.reject({code:"connection_interrupted"});
+    await tick();
+    assert.equal(page.calls[0].route,save.route);
+    assert.equal(page.calls[0].body.view,undefined);
+    await reply(revision,view);
+    if(revision===4) {
+      assert.equal(page.calls[0].route,save.route);
+      assert.deepEqual(page.calls[0].body,save.body);
+      await reply(5,save.body.view);
+    } else assert.equal(page.get("-discard-local").hidden,false);
+    assert.equal(page.calls.length,0);
+    assert.equal(page.get("-text").value,"Private draft");
+  }
+});

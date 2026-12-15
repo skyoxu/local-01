@@ -8,7 +8,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
   card.className = "chat-actions";
   card.setAttribute("aria-label", "创作操作");
   const flow = byId("project-flow");
-  let signature, owner;
+  let signature, owner, sendingChoice, choiceNote;
   const busy = turn => ["queued","starting","session_ready","running","stopping"].includes(
     (turn?.activity || turn?.task)?.status);
   const target = state => mainSkillTurn(state);
@@ -196,10 +196,13 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const guides = state.guideInputs || {};
     const waiting = pending(state);
     const signed = flow?.delivery?.project_id === state.project.id && flow.delivery.root_id;
-    const disabled = Boolean(state.request || state.mainSending || state.record?.dispatch ||
+    const choiceKey = mainTargetKey(state,turn);
+    const pendingChoice = sendingChoice?.state === state && sendingChoice.key === choiceKey;
+    const detail = choiceNote?.state === state && choiceNote.key === choiceKey ? choiceNote.text : "";
+    const disabled = Boolean(pendingChoice || state.request || state.mainSending || state.record?.dispatch ||
       state.forking || state.grillBusy || state.replacing);
     const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
-      mainTargetKey(state,turn), task?.previous_question?.id, waiting?.operation_id, task?.status, busy(turn), disabled,
+      choiceKey, pendingChoice, detail, task?.previous_question?.id, waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
       guides.briefs?.map(x=>x.version_id), guides.drafts?.map(x=>[x.version_id,x.ready]), signed]);
     if (["loading","choose","checking"].includes(state.recall?.phase) || !state.loaded || api.operation?.role === "observer" || state.threadId === null && state.mode === "chat" ||
@@ -216,7 +219,8 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       const title = document.createElement("strong"), buttons = document.createElement("div");
       const feedback = document.createElement("span");
       feedback.setAttribute("role","status");
-      feedback.hidden = true;
+      feedback.hidden = !detail;
+      feedback.textContent = detail;
       card.replaceChildren(title,buttons,feedback);
       function action(label, click, primary=false, submit=false) {
         const button = document.createElement("button");
@@ -231,12 +235,31 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         buttons.append(button);
       }
       // ADR-0035. Submit only the trusted choice against the still-visible checkpoint.
-      const send = (label,text,primary=true) => action(label,()=>{
+      const send = (label,text,primary=true) => action(label,async ()=>{
+        const update = message => { choiceNote = {state,key:choiceKey,text:message}; };
         const live = target(state);
         if (state.mainSending || state.request || state.record?.dispatch || !point || mainPoint(state,live)!==point ||
             live?.activity?.task_id!==task.task_id || byId("project-chat-send").dataset.action==="stop" ||
             byId("project-chat-send").disabled) return tell("请先等待当前操作完成。");
-        childChat.sendMain(state,live,input,setNote,text);
+        if (state.record?.halted) return tell(state.viewError || "草稿未同步，请保留输入并重新打开工作台。");
+        const pending = sendingChoice = {state,key:choiceKey};
+        update("正在提交「" + label + "」…");
+        draw(state);
+        let notice;
+        try {
+          await childChat.sendMain(state,live,input,message=>{notice=message;},text);
+        } catch {
+          notice = "暂时无法确认发送结果，请先核对原步骤。";
+        } finally {
+          if (sendingChoice === pending) {
+            sendingChoice = null;
+            if (active(state)) {
+              const entry = state.childReplies.get(projectChildId(live));
+              update(notice || (entry?.submitted ? "回复已发送，正在处理这一步。" : "尚未确认提交，请核对当前步骤。"));
+              draw(state);
+            }
+          }
+        }
       },primary,true);
       const start = (label,text,slot,primary=true) => action(label,()=>runDesign(state,text,slot),primary,true);
       const leave = () => {

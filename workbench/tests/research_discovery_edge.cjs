@@ -93,8 +93,29 @@ async function run() {
     await wait("Review Puzzle game");
     await wait("当前主题 · Puzzle game");
     await chat("text").fill(draft);
-    await page.getByRole("region",{name:"创作操作"}).getByRole("button",{name:"继续",exact:true}).click();
+    // ADR-0035. The server saved the checkpoint draft but its response was interrupted.
+    const actions=page.getByRole("region",{name:"创作操作"});
+    const advance=actions.getByRole("button",{name:"继续",exact:true});
+    let saves=0, resumes=0, release;
+    const stalled=new Promise(resolve=>{release=resolve;});
+    page.on("request",r=>{if (r.url().endsWith("/execution/resume")) resumes++;});
+    await page.route("**/api/projects/chat/view",async route=>{
+      const body=route.request().postDataJSON();
+      if (!body.view?.drafts.some(d=>d.slot==="child" && d.text==="C")) return route.continue();
+      saves++;
+      const response=await route.fetch();
+      if (!response.ok()) return route.fulfill({response});
+      await stalled;
+      return route.fulfill({status:503,body:""});
+    });
+    await advance.click();
+    await actions.getByRole("status").filter({hasText:"正在提交"}).waitFor();
+    assert.equal(await advance.isDisabled(),true);
+    assert.equal(resumes,0);
+    release();
     await wait("Competitive Landscape");
+    assert.equal(saves,1);
+    assert.equal(resumes,1);
     assert.equal(await chat("text").inputValue(),draft);
     const timeline = await chat("timeline").innerText();
     assert.ok(!timeline.includes(draft));

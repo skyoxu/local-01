@@ -290,13 +290,27 @@ function conversationViews(api, root, input, active, note) {
     try { sessionStorage.setItem(key, JSON.stringify({revision:record.revision, view})); }
     catch { if (active(state)) note(failed); }
     if (record.saving || record.halted) return;
+    // ADR-0035. Reconcile a lost view receipt before dispatch. Never retry a model operation.
+    async function saveSnapshot(snapshot) {
+      const body = {...address, revision:record.revision, view:snapshot};
+      try { return await api(route, body, {keepalive:true}); }
+      catch (error) {
+        if (!["connection_interrupted","gateway_unavailable"].includes(error.code) || api.closed || !active(state)) throw error;
+        const saved = await api(route, address);
+        verify(state, address, saved);
+        if (saved.revision === body.revision + 1 && canonical(saved.view) === canonical(snapshot)) return saved;
+        if (saved.revision !== body.revision) throw Object.assign(new Error(conflict), {code:"operation_conflict"});
+        if (api.closed || !active(state) || state.record !== record) throw error;
+        return api(route, body, {keepalive:true});
+      }
+    }
     async function flush() {
       while (record.queued && !api.closed) {
         const snapshot = JSON.parse(record.queued);
         record.queued = null;
         let receipt;
         try {
-          receipt = await api(route, {...address, revision:record.revision, view:snapshot}, {keepalive:true});
+          receipt = await saveSnapshot(snapshot);
         } catch (error) {
           // ADR-0035. A definite pre-write refusal leaves the revision unchanged.
           // Only a newer edit may continue. Ambiguous results still halt the queue.
