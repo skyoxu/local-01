@@ -199,7 +199,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
 
   function confirm(state) {
     state.record?.dispatch?.confirmInterview?.();
-    const children = [...state.turns, state.detachedTurn, state.externalActivity];
+    const children = [...state.turns, state.detachedTurn, state.externalActivity, state.recall?.turn];
     for (const [id, entry] of state.childReplies) {
       const turn = children.find(item => projectChildId(item) === id);
       if (entry.request && turn?.discussion?.some(item => item.operation_id === entry.request.operation_id && sameMentions(entry.request.view_guard,item))) {

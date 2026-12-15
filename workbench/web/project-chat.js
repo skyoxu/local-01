@@ -22,7 +22,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
   const canContinue = task => (task?.session_id && task.status !== "missing_session") || cancelledUnsentChat(task);
   const visibleTask = turn => turn?.activity || turn?.task;
   const guide = bindProjectChatGuide(document, api, active, scope, state => refreshSoon(state, 0),
-    openTask, focusMode, focusActivity);
+    bindResearchRecall({api, active, scope, render, focusMode, readChild, selectedProject}), focusMode, focusActivity);
   const activity = bindProjectChatActivities(document, api, active, scope, state => refreshSoon(state, 0));
   const childChat = bindProjectChildChat(document, api, () => view, active, scope,
     activity, state => refreshSoon(state, 0), render, openChild, openTask, () => revision(selectedProject()));
@@ -179,6 +179,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
           else state.turns[index] = detail;
         }
       }
+      if (state.recall?.turn) await refreshRecalledResearch(state, active, readChild);
       if (state.externalActivity) await refreshProjectExternalCheckpoint(api, state, active, scope, validate);
       if (!active(state)) return;
       childChat.confirm(state);
@@ -331,8 +332,8 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     drafts.save(view);
     return true;
   }
-
   function switchMode(state, mode) {
+    if (state.recall && state.recall.phase !== "read" && !(state.recall.phase === "active" && mode === "research")) state.recall = null;
     const previous = state.mode;
     if (previous === mode) return;
     const carry = mode === "design" && previous === "chat" && !state.request && !state.pins.get(previous)?.length && !state.drafts.has(mode);

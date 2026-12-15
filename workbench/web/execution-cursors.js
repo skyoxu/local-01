@@ -43,6 +43,124 @@ function verifyDelegatedTask(request, result, workspaceId, taskId, workflowId) {
   return task;
 }
 
+// AD-8 / ADR-0035. Inspect the saved receipt in the conversation, never as a synthetic chat turn.
+function bindResearchRecall({api, active, scope, render, focusMode, readChild, selectedProject}) {
+  return async (state, saved) => {
+    if (["loading","checking"].includes(state.recall?.phase) || !saved?.current || !/^[a-f0-9]{32}$/.test(saved.task_id) || !active(state)) return;
+    const id = saved.task_id, thread = state.threadId;
+    const item = {id, topic:saved.topic, phase:"loading"};
+    const valid = () => active(state) && state.recall === item && state.threadId === thread &&
+      state.isMain && !state.branch;
+    const current = () => {
+      const value = selectedProject()?.option_state?.research_task;
+      return value?.current && value.task_id === id;
+    };
+    const show = phase => {
+      item.phase = phase;
+      state.display = null;
+      state.scrollToEnd = true;
+      render(state);
+    };
+    const failed = () => { if (valid()) show("error"); };
+    state.recall = item;
+    show("loading");
+    try {
+      const result = await api(executionEventsRoute, {...scope(state), task_id:id, cursor:0});
+      if (!valid()) return;
+      const task = verifyDelegatedTask({projectId:state.project.id}, result, state.workspace, id, "gds-domain-research");
+      const observed = result.option_state?.research_task;
+      if (!current() || task.option_current === false || result.option_state &&
+          (!observed?.current || observed.task_id !== id)) return failed();
+      item.topic = observed?.topic || item.topic;
+      item.task = task;
+      item.choose = async mode => {
+        if (!valid() || item.phase !== "choose" || state.request || state.mainSending || state.record?.dispatch) return;
+        const finish = turn => {
+          if (!valid() || mode !== "chat" && !current() || turn && (turn.kind !== "research" ||
+              turn.activity?.task_id !== id || turn.activity.option_current === false)) return failed();
+          item.turn = turn;
+          item.phase = turn ? "active" : "read";
+          state.display = state.stageScreen = null;
+          if (turn) (state.mainTarget ??= {}).research = projectChildId(turn);
+          focusMode(mode);
+        };
+        if (mode === "chat" || task.status === "completed" || closedResearchReason(task)) return finish();
+        if (!current()) return failed();
+        const known = state.turns.find(t => t.activity?.task_id === id);
+        if (known) return finish(known);
+        if (!state.record) {
+          if (api.operation) return failed();
+          return finish(state.externalActivity = {kind:"research",activity:task});
+        }
+        show("checking");
+        await locateConversationTask(state, task, api, valid, readChild, finish, message => {
+          if (!valid()) return;
+          item.notice = message;
+          show("choose");
+        });
+        if (valid() && item.phase === "checking") failed();
+      };
+      show("choose");
+    } catch { failed(); }
+  };
+}
+
+function recalledResearchTurn(state) {
+  const item = state.recall;
+  if (item?.phase !== "active" || !item.turn) return;
+  return state.turns.find(t => t.activity?.task_id === item.id) || item.turn;
+}
+
+function appendResearchRecall(document, state, rows, report, active) {
+  const item = state.recall;
+  if (!item) return;
+  const live = recalledResearchTurn(state);
+  if (live && state.turns.includes(live)) return;
+  const task = live?.activity || item.task;
+  const gds = task?.gds, point = gds?.checkpoint;
+  const topic = point?.confirmed_topic || point?.topic_proposal || item.topic;
+  const closed = closedResearchReason(task);
+  const reason = closed ? (gds.blocker_message || "原研究未取得足够的可引用证据，已关闭。") :
+    projectChatDiagnostics[task?.diagnostic] || gds?.blocker_message;
+  const status = projectChatStatuses[task?.status] || "已保存";
+  const text = item.phase === "error" ? "无法核对这份公开研究，请重新查看或回到原会话。" :
+    !task ? "正在读取已保存的公开研究…" :
+    [topic ? "上次的公开研究是「" + topic + "」。" : "这是上次保存的公开研究。", "当前进度 · " + status,
+      reason, gds.stage_review || gds.stage_draft, task.question_preview,
+      canAnswerGDSCheckpoint(task) && point.question,
+      point?.topic_proposal && canAnswerGDSCheckpoint(task) && "确认主题后才会开始搜索。",
+      item.phase === "checking" && "正在核对原研究步骤…",
+      item.phase === "choose" && (item.notice || (closed || task.status === "completed"
+        ? "可以激活公开研究，开始新主题，也可以继续聊天。"
+        : canAnswerGDSCheckpoint(task) && "激活公开研究后，可以在这里回答上面的问题。"))].filter(Boolean).join("\n\n");
+  const row = projectChatMessage(document, "助手", text, "assistant");
+  row.dataset.savedResearch = item.id;
+  row.setAttribute("aria-live","polite");
+  rows.push(row);
+  if (item.phase !== "error" && task?.status === "completed" &&
+      !state.turns.some(t => t.activity?.task_id === item.id && t.activity.status === "completed")) rows.push(report(state,task));
+  if (item.phase !== "choose") return;
+  const actions = document.createElement("div");
+  actions.className = "chat-actions recall-choices";
+  for (const [mode, label] of [["research","激活公开研究"],["chat","继续聊天"]]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = mode === "research" ? "action-go" : "action-other";
+    button.textContent = label;
+    button.addEventListener("click", () => active(state) && item.choose(mode));
+    actions.append(button);
+  }
+  if (task.status === "completed") rows.push(actions);
+  else row.append(actions);
+}
+
+async function refreshRecalledResearch(state, active, readChild) {
+  const item = state.recall, turn = recalledResearchTurn(state);
+  if (!turn?.operation_id || state.turns.includes(turn)) return;
+  const latest = await readChild(state, turn.operation_id, "research");
+  if (active(state) && state.recall === item && latest.activity?.task_id === item.id) item.turn = latest;
+}
+
 function rememberExecutionCursor(request, firstCursor = null) {
   const key = "local01.executionCursor." + request.workspaceId + "." + request.projectId + (request.cacheScope || "");
   try {

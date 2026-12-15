@@ -202,7 +202,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       mainTargetKey(state,turn), task?.previous_question?.id, waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
       guides.briefs?.map(x=>x.version_id), guides.drafts?.map(x=>[x.version_id,x.ready]), signed]);
-    if (!state.loaded || api.operation?.role === "observer" || state.threadId === null && state.mode === "chat" ||
+    if (["loading","choose","checking"].includes(state.recall?.phase) || !state.loaded || api.operation?.role === "observer" || state.threadId === null && state.mode === "chat" ||
         state.mode === "chat" && (!state.turns.length || state.dismissedActions === state.turns.at(-1)?.operation_id)) {
       card.remove();
       byId("project-chat-guide").classList.remove("has-design-actions","answer-here");

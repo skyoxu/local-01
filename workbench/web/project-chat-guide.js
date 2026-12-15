@@ -222,9 +222,10 @@ function projectChatNextAction(state, project, revision, designSource) {
   if (state.isMain && !state.branch && state.research?.choice === "enabled" && closedResearchReason(last) &&
       last.option_current !== false && (!savedResearch || savedResearch.current && savedResearch.task_id === last.task_id))
     return {key:"compose", mode:"research", label:"新建公开研究", reason:"可先讨论游戏、目标和范围，确认主题后再搜索。"};
-  if (savedResearch?.current && savedResearch.status !== "completed" && savedResearch.task_id) return {
+  if (savedResearch?.current && savedResearch.task_id &&
+      (savedResearch.status !== "completed" || !state.turns.some(t => t.activity?.task_id === savedResearch.task_id))) return {
     key: "saved-research", taskId: savedResearch.task_id, label: "查看已保存的公开研究",
-    reason: savedResearch.status === "unavailable" ? "请查看原研究的状态和处理建议。" : "打开原任务，继续之前的主题和步骤。",
+    reason: "在主会话查看已保存的内容，再决定是否激活公开研究。",
   };
   const hasDraft = project.design_inputs?.some(input => input.revision === revision) ||
     (project.design_preview?.status === "ready" && project.revision === revision);
@@ -242,7 +243,7 @@ function projectChatNextAction(state, project, revision, designSource) {
   return { key: "compose", label: "写下设计想法",
     reason: "从一个创意、玩家要做的事或需要决定的问题开始。已有文稿可以在项目操作中导入。" };
 }
-function bindProjectChatGuide(document, api, active, getScope, refresh, openTask, focusMode, focusCheckpoint) {
+function bindProjectChatGuide(document, api, active, getScope, refresh, recallResearch, focusMode, focusCheckpoint) {
   const flow = document.getElementById("project-flow");
   const delivery = state => flow?.delivery?.project_id === state.project.id && flow.delivery.root_id && flow.delivery;
   const guide = document.getElementById("project-chat-guide");
@@ -324,9 +325,8 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, openTask
       card?.focus();
       card?.scrollIntoView({ block: "nearest" });
     } else if (recommendation.key === "saved-research") {
-      const state = shown;
-      try { await openTask(state.workspace, recommendation.taskId, "gds-domain-research", true); }
-      catch (error) { if (active(state)) notice.textContent = error.message; }
+      const saved = (projectChatPanels.get(document)?.project() || shown.project).option_state?.research_task;
+      if (saved?.task_id === recommendation.taskId) await recallResearch(shown, saved);
     } else if (recommendation.key === "checks") {
       if (recommendation.designSource && !document.getElementById("rule-checks").selectSource?.(recommendation.designSource))
         notice.textContent = "当前无法核对所选 GDD，请刷新后重选。";

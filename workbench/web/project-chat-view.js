@@ -50,7 +50,8 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const sourceRows = state.turns.map(turn => [turn.operation_id, turn.text, turn.reply, turn.preview,
       controlsKey(turn.task), turn.kind, turn.material,
       controlsKey(turn.activity), turn.activity?.gds, turn.activity?.main_answers, turn.activity?.question_preview, stageInterview(state, turn), turn.original_task, turn.skill_reference, turn.attachment, turn.mention_error]);
-    const display = JSON.stringify([state.loaded, state.mode, state.mainTarget, state.threadId, state.grillBusy, state.grillNote?.id, sourceRows, controlsKey(state.nativeTask), state.forking, pending?.operation_id, pending?.text, pending?.attachment?.filename]);
+    const recalled = state.recall?.turn?.activity;
+    const display = JSON.stringify([state.recall?.phase, controlsKey(recalled), recalled?.gds, state.loaded, state.mode, state.mainTarget, state.threadId, state.grillBusy, state.grillNote?.id, sourceRows, controlsKey(state.nativeTask), state.forking, pending?.operation_id, pending?.text, pending?.attachment?.filename]);
     if (display !== state.display) {
       const previousTop = timeline.scrollTop;
       const previousHeight = timeline.scrollHeight;
@@ -123,6 +124,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       }
       appendOrientations(document, state, rows, api.cacheScope);
       showProgressReply(document, rows, state.progressReply);
+      if (state.recall) appendResearchRecall(document, state, rows, report, active);
       reconcileProjectChatRows(timeline, rows);
       get("-empty").hidden = rows.length > 0;
       if (keepPosition) timeline.scrollTop = previousTop + timeline.scrollHeight - previousHeight;
@@ -227,6 +229,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     if (!kind) return;
     const tail = latest(state);
     if (attachment && !prompt.trim()) input.value = "";
+    state.recall = null;
     state.request = {
       thread_id: state.threadId || null, previous_operation: tail?.operation_id,
       base_revision: revision(selectedProject()), operation_id: crypto.randomUUID(), text: input.value,

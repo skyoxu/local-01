@@ -393,3 +393,8 @@ dialog.chat-previous::backdrop { background:#10152252; }
 .chat-previous :is(textarea,select):focus {outline:none;box-shadow:none;background:#edf0f2}
 #project-chat-guide.answer-here #project-chat-next-action[data-route="activity"] { display:none }
 #project-chat-guide.answer-here #project-chat-guide-text { margin:0 }
+#project-chat .recall-choices { border:0; padding:10px 0 0; gap:8px }
+@media (prefers-reduced-motion:no-preference) {
+  #project-chat [data-saved-research] { animation: recall-in .18s ease-out }
+  @keyframes recall-in { from { opacity:0; transform:translateY(4px) } }
+}

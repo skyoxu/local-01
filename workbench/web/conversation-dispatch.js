@@ -111,7 +111,7 @@ function conversationDispatch(api, root, pointer, keyFor, capture, canonical, su
 // A later history poll may already have delivered the next question.
 function applyChildReceipt(state, turn, task, receipt, prompt) {
   const id = projectChildId(turn);
-  const owner = [...state.turns, state.detachedTurn, state.externalActivity].find(t => projectChildId(t) === id);
+  const owner = [...state.turns, state.detachedTurn, state.externalActivity, state.recall?.turn].find(t => projectChildId(t) === id);
   const current = owner?.activity;
   if (current?.task_id !== task.task_id || current?.gds?.checkpoint?.id !== task.gds.checkpoint.id ||
       current?.operation_id !== task.operation_id) return;

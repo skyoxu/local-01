@@ -775,18 +775,6 @@ test("OpenCode retry and native sign-in stay bound to the exact research attempt
   assert.match(card.children[1].textContent, /拦截/);
 });
 
-test("the main chat prioritizes an original research task from before the chat was introduced", async () => {
-  const page = browser();
-  const taskId = "a".repeat(32);
-  page.change({ option_state: { research_task: { current: true, task_id: taskId, status: "retryable" } } });
-  page.chat.update();
-  await page.response({ research: { choice: "enabled", generation: 1 } });
-  const next = page.get("-next-action");
-  assert.match(next.textContent, /已保存/);
-  await next.trigger("click");
-  assert.deepEqual(page.opened, [["workspace", taskId, "gds-domain-research", true]]);
-});
-
 test("only fresh untitled fork receipts use the existing scoped navigation rename", async () => {
   for (const title of [undefined, "分支-Server name"]) {
     const edits = [];
