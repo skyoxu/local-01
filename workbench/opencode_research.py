@@ -113,7 +113,7 @@ def model_prompt(workflow, task, schema, sources):
             + "\nReturn one JSON object only. Use the exact field names in this schema. Include every required key, "
             "and put the exact available menu values in choices. Keep the required Markdown headings in stage_output. "
             "For a blocked response, put the reason in question and set stage_output to the empty string. "
-            "Use Simplified Chinese for creator-facing prose when the topic is in Chinese. Do not rename any field.\n"
+            "Do not rename any field.\n"
             + json.dumps(schema, ensure_ascii=False))
 
 

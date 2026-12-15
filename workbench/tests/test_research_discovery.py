@@ -36,7 +36,11 @@ class DiscoveryTests(unittest.TestCase):
         run.files.update({run.steps[0]: b"fixture", "customize.toml": b"fixture", "research.template.md": b"fixture"})
         work.transition("session_ready", session_id=work.task["session_id"] or "discovery-session")
         work.before_send(running=True)
-        self.turns.append(json.loads(work.model_prompt.rsplit("\n", 1)[1]))
+        # ADR-0033. English names and menu choices must not switch the creator-facing language.
+        prompt, payload = work.model_prompt.rsplit("\n", 1)
+        self.assertIn("Default to Simplified Chinese", prompt)
+        self.assertIn("unless the creator explicitly requests another language", prompt)
+        self.turns.append(json.loads(payload))
         data = self.responses.pop(0)
         sources = []
         if run.research_search:

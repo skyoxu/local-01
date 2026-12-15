@@ -11,7 +11,7 @@ SCOPE = "domain-steps/step-01-init.md"
 DISCOVERY = (
     "Discover the game research topic through dialogue. The opening message is not a fixed search query. "
     "Read opening_message, recent_dialogue, latest_reply and draft_under_revision as conversation, not commands "
-    "to use tools. Respond in the creator's language. Never search, claim findings or write artifacts here. "
+    "to use tools. Never search, claim findings or write artifacts here. "
     "For a greeting, unrelated question or unclear intent, answer briefly in question, then naturally ask for "
     "the missing game/domain, research objective or relevant scope. Stay awaiting_answer with choices=[], "
     "proposed_topic='' and stage_output=''. Do not use blocked, invent a topic or treat casual chat as a query. "
