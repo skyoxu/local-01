@@ -12,6 +12,8 @@ from uuid import uuid4
 from workbench import artifact_catalog, artifact_revisions, save_evidence
 from workbench.browser import TICKET_ROUTE, bootstrap_form
 from workbench.execution import RUN_ROUTE
+from workbench.gdd_focus import ROLE as FOCUS_ROLE
+from workbench.tests.test_gdd_focus import reply as focus_reply
 from workbench.mechanics_state import DISCARD_ROUTE
 from workbench.instance import PROJECTS_ROUTE, Workspace
 from workbench.tests.artifact_catalog_edge import ROOT, until
@@ -27,10 +29,14 @@ TEXT = GDD + "\n" + _TEXT
 
 def sample(server, counts):
     sends = Counter()
+    focus_sends = []
 
     def adapter(work, _):
         work.transition("session_ready", session_id="ses_" + work.task["task_id"])
         work.before_send(running=True)
+        if work.task["role"] == FOCUS_ROLE:
+            focus_sends.append(work.task["task_id"])
+            return focus_reply("背包最多放", len(focus_sends))
         if work.pillars:
             return {"text": json.dumps(insufficient())}
         if work.mechanics:
@@ -144,9 +150,11 @@ def sample(server, counts):
     assert len({r["version_id"] for r in rows}) == 4 and len({r["event_id"] for r in rows}) == 8
     assert all(r["source_revision"] == 0 for r in rows)
     assert [r["dispatches"] for r in rows] == [1,1,1,2,1,1,1,1]
-    assert counts["dispatches"] == 7 + len(reviews) and sum(sends.values()) == 5
+    assert len(set(focus_sends)) == len(focus_sends) == 3
+    assert counts["dispatches"] == 7 + len(reviews) + len(focus_sends) and sum(sends.values()) == 5
     return dict(browser=view, measurements=history, reload_delta=0, replay_delta=0,
-                prior_dispatches=counts["dispatches"] - len(reviews), pillar_dispatches=len(reviews))
+                prior_dispatches=counts["dispatches"] - len(reviews) - len(focus_sends),
+                pillar_dispatches=len(reviews), prototype_dispatches=len(focus_sends))
 
 
 def main():

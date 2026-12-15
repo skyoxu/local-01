@@ -97,6 +97,14 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
 
   function summary(view, pendingSource, failure = "") {
     submit.textContent = {refresh:"刷新核验回执", initial:"首次核验 GDD", changed:"重新核验变更"}[action(view)];
+    const focus = view?.prototype_focus;
+    const refreshable = focus && action(view) === "refresh" && api.operation?.role !== "observer";
+    panel.refreshPrototype = refreshable ? receipt => {
+      if (receipt === panel.evidence?.prototype_focus?.receipt_id && !submit.disabled &&
+          panel.evidence.prototype_focus.state !== "running") form.requestSubmit();
+    } : undefined;
+    submit.title = refreshable || action(view) !== "refresh" ?
+      "文档结构与引用通过后会使用模型额度分析原型三问" : "";
     const source = view?.source ?? pendingSource;
     const inspection = source && {projectId:displayed.projectId, id:source.id, revision:source.revision,
       current:options.get(source.id)?.current && view?.source_status !== "historical"};
@@ -159,8 +167,12 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       if (!matches(request, parameters, result) || result.project_revision < revision) {
         throw new Error("所选修订与核验记录不匹配。");
       }
-      const view = JSON.stringify(result);
-      if (loading.view === view) return result;
+      const {prototype_focus, ...checks} = result;
+      const view = JSON.stringify(checks);
+      if (loading.view === view) {
+        if (JSON.stringify(prototype_focus) !== JSON.stringify(panel.evidence?.prototype_focus)) summary(result);
+        return result;
+      }
       loading.view = view;
       status();
       summary(result);
@@ -258,6 +270,20 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
   panel.addEventListener("toggle", () => {
     if (panel.open) load({ force: true });
   });
+  async function refreshPrototype(parameters, receipt_id, selected) {
+    const key = ["local01.prototype", api.cacheScope, parameters.project_id, receipt_id].join(".");
+    const operation_id = sessionStorage.getItem(key) || crypto.randomUUID();
+    sessionStorage.setItem(key, operation_id);
+    try {
+      const result = await api("/api/projects/execution/gdd-focus", {...parameters, receipt_id, operation_id});
+      if (result.receipt_id !== receipt_id) throw new Error("原型三问与所选回执不匹配。");
+      sessionStorage.removeItem(key);
+    } catch (error) {
+      if (error.status >= 400 && error.status < 500) sessionStorage.removeItem(key);
+      throw error;
+    }
+    if (selected() && await load({force:true}) && selected()) status("核验回执已刷新，未新增记录。原型三问见摘要顶部。");
+  }
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const request = openRequest();
@@ -284,7 +310,14 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
         if (next === "changed") status("核验依据已变更，请点击「重新核验变更」。");
         else if (next === "initial") status("当前原稿还没有核验回执，可进行首次核验。");
         else if (!live.history?.length) status("暂未生成回执，请稍后刷新。");
-        else status("核验回执已刷新，未新增记录。");
+        else if (intent === "refresh" && !recovered && live.project_revision === base &&
+            api.operation?.role !== "observer" && live.prototype_focus && live.layers.G1?.status === "pass" &&
+            live.prototype_focus.receipt_id === live.history[0].result_id &&
+            displayedView?.prototype_focus?.receipt_id === live.prototype_focus.receipt_id &&
+            displayedView.prototype_focus.task_id === live.prototype_focus.task_id &&
+            ![displayedView.prototype_focus.state, live.prototype_focus.state].includes("running")) {
+          await refreshPrototype(parameters, live.prototype_focus.receipt_id, selected);
+        } else status("核验回执已刷新，未新增记录。");
         return;
       }
       status("正在核验 GDD…");
@@ -297,6 +330,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
           receipt.project_revision !== base) throw new Error("核验回执与所选 GDD 或操作不匹配。");
       sessionStorage.removeItem(key);
       if (selected()) await load({ force: true });
+      if (receipt.focus_error && selected()) status("核验已保存，原型三问暂未开始。请稍后刷新核验回执。");
     } catch (error) {
       if (error.status >= 400 && error.status < 500) sessionStorage.removeItem(key);
       if (selected()) status(error.message);

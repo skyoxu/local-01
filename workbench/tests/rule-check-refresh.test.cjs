@@ -66,6 +66,72 @@ test("same GDD refresh and repeated click retain receipt identities, expanded ev
   assert.equal(h.storage.size,0);
 });
 
+const analyzed = {...current,prototype_focus:{receipt_id:"a",state:"idle"}};
+const focusRoute = "/api/projects/execution/gdd-focus";
+
+test("only an explicit current G1 refresh starts a focus request and leaves open evidence intact",async()=>{
+  const h=await panel(analyzed);
+  const original=h.get("rule-check-output").children[2];
+  original.open=true;
+  const click=h.submit();
+  h.last().resolve(analyzed);
+  await next();
+  const post=h.last();
+  assert.equal(post.route,focusRoute);
+  assert.equal(post.body.receipt_id,"a");
+  assert.equal(post.body.project_id,"one");
+  assert.equal(post.body.source_id,"gdd");
+  assert.equal(post.body.source_revision,3);
+  assert.ok(post.body.operation_id);
+  const running={receipt_id:"a",state:"running",task_id:"task"};
+  post.resolve(running);
+  await next();
+  assert.equal(h.last().route,read);
+  h.last().resolve({...analyzed,prototype_focus:running});
+  await click;
+  const passive=h.controller.refresh();
+  const completed={...running,state:"completed",answers:{experience:"Tradeoff"}};
+  h.last().resolve({...analyzed,prototype_focus:completed});
+  await passive;
+  assert.equal(h.get("rule-checks").evidence.prototype_focus.answers.experience,"Tradeoff");
+  assert.equal(h.get("rule-check-output").children[2],original);
+  assert.ok(original.open);
+  assert.deepEqual(h.requests.map(call=>call.route),[read,read,focusRoute,read,read]);
+  assert.equal(h.storage.size,0);
+});
+
+test("running, changed, recovered and observer views are always read-only during a refresh",async()=>{
+  const running={...analyzed,prototype_focus:{receipt_id:"a",state:"running",task_id:"t"}};
+  const newer={...analyzed,history:[record("c")],prototype_focus:{receipt_id:"c",state:"idle"}};
+  for(const [view,live,mode] of [[running,running],[running,analyzed],[analyzed,newer],
+      [analyzed,analyzed,"observer"],[analyzed,analyzed,"recovered"]]){
+    const h=await panel(view);
+    if(mode==="observer")h.api.operation={role:"observer"};
+    if(mode==="recovered")h.storage.set("local01.ruleCheck.one.4.gdd","op-a");
+    const click=h.submit();
+    h.last().resolve(live);
+    await click;
+    assert.deepEqual(h.requests.map(call=>call.route),[read,read]);
+    assert.equal(h.storage.size,0);
+  }
+});
+
+test("an uncertain focus submission reuses its operation for the same receipt",async()=>{
+  const h=await panel(analyzed);
+  let previous;
+  for(let i=0;i<2;i++){
+    const click=h.submit();
+    h.last().resolve(analyzed);
+    await next();
+    assert.equal(h.last().route,focusRoute);
+    if(i)assert.equal(h.last().body.operation_id,previous);
+    previous=h.last().body.operation_id;
+    h.last().reject(Object.assign(new Error("uncertain"),{status:i?409:503}));
+    await click;
+    assert.equal(h.storage.size,i?0:1);
+  }
+});
+
 test("a stale observation during a refresh needs a separate explicit check before recording",async()=>{
   const h=await panel(current);
   const click=h.submit();

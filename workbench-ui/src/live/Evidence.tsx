@@ -1,6 +1,7 @@
 import {Identifier} from './Identifier.tsx'
 // AD-8/10, ADR-0031/35. Only scoped readback and explicit retries reach the paired controller.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { current } from './navigation.ts'
 import { chat, id } from './native.ts'
 import type { DeliveryView } from './Delivery.tsx'
@@ -16,16 +17,19 @@ type Evidence = {version_id:string; jobs:Job[]
   comparison?:{changed?:string[];reused?:Record<string,{inputs:string;rule:string}>;parent_version?:string}
   mechanics?:{mechanisms:{id:string;title:string;facts:Fact[]}[]
     comparison?:{affected?:{id:string;reason:string;dependency?:string}[]}}}
-type Snapshot = {project_id:string; source?:{id:string;filename:string;sha256:string}; counts:{passed:number;applicable:number;unknown:number}
+type Answers = Record<'experience'|'decision'|'minimum',string>
+type Focus = {receipt_id:string;task_id?:string;state:'idle'|'running'|'completed'|'failed'
+  questions:Answers;answers?:Answers;diagnostic?:string}
+type Snapshot = {prototype_focus?:Focus;project_id:string; source?:{id:string;filename:string;sha256:string}; counts:{passed:number;applicable:number;unknown:number}
   save_evidence?:Evidence}
 type Panel = HTMLDetailsElement & {selectSource:(id:string)=>boolean; evidence?:Snapshot; pillarReview:(job:Job, list:HTMLOListElement)=>void
-   retryEvidence?:(job:Job)=>Promise<void>}
+   refreshPrototype?:(receipt:string)=>void;retryEvidence?:(job:Job)=>Promise<void>}
 const panel=()=>id('rule-checks') as Panel
 const read=()=>panel()?.evidence
 const states:Record<string,string>={pending:'待检查',running:'进行中',completed:'已完成',unsent:'确认未派工',
   cancelled:'已取消',cancelled_unknown:'已停止，结果待核对',unknown:'结果待核对',failed:'失败',
   blocked:'原授权无效',historical:'历史记录',stale:'规约变化，待复查'}
-const reasons:Record<string,string>={invalid_pillar_result:'评审内容或出处无法核实',evidence_changed:'原机制或依据已变化',
+const reasons:Record<string,string>={invalid_prototype_focus:'回答内容或原文依据未通过核对',invalid_pillar_result:'评审内容或出处无法核实',evidence_changed:'原机制或依据已变化',
   pillar_source_too_large:'原稿和机制超出评审输入上限',invalid_executor:'原执行器不可用',
   executor_unavailable:'执行器不可用',assessment_failed:'核验未完成',invalid_mechanics_result:'提取结果无法按原文核实',
   provider_free_limit:'免费额度已达上限',model_call_failed:'模型调用失败',outcome_unknown:'请先核对原任务回执',
@@ -41,6 +45,30 @@ function matches(tree:DeliveryView|undefined, view?:Snapshot){
   return !!tree.root&&tree.root.version_id===tree.root_id&&tree.project_id===view?.project_id&&
     !!tree.source&&tree.source.id===view?.source?.id&&
     (!view.save_evidence||view.save_evidence.version_id===tree.root_id)
+}
+
+// ADR-0036. Keep each disclosure stable across updates to this receipt only.
+export function PrototypeQuestions({tree,view}:{tree?:DeliveryView;view?:Snapshot}){
+  const focus=view?.prototype_focus
+  if(!focus||view?.project_id!==current().active||!matches(tree,view))return null
+  const {state,answers,questions,receipt_id}=focus
+  const refresh=panel()?.refreshPrototype
+  const note=state==='idle'?'刷新核验回执后，AI 会根据这版 GDD 回答。':
+    state==='running'?(answers?'正在更新，暂时显示上次回答。':'正在分析这版 GDD…'):
+    state==='failed'?(reasons[focus.diagnostic??'']??'本次分析未完成')+(answers?'，保留上次回答。':'。'):''
+  return <section className="ls-prototype" aria-label="原型三问" data-prototype-focus="" data-state={state}>
+    <div><h3>原型三问</h3><span title={view.source?.filename}>{view.source?.filename}</span>
+      {refresh&&<button type="button" aria-label="刷新原型三问" disabled={state==='running'}
+        title="刷新核验回执并重新分析原型三问，会使用模型额度" onClick={()=>refresh(receipt_id)}>
+        <RefreshCw size={16} aria-hidden="true"/></button>}
+    </div>
+    {note&&<p role="status">{note}</p>}
+    {(['experience','decision','minimum'] as const).map(key=>
+      <details key={receipt_id+key} open>
+        <summary>{questions[key]}</summary>
+        <p>{answers?.[key]??(state==='running'?'分析中…':'暂无回答')}</p>
+      </details>)}
+  </section>
 }
 
 export function ScopedEvidence({tree,view,children}:{tree?:DeliveryView;view?:Snapshot;children:React.ReactNode}){
@@ -85,6 +113,11 @@ export function useEvidence(tree?:DeliveryView){
     function change(event:Event){
       const next=read()
       update(next)
+      const focus=next?.prototype_focus
+      if(next&&focus?.task_id&&next.project_id===current().active)
+        document.dispatchEvent(new CustomEvent('local01-activity',{detail:{
+          label:'原型三问',project:next.project_id,key:'task:'+focus.task_id,status:focus.state,baseline:true,
+        }}))
       const data=next?.save_evidence
       if(!next || next.project_id!==current().active || !data?.version_id){notify(undefined);locate(undefined);return}
       const fresh=(event as CustomEvent).detail?.newResult

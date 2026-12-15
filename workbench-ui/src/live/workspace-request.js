@@ -121,7 +121,7 @@ function bindWorkbenchRequest(session) {
       "execution/control":"提交任务操作", "execution/resume":"提交子会话回复", "execution/replace-session":"恢复会话",
       "execution/retry-evidence":"提交重新核验", "execution/review-pillars":"提交支柱评审",
       "execution/interview-next":"提交访谈回答", "execution/extract-mechanics":"提交机制提取",
-      "execution/check-gdd":"提交设计稿核验", "execution/interview-recovery":"恢复访谈",
+      "execution/gdd-focus":"提交原型三问分析", "execution/check-gdd":"提交设计稿核验", "execution/interview-recovery":"恢复访谈",
       "execution/discard-mechanic-fact":"更新机制依据", "execution/dispose-pillar-finding":"处理支柱建议",
       "handoff/return":"提交退回意见", "handoff/defer":"暂缓处理交付意见",
       interview:"提交访谈", options:"更新项目选项",

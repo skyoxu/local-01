@@ -1,4 +1,14 @@
 .ls-summary>.ls-slot{height:auto}
+.ls-summary .ls-prototype{padding:4px 0 12px;line-height:1.6;font-size:14px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.ls-prototype>div{display:flex;align-items:center;gap:8px}
+.ls-prototype h3{font-size:14px;margin:0;white-space:nowrap}
+.ls-prototype>div span{color:var(--muted);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:1}
+.ls .ls-prototype button{display:grid;place-items:center;border:none;background:none;padding:6px;border-radius:7px}
+.ls .ls-prototype button:hover{background:var(--pale);color:var(--accent)}
+.ls-prototype summary{font-weight:550;cursor:pointer;padding:6px 0 2px}
+.ls-prototype summary::marker{color:var(--muted)}
+.ls-prototype p{margin:2px 0 4px 15px;white-space:pre-wrap}
+.ls-prototype p[role=status]{margin:2px 0;color:var(--muted)}
 .ls-summary #rule-checks,.ls-evidence{font-size:14px;line-height:1.65;overflow-wrap:anywhere}
 .ls-summary #rule-checks select{width:100%;min-width:0}
 .ls-summary #rule-checks :is(blockquote,pre),.ls-evidence blockquote{margin:4px 0;padding:5px 8px;

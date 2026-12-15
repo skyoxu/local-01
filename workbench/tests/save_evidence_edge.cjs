@@ -15,11 +15,14 @@ async function run(){
   const at=selector=>page.locator(selector);
   const button=name=>page.getByRole("button",{name,exact:true});
   const errors=[], calls=[];
-  let stage="pair";
+  let stage="pair", focusPosts=0;
+  const focus=at(".ls-summary [data-prototype-focus]");
+  const answer=n=>focus.getByText("experience answer "+n,{exact:true}).waitFor();
   page.setDefaultTimeout(13000);
   page.on("pageerror",e=>errors.push(e.message));
   page.on("request",req=>{
     const route=new URL(req.url()).pathname.split("/").pop();
+    if(route==="gdd-focus")focusPosts++;
     if(["run","resume","send","control","check-gdd","retry-evidence","extract-mechanics","revise"].includes(route))
       calls.push(route);
   });
@@ -54,6 +57,12 @@ async function run(){
     await layer.locator("[data-check-original] > summary").first().click();
     await layer.locator("[data-original-line]").first().waitFor();
     stage="receipt refresh";
+    await focus.waitFor();
+    assert.equal(await focus.getAttribute("data-state"),"idle");
+    assert.ok(await focus.evaluate(el=>!!(el.compareDocumentPosition(document.getElementById("flow-summary"))&Node.DOCUMENT_POSITION_FOLLOWING)));
+    assert.deepEqual(await focus.locator("summary").allTextContents(),[
+      "我真正想让玩家体验什么？","玩家反复进行的、有意思的决策是什么？","最少需要哪些机制，才能让这种体验成立？"]);
+    const decision=focus.locator("details").nth(1);
     const receipts=()=>at("#rule-checks").evaluate(el=>el.evidence.history.map(r=>r.result_id));
     const original=await receipts();
     assert.equal(original.length,1);
@@ -62,9 +71,17 @@ async function run(){
       await button("刷新核验回执").click();
       await loaded;
       await at("#rule-check-note").filter({hasText:"核验回执已刷新"}).waitFor();
+      await answer(i+1);
+      if(i===0)await decision.locator("summary").click();
+      assert.ok(await decision.locator("summary").isVisible());
+      assert.ok(!await decision.locator("p").isVisible());
+      assert.equal(await focus.locator("details[open]").count(),2);
+      assert.equal(focusPosts,i+1);
       assert.deepEqual(await receipts(),original);
       assert.ok(await layer.locator("[data-original-line]").first().isVisible());
     }
+    await decision.locator("summary").click();
+    await decision.getByText("decision answer 2",{exact:true}).waitFor();
     assert.deepEqual(calls,[]);
     stage="mechanics";
     await button("查看本版核验").click();
@@ -93,6 +110,8 @@ async function run(){
     await retry.click();
     const edited=await next("edited");
     await displayed(edited);
+    await answer(3);
+    assert.equal(focusPosts,2);
     assert.notEqual(edited.version_id, first.version_id);
     assert.match(await at(".ls-evidence").innerText(),/已派工 2 次/);
     assert.equal(await at("#rule-check-output > [data-layer=G4]").getAttribute("data-status"),"issue");
@@ -103,6 +122,7 @@ async function run(){
     stage="manual selection before new save";
     await at("#rule-check-source").selectOption(first.source_id);
     await displayed(first);
+    await answer(2);
     stage="focus";
     const draft=at("#project-chat-text");
     await draft.fill("Keep this draft");
@@ -138,13 +158,16 @@ async function run(){
     await at("#live-studio .ls-nav").waitFor();
     if(!await at(".ls-artifacts").count())await open();
     await displayed(last);
+    assert.equal(await focus.getAttribute("data-state"),"idle");
+    assert.doesNotMatch(await focus.innerText(),/experience answer/);
+    assert.equal(focusPosts,2);
     assert.equal(calls.length,before);
     assert.deepEqual(calls,["revise","retry-evidence"]);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({edge:browser.version(),calls,versions:[first,edited,typing,last].map(j=>j.version_id),
-      receiptRefreshes:2,layerCount:4,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
+      receiptRefreshes:2,focusPosts,prototypeAutoRefresh:true,independentCollapse:true,layerCount:4,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
   }catch(error){
-    throw new Error(stage+" "+JSON.stringify({errors,calls,summary:(await at(".ls-summary").allTextContents()).join("").slice(0,480)})+" "+error.stack);
+    throw new Error(stage+" "+JSON.stringify({errors,calls,focusPosts,summary:(await at(".ls-summary").allTextContents()).join("").slice(0,480)})+" "+error.stack);
   }finally{await browser.close();input.close();}
 }
 run().catch(error=>{console.error(error);input.close();process.exitCode=1;});
