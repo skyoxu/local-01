@@ -114,6 +114,17 @@ async function run() {
     assert.equal(resumes,0);
     release();
     await wait("Competitive Landscape");
+    // ADR-0035. A previous report section must survive refresh in both histories.
+    await page.reload();
+    await wait("Competitive Landscape");
+    await chat("timeline").getByText("打开子会话").first().click();
+    await chat("child-timeline").waitFor();
+    for (const name of ["timeline","child-timeline"]) {
+      const history = await chat(name).innerText();
+      const prior = "https://example.com/games/2";
+      assert.equal(history.split(prior).length,2, name + " should show step 2 exactly once");
+      assert.ok(history.indexOf(prior) < history.indexOf("Competitive Landscape"));
+    }
     assert.equal(saves,1);
     assert.equal(resumes,1);
     assert.equal(await chat("text").inputValue(),draft);

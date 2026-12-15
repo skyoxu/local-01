@@ -89,8 +89,9 @@ def receipt(store, connection, kind, task, delegation, previews=None):
     card = execution_choice.mark_card(connection, store.scope, card, state)
     from . import previous_question
     previous_question.describe(connection, store.scope, card)
-    card["main_answers"] = _main_answers(connection, store.scope, task_id)
-    page = answers(connection, store.scope, task_id)
+    history = _research_history(connection, store.scope, task_id)
+    card["main_answers"] = _main_answers(connection, store.scope, task_id, history)
+    page = answers(connection, store.scope, task_id, research=history or {})
     if previews is not None and card["status"] == "running":
         card["question_preview"] = previews.current(store.scope, card)
     if page["replies"]:
@@ -108,18 +109,68 @@ def record_main_question(db, scope, task, operation, checkpoint):
                (*scope, task, operation, checkpoint.get("question") or ""))
 
 
-def _main_answers(db, scope, task):
+def _research_history(db, scope, task, anchor=None, limit=48):
+    """AD-8 / ADR-0035. Join public snapshots to their next dispatched answer in this task only."""
+    owner = (*scope, task)
+    saved = db.execute("SELECT checkpoint FROM executor_gds WHERE workspace_id=? AND project_id=? "
+                       "AND task_id=? AND workflow_id=?", (*owner, RESEARCH_ID)).fetchone()
+    if not saved:
+        return None
+    approved = {(s["step"], s["markdown"]) for s in json.loads(saved[0]).get("approved_sections", [])}
+    rows = db.execute("""SELECT operation_id FROM executor_run WHERE workspace_id=? AND project_id=?
+        AND task_id=? AND uncertain=1 AND (? IS NULL OR rowid<?) ORDER BY rowid DESC LIMIT ?""",
+                      (*owner, anchor, anchor, limit + 1)).fetchall()
+    operations = [r[0] for r in reversed(rows)]
+    if len(operations) < 2:
+        return {}
+    snapshots = {}
+    for row in db.execute("""SELECT task FROM executor_event WHERE workspace_id=? AND project_id=? AND task_id=?
+            AND json_extract(task,'$.status')='awaiting_answer'
+            AND json_extract(task,'$.operation_id') IN (SELECT value FROM json_each(?)) ORDER BY cursor DESC""",
+                          (*owner, json.dumps(operations))):
+        card = json.loads(row[0])
+        gds = card.get("gds") or {}
+        if ((card.get("workspace_id"), card.get("project_id"), card.get("task_id")) != owner
+                or gds.get("workflow_id") != RESEARCH_ID):
+            continue
+        point = gds["checkpoint"]
+        draft = gds.get("stage_draft") or ""
+        snapshots.setdefault(card["operation_id"], (draft, point.get("question") or "",
+                                                    (point["step"], draft) in approved))
+    history = {}
+    for prior, answer in zip(operations, operations[1:]):
+        draft, question, accepted = snapshots.get(prior, ("", "", False))
+        # An aside may carry the same draft forward. Show it once, at the last matching checkpoint.
+        if draft and snapshots.get(answer, (None,))[0] == draft:
+            draft, accepted = "", False
+        history[answer] = (draft, question, accepted)
+    return history
+
+
+def _main_answers(db, scope, task, research):
     # Only creator prompts with an explicit marker. An inspector reply or discussion is private.
-    if not project_options._exists(db, "project_main_question"):
-        return []
-    rows = db.execute("""SELECT q.question, r.prompt AS answer FROM project_main_question q
+    markers = project_options._exists(db, "project_main_question")
+    rows = db.execute("""SELECT q.operation_id, q.question, r.prompt AS answer FROM project_main_question q
         JOIN executor_run r USING (workspace_id,project_id,task_id,operation_id)
         WHERE q.workspace_id=? AND q.project_id=? AND q.task_id=? AND r.uncertain=1
-        ORDER BY r.rowid DESC LIMIT 48""", (*scope, task)).fetchall()
-    return [dict(row) for row in reversed(rows)]
+        ORDER BY r.rowid DESC LIMIT 48""", (*scope, task)).fetchall() if markers else []
+    marked = {r["operation_id"]: dict(question=r["question"], answer=r["answer"]) for r in reversed(rows)}
+    if research is None:
+        return list(marked.values())
+    history = []
+    for op, (draft, question, accepted) in research.items():
+        item = marked.get(op)
+        if item:
+            if draft and question == item["question"]:
+                item["draft"] = draft
+            history.append(item)
+        elif accepted:
+            # A confirmed section is a project result. Do not expose private child input.
+            history.append({"draft": draft})
+    return history
 
 
-def answers(connection, scope, task_id, before=None):
+def answers(connection, scope, task_id, before=None, *, research=None):
     """AD-8. Page by dispatched operation, never by the bootstrap or another task's cursor."""
     limit = 12
     owner = (*scope, task_id)
@@ -141,6 +192,13 @@ def answers(connection, scope, task_id, before=None):
         (*owner, start, anchor, anchor, limit + 1),
     ).fetchall()
     replies = [{"operation_id": item["operation_id"], "text": item["prompt"]} for item in reversed(rows[:limit])]
+    if replies:
+        history = research if research is not None else _research_history(connection, scope, task_id, anchor, limit) or {}
+        for reply in replies:
+            draft, question, _ = history.get(reply["operation_id"], ("", "", False))
+            prior = "\n\n".join(filter(None, (draft, question)))
+            if prior:
+                reply["prior_response"] = prior
     return {"replies": replies, "replies_before": replies[0]["operation_id"] if len(rows) > limit else None}
 
 

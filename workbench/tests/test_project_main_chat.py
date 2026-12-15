@@ -185,7 +185,10 @@ class ProjectMainConversationTests(unittest.TestCase):
                     break
                 sleep(0.05)
             self.assertIn("Revised tabletop scope.", activity["gds"]["stage_draft"])
-            self.assertEqual(activity["replies"], [{"operation_id": "research-revise", "text": advice}])
+            original = waiting["gds"]["stage_draft"] + "\n\n" + waiting["gds"]["checkpoint"]["question"]
+            self.assertEqual(activity["replies"], [{"operation_id": "research-revise", "text": advice,
+                                                    "prior_response": original}])
+            self.assertNotIn(advice, str(activity["main_answers"]))
             with self.assertRaises(ProjectError) as stale:
                 self.post(instance, RESUME_ROUTE, **harbor, **owner, operation_id="old-checkpoint", prompt="c",
                           checkpoint_id=first_checkpoint)

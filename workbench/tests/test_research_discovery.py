@@ -110,6 +110,11 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(reopened["gds"]["checkpoint"]["step"], SCOPE)
         self.assertNotIn("confirmed_topic", reopened["gds"]["checkpoint"])
         self.assertEqual(reopened["gds"]["checkpoint"]["completed_steps"], [])
+        # ADR-0035. A reloaded history retains the old section once without feeding it to the new search.
+        previous = self.status(self.engine, reopened)["replies"]
+        self.assertEqual(sum(review["gds"]["stage_draft"] in entry.get("prior_response", "")
+                             for entry in previous), 1)
+        self.assertIn(question["question"], previous[-1]["prior_response"])
         self.assertNotIn(old, str(self.turns[-1]))
         self.assertNotIn("example.com/game/0", str(self.turns[-1]))
         with self.assertRaises(ProjectError):

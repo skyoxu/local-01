@@ -203,6 +203,8 @@ function appendProjectCheckpointRows(document, rows, card, task, state, api, act
     rows.push(button);
   }
   for (const reply of replies) {
+    if (task.gds?.workflow_id === "gds-domain-research" && typeof reply.prior_response === "string")
+      rows.push(projectChatMessage(document, "", reply.prior_response, "assistant"));
     const row = projectChatMessage(document, "创作者", reply.text, "creator");
     row.dataset.operationId = reply.operation_id;
     rows.push(row);
