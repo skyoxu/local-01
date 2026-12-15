@@ -2,7 +2,7 @@
 
 from uuid import uuid4
 
-from . import navigation, operation_access, opencode_fork, project_chat_attachment
+from . import navigation, operation_access, opencode_fork, project_chat_attachment, project_chat_result as results
 from .execution_intent import CHAT_ROLE, _check_request, _operation
 from .paths import ProjectError
 
@@ -11,6 +11,7 @@ ROUTE = "/api/projects/chat/fork"
 
 
 def initialize(connection):
+    results.initialize(connection)
     connection.execute(
         """CREATE TABLE IF NOT EXISTS project_chat_branch (
            workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, thread_id TEXT NOT NULL,
@@ -42,14 +43,28 @@ def _receipt(store, saved):
             **{k: saved[k] for k in ("thread_id", "parent_thread_id", "anchor_operation", "operation_id", "title")}}
 
 
-def _existing(store, connection, operation, parent, anchor):
+def metadata(db, scope, row):
+    data = {k: row[k] for k in ("parent_thread_id", "anchor_operation", "title")}
+    snapshots = results.read(db, scope, row["thread_id"])
+    if snapshots:
+        data["results"] = snapshots
+    return data
+
+
+def _existing(store, connection, operation, parent, anchor, expected):
     row = connection.execute(
         "SELECT * FROM project_chat_branch WHERE workspace_id=? AND project_id=? AND operation_id=?",
         (*store.scope, operation),
     ).fetchone()
     if row and (row["parent_thread_id"] != parent or row["anchor_operation"] != anchor):
         raise ProjectError("operation_conflict", "This branch request already belongs to another reply.")
-    return _receipt(store, row) if row else None
+    if not row:
+        return None
+    own = connection.execute("""SELECT digest FROM project_chat_result_snapshot
+        WHERE workspace_id=? AND project_id=? AND thread_id=? AND own=1""", (*store.scope, row["thread_id"])).fetchone()
+    if (own[0] if own else None) != expected:
+        raise results.changed()
+    return {**_receipt(store, row), **({"result_digest": expected} if expected else {})}
 
 
 def _source(store, connection, parent, anchor):
@@ -84,31 +99,41 @@ def _branch_title(connection, scope, parent):
     return "分支-" + (label or ("项目主对话" if parent == nav.get("main_thread_id") else "新对话"))
 
 
+def _plan(store, db, project, parent, anchor, expected):
+    operation, value = results.resolve(store, db, project, parent, anchor, expected) if expected else (anchor, None)
+    if not operation:
+        return 0, None, None, value
+    turn, task = _source(store, db, parent, operation)
+    return turn["sequence"], task, opencode_fork.boundary(store, db, task, turn["reply"]), value
+
+
 def create(store, body, stop):
     from .project_chat import _initialize, _thread_parameter
-    _check_request(body, {"name", "project_id", "thread_id", "anchor_operation", "operation_id"})
+    _check_request(body, {"name", "project_id", "thread_id", "anchor_operation", "operation_id"}, {"result_digest"})
+    expected = body.get("result_digest")
+    if "result_digest" in body and (not isinstance(expected, str) or len(expected) != 64):
+        raise results.changed()
     parent = _thread_parameter(body["thread_id"])
     operation = _operation(body)
     anchor = _operation({"operation_id": body["anchor_operation"]})
     thread = uuid4().hex
     try:
-        with operation_access.commit(), store.index.project_transaction(store.name, store.project_id) as (connection, _):
+        with operation_access.commit(), store.index.project_transaction(store.name, store.project_id) as (connection, project):
             _initialize(connection)
-            existing = _existing(store, connection, operation, parent, anchor)
+            existing = _existing(store, connection, operation, parent, anchor, expected)
             if existing:
                 return existing
-            turn, task = _source(store, connection, parent, anchor)
+            sequence, task, marker, value = _plan(store, connection, project, parent, anchor, expected)
             title = _branch_title(connection, store.scope, parent)
-            marker = opencode_fork.boundary(store, connection, task, turn["reply"])
         operation_access.check_write()
-        session = opencode_fork.fork(store, task, marker, thread, stop)
-        with operation_access.commit(), store.index.project_transaction(store.name, store.project_id) as (connection, _):
-            existing = _existing(store, connection, operation, parent, anchor)
+        session = opencode_fork.fork(store, task, marker, thread, stop) if task else ""
+        with operation_access.commit(), store.index.project_transaction(store.name, store.project_id) as (connection, project):
+            existing = _existing(store, connection, operation, parent, anchor, expected)
             if existing:
                 return existing
-            current, owner = _source(store, connection, parent, anchor)
-            if (stop.is_set() or current["sequence"] != turn["sequence"] or owner["task_id"] != task["task_id"]
-                    or opencode_fork.boundary(store, connection, owner, current["reply"]) != marker):
+            current, owner, boundary, verified = _plan(store, connection, project, parent, anchor, expected)
+            if (stop.is_set() or (sequence, marker, value) != (current, boundary, verified)
+                    or task and task["task_id"] != owner["task_id"]):
                 raise opencode_fork.mismatch()
             connection.execute(
                 "INSERT INTO project_chat_thread (workspace_id, project_id, thread_id) VALUES (?, ?, ?)",
@@ -123,9 +148,10 @@ def create(store, body, stop):
                    AND t.sequence<=? AND (t.thread_id=? OR t.sequence IN (
                        SELECT turn_sequence FROM project_chat_inherited
                        WHERE workspace_id=? AND project_id=? AND thread_id=?))""",
-                (thread, *store.scope, turn["sequence"], parent, *store.scope, parent),
+                (thread, *store.scope, sequence, parent, *store.scope, parent),
             )
-            return _receipt(store, branch(connection, store.scope, thread))
+            results.save(connection, store.scope, parent, thread, sequence, value)
+            return _existing(store, connection, operation, parent, anchor, expected)
     except opencode_fork.NATIVE_ERRORS as error:
         raise opencode_fork.mismatch() from error
 

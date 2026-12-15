@@ -3,7 +3,7 @@
 function bindChatView({current, document, api, selectedProject, revision, navigation, onConversationChange, branchKey,
     get, composer, setNote, active, attachments, scope, key, latest, uncertain, canContinue, visibleTask,
     guide, childChat, branches, validate, blockedTask, openChild, refreshSoon, open, submit, focusMode}) {
-  const report = (state, task) => mainReport(document, api, state, scope, task, active);
+  const report = (state, task, turn) => mainReport(document, api, state, scope, task, active, turn, branches);
   document.addEventListener?.("local01-artifacts", () => {
     const state = current();
     if (!state?.reports?.size) return;
@@ -117,6 +117,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
         }
       }
       mergeChildResults(rows, deliveries, state.turns);
+      if (state.branch?.results) insertBranchResults(document, state, rows, branches);
       if (pending && !state.turns.some(turn => turn.operation_id === pending.operation_id)) {
         const creator = message("创作者", pending.text, "creator");
         appendChatAttachment(document, creator, pending.attachment, Boolean(pending.text));
@@ -233,7 +234,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     if (attachment && !prompt.trim()) input.value = "";
     state.recall = null;
     state.request = {
-      thread_id: state.threadId || null, previous_operation: tail?.operation_id,
+      thread_id: state.threadId || null, previous_operation: !tail || tail.inherited ? state.branch?.anchor_operation ?? tail?.operation_id : tail.operation_id,
       base_revision: revision(selectedProject()), operation_id: crypto.randomUUID(), text: input.value,
       ...(state.isMain && { main: true }), ...(kind !== "chat" && { kind }),
       ...(kind !== state.mode && { discussionSlot: state.mode }),

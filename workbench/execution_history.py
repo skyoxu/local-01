@@ -209,54 +209,63 @@ def parent(store, body):
     selection = mechanics_state.history_selection(body)
     with store.index.project_transaction(store.name, store.project_id) as (connection, project):
         initialize(connection)
-        task = store._task(connection, body["task_id"])
-        state = store._reconcile(connection, task)["status"]
-        rows = connection.execute(
-            """SELECT result_id, payload FROM executor_parent_result WHERE workspace_id=? AND project_id=? AND task_id=?
-               ORDER BY sequence DESC LIMIT 50""",
-            (*store.scope, task["task_id"]),
-        ).fetchall()
-        if selection is not None and (task["role"] != MECHANICS_ROLE or not rows):
-            raise ProjectError("mechanics_history_mismatch", "No saved mechanics snapshot belongs to this task.")
-        workflow = gds_state.read(connection, store.scope, task["task_id"])
-        window = execution_choice.window(connection, store.scope, task, workflow["workflow_id"]) if workflow else None
-        choices = project_options.choices(connection, project, store.scope)
-        option_current = execution_choice.current(window, choices)
-        artifacts = gds_state.artifact_history(connection, store.scope, task["task_id"]) if task["role"] == _ROLE else []
-        result = {"project_id": store.project_id, "task_id": task["task_id"], "status": state}
-        saved = [(row, _saved_result(row)) for row in reversed(rows)]
-        # A missing workflow and missing originals cannot turn a GDS receipt into an ordinary result.
-        gds_fields = {"workflow_step", "candidate_refs", "lineage_version", "source_contract"}
-        if workflow is not None or artifacts or (
-            task["role"] == _ROLE and any(gds_fields.intersection(entry or {}) for _, entry in saved)
-        ):
-            history = _gds_history(connection, store, task, saved, artifacts, project["revision"], option_current, window)
-            if workflow is not None and workflow["workflow_id"] == project_options.RESEARCH_ID:
-                point = json.loads(workflow["checkpoint"])
-                result["research_topic"] = point.get("confirmed_topic") or point.get("topic_proposal") or workflow["initial_prompt"]
-            if window is not None:
-                result.update(option_current=option_current, choice_window=window)
-            return {**result, "history": history, "artifacts": artifacts}
-        history = [entry for _, entry in saved]
-        if None in history:
-            raise ProjectError("project_io", "The saved execution history is unavailable.")
-        narrative = None
-        if task["role"] == PILLAR_ROLE and any(FIT_FIELD in item for item in history):
-            narrative = project_options.current_narrative(connection, project, store.scope, choices)
-        for n, projection in enumerate(history):
-            if task["role"] == MECHANICS_ROLE:
-                history[n] = mechanics_state.history(connection, store.scope, projection, selection)
-            elif task["role"] == PILLAR_ROLE:
-                history[n] = pillars_decisions.history(connection, store.scope, task["task_id"], projection)
-                if FIT_FIELD in projection:
-                    history[n]["narrative_option_current"] = bool(
-                        narrative and narrative["review_result_id"] == projection["result_id"],
-                    )
-            elif task["role"] == INTERVIEW_ROLE:
-                projection["current_revision"] &= projection["base_revision"] == project["revision"]
-            else:
-                projection["current_revision"] = projection["base_revision"] == project["revision"]
-        return {**result, "history": history}
+        return parent_projection(store, connection, project, body["task_id"], selection)
+
+
+def parent_projection(store, connection, project, task_id, selection=None):
+    task = store._task(connection, task_id)
+    state = store._reconcile(connection, task)["status"]
+    rows = connection.execute(
+        """SELECT result_id, payload FROM executor_parent_result WHERE workspace_id=? AND project_id=? AND task_id=?
+           ORDER BY sequence DESC LIMIT 50""",
+        (*store.scope, task["task_id"]),
+    ).fetchall()
+    if selection is not None and (task["role"] != MECHANICS_ROLE or not rows):
+        raise ProjectError("mechanics_history_mismatch", "No saved mechanics snapshot belongs to this task.")
+    workflow = gds_state.read(connection, store.scope, task["task_id"])
+    window = execution_choice.window(connection, store.scope, task, workflow["workflow_id"]) if workflow else None
+    choices = project_options.choices(connection, project, store.scope)
+    option_current = execution_choice.current(window, choices)
+    artifacts = gds_state.artifact_history(connection, store.scope, task["task_id"]) if task["role"] == _ROLE else []
+    result = {"project_id": store.project_id, "task_id": task["task_id"], "status": state}
+    saved = [(row, _saved_result(row)) for row in reversed(rows)]
+    # A missing workflow and missing originals cannot turn a GDS receipt into an ordinary result.
+    gds_fields = {"workflow_step", "candidate_refs", "lineage_version", "source_contract"}
+    if workflow is not None or artifacts or (
+        task["role"] == _ROLE and any(gds_fields.intersection(entry or {}) for _, entry in saved)
+    ):
+        history = _gds_history(connection, store, task, saved, artifacts, project["revision"], option_current, window)
+        if workflow is not None and workflow["workflow_id"] == project_options.RESEARCH_ID:
+            point = json.loads(workflow["checkpoint"])
+            result["research_topic"] = point.get("confirmed_topic") or point.get("topic_proposal") or workflow["initial_prompt"]
+        if window is not None:
+            result.update(option_current=option_current, choice_window=window)
+        from . import project_chat_result
+        result.update(history=history, artifacts=artifacts)
+        frozen = project_chat_result.snapshot(store, task, result)
+        if frozen:
+            result["result_digest"] = project_chat_result.digest(frozen)
+        return result
+    history = [entry for _, entry in saved]
+    if None in history:
+        raise ProjectError("project_io", "The saved execution history is unavailable.")
+    narrative = None
+    if task["role"] == PILLAR_ROLE and any(FIT_FIELD in item for item in history):
+        narrative = project_options.current_narrative(connection, project, store.scope, choices)
+    for n, projection in enumerate(history):
+        if task["role"] == MECHANICS_ROLE:
+            history[n] = mechanics_state.history(connection, store.scope, projection, selection)
+        elif task["role"] == PILLAR_ROLE:
+            history[n] = pillars_decisions.history(connection, store.scope, task["task_id"], projection)
+            if FIT_FIELD in projection:
+                history[n]["narrative_option_current"] = bool(
+                    narrative and narrative["review_result_id"] == projection["result_id"],
+                )
+        elif task["role"] == INTERVIEW_ROLE:
+            projection["current_revision"] &= projection["base_revision"] == project["revision"]
+        else:
+            projection["current_revision"] = projection["base_revision"] == project["revision"]
+    return {**result, "history": history}
 
 
 def progress(db, scope, discussion):

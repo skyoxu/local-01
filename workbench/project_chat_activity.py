@@ -266,7 +266,8 @@ def register_task(store, connection, project, thread_id, previous, intent):
     if native_task_id is None:
         if saved_branch:
             native_task_id = store._insert_task(connection, intent, "opencode", project, reserved_id=thread_id)
-            store._update(connection, native_task_id, session_id=saved_branch["session_id"])
+            if saved_branch["session_id"]:
+                store._update(connection, native_task_id, session_id=saved_branch["session_id"])
         else:
             native_task_id = _new_task(store, connection, project, intent)
         connection.execute(

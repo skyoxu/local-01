@@ -312,12 +312,13 @@ function bindChatBranches(document, api, active, scope, validate, open, render, 
     open(current.project, current.branch.parent_thread_id);
   });
 
-  async function branch(state, turn) {
-    if (!active(state) || !state.loaded || state.forking || state.request || state.inFlight) return;
+  async function branch(state, turn, digest) {
+    if (!active(state) || state.forking || api.operation?.role === "observer") return;
+    if (!state.loaded || state.request || state.inFlight) return feedback("请等待当前消息处理完再创建分支。");
     if (state.attachmentReading) return feedback("请等 TXT 读取完成后再创建分支。");
-    const key = ["local01.fork", state.workspace, state.project.id, state.threadId, turn.operation_id].join(".") + (api.cacheScope || "");
+    const key = ["local01.fork", state.workspace, state.project.id, state.threadId, turn.operation_id, ...(digest ? [digest] : [])].join(".") + (api.cacheScope || "");
     state.forking = true;
-    feedback("正在核对回复并创建独立分支…");
+    feedback(digest ? "正在核对结果并创建独立分支…" : "正在核对回复并创建独立分支…");
     render(state);
     try {
       const prior = sessionStorage.getItem(key);
@@ -325,9 +326,10 @@ function bindChatBranches(document, api, active, scope, validate, open, render, 
       sessionStorage.setItem(key, operation);
       const result = validate(state, await api("/api/projects/chat/fork", {
         ...scope(state), thread_id: state.threadId, anchor_operation: turn.operation_id, operation_id: operation,
+        ...(digest && {result_digest:digest}),
       }));
       if (result.parent_thread_id !== state.threadId || !result.thread_id || result.thread_id === state.threadId ||
-          result.anchor_operation !== turn.operation_id || result.operation_id !== operation) {
+          result.anchor_operation !== turn.operation_id || result.operation_id !== operation || result.result_digest !== digest) {
         throw new Error("分支回执与选择的回复不匹配。");
       }
       sessionStorage.removeItem(key);
@@ -350,6 +352,7 @@ function bindChatBranches(document, api, active, scope, validate, open, render, 
     } catch (error) {
       if (!active(state)) return;
       const messages = {
+        chat_result_changed: "这份结果已经变化或无法核对，请刷新后重新选择。",
         chat_fork_scope: "请选择已完成的 OpenCode 聊天回复。",
         task_pending: "原会话仍在处理消息，请等它结束再分支。",
         chat_fork_unverified: "无法核对这条回复的原生历史，未打开分支。原对话已保留。",
@@ -364,7 +367,7 @@ function bindChatBranches(document, api, active, scope, validate, open, render, 
     }
   }
 
-  function actions(state, turn, row) {
+  function actions(state, turn, row, digest) {
     const bar = document.createElement("div");
     bar.className = "chat-reply-actions";
     const button = (label, action) => {
@@ -384,9 +387,11 @@ function bindChatBranches(document, api, active, scope, validate, open, render, 
         if (active(state)) feedback("浏览器未允许复制，请选中回复文字复制。");
       }
     });
-    if (turn.task.executor === "opencode") {
-      const fork = button("在新聊天中创建分支", () => branch(state, turn));
-      fork.disabled = Boolean(state.forking || state.request);
+    if ((digest || turn.task.executor === "opencode") && api.operation?.role !== "observer") {
+      const fork = button(digest ? "从这份结果创建分支" : "在新聊天中创建分支", async () => {
+        fork.disabled = true;
+        try { await branch(state, turn, digest); } finally { fork.disabled = false; }
+      });
     }
     appendReplyTime(document, bar, turn);
     row.append(bar);

@@ -196,7 +196,7 @@ function mainSkillInfo(document, state, turn, rows, openChild, childChat, report
     rows.push(message("", details.filter(Boolean).join("\n\n"), "assistant", firstReply));
   }
   if (turn.activity && task.status === "completed" && task.gds && task.task_id &&
-      task.project_id === state.project.id && task.workspace_id === state.workspace) rows.push(report(state,task));
+      task.project_id === state.project.id && task.workspace_id === state.workspace) rows.push(report(state,task,turn));
   if (current && interview) childChat.mainGrill.append(state, interview, rows);
   if (current && task.status === "completed" && (turn.activity || !turn.delegation)) {
     const tip = stageQuestion(state, turn) ? "可以直接回答，也可以稍后继续访谈。" : "这一步已完成，可以继续创作或返回普通聊天。";
@@ -266,7 +266,7 @@ function readSkillResult(api, state, scope, task) {
   return reads.get(key);
 }
 
-function mainReport(document, api, state, scope, task, active) {
+function mainReport(document, api, state, scope, task, active, turn, branches) {
   const key = JSON.stringify([state.threadId, task.task_id, task.operation_id, state.reportEpoch]);
   const cache = state.reports ??= new Map();
   if (cache.has(key)) return cache.get(key);
@@ -286,6 +286,10 @@ function mainReport(document, api, state, scope, task, active) {
       const timeline = document.getElementById("project-chat-timeline");
       const pinned = row.parentNode === timeline && timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 56;
       row.children[1].replaceChildren(...parts);
+      if (turn && typeof response.result_digest === "string" && /^[a-f0-9]{64}$/.test(response.result_digest)) {
+        const reply = parts.map(part => part.textContent).join("\n\n");
+        branches.actions(state, {operation_id:turn.operation_id, task, reply}, row.children[1], response.result_digest);
+      }
       if (pinned) timeline.scrollTop = timeline.scrollHeight;
     } catch {
       if (!valid()) return;

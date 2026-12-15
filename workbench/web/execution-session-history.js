@@ -346,3 +346,19 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
   }
   return {draw,intercept,updateButton};
 }
+
+// AD-3 / AD-8. A result fork owns a frozen report, never the source child or its controls.
+function insertBranchResults(document, state, rows, branches) {
+  const owner = {workspace_id:state.workspace, project_id:state.project.id};
+  for (const item of state.branch.results) {
+    const next = state.turns.find(turn => turn.sequence > item.after_sequence);
+    if (state.before && next === state.turns[0]) continue;
+    const index = next ? rows.findIndex(row => row.dataset.operationId === next.operation_id) : -1;
+    const row = projectChatMessage(document, "分支起点 · 结果快照", "", "assistant");
+    row.dataset.branchResult = item.result_id;
+    const parts = executionResultRows(document, item, {...owner, task_id:item.task_id}, true);
+    row.children[1].replaceChildren(...parts);
+    branches.actions(state, {task:{}, reply:parts.map(part => part.textContent).join("\n\n")}, row);
+    rows.splice(index < 0 ? rows.length : index, 0, row);
+  }
+}

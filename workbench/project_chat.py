@@ -343,7 +343,7 @@ def history(store, body, previews):
         saved = _read_thread(connection, store.scope, thread)
         branch = branches.branch(connection, store.scope, thread)
         if branch:
-            result["branch"] = {k: branch[k] for k in ("parent_thread_id", "anchor_operation", "title")}
+            result["branch"] = branches.metadata(connection, store.scope, branch)
         if before is None and project_chat_context.has_turn_kind(connection):
             skills = connection.execute(
                 """SELECT turn.operation_id, turn.kind, turn.sequence, substr(source.text, 1, 96) AS title
