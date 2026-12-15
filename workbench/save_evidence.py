@@ -12,7 +12,8 @@ from .paths import ProjectError
 # Bump the affected contract on a change to its parser, semantics or grounding rules.
 LAYER_RULES = {"G1": "structure-1", "G2": "dbt-1", "G3": "rt-1", "G4": "led-1"}
 PILLAR_RULES = {"mechanics": "effective-facts-2", "citations": "spine-3"}
-MECHANICS_RULES = {"extraction": "complete-gdd-1", "anchors": "exact-3"}
+PREVIOUS_MECHANICS_RULES = {"extraction": "complete-gdd-1", "anchors": "exact-3"}
+MECHANICS_RULES = {**PREVIOUS_MECHANICS_RULES, "feedback": "cited-loop-1"}
 _outbox = ContextVar("evidence_outbox", default=None)
 
 
