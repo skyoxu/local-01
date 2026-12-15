@@ -26,9 +26,24 @@ from .shared import DesktopGateway
 
 
 HOURS = 72
+MAX_EXTENSION_HOURS = 120
 CONNECT_TIMEOUT = 90
 TOOL_HASH = "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba"
 BEIJING = dt.timezone(dt.timedelta(hours=8))
+
+
+def extend_deadline(path, original, hours):
+    """Record a single owner-approved extension against an exact saved deadline."""
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    if (type(saved) is not int or type(original) is not int or saved != original or original <= 0
+            or type(hours) is not int or not 1 <= hours <= MAX_EXTENSION_HOURS):
+        raise ValueError("Invalid extension or changed share deadline.")
+    until = original + hours * 3600
+    now = time.time()
+    if original > now + HOURS * 3600 or until <= now:
+        raise ValueError("Extension outside the permitted window.")
+    save(path, {"original": original, "until": until})
+    return until
 
 
 def resume_deadline(path, requested=None):
@@ -37,13 +52,21 @@ def resume_deadline(path, requested=None):
         previous = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return requested
-    if type(previous) is not int or previous <= 0:
+    original = previous
+    if isinstance(previous, dict):
+        if set(previous) != {"original", "until"}:
+            raise ValueError("Invalid share extension.")
+        original, previous = previous["original"], previous["until"]
+        if (type(original) is not int or type(previous) is not int
+                or not 0 < previous - original <= MAX_EXTENSION_HOURS * 3600):
+            raise ValueError("Invalid share extension.")
+    if type(original) is not int or original <= 0:
         raise ValueError("Invalid share deadline.")
     now = time.time()
+    if original > now + HOURS * 3600:
+        raise ValueError("Share deadline outside the permitted window.")
     if previous <= now:
         return requested
-    if previous > now + HOURS * 3600:
-        raise ValueError("Share deadline outside the permitted window.")
     return min(previous, requested) if requested is not None else previous
 
 
@@ -64,8 +87,13 @@ class Lease:
                 end = min(end, self.deadline)
             if self.path is not None:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-                end = resume_deadline(self.path, int(end))
-                save(self.path, end)
+                saved = resume_deadline(self.path)
+                if saved is None:
+                    end = int(end)
+                else:
+                    end = saved if self.deadline is None else min(saved, self.deadline)
+                if saved != end:
+                    save(self.path, end)
             self.elapsed_end = time.monotonic() + (end - now)
             self.end = end
 

@@ -51,6 +51,44 @@ class DesktopTests(unittest.TestCase):
             self.assertFalse(shorter.active())
             self.assertIsNone(owner.resume_deadline(path))
 
+    def test_one_extension_survives_reconnect_without_sliding_or_changing_new_shares(self):
+        with TemporaryDirectory() as directory, patch.object(owner.time, "time", return_value=1000) as now:
+            path = Path(directory) / "deadline.json"
+            owner.save(path, 1100)
+            for original, hours in [(1099, 120), (1100, 121), (1100, True), (1100, 0)]:
+                with self.assertRaises(ValueError):
+                    owner.extend_deadline(path, original, hours)
+            end = 1100 + 120 * 3600
+            self.assertEqual(owner.extend_deadline(path, 1100, 120), end)
+            with self.assertRaises(ValueError):
+                owner.extend_deadline(path, 1100, 120)
+            for instant in (1000, 1101, 2000):
+                now.return_value = instant
+                lease = owner.Lease(owner.resume_deadline(path), path)
+                lease.connected()
+                self.assertTrue(lease.active())
+                self.assertEqual(lease.end, end)
+            now.return_value = end
+            self.assertFalse(lease.active())
+            self.assertIsNone(owner.resume_deadline(path))
+            fresh = owner.Lease(path=path)
+            fresh.connected()
+            self.assertEqual(fresh.end, end + 72 * 3600)
+
+    def test_invalid_extension_fails_closed_and_explicit_cap_still_shortens(self):
+        with TemporaryDirectory() as directory, patch.object(owner.time, "time", return_value=1000):
+            path = Path(directory) / "deadline.json"
+            for value in ({"original": 1100, "until": 1100 + 121 * 3600},
+                          {"original": True, "until": 1200}, {"until": 1200}, 1000 + 73 * 3600):
+                owner.save(path, value)
+                with self.assertRaises(ValueError):
+                    owner.resume_deadline(path)
+            owner.save(path, 999)
+            owner.extend_deadline(path, 999, 120)
+            lease = owner.Lease(2000, path)
+            lease.connected()
+            self.assertEqual(owner.resume_deadline(path), 2000)
+
     def test_bad_deadline_and_write_error_fail_closed(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "deadline.json"
