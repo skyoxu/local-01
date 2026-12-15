@@ -8,16 +8,17 @@ function researchStepRequest(text) {
   if (match) return Number(match[1]) || "一二三四五六".indexOf(match[1]) + 1;
 }
 
-function matchingResearch(state, step) {
+function matchingResearch(state, step, includeFinished = false) {
   if (!step || state.branch) return [];
   return state.turns.filter(turn => {
     const task = turn.activity, cp = task?.gds?.checkpoint;
     return turn.kind === "research" && !turn.inherited && turn.thread_id === state.threadId &&
       task?.workspace_id === state.workspace && task.project_id === state.project.id &&
       task.option_current !== false && task.gds?.workflow_id === "gds-domain-research" &&
-      ["paused","awaiting_answer","retryable","invalid_result","queued","starting","session_ready","running","stopping"].includes(task.status) &&
+      ((includeFinished && task.status === "completed" && cp?.confirmed_topic && cp.completed_steps?.length >= step) ||
+      (["paused","awaiting_answer","retryable","invalid_result","queued","starting","session_ready","running","stopping"].includes(task.status) &&
       cp?.step?.startsWith("domain-steps/step-0" + step + "-") &&
-      (cp.completed_steps?.length ?? 0) === step - 1;
+      (cp.completed_steps?.length ?? 0) === step - 1));
   });
 }
 
@@ -31,9 +32,10 @@ function researchNavigation(state, input, document, focusMode, setNote, active) 
     return true;
   }
   const candidates = matchingResearch(state,step);
+  if (!candidates.length) candidates.push(...matchingResearch(state,step,true));
   function choose(turn) {
     if (!active(state) || input.value !== text) return;
-    const live = matchingResearch(state,step).find(t => t.operation_id === turn.operation_id &&
+    const live = matchingResearch(state,step,true).find(t => t.operation_id === turn.operation_id &&
       t.activity.task_id === turn.activity.task_id);
     if (!live) return setNote("研究进度已变化，请重新选择。");
     state.recall = null;
@@ -42,6 +44,13 @@ function researchNavigation(state, input, document, focusMode, setNote, active) 
     state.drafts.delete(state.mode);
     focusMainTurn(state,live,focusMode);
     state.saveDraft?.(state);
+    if (live.activity.status === "completed") {
+      setNote("该研究已完成，已定位到原报告。未重新搜索。");
+      state.reports?.forEach(row => {
+        if (row.dataset.resultTask === live.activity.task_id) row.scrollIntoView?.({block:"start"});
+      });
+      return;
+    }
     const message = "已定位到原研究第 " + step + " 步。" +
       (pausedResearch(live) ? "这一步仍暂停，未重新搜索。" : "尚未提交回复。");
     setNote(message);
@@ -67,10 +76,28 @@ function researchNavigation(state, input, document, focusMode, setNote, active) 
 }
 
 // Earlier builds created a first-step task whose topic is itself a navigation command.
+function archivedResearchStart(document, row, history, task) {
+  const details = document.createElement("details"), summary = document.createElement("summary");
+  summary.textContent = "历史记录 · 已定位到原研究";
+  row.children[1].textContent = "早期对话已保留，无需确认。";
+  details.append(summary, row, ...history);
+  const question = task.gds.checkpoint.question;
+  if (question) details.append(projectChatMessage(document, "", question, "assistant"));
+  return details;
+}
+
+function obsoleteResearchStart(state, turn) {
+  return turn?.kind === "research" && preferredResearch(state, turn) !== turn;
+}
+
 function preferredResearch(state, latest) {
   const step = researchStepRequest(latest.text);
-  if (!step || step === 1 || latest.activity?.gds?.checkpoint?.confirmed_topic) return latest;
-  const matches = matchingResearch(state, step);
+  const task = latest.activity, cp = task?.gds?.checkpoint;
+  if (!step || step === 1 || latest.inherited || latest.thread_id !== state.threadId ||
+      task?.workspace_id !== state.workspace || task.project_id !== state.project.id || task.option_current === false ||
+      task.status !== "awaiting_answer" || task.gds?.workflow_id !== "gds-domain-research" ||
+      !cp?.step?.startsWith("domain-steps/step-01-") || cp.confirmed_topic || cp.topic_proposal) return latest;
+  const matches = matchingResearch(state, step, true).filter(t => t.sequence < latest.sequence);
   return matches.length === 1 ? matches[0] : latest;
 }
 
@@ -137,6 +164,37 @@ function pausedResearchIntent(document,turn,prompt,attachment,setNote) {
   }
   const fresh = /^(?:新研究|新建(?:公开)?研究|另开(?:一条)?(?:公开)?研究|新主题|改题)[＋+：:\s]+\S/u.test(prompt.trim());
   return {kind:fresh ? "research" : "chat",prompt,attachment};
+}
+
+function mainTargetKey(state, turn) {
+  return JSON.stringify([turn?.operation_id, turn?.activity?.task_id, mainPoint(state, turn),
+    turn?.activity?.operation_id, stageInterview(state, turn)?.version]);
+}
+
+function focusMainTurn(state, turn, focusMode) {
+  state.stageScreen = null;
+  (state.mainTarget ??= {})[turn.kind] = turn.operation_id;
+  return focusMode(turn.kind, pausedResearch(turn) ? turn.activity.task_id : null);
+}
+
+function mainSkillCommand(state, input, focusMode, note) {
+  const text = input.value.trim();
+  if (state.attachment || state.pins.get(state.mode)?.length) return false;
+  const exit = state.mode !== "chat" && /^(?:x|exit|退出|暂停)$/i.test(text);
+  if (!exit && !/^(?:继续上次工作|恢复上次工作)$/.test(text)) return false;
+  input.value = "";
+  state.drafts.delete(state.mode);
+  if (exit) {
+    state.lastSkill = state.mode;
+    focusMode("chat");
+    note("已回到普通聊天，后台任务不受影响。输入「继续上次工作」可返回。");
+  } else {
+    const task = state.turns.findLast(t => !t.inherited && t.activity?.option_current !== false &&
+      (mainPoint(state, t) || pausedResearch(t) || ["running","queued","starting","session_ready"].includes(t.activity?.status)));
+    if (state.lastSkill || task) focusMode(state.lastSkill || task.kind);
+    note(state.lastSkill || task ? "已恢复，未发送消息。" : "当前会话暂无可恢复的步骤。");
+  }
+  return true;
 }
 
 function preferredDefaultResearch(state, mode, turn) {

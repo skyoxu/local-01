@@ -27,6 +27,13 @@ def main():
             work.transition("session_ready", session_id=work.task["session_id"] or "discussion-session")
             work.before_send(running=True)
             return {"text":"Synthetic discussion reply"}
+        if run.saved_checkpoint.get("final_answered"):
+            work.transition("session_ready", session_id=work.task["session_id"])
+            work.before_send(running=True)
+            final = dict(state="completed", step=run.steps[0], question="", choices=[], records=[], stage_output="",
+                         artifacts=[dict(name="domain-research.md", markdown=run.saved_checkpoint["reviewed_document"])],
+                         citations=["https://example.com/game/6"])
+            return {"text": json.dumps(final), "research_urls": []}
         result = scenario.adapter(work, directory)
         # ADR-0035. Hold the live second step until Edge has checked both motion preferences.
         if run.research_search and len(scenario.attempts) == 1:

@@ -37,7 +37,7 @@ async function run() {
       if(i===2) {
         // ADR-0035. Only the active label animates, including when the child panel is closed.
         const label=actions.locator("strong[data-working]");
-        const back=actions.getByRole("button",{name:"返回普通聊天"});
+
         await label.waitFor();
         assert.equal(await label.innerText(),"正在处理，可以继续聊天");
         // A queued title can be replaced by a running one between browser reads.
@@ -48,7 +48,10 @@ async function run() {
         },expected);
         await page.emulateMedia({reducedMotion:"no-preference"});
         await motion(["workbench-sheen","workbench-dots"]);
-        assert.equal(await back.evaluate(node=>getComputedStyle(node).animationName),"none");
+        await page.waitForFunction(()=>{
+          const back=Array.from(document.querySelectorAll(".chat-actions button")).find(b=>b.textContent==="返回普通聊天");
+          return back && getComputedStyle(back).animationName==="none";
+        });
         await page.emulateMedia({reducedMotion:"reduce"});
         await motion(["none","none"]);
         await page.emulateMedia({reducedMotion:"no-preference"});
@@ -72,6 +75,21 @@ async function run() {
     page.once("dialog",d=>d.accept());
     await repeat.click();
     await wait("Final synthesis");
+    const verifyReturn=async()=>{
+      const text=await chat("timeline").innerText();
+      assert.ok(text.includes("Synthetic discussion reply"));
+      assert.ok(text.lastIndexOf("Final synthesis")>text.indexOf("Synthetic discussion reply"));
+    };
+    await verifyReturn();
+    await actions.getByRole("button",{name:"Complete Research"}).click();
+    const report=chat("timeline").locator("article[data-result-task] pre.source-text");
+    await report.waitFor();
+    await actions.getByText("公开研究已完成",{exact:true}).waitFor();
+    await verifyReturn();
+    await page.reload({waitUntil:"commit"});
+    await report.waitFor();
+    await actions.getByText("公开研究已完成",{exact:true}).waitFor();
+    await verifyReturn();
     assert.equal(await chat("text").inputValue(),"Keep this draft");
     assert.equal(messages.filter(m=>m[0]==="send").length,2);
     assert.deepEqual(errors,[]);

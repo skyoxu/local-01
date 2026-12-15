@@ -50,14 +50,13 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const pending = state.request;
     const sourceRows = state.turns.map(turn => [turn.operation_id, turn.created_utc, turn.task?.updated_utc, turn.text, turn.reply, turn.preview,
       controlsKey(turn.task), turn.kind, turn.material,
-      controlsKey(turn.activity), turn.activity?.gds, turn.activity?.main_answers, turn.activity?.question_preview, stageInterview(state, turn), turn.original_task, turn.skill_reference, turn.attachment, turn.mention_error]);
+      controlsKey(turn.activity), turn.activity?.updated_utc, turn.activity?.gds, turn.activity?.main_answers, turn.activity?.question_preview, stageInterview(state, turn), turn.original_task, turn.skill_reference, turn.attachment, turn.mention_error]);
     const recalled = state.recall?.turn?.activity;
     const display = JSON.stringify([state.recall?.phase, controlsKey(recalled), recalled?.gds, state.loaded, state.mode, state.mainTarget, state.threadId, state.grillBusy, state.grillNote?.id, sourceRows, controlsKey(state.nativeTask), state.forking, pending?.operation_id, pending?.text, pending?.attachment?.filename]);
     if (display !== state.display) {
-      const previousTop = timeline.scrollTop;
-      const previousHeight = timeline.scrollHeight;
+      const previousTop = timeline.scrollTop, previousHeight = timeline.scrollHeight;
       const atEnd = previousHeight - previousTop - timeline.clientHeight < 56;
-      const rows = [];
+      const rows = [], deliveries = [];
       const previousControl = state.liveControl;
       state.liveControl = null;
       for (const turn of state.turns) {
@@ -72,7 +71,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
           continue;
         }
         if (turn.kind === "design" || turn.kind === "research") {
-          mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat, report, {api, active, refreshSoon});
+          mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat, report, {api, active, refreshSoon, deliveries});
           continue;
         }
         if (turn.original_task) {
@@ -117,6 +116,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
           rows.push(row);
         }
       }
+      mergeChildResults(rows, deliveries, state.turns);
       if (pending && !state.turns.some(turn => turn.operation_id === pending.operation_id)) {
         const creator = message("创作者", pending.text, "creator");
         appendChatAttachment(document, creator, pending.attachment, Boolean(pending.text));

@@ -304,7 +304,8 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         action("查看暂停步骤",()=>revealPausedResearch(timeline, task.task_id),!task.can_repeat_search);
         action("退出流程",leave);
       } else if (state.mode === "research") {
-        title.textContent = point ? "请在子会话核对上次回复" : "公开研究";
+        title.textContent = point ? "请在子会话核对上次回复" :
+          task?.status === "completed" ? "公开研究已完成" : "公开研究";
         if (!point) action("填写研究主题",()=>input.focus(),true);
         action("返回设计流程",()=>focusMode("design"));
         action("退出流程",leave);

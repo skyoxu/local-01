@@ -111,43 +111,24 @@ function mainSkillTurn(state, mode = state.mode) {
   }
   if (mode === "design" && state.stageScreen) return state.turns.find(t => t.operation_id === state.stageOperation && t.activity?.option_current !== false);
   const eligible = t => t.kind === mode && !t.inherited && t.activity?.option_current !== false;
-  return state.turns.find(t => eligible(t) && t.operation_id === state.mainTarget?.[mode]) ||
-    preferredDefaultResearch(state, mode, state.turns.findLast(eligible));
+  const selected = state.turns.find(t => eligible(t) && t.operation_id === state.mainTarget?.[mode]);
+  return preferredDefaultResearch(state, mode, selected || state.turns.findLast(eligible));
 }
 
 function mainPoint(state, turn) {
-  return stageQuestion(state, turn)?.id || projectChildCheckpoint(turn)?.id;
+  if (!obsoleteResearchStart(state,turn)) return stageQuestion(state, turn)?.id || projectChildCheckpoint(turn)?.id;
 }
 
-function mainTargetKey(state, turn) {
-  return JSON.stringify([turn?.operation_id, turn?.activity?.task_id, mainPoint(state, turn),
-    turn?.activity?.operation_id, stageInterview(state, turn)?.version]);
-}
-
-function focusMainTurn(state, turn, focusMode) {
-  state.stageScreen = null;
-  (state.mainTarget ??= {})[turn.kind] = turn.operation_id;
-  return focusMode(turn.kind, pausedResearch(turn) ? turn.activity.task_id : null);
-}
-
-function mainSkillCommand(state, input, focusMode, note) {
-  const text = input.value.trim();
-  if (state.attachment || state.pins.get(state.mode)?.length) return false;
-  const exit = state.mode !== "chat" && /^(?:x|exit|退出|暂停)$/i.test(text);
-  if (!exit && !/^(?:继续上次工作|恢复上次工作)$/.test(text)) return false;
-  input.value = "";
-  state.drafts.delete(state.mode);
-  if (exit) {
-    state.lastSkill = state.mode;
-    focusMode("chat");
-    note("已回到普通聊天，后台任务不受影响。输入「继续上次工作」可返回。");
-  } else {
-    const task = state.turns.findLast(t => !t.inherited && t.activity?.option_current !== false &&
-      (mainPoint(state, t) || pausedResearch(t) || ["running","queued","starting","session_ready"].includes(t.activity?.status)));
-    if (state.lastSkill || task) focusMode(state.lastSkill || task.kind);
-    note(state.lastSkill || task ? "已恢复，未发送消息。" : "当前会话暂无可恢复的步骤。");
+// AD-8 / ADR-0035. Keep the originating prompt and confirmed history in place.
+// Insert only the returned result before the next message created after it was ready.
+function mergeChildResults(rows, deliveries, turns) {
+  if (!deliveries.length) return;
+  const anchors = new Map(rows.filter(row => row.dataset?.operationId).map(row => [row.dataset.operationId,row]));
+  for (const {time, result} of deliveries.sort((a,b) => a.time - b.time)) {
+    const next = turns.find(turn => Date.parse(turn.created_utc) > time);
+    const index = next ? rows.indexOf(anchors.get(next.operation_id)) : -1;
+    rows.splice(index < 0 ? rows.length : index, 0, ...result);
   }
-  return true;
 }
 
 // AD-8 / ADR-0035. Use live task state only. The second paragraph is the status, not streamed content.
@@ -181,13 +162,24 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
   link("打开子会话", () => openChild(state, turn));
   const interview = stageInterview(state, turn);
   if ((point || interview) && !current) link("在主会话继续", () => focusMainTurn(state, turn, focusMode));
-  if (turn.kind !== "research") rows.push(row);
+  const history = [];
   for (const item of task.main_answers || []) {
     const prior = [item.draft, item.question?.replace("输入「采纳简报」保存", "选择「采纳简报」保存")].filter(Boolean);
-    if (prior.length) rows.push(message("", prior.join("\n\n"), "assistant"));
-    if (item.answer !== undefined) rows.push(message("创作者", item.answer, "creator"));
+    if (prior.length) history.push(message("", prior.join("\n\n"), "assistant"));
+    if (item.answer !== undefined) history.push(message("创作者", item.answer, "creator"));
   }
-  if (turn.kind === "research") rows.push(researchReceiptRow(document, row, state, turn, view));
+  if (obsoleteResearchStart(state,turn)) {
+    rows.push(archivedResearchStart(document, row, history, task));
+    return;
+  }
+  rows.push(...history);
+  const time = Date.parse(task.updated_utc);
+  if (!turn.inherited && time >= Date.parse(turn.created_utc) &&
+      ["completed","awaiting_answer","paused","retryable","invalid_result"].includes(task.status)) {
+    rows = [];
+    view.deliveries.push({time, result:rows});
+  }
+  rows.push(turn.kind === "research" ? researchReceiptRow(document, row, state, turn, view) : row);
   if (turn.activity && task.status === "running" && task.gds?.mode === "guided" && task.question_preview)
     rows.push(message("", task.question_preview, "assistant", firstReply));
   if (turn.activity && point && !stageQuestion(state, turn)) {
@@ -278,6 +270,7 @@ function mainReport(document, api, state, scope, task, active) {
   const cache = state.reports ??= new Map();
   if (cache.has(key)) return cache.get(key);
   const row = projectChatMessage(document, "", "正在读取已完成的结果…", "assistant");
+  row.dataset.resultTask = task.task_id;
   cache.set(key, row);
   const owner = {workspace_id:state.workspace, project_id:state.project.id, task_id:task.task_id};
   const valid = () => active(state) && state.reports?.get(key) === row;
@@ -289,7 +282,10 @@ function mainReport(document, api, state, scope, task, active) {
         throw new Error();
       const parts = executionResultRows(document, response, owner, true);
       if (!parts.length) throw new Error();
+      const timeline = document.getElementById("project-chat-timeline");
+      const pinned = row.parentNode === timeline && timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 56;
       row.children[1].replaceChildren(...parts);
+      if (pinned) timeline.scrollTop = timeline.scrollHeight;
     } catch {
       if (!valid()) return;
       const retry = document.createElement("button");

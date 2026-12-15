@@ -204,10 +204,10 @@ function guideIntent(state, text, attachment, explain) {
 function projectChatNextAction(state, project, revision, designSource) {
   const matches = gds => !gds?.checkpoint?.branch_input && !["gds-ux","gds-create-narrative"].includes(gds?.workflow_id) ||
     (designSource ? (gds.checkpoint?.branch_input?.source_id || gds.source_id) === designSource : designSource !== null && !(state.guideInputs?.drafts?.length > 1));
-  let inProgress = state.turns.findLast(({ activity, inherited }) => !inherited && activity && activity.option_current !== false && matches(activity.gds) && (
+  const inProgress = state.turns.findLast(t => !t.inherited && t.activity && t.activity.option_current !== false &&
+    !obsoleteResearchStart(state,t) && matches(t.activity.gds) && (
     ["queued", "starting", "session_ready", "running", "stopping", "awaiting_answer", "paused", "retryable", "invalid_result"]
-      .includes(activity.status) || canResumeResearchWithoutSession(activity)));
-  if (inProgress?.kind === "research") inProgress = preferredResearch(state, inProgress);
+      .includes(t.activity.status) || canResumeResearchWithoutSession(t.activity)));
   if (inProgress) {
     const task = inProgress.activity;
     const kind = inProgress.kind === "research" ? "公开研究" : "设计任务";
@@ -222,7 +222,7 @@ function projectChatNextAction(state, project, revision, designSource) {
   if (state.isMain && !state.branch && state.research?.choice === "enabled" && closedResearchReason(last) &&
       last.option_current !== false && (!savedResearch || savedResearch.current && savedResearch.task_id === last.task_id))
     return {key:"compose", mode:"research", label:"新建公开研究", reason:"可先讨论游戏、目标和范围，确认主题后再搜索。"};
-  if (savedResearch?.current && savedResearch.task_id &&
+  if (savedResearch?.current && savedResearch.task_id && !state.turns.some(t => t.activity?.task_id === savedResearch.task_id && obsoleteResearchStart(state,t)) &&
       (savedResearch.status !== "completed" || !state.turns.some(t => t.activity?.task_id === savedResearch.task_id))) return {
     key: "saved-research", taskId: savedResearch.task_id, label: "查看已保存的公开研究",
     reason: "在主会话查看已保存的内容，再决定是否激活公开研究。",

@@ -288,3 +288,50 @@ test("explicit new topics still open a separate research after a pause",async()=
   await tick();
   assert.equal(page.calls[0].body.kind,"research");
 });
+
+// ADR-0035. The historical first-step detour must not invite a new answer after synthesis.
+async function returnedStudy({question="那继续第六步",confirmed="",later=false,kind="research"}={}) {
+  const page=browser();
+  const make=(n,text,status,updated,cp)=>{
+    const task={...turn(status).task,task_id:String(n).repeat(32),role:"design-child",operation_id:"op"+n,
+      updated_utc:"2026-12-15T10:0"+updated+":00Z",
+      gds:{workflow_id:kind==="research"?"gds-domain-research":"gds-create-game-brief",checkpoint:cp}};
+    return turn(status,{sequence:n,operation_id:"turn"+n,kind,text,task,activity:task,
+      created_utc:"2026-12-15T10:0"+n+":00Z"});
+  };
+  const original=make(1,"Study A","completed",4,{step:"domain-steps/step-06-research-synthesis.md",
+    completed_steps:Array(6).fill("done"),confirmed_topic:"A"});
+  const detour=make(2,question,"awaiting_answer",2,{id:"detour",step:"domain-steps/step-01-init.md",
+    confirmed_topic:confirmed,question:"Old request",choices:["C"]});
+  const turns=[original,detour];
+  for (const n of later?[3,5]:[3]) turns.push(turn("completed",{sequence:n,operation_id:"chat"+n,
+    created_utc:"2026-12-15T10:0"+n+":00Z",kind:"chat",text:"Ask "+n,reply:"Reply "+n}));
+  page.chat.update();
+  await page.response({thread_id:"thread-a",turns,research:{choice:"enabled",generation:1}});
+  return {page,rows:()=>page.get("-timeline").children};
+}
+
+test("a finished original study supersedes only the mistaken step navigation and locates its report",async()=>{
+  const {page,rows}=await returnedStudy();
+  const text=()=>rows().map(r=>r.children[1]?.textContent);
+  assert.ok(rows().some(r=>r.children[0]?.textContent==="历史记录 · 已定位到原研究"));
+  assert.ok(!text().includes("等待你确认") && !text().includes("Old request"));
+  assert.ok(!page.get("-next-action").textContent.includes("继续公开研究"));
+  assert.equal(rows().at(-1).dataset.resultTask,"1".repeat(32));
+  const before=page.calls.length;
+  page.get("-text").value="那继续第六步";
+  await page.get("-form").trigger("submit");
+  assert.match(page.get("-note").textContent,/研究已完成/);
+  assert.equal(page.scrolled.at(-1).dataset.resultTask,"1".repeat(32));
+  assert.equal(page.calls.length,before);
+});
+
+for (const options of [{question:"Study B"},{confirmed:"B"},{kind:"design"}])
+  test("retain independent prompts and put the child return between earlier and later chat "+JSON.stringify(options),async()=>{
+    const {rows}=await returnedStudy({...options,later:true});
+    const text=rows().map(r=>r.children[1]?.textContent);
+    assert.ok(text.includes("等待你确认") && text.some(value=>value?.includes("Old request")));
+    const index=rows().findIndex(r=>r.dataset.resultTask==="1".repeat(32));
+    assert.ok(text.indexOf("Reply 3")<index && index<text.indexOf("Ask 5"));
+    assert.equal(text.at(-1),"Reply 5");
+  });
