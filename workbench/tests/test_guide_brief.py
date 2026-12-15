@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from workbench import brief_progress as brief
+from workbench import brief_progress as brief, prototype_brief
 from workbench.design_flow import DesignFlowTurn
 from workbench.execution import PARENT_RESULT_ROUTE
 from workbench.gds_registry import GDSRegistry
@@ -16,13 +16,31 @@ from workbench.tests import test_gds_execution as fixtures
 DATA = dict(players="Puzzle fans", loop="Rotate and test", scope="One room", pillars="Readable feedback")
 
 
-def review(data=DATA):
+PROTOTYPE = dict(
+    idea="Turn the room to align a gate.", action="Rotate a tile", response="Rays change direction",
+    thought="Predict which path will open", loop="See the gate, turn once, check the ray and choose again.",
+    directions=[dict(decision="Turn now or wait", hypothesis="Timing changes play",
+                     experiment="Compare two timed turns and count waits"),
+                dict(decision="Light a clue or open a door", hypothesis="Information is worth a turn",
+                     experiment="Offer one clue and watch when it is taken")],
+    goal="Test anticipation", choice="Wait or turn", consequence="The visible path changes",
+    keep="One gate and a readable ray to predict", defer="Extra levels",
+)
+
+
+def draft(data=DATA):
     return "# Harbor\n" + "\n".join(data.values())
 
 
+def review(data=DATA, suffix=""):
+    return prototype_brief.expand(draft(data) + suffix, PROTOTYPE)
+
+
 def envelope(step, data, question="Check this?", **kwargs):
-    return json.dumps(dict({"step": step, "state": "awaiting_answer", "brief": data,
-                            "stage_output": review(data) if step == brief.REVIEW else "", "question": question,
+    full = step == brief.REVIEW
+    extra = {} if kwargs.get("state") == "completed" else {"concept": PROTOTYPE if full else None}
+    return json.dumps(dict({"step": step, "state": "awaiting_answer", "brief": data, **extra,
+                            "stage_output": draft(data) if full else "", "question": question,
                             "choices": [], "artifacts": [], "records": []}, **kwargs))
 
 
@@ -74,6 +92,29 @@ class GuidedBriefTests(unittest.TestCase):
         self.assertEqual(result["artifacts"][0]["markdown"], review(revised))
         self.assertEqual(done["gds"]["checkpoint"]["brief_approval"]["checkpoint"], revised_task["gds"]["checkpoint"]["id"])
         self.assertEqual(calls[1:], ["Puzzle fans", "Two rooms", "采纳简报"])
+
+    def test_prototype_exploration_is_reviewed_before_it_can_be_adopted(self):
+        run = WorkflowRun(GDSRegistry.require(brief.ID), {}, "guided", "brief", (), {"step":"players"}, 1)
+        task = dict(task_id="one", operation_id="new")
+        for directions in ([], PROTOTYPE["directions"][:1], [PROTOTYPE["directions"][0]] * 2,
+                           PROTOTYPE["directions"] * 3, [{}, {}]):
+            with self.assertRaises(NativeOutcome):
+                run.parse_result(task, "", envelope(brief.REVIEW, DATA, concept=dict(PROTOTYPE, directions=directions)))
+        for invalid in (None, dict(PROTOTYPE, keep=""), dict(PROTOTYPE, thought=0)):
+            with self.assertRaises(NativeOutcome):
+                run.parse_result(task, "", envelope(brief.REVIEW, DATA, concept=invalid))
+        state, point, files = run.parse_result(task, "", envelope(brief.REVIEW, DATA))
+        self.assertEqual((state, point["step"], files), ("awaiting_answer", brief.REVIEW, ()))
+        text = point["review_preview"]
+        self.assertIn("Turn the room", text)
+        self.assertIn("Information is worth a turn", text)
+        self.assertIn("Compare two timed turns", text)
+        self.assertIn("采纳简报", point["question"])
+        for question in ("这款原型想验证什么？", "玩家反复做出什么选择？", "选择会产生什么后果？",
+                         "哪些机制必须保留？", "哪些内容暂时不做？"):
+            self.assertEqual(text.count(question), 1)
+        for key in prototype_brief.BODY:
+            self.assertIn(PROTOTYPE[key], text)
 
     def test_explicit_target_and_legacy(self):
         registry = GDSRegistry()

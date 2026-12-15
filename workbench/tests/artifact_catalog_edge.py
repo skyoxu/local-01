@@ -21,7 +21,7 @@ from workbench.execution import EVENTS_ROUTE
 from workbench.instance import PROJECTS_ROUTE, Workspace
 from workbench.project_chat import SEND_ROUTE
 from workbench.service import WorkspaceServer
-from workbench.tests.test_guide_brief import DATA, envelope, review
+from workbench.tests.test_guide_brief import DATA, draft as brief_draft, envelope, review
 from workbench.tests.test_project_chat import ChatFixtureRegistry
 
 
@@ -71,12 +71,12 @@ def adapter_for(calls):
         if work.workflow.mode == "guided":
             if work.workflow.attempt_no == 1:
                 calls.append("review-" + marker)
-                return {"text": envelope("brief-review", DATA, stage_output=review() + "\nDraft " + marker)}
+                return {"text": envelope("brief-review", DATA, stage_output=brief_draft() + "\nDraft " + marker)}
             assert work.workflow.attempt_no == 2 and work.prompt == "accept"
         calls.append("brief-" + marker)
         if marker == "A":
             # Allow the second thread to complete before the first, without holding a write lock.
-            expected = review() + "\nDraft B" if work.workflow.mode == "guided" else "# Harbor\nDraft B"
+            expected = review(suffix="\nDraft B") if work.workflow.mode == "guided" else "# Harbor\nDraft B"
 
             def second_published():
                 if work.stop.is_set():
@@ -131,7 +131,7 @@ def verify(server, project, origins, observed):
             """SELECT candidate_id, task_id, artifact_name, markdown, sha256
                FROM executor_gds_candidate ORDER BY rowid""",
         ).fetchall()
-        assert [r["markdown"] for r in rows] == [review() + "\nDraft B", review() + "\nDraft A"]
+        assert [r["markdown"] for r in rows] == [review(suffix="\nDraft B"), review(suffix="\nDraft A")]
         assert {r["artifact_name"] for r in rows} == {"brief.md"}
         draft, = db.execute("SELECT * FROM artifact_revision").fetchall()
         assert db.execute("SELECT count(*) FROM artifact_publication").fetchone()[0] == 1
@@ -160,7 +160,7 @@ def verify(server, project, origins, observed):
     assert items[draft["version_id"]]["thread_id"] == origins["A"]
     identities = {}
     for version, (digest, body, status) in records.items():
-        marker = "B" if body.endswith("Draft B") else "A"
+        marker = "B" if "\nDraft B\n" in body else "A"
         identities[version] = {"digest": digest, "status": status, "origin": origins[marker], "label": "Tide " + marker}
     assert observed["views"]["before_edit"] == {row["candidate_id"]: identities[row["candidate_id"]] for row in rows}
     assert observed["views"]["pending_other"] == {}
@@ -187,7 +187,8 @@ def exercise(server, root, calls):
 
     with patch.object(artifact_revisions, "save", observed_save):
         process = subprocess.run(
-            ["node", str(Path(__file__).with_suffix(".cjs"))], input=json.dumps({"bootstrap": page.as_uri()}),
+            ["node", str(Path(__file__).with_suffix(".cjs"))], input=json.dumps({
+                "bootstrap": page.as_uri(), "drafts": {k: review(suffix="\nDraft " + k) for k in "AB"}}),
             cwd=ROOT, capture_output=True, encoding="utf-8", timeout=120,
         )
     if process.returncode:

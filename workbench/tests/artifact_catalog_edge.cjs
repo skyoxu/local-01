@@ -3,10 +3,10 @@ const assert = require('node:assert/strict')
 const {createHash} = require('node:crypto')
 const {readFileSync} = require('node:fs')
 const {chromium} = require('../../logs/local01/tooling/browser-test/node_modules/playwright-core')
-const {bootstrap} = JSON.parse(readFileSync(0, 'utf8'))
+const {bootstrap,drafts} = JSON.parse(readFileSync(0, 'utf8'))
 const digest = value => createHash('sha256').update(value).digest('hex')
 
-const draft = marker => '# Harbor\nPuzzle fans\nRotate and test\nOne room\nReadable feedback\nDraft '+marker
+const draft = marker => drafts[marker]
 
 async function run() {
   const browser = await chromium.launch({channel:'msedge', headless:true, chromiumSandbox:true})

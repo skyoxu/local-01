@@ -3,6 +3,7 @@
 from hashlib import sha256
 import re
 
+from . import prototype_brief
 from .design_projection import gds_evidence_result
 from .paths import ProjectError
 
@@ -84,6 +85,8 @@ def schema(saved, reply, properties):
     properties["brief"] = {"type": "object", "additionalProperties": False, "required": list(FIELDS),
                            "properties": {name: {"type": "string"} for name in FIELDS}}
     properties["stage_output"] = {"type": "string"}
+    if not adopting:
+        properties["concept"] = prototype_brief.schema()
 
 
 def instructions(saved, reply):
@@ -104,7 +107,7 @@ def instructions(saved, reply):
         "and set stage_output to the empty string. For c, continue or 继续, keep step and every brief value "
         "unchanged and clarify only that question. When all four are known set step to brief-review and "
         "stage_output to the full proposed brief.md markdown including each value verbatim. Ask for changes "
-        "or explicit adoption. Never complete while drafting. "
+        "or explicit adoption. Never complete while drafting. " + prototype_brief.GUIDANCE
     )
 
 
@@ -126,6 +129,8 @@ def parse(task, saved, reply, output, make_checkpoint):
         return state, result, (("brief.md", original),)
     if state not in ("awaiting_answer", "blocked") or not 0 < len(question.strip()) <= 600:
         raise ValueError("A brief requires an explicit review before adoption.")
+    if (step != REVIEW or state != "awaiting_answer") and output["concept"] is not None:
+        raise ValueError("A question cannot publish a concept.")
     previous = saved.get("brief", {})
     if reply.strip().casefold() in ADVANCE and (step != saved["step"] or data != previous or preview):
         raise ValueError("Continue may only clarify the current unanswered decision.")
@@ -140,8 +145,8 @@ def parse(task, saved, reply, output, make_checkpoint):
     if step == REVIEW:
         if any(not v.strip() or v not in preview for v in data.values()):
             raise ValueError("The review must include all four decisions.")
-        metadata["review_preview"] = preview
-        question = "请核对以上完整简报。输入「采纳简报」保存，或直接写下修改意见。"
+        metadata["review_preview"] = prototype_brief.expand(preview, output["concept"])
+        question = "请核对简报和原型方向。可以直接说更倾向哪个方向，或提出修改。确认后点击或输入「采纳简报」保存。"
     elif step not in FIELDS or preview or data[step].strip():
         raise ValueError("Ask only about an outstanding decision.")
     return state, make_checkpoint(task["task_id"], task["operation_id"], step, question, metadata=metadata), ()
