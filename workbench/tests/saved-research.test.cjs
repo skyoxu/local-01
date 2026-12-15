@@ -3,7 +3,7 @@
 // AD-8 / ADR-0035. Reviewing a receipt must never open the legacy panel or send a message.
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {browser, turn, waitForChildRequest} = require("./project-chat-fixture.cjs");
+const {browser, turn, tick, waitForChildRequest} = require("./project-chat-fixture.cjs");
 const id = "a".repeat(32);
 const task = {...turn("awaiting_answer").task, role:"design-child", task_id:id, operation_id:"original",
   option_current:true, gds:{workflow_id:"gds-domain-research",checkpoint:{id:"checkpoint",question:"Which audience?"}}};
@@ -85,4 +85,71 @@ test("foreign receipts and stale project responses cannot enter the active conve
   await page.response();
   assert.equal(page.get("-timeline").children.length,0);
   assert.equal(page.calls.length,0);
+});
+
+async function interrupt(page, code, status) {
+  const call = page.calls.shift();
+  assert.equal(call.route,"/api/projects/execution/events");
+  assert.equal(call.body.cursor,0);
+  assert.equal(call.body.task_id,id);
+  assert.equal(call.body.operation_id,undefined);
+  call.reject(Object.assign(new Error("private transport details"),{code,status}));
+  await tick();
+  return call.body;
+}
+const latest = page => page.get("-timeline").children.at(-1);
+
+test("a recovered connection reads the same saved snapshot once without activating",async()=>{
+  const page=await start();
+  const first=await interrupt(page,"connection_interrupted");
+  assert.equal(page.calls.length,1);
+  assert.deepEqual(page.calls[0].body,first);
+  await page.response({task});
+  assert.match(latest(page).children[1].textContent,/Which audience/);
+  assert.equal(page.get("-mode-label").hidden,true);
+  assert.equal(page.calls.length,0);
+});
+
+test("two interruptions offer one local retry preserving the draft and checking the returned scope",async()=>{
+  const page=await start();
+  const input=page.get("-text");
+  input.value="Unsent draft";
+  input.trigger("input");
+  const first=await interrupt(page,"gateway_unavailable",503);
+  assert.deepEqual(await interrupt(page,"connection_interrupted"),first);
+  assert.equal(page.calls.length,0);
+  assert.match(latest(page).children[1].textContent,/连接中断/);
+  assert.doesNotMatch(latest(page).children[1].textContent,/private/);
+  const retry=latest(page).children[2];
+  assert.equal(retry.textContent,"重新读取");
+  retry.trigger("click");
+  retry.trigger("click");
+  assert.equal(page.calls.length,1);
+  assert.deepEqual(page.calls[0].body,first);
+  await page.response({task:{...task,project_id:"other"}});
+  assert.match(latest(page).children[1].textContent,/归属/);
+  assert.equal(latest(page).children.length,2);
+  assert.equal(page.calls.length,0);
+  assert.equal(input.value,"Unsent draft");
+});
+
+test("no replay on access denial, missing task, changed selection or switched project",async()=>{
+  for(const [code,status] of [["unknown_task",404],["invitation_required",403],["connection_interrupted",401],["outcome_unknown",502]]) {
+    const page=await start();
+    await interrupt(page,code,status);
+    assert.equal(page.calls.length,0);
+    assert.equal(latest(page).children.length,2);
+    assert.doesNotMatch(latest(page).children[1].textContent,/private|连接中断/);
+  }
+  const page=await start();
+  page.change({option_state:{research_task:{current:true,task_id:"b".repeat(32)}}});
+  await interrupt(page,"connection_interrupted");
+  assert.equal(page.calls.length,0);
+  assert.match(latest(page).children[1].textContent,/已变化/);
+  const other=await start();
+  other.select("b","Clock");
+  await interrupt(other,"connection_interrupted");
+  await other.response();
+  assert.equal(other.calls.length,0);
+  assert.equal(other.get("-timeline").children.length,0);
 });

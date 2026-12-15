@@ -45,7 +45,7 @@ function verifyDelegatedTask(request, result, workspaceId, taskId, workflowId) {
 
 // AD-8 / ADR-0035. Inspect the saved receipt in the conversation, never as a synthetic chat turn.
 function bindResearchRecall({api, active, scope, render, focusMode, readChild, selectedProject}) {
-  return async (state, saved) => {
+  return async function recall(state, saved) {
     if (["loading","checking"].includes(state.recall?.phase) || !saved?.current || !/^[a-f0-9]{32}$/.test(saved.task_id) || !active(state)) return;
     const id = saved.task_id, thread = state.threadId;
     const item = {id, topic:saved.topic, phase:"loading"};
@@ -61,13 +61,48 @@ function bindResearchRecall({api, active, scope, render, focusMode, readChild, s
       state.scrollToEnd = true;
       render(state);
     };
-    const failed = () => { if (valid()) show("error"); };
+    const changed = "无法核对这份公开研究，项目的研究记录已变化。请刷新项目后查看最新记录。";
+    const failed = (message = changed) => {
+      if (!valid()) return;
+      item.error = message;
+      item.task = item.turn = null;
+      show("error");
+    };
     state.recall = item;
     show("loading");
+    // Only this read-only snapshot can be repeated. Never replay activation or a reply.
+    const query = {...scope(state), task_id:id, cursor:0};
+    let result;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (!valid() || !current()) return failed();
+      try {
+        result = await api(executionEventsRoute, query);
+        break;
+      } catch (error) {
+        if (!valid() || !current()) return failed();
+        if (["connection_interrupted","gateway_unavailable"].includes(error?.code) &&
+            ![401,403].includes(error.status)) {
+          if (!attempt) continue;
+          item.retry = () => {
+            if (!valid() || item.phase !== "error") return;
+            if (current()) return recall(state, saved);
+            item.retry = null;
+            failed();
+          };
+          return failed("读取公开研究时连接中断。可以重新读取已有记录，不会重新发起研究。");
+        }
+        if (error?.code === "unknown_task") return failed("未找到已保存的公开研究。请刷新项目后查看最新记录。");
+        return failed("暂时无法读取公开研究。请刷新工作台后重试。");
+      }
+    }
+    if (!valid()) return;
+    let task;
     try {
-      const result = await api(executionEventsRoute, {...scope(state), task_id:id, cursor:0});
-      if (!valid()) return;
-      const task = verifyDelegatedTask({projectId:state.project.id}, result, state.workspace, id, "gds-domain-research");
+      task = verifyDelegatedTask({projectId:state.project.id}, result, state.workspace, id, "gds-domain-research");
+    } catch {
+      return failed("无法核对这份公开研究的项目或任务归属。请刷新项目后重新查看。");
+    }
+    try {
       const observed = result.option_state?.research_task;
       if (!current() || task.option_current === false || result.option_state &&
           (!observed?.current || observed.task_id !== id)) return failed();
@@ -89,7 +124,7 @@ function bindResearchRecall({api, active, scope, render, focusMode, readChild, s
         const known = state.turns.find(t => t.activity?.task_id === id);
         if (known) return finish(known);
         if (!state.record) {
-          if (api.operation) return failed();
+          if (api.operation) return failed("当前会话尚未就绪，请待会话加载后重新查看。");
           return finish(state.externalActivity = {kind:"research",activity:task});
         }
         show("checking");
@@ -101,7 +136,7 @@ function bindResearchRecall({api, active, scope, render, focusMode, readChild, s
         if (valid() && item.phase === "checking") failed();
       };
       show("choose");
-    } catch { failed(); }
+    } catch { failed("已读取公开研究，暂时无法显示内容。请刷新工作台后重新查看。"); }
   };
 }
 
@@ -123,7 +158,7 @@ function appendResearchRecall(document, state, rows, report, active) {
   const reason = closed ? (gds.blocker_message || "原研究未取得足够的可引用证据，已关闭。") :
     projectChatDiagnostics[task?.diagnostic] || gds?.blocker_message;
   const status = projectChatStatuses[task?.status] || "已保存";
-  const text = item.phase === "error" ? "无法核对这份公开研究，请重新查看或回到原会话。" :
+  const text = item.phase === "error" ? item.error :
     !task ? "正在读取已保存的公开研究…" :
     [topic ? "上次的公开研究是「" + topic + "」。" : "这是上次保存的公开研究。", "当前进度 · " + status,
       reason, gds.stage_review || gds.stage_draft, task.question_preview,
@@ -139,6 +174,14 @@ function appendResearchRecall(document, state, rows, report, active) {
   rows.push(row);
   if (item.phase !== "error" && task?.status === "completed" &&
       !state.turns.some(t => t.activity?.task_id === item.id && t.activity.status === "completed")) rows.push(report(state,task));
+  if (item.phase === "error" && item.retry) {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "action-other";
+    retry.textContent = "重新读取";
+    retry.addEventListener("click", item.retry);
+    row.append(retry);
+  }
   if (item.phase !== "choose") return;
   const actions = document.createElement("div");
   actions.className = "chat-actions recall-choices";

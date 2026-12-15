@@ -26,7 +26,26 @@ async function run() {
     await page.waitForFunction(id=>studioNavigation().active===id && !document.getElementById("project-chat-threads").disabled,sample.project);
     await next.filter({hasText:"查看已保存的公开研究"}).waitFor();
     await input.fill("Draft to keep");
+    let interrupted=0;
+    if (sample.hidden) {
+      await page.route("**/api/projects/execution/events",route=>{
+        const body=route.request().postDataJSON();
+        if (body.task_id===sample.task && body.cursor===0 && !body.operation_id && interrupted<2) {
+          interrupted++;
+          return route.fulfill({status:503,body:""});
+        }
+        return route.continue();
+      });
+    }
     await next.click();
+    if (sample.hidden) {
+      await button("重新读取").waitFor();
+      assert.equal(interrupted,2);
+      assert.match(await reply.innerText(),/连接中断/);
+      assert.equal(await input.inputValue(),"Draft to keep");
+      assert.equal(requests.length,0);
+      await button("重新读取").click();
+    }
     await button("继续聊天").waitFor();
     assert.match(await reply.innerText(),/Harbor puzzle games/);
     assert.match(await reply.innerText(),/Confirm public scope/);
@@ -57,7 +76,7 @@ async function run() {
     assert.equal(requests[0].checkpoint_id,sample.checkpoint);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({assistant_reply:true,other_actions_closed:true,chat_draft_preserved:true,
-      dispatches_before_send:0,explicit_resumes:1,original_checkpoint:true}));
+      interrupted_snapshot_reads:interrupted,dispatches_before_send:0,explicit_resumes:1,original_checkpoint:true}));
   } catch(error) {
     console.error("diagnostics",errors,requests.length,await next.textContent({timeout:300}).catch(()=>""),
       (await at("#project-chat").innerText({timeout:500}).catch(()=>"")).slice(0,850));
