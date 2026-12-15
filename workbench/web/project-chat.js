@@ -39,7 +39,6 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
   input.addEventListener("input", edited);
   bindArtifactMentions(document, api, () => view, active, render);
   const branchKey = state => "local01.chat.branch." + state.workspace + "." + state.project.id + (api.cacheScope || "");
-
   function validate(state, result) {
     if (!result || result.workspace_id !== state.workspace || result.project_id !== state.project.id) {
       throw new Error("对话收据与当前项目不匹配。");
@@ -49,7 +48,6 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
   function blockedTask(task) {
     return running(task) || uncertain(task) || verifiedGap(task);
   }
-
   async function readChild(state, operation, kind) {
     const { turn } = validate(state, await api("/api/projects/chat/history", { ...scope(state), operation_id: operation }));
     if (!turn || turn.thread_id !== state.threadId || turn.operation_id !== operation || turn.kind !== kind) {
@@ -57,7 +55,6 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     }
     return mergeChatTurn(state, state.turns.find(item => item.operation_id === operation) || state.detachedTurn, turn);
   }
-
   function selectChild(state, turn) {
     if (!state.loaded) state.earlyChild = true;
     if (projectChildId(projectChatSkillTurn(state)) !== projectChildId(turn)) state.discussion = false;
@@ -69,7 +66,6 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     state.replyTaskId = turn.operation_id ? undefined : turn.activity?.task_id;
     state.detachedTurn = turn.operation_id && !state.turns.includes(turn) ? turn : null;
   }
-
   async function openChild(state, skill) {
     if (!active(state)) return;
     const selection = ++state.childSelection;
@@ -84,7 +80,6 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
       if (active(state) && selection === state.childSelection) setNote(error.message);
     }
   }
-
   function accept(state, turn, revision) {
     const request = state.request;
     if (!turn || turn.operation_id !== request.operation_id || !matchesProjectArtifactRequest(request, turn) || !sameMentions(request.view_guard,turn)
@@ -125,7 +120,6 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     clearTimeout(timer);
     if (!api.closed) timer = setTimeout(() => refresh(state), delay);
   }
-
   async function refresh(state) {
     if (!active(state) || state.busy || state.inFlight || state.forking) return;
     // ADR-0035. Only an ordinary background read may yield to an explicit send.
@@ -208,7 +202,6 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
       }
     }
   }
-
   async function submit(state) {
     if (!active(state) || state.inFlight || (state.busy && !state.busy.background)) return;
     state.busy = false;
@@ -219,6 +212,11 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     render(state);
     try {
       drafts.hold(state, request);
+      if (state.freshRequest === request && !request.view_guard && !request.kind && !request.discussionSlot &&
+          !request.attachment && !request.skill_reference && !state.pins.get("chat")?.length && input.value === request.text) {
+        state.clearedRequest = request;
+        input.value = "";
+      }
       if (state.record?.saving) await state.record.saving;
       if (!active(state)) return;
       if (api.operation) drafts.bind(state, request, key);
@@ -233,6 +231,8 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
       accept(state, result.turn, result.view_revision);
     } catch (error) {
       if (!active(state)) return;
+      state.pauseQueue?.(error.code && error.status >= 400 && error.status < 500 && ![401,403].includes(error.status) ? request : null);
+      if (state.clearedRequest === request && state.mode === "chat" && !input.value) input.value = request.text;
       if (error.status === 401 || error.status === 403) {
         state.check = false;
         setNote("请用 Windows 启动器重新连接后核对原发送。");

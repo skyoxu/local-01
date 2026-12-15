@@ -1,0 +1,92 @@
+// AD-8 and ADR-0035. Paired Studio with a controlled streaming provider.
+const {chromium}=require("../../logs/local01/tooling/browser-test/node_modules/playwright-core");
+const sample=JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+const assert=require("node:assert/strict");
+(async()=>{
+ const browser=await chromium.launch({channel:"msedge",headless:true,chromiumSandbox:true});
+ const page=await browser.newPage({viewport:{width:1440,height:930}});
+ const at=s=>page.locator(s), chat=s=>at("#project-chat"+s), input=chat("-text"), send=chat("-send");
+ page.setDefaultTimeout(12000);
+ const sends=[], errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on("request",r=>{if(r.url().endsWith("/chat/send"))sends.push(r.postDataJSON().text)});
+ try{
+ await page.goto(sample.bootstrap,{waitUntil:"commit"});
+ await at("#live-studio .ls-nav").waitFor();
+ const folder=at(".ls-folder button[title=Harbor]");
+ if(await folder.getAttribute("aria-expanded")==="true")await folder.click();
+ await folder.click();
+ await page.waitForFunction(id=>studioNavigation().active===id&&!document.getElementById("project-chat-threads").disabled,sample.project);
+ const start=()=>page.evaluate(()=>{
+   window.samples=[];
+   const sample=()=>{
+    const row=[".ls-main","#project-chat",".project-chat-composer","#project-chat-send","#project-chat-timeline"].map(s=>{
+     const {x,y,width,height}=document.querySelector(s).getBoundingClientRect();return [x,y,width,height].map(Math.round).join(",");
+    }).join(" ");
+    if(window.samples.at(-1)!==row)window.samples.push(row);
+    window.frame=requestAnimationFrame(sample);
+   };sample();
+ });
+ const end=()=>page.evaluate(()=>{cancelAnimationFrame(window.frame);return window.samples});
+ const type=async t=>{await input.fill(t);await input.press("Enter")};
+ const wait=async t=>{await chat("-timeline").getByText("Received "+t,{exact:true}).waitFor()};
+
+ const stop = at('#project-chat-send[data-action=stop]:enabled');
+ const queue = chat("-queue-list"), pause = chat("-queue-pause");
+ const count = async value => page.waitForFunction(n=>document.querySelectorAll("#project-chat-queue-list li").length===n,value);
+ const geometry=[];
+ for (const text of ["First","Second"]) {
+   await input.fill(text);
+   await page.waitForTimeout(220);
+   await start();
+   await input.press("Enter");
+   await stop.waitFor();
+   assert.equal(await chat("-timeline").getByRole("button",{name:"停止任务"}).count(),0);
+   await wait(text);
+   const frames=await end();
+   const boxes=[...new Set(frames.map(r=>r.split(" ").slice(0,4).join(" ")))];
+   assert.equal(boxes.length,1,JSON.stringify(boxes));
+   geometry.push(boxes[0]);
+ }
+ await type("Burst");
+ await stop.waitFor();
+ await input.fill("One");
+ await input.press("Shift+Enter");
+ assert.equal(await input.inputValue(),"One\n");
+ await input.fill("Queued");
+ await input.press("Enter");
+ await input.fill("Urgent");
+ await chat("-enqueue").click();
+ await count(2);
+ await queue.locator("li").nth(1).getByRole("button",{name:"插队"}).click();
+ assert.match(await queue.locator("li").first().innerText(),/Urgent/);
+ await input.fill("Keep typing");
+ await wait("Urgent");
+ await wait("Queued");
+ await count(0);
+ assert.equal(await input.inputValue(),"Keep typing");
+ assert.deepEqual(sends,["First","Second","Burst","Urgent","Queued"]);
+ await type("Pause");
+ await stop.waitFor();
+ await type("Remove");
+ await type("Continue");
+ await pause.click();
+ await queue.getByRole("button",{name:"移除"}).first().click();
+ await wait("Pause");
+ await count(1);
+ assert.equal(sends.at(-1),"Pause");
+ await pause.click();
+ await wait("Continue");
+ assert.equal(sends.at(-1),"Continue");
+ await type("Interrupt");
+ await stop.waitFor();
+ await type("Hold after stop");
+ await stop.click();
+ await chat("-timeline").getByText(/可能已发送|结果待核对|未发送/).first().waitFor();
+ await chat("-queue-status").filter({hasText:"已暂停"}).waitFor();
+ await count(1);
+ assert.equal(sends.at(-1),"Interrupt");
+ assert.equal(sends.length,8);
+ console.log(JSON.stringify({geometry,sends,stopPaused:true,explicitResume:true,draftPreserved:true}));
+assert.deepEqual(errors,[]); }catch(e){console.error(errors,sends,(await chat("").innerText({timeout:500}).catch(()=>"")).slice(-540));throw e;}finally{await browser.close()}
+})().catch(e=>{console.error(e.message);process.exitCode=1})

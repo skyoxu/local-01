@@ -18,6 +18,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     document, api, current, active, form, input, timeline, focusMode, setNote, render, childChat,
   });
   const sendButton = get("-send"), newButton = get("-new");
+  const queue = bindComposerQueue({document, api, active, current, input, form, get, setNote});
   const drawStop = bindComposerStop(document, api, current, active, sendButton, refreshSoon, setNote);
   const more = get("-more"), moreThreads = get("-more-threads");
   const referenceLabel = get("-reference"), referenceTitle = get("-reference-title");
@@ -181,6 +182,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     replaceButton.hidden = !verifiedGap(tail);
     replaceButton.disabled = Boolean(state.replacing);
     drawStop(state);
+    queue.draw(state);
     drawActions?.(state);
   }
   function applyHistory(state, result, older = false) {
@@ -222,8 +224,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
   form.addEventListener("submit", event => {
     event.preventDefault();
     const state = current();
-    if (!state || !active(state) || sendButton.disabled) return;
-    if (sendButton.dataset.action === "stop" && !canAskProgress(document,state,input)) return;
+    if (!state || !active(state) || queue.intercept(state) || sendButton.disabled) return;
     const intent = mainComposerIntent(state, input, {document, active, render, focusMode, setNote, guide, childChat, visibleTask});
     if (!intent || intent.reply) return intent?.reply;
     const {kind, prompt, attachment} = intent;
@@ -322,7 +323,6 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       if (active(state)) refreshSoon(state, 650);
     }
   });
-
   get("-ask-child").addEventListener("click", () => {
     if (!current() || !active(current()) || !current().isMain) return;
     const skill = projectChatSkillTurn(current());

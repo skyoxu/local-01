@@ -152,6 +152,11 @@
           <p id="project-chat-guide-note" class="secondary" role="status"></p>
         </aside>
         <form id="project-chat-form">
+          <section id="project-chat-queue" aria-label="待发送消息" hidden>
+            <div><span id="project-chat-queue-status" role="status"></span>
+              <button type="button" id="project-chat-queue-pause">暂停队列</button></div>
+            <ol id="project-chat-queue-list"></ol>
+          </section>
           <div class="project-chat-composer">
             <label class="project-chat-input-label" for="project-chat-text">消息</label>
             <div id="project-chat-reference" class="project-chat-reference" hidden>
@@ -181,6 +186,7 @@
                 <span id="project-chat-mode-name" role="status"></span>
                 <button id="project-chat-mode-exit" type="button" aria-label="退出技能">×</button>
               </span>
+              <button id="project-chat-enqueue" type="button" title="加入队列（回车）" hidden>排队</button>
               <button id="project-chat-send" type="submit" class="primary" disabled>发送</button>
             </div>
           </div>

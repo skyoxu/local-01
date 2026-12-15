@@ -180,3 +180,14 @@ details[open] > .ls-section::before { transform: translateY(-2px) rotate(45deg);
 #project-chat #project-chat-send { display:grid; place-items:center; width:36px; height:36px; padding:0; border-radius:50%; font-size:0 }
 #project-chat-send::before { content:""; width:18px; height:18px; background:currentColor; clip-path:polygon(50% 3%,94% 47%,85% 56%,57% 28%,57% 97%,43% 97%,43% 28%,15% 56%,6% 47%) }
 #project-chat-send[data-action=stop]::before { width:13px; height:13px; border-radius:3px; clip-path:none }
+
+/* AD-8. Queued drafts stay in the composer, outside the conversation log. */
+#project-chat-queue { margin:0 4px 7px; padding:7px 12px; border-radius:14px; background:var(--pale,#f6f7f9); font-size:14px }
+#project-chat-queue :is(div,li) { display:flex; align-items:center; gap:6px; min-width:0 }
+#project-chat-queue-status { color:var(--muted) }
+#project-chat-queue-list { margin:2px 0 0; padding:0; max-height:min(17vh,148px); overflow:auto; list-style:none }
+#project-chat-queue span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#project-chat-queue button, #project-chat-enqueue { background:transparent; color:inherit; border:0; border-radius:14px; padding:4px 8px; min-height:28px; font-size:14px }
+#project-chat-queue button:hover,#project-chat-enqueue:hover { background:#e6e9ee }
+#project-chat-enqueue { margin-inline-start:auto; background:#f2f3f5; min-height:32px; padding:4px 12px }
+#project-chat-enqueue:not([hidden]) + #project-chat-send { margin-inline-start:0 }

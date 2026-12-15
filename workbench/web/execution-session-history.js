@@ -146,3 +146,202 @@ async function replaceProjectChatHistory(api, scope, workspaceId, task) {
   }
   sessionStorage.removeItem(key);
 }
+
+// ADR-0031 / ADR-0035. Only the active tab may advance a queue it explicitly started.
+// A restored queue contains text, never an executable request or a saved credential.
+function bindComposerQueue({document, api, active, current, input, form, get, setNote}) {
+  const panel = get("-queue"), list = get("-queue-list"), status = get("-queue-status");
+  const toggle = get("-queue-pause"), add = get("-enqueue"), send = get("-send");
+  let owner, last;
+  const live = state => active(state) && api.operation?.role !== "observer" && !state.record?.halted;
+  const waiting = state => Boolean(composerAttempt(state) || state.request || state.inFlight || state.mainSending);
+  const extra = state => state.attachment || state.attachmentReading || state.referenceChoice || state.pins.get(state.mode)?.length;
+  const key = state => "local01.queue." + JSON.stringify([api.cacheScope,state.workspace,state.project.id,
+    state.threadId === undefined ? "" : state.threadId]);
+  const remember = (state, items) => {
+    const q = state.outbox;
+    try {
+      if (items.length) sessionStorage.setItem(q.key, JSON.stringify(items));
+      else sessionStorage.removeItem(q.key);
+      q.items = items;
+      return true;
+    } catch {
+      q.paused = true;
+      setNote("暂时无法保存队列，已暂停。请保留原文后检查浏览器存储空间。");
+      return false;
+    }
+  };
+  function attach(state) {
+    const address = key(state);
+    if (!state.outbox) {
+      let rows;
+      try { rows = JSON.parse(sessionStorage.getItem(address)); } catch { /* Ignore invalid local text. */ }
+      const items = Array.isArray(rows) && rows.every(row => typeof row?.text === "string" &&
+        ["chat","design","research"].includes(row.mode)) ? rows : [];
+      state.outbox = {key:address,items,paused:items.length>0};
+      state.pauseQueue = rejected => {
+        const q = state.outbox;
+        if (rejected && rejected === state.clearedRequest && (state.mode !== "chat" || input.value)) {
+          remember(state,[{mode:"chat",text:rejected.text},...q.items]);
+        }
+        if (q.items.length) { q.paused = true; draw(state); }
+      };
+    }
+    const q = state.outbox;
+    if (q.key !== address) {
+      const old = q.key;
+      q.key = address;
+      if (q.items.length && remember(state,q.items)) sessionStorage.removeItem(old);
+    }
+    return q;
+  }
+  function change(state, item, action) {
+    if (!live(state)) return;
+    const q = state.outbox, rows = q.items.filter(entry=>entry!==item);
+    if (rows.length === q.items.length) return;
+    if (action === "first") rows.unshift(item);
+    if (action === "edit" && (input.value || extra(state) || item.mode !== state.mode)) {
+      return setNote("请先保留当前草稿，并切回这条消息的模式。");
+    }
+    if (!remember(state,rows)) return;
+    if (action === "edit") {
+      q.paused = true;
+      input.value = item.text;
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+      input.focus();
+    }
+    draw(state);
+  }
+  function enqueue(state) {
+    if (!live(state) || !input.value.trim()) return;
+    if (extra(state)) return setNote("队列只收文字。附件和引用已保留，请等当前回复结束后单独发送。");
+    if (new TextEncoder().encode(input.value).length > 8192) return setNote("消息不能超过 8 KiB。");
+    const q = attach(state);
+    const item = {text:input.value, mode:state.mode};
+    if (!q.items.length) {
+      const task = composerAttempt(state);
+      q.attempt = state.request ? null : task;
+      q.after = state.request?.operation_id || task?.operation_id;
+      q.paused = task?.status === "stopping" || state.check || !q.after;
+    }
+    if (!remember(state,[...q.items,item])) return;
+    input.value = "";
+    state.drafts.delete(state.mode);
+    state.earlyInput?.delete(state.mode);
+    state.mainEdit = null;
+    state.saveDraft(state);
+    input.focus({preventScroll:true});
+    draw(state);
+  }
+  function intercept(state) {
+    if (state.outbox?.sending || !waiting(state) || canAskProgress(document,state,input)) return false;
+    if (state.mode !== "chat" && /^(?:x|exit|退出|暂停)$/i.test(input.value.trim())) return false;
+    enqueue(state);
+    return true;
+  }
+  add.addEventListener("click", () => {
+    const state = current();
+    if (state && !add.hidden && !add.disabled) enqueue(state);
+  });
+  input.addEventListener("keydown", event => {
+    const state = current();
+    if (event.key !== "Enter" || event.defaultPrevented || event.isComposing || event.repeat ||
+        event.keyCode === 229 || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
+        !state || !waiting(state) || canAskProgress(document,state,input)) return;
+    if (state.mode !== "chat" && /^(?:x|exit|退出|暂停)$/i.test(input.value.trim())) return;
+    event.preventDefault();
+    enqueue(state);
+  });
+  toggle.addEventListener("click", () => {
+    const state = current(), q = state?.outbox;
+    if (!q?.items.length || !live(state)) return;
+    q.paused = !q.paused;
+    if (!q.paused) {
+      q.attempt = state.request ? null : composerAttempt(state);
+      q.after = state.request?.operation_id || q.attempt?.operation_id;
+    }
+    draw(state);
+  });
+  function advance(state) {
+    const q = state.outbox;
+    if (!live(state) || !state.loaded || q.paused || q.sending || !q.items.length || waiting(state) ||
+        state.record?.dispatch || state.record?.restricted || state.forking || state.replacing ||
+        state.busy && !state.busy.background || send.disabled || state.mode !== "chat" ||
+        q.items[0].mode !== "chat" || extra(state)) return;
+    if (q.after && (state.nativeTask?.operation_id !== q.after || state.nativeTask.status !== "completed" ||
+        q.attempt && (q.attempt.task_id !== state.nativeTask.task_id ||
+          q.attempt.run?.generation !== state.nativeTask.run?.generation))) {
+      state.pauseQueue();
+      return;
+    }
+    const item = q.items[0], draft = input.value;
+    if (!remember(state,q.items.slice(1))) return;
+    q.sending = true;
+    try {
+      input.value = item.text;
+      state.saveDraft(state);
+      form.requestSubmit();
+      const request = state.request;
+      if (request) {
+        q.after = request.operation_id;
+        q.attempt = null;
+      } else {
+        q.paused = true;
+        if (input.value === item.text && draft) {
+          remember(state,[item,...q.items]);
+          input.value = "";
+        }
+      }
+      if (draft && !input.value) {
+        input.value = draft;
+        state.saveDraft(state);
+      }
+    } finally {
+      q.sending = false;
+      draw(state);
+    }
+  }
+  function draw(state) {
+    if (!active(state)) return;
+    const busy = waiting(state);
+    add.hidden = !busy || !live(state);
+    if (!state.loaded && !state.outbox && !state.request) { panel.hidden = true; return; }
+    const q = attach(state);
+    const first = q.items[0];
+    if (first && q.after && !q.attempt && state.nativeTask?.operation_id === q.after) q.attempt = state.nativeTask;
+    if (first && (state.check || state.record?.halted || state.record?.restricted ||
+        ["paused","unavailable","cancelled","missing_session","retryable","invalid_result"].includes(state.nativeTask?.status))) q.paused = true;
+    const manual = first && first.mode !== "chat";
+    panel.hidden = !first || api.operation?.role === "observer";
+    if (panel.hidden) { owner = null; if (list.children.length) list.replaceChildren(); return; }
+    const hint = manual ? "请取回并核对当前步骤" : state.mode !== "chat" ? "返回普通聊天后继续" :
+      q.paused ? "已暂停" : extra(state) ? "等待处理附件或引用" : "依次发送";
+    const signature = JSON.stringify([q.items,q.paused,hint]);
+    if (owner !== state || last !== signature) {
+      owner = state;
+      last = signature;
+      status.textContent = "待发送 " + q.items.length + " · " + hint;
+      toggle.textContent = q.paused ? "继续队列" : "暂停队列";
+      toggle.hidden = manual;
+      list.replaceChildren(...q.items.map((item,i)=>{
+        const row = document.createElement("li"), text = document.createElement("span");
+        const mode = {chat:"",design:"GDD · ",research:"公开研究 · "}[item.mode];
+        text.textContent = (i+1) + ". " + mode + item.text;
+        text.title = item.text;
+        row.append(text);
+        for (const [action,label] of [["first","插队"],["edit","取回"],["remove","移除"]]) {
+          if (!i && action === "first") continue;
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = label;
+          button.title = action === "first" ? "移到队首，当前回复完成后优先发送" : label;
+          button.addEventListener("click",()=>change(state,item,action));
+          row.append(button);
+        }
+        return row;
+      }));
+    }
+    if (!q.paused && !busy && !manual && !q.sending) Promise.resolve().then(()=>advance(state));
+  }
+  return {draw,intercept};
+}
