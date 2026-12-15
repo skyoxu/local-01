@@ -484,7 +484,8 @@ async function run(){
     const one=await partial("");
     await fill(main,"main keeper");
     await fill(child,"child keeper");
-    for(const prefix of [main,child])assert.ok(await at(prefix+"-send").isDisabled());
+    assert.ok(await at(child+"-send").isDisabled());
+    assert.equal(await at(main+"-send").getAttribute("data-action"),"stop");
     await button("子智能体").click();
     await at(".ls-summary").waitFor();
     await button("子智能体").click();
@@ -502,7 +503,7 @@ async function run(){
     await page.keyboard.press("Enter");
     await ctl("核对原结果").waitFor();
     assert.ok(!await ctl("重试原任务").isVisible());
-    await root.getByRole("button",{name:"停止任务",exact:true}).waitFor();
+    await at(main+'-send[data-action="stop"]:enabled').waitFor();
     await next("stopped");
     await ctl("核对原结果").click();
     await text(child+"-timeline","Child final");

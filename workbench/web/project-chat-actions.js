@@ -34,7 +34,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       reveal(slot);
       return setNote(slot === "brief" ? "请先选择一份简报，再开始编写 GDD。" : "请先选择一份 GDD。");
     }
-    if (byId("project-chat-send").disabled || state.request || state.mainSending || state.record?.dispatch)
+    if (byId("project-chat-send").dataset.action === "stop" || byId("project-chat-send").disabled || state.request || state.mainSending || state.record?.dispatch)
       return tell("请先等待当前操作完成。");
     input.value = text;
     input.dispatchEvent(new Event("input",{bubbles:true}));

@@ -1,11 +1,11 @@
 "use strict";
 
-// AD-8. A live preview must not discard the original stop confirmation.
+// AD-8. A live preview must retain the stop button and its exact target.
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {browser, turn} = require("./project-chat-fixture.cjs");
 
-test("preview updates keep stop confirmation and focus scoped to the selected attempt", async () => {
+test("the composer stops only the selected generation and rejects stale presses through preview updates", async () => {
   for (const change of [{task_id: "other"}, {operation_id: "other"}, {run: {generation: 4}},
                         {session_id: "other"}, {directory: "other"}]) {
     const page = browser();
@@ -17,24 +17,31 @@ test("preview updates keep stop confirmation and focus scoped to the selected at
     await show(null, task);
     const timeline = page.get("-timeline");
     const status = timeline.children.at(-1);
-    const [open, confirmation] = status.children[2].children;
-    open.trigger("click");
-    const confirm = confirmation.children[1];
-    assert.equal(page.focused.at(-1), confirm);
+    const stop = page.get("-send");
+    assert.equal(stop.dataset.action,"stop");
+    assert.equal(status.children.length,2);
+    stop.trigger("pointerdown");
     for (const preview of ["Part one", "Part one and two"]) {
       await page.poll();
       await show(preview, {...task});
       assert.equal(timeline.children[1].children[1].textContent, preview);
       assert.strictEqual(timeline.children.at(-1), status);
-      assert.equal(confirmation.hidden, false);
-      assert.equal(page.focused.at(-1), confirm);
+      assert.equal(stop.disabled,false);
     }
     await page.poll();
-    await show("Part one and two", {...task, ...change});
-    assert.notStrictEqual(timeline.children.at(-1), status);
-    assert.equal(timeline.children.at(-1).children[2].children[1].hidden, true);
-    await confirm.trigger("click");
-    assert.equal(page.calls.length, 0);
+    const latest = {...task,...change};
+    await show("Part one and two",latest);
+    await stop.trigger("click");
+    assert.equal(page.calls.length,0);
+    stop.trigger("click");
+    stop.trigger("click");
+    assert.equal(page.calls.length,1);
+    const control=page.calls[0];
+    assert.equal(control.route,"/api/projects/execution/control");
+    assert.equal(control.body.task_id,latest.task_id);
+    assert.equal(control.body.operation_id,latest.operation_id);
+    assert.equal(control.body.generation,latest.run.generation);
+    assert.equal(control.body.action,"stop");
   }
 });
 

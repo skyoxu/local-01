@@ -116,7 +116,9 @@ async function run() {
       const card = log.locator('[data-task-id="' + task + '"]');
       const button = label => card.getByRole("button",{name:label,exact:true});
       stage = name + " stop";
-      await button("停止任务").waitFor();
+      const stop = research ? button("停止任务") : page.locator('#project-chat-send[data-action="stop"]:enabled');
+      await stop.waitFor();
+      if (!research) assert.equal(await button("停止任务").count(),0);
       const initial = audit(), session = initial.task.session_id;
       assert.equal(initial.task.status, before ? "session_ready" : "running");
       let preview;
@@ -136,17 +138,17 @@ async function run() {
           stage = name + " focus during live preview";
           const stream = log.getByText(/^Streaming/);
           await stream.waitFor();
-          await button("停止任务").click();
+          await stop.focus();
           const first = (await stream.textContent()).length;
           await page.waitForFunction(length => [...document.querySelectorAll("#project-chat-timeline .project-chat-content")]
             .some(p => p.textContent.startsWith("Streaming") && p.textContent.length > length), first);
-          const focus = await button("确认停止").evaluate(node => node === document.activeElement);
+          const focus = await stop.evaluate(node => node === document.activeElement);
           preview = {before:first,after:(await stream.textContent()).length,focus};
           assert.equal(focus, true);
           await page.keyboard.press("Enter");
         } else {
-          await button("停止任务").click();
-          await button("确认停止").click();
+          await stop.click();
+          if (research) await button("确认停止").click();
         }
       }
       stage = name + " paused";

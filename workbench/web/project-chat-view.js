@@ -1,5 +1,4 @@
 "use strict";
-
 // AD-8. The shared DOM keeps a single set of listeners across conversation changes.
 function bindChatView({current, document, api, selectedProject, revision, navigation, onConversationChange, branchKey,
     get, composer, setNote, active, attachments, scope, key, latest, uncertain, canContinue, visibleTask,
@@ -19,13 +18,13 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     document, api, current, active, form, input, timeline, focusMode, setNote, render, childChat,
   });
   const sendButton = get("-send"), newButton = get("-new");
+  const drawStop = bindComposerStop(document, api, current, active, sendButton, refreshSoon, setNote);
   const more = get("-more"), moreThreads = get("-more-threads");
   const referenceLabel = get("-reference"), referenceTitle = get("-reference-title");
   const checkButton = get("-check"), replaceButton = get("-replace");
   const controlsKey = task => task && JSON.stringify([api.operation?.role, task.workspace_id, task.project_id,
     task.task_id, task.operation_id, task.base_revision, task.role, task.directory, task.session_id, task.executor,
     task.status, task.diagnostic, task.write_review, task.run]);
-
   function render(state, { keepPosition = false } = {}) {
     if (!active(state)) return;
     rememberMainSkill(state, api.cacheScope);
@@ -103,7 +102,6 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
             controlsKey(state.nativeTask) === identity &&
             matchesExecutionAttempt({ workspaceId: state.workspace, projectId: state.project.id }, state.nativeTask, task);
           if (currentTask() && previousControl?.identity === identity) {
-            // Leave the actual confirmation node mounted through every preview delta.
             state.liveControl = previousControl;
             rows.push(previousControl.row);
             continue;
@@ -112,7 +110,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
           if (currentTask()) {
             const refresh = () => refreshSoon(state, 0);
             addProjectChatGPTActions(document, api, row, task, scope(state), currentTask, refresh);
-            appendChatAttempt(document, api, row, state, task, currentTask, refresh);
+            appendChatAttempt(document, api, row, state, task, currentTask, refresh, true);
             state.liveControl = { identity, row };
           }
           rows.push(row);
@@ -182,6 +180,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     get("-recovery").hidden = !uncertain(state.nativeTask) || canRetryChatGPTMessage(state.nativeTask);
     replaceButton.hidden = !verifiedGap(tail);
     replaceButton.disabled = Boolean(state.replacing);
+    drawStop(state);
     drawActions?.(state);
   }
   function applyHistory(state, result, older = false) {
@@ -224,6 +223,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     event.preventDefault();
     const state = current();
     if (!state || !active(state) || sendButton.disabled) return;
+    if (sendButton.dataset.action === "stop" && !canAskProgress(document,state,input)) return;
     const intent = mainComposerIntent(state, input, {document, active, render, focusMode, setNote, guide, childChat, visibleTask});
     if (!intent || intent.reply) return intent?.reply;
     const {kind, prompt, attachment} = intent;

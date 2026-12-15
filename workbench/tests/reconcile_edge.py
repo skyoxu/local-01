@@ -14,6 +14,8 @@ from uuid import uuid4
 
 from workbench import artifact_catalog, execution_runs
 from workbench.browser import TICKET_ROUTE, bootstrap_form
+from workbench.mechanics import MECHANICS_ROLE
+from workbench.native import NativeOutcome
 from workbench.instance import PROJECTS_ROUTE, Workspace
 from workbench.tests.resume_edge import ROOT, service
 from workbench.tests.artifact_catalog_edge import until
@@ -21,6 +23,9 @@ from workbench.tests.artifact_catalog_edge import until
 
 def controlled(sends, entered, lock):
     def run(work, directory):
+        # Two GDD saves also schedule background extraction. It is not a chat attempt.
+        if work.task["role"] == MECHANICS_ROLE:
+            raise NativeOutcome("unavailable", "executor_not_installed")
         key = work.store.name
         generation = work.task["run"]["generation"]
         work.transition("session_ready", session_id=work.task["session_id"] or "ses_" + work.task["task_id"])
@@ -74,10 +79,13 @@ def verify(server, result, sends, entered, samples):
     key = result["name"]
     before = key.endswith("Before")
     with server.project_index().project_observation(key, result["project"]) as (db, project, *_):
-        row, = db.execute("SELECT * FROM executor_task").fetchall()
-        run, = db.execute("SELECT * FROM executor_run").fetchall()
-        write, = db.execute("SELECT * FROM executor_result_write").fetchall()
-        events = db.execute("SELECT cursor, task FROM executor_event ORDER BY cursor").fetchall()
+        target = (result["task"],)
+        siblings = db.execute("SELECT role FROM executor_task WHERE task_id<>?", target).fetchall()
+        assert all(key == "ChatAfter" and item["role"] == MECHANICS_ROLE for item in siblings)
+        row, = db.execute("SELECT * FROM executor_task WHERE task_id=?", target).fetchall()
+        run, = db.execute("SELECT * FROM executor_run WHERE task_id=?", target).fetchall()
+        write, = db.execute("SELECT * FROM executor_result_write WHERE task_id=?", target).fetchall()
+        events = db.execute("SELECT cursor, task FROM executor_event WHERE task_id=? ORDER BY cursor", target).fetchall()
         observed = [json.loads(event["task"]) for event in events]
         operation = row["operation_id"]
         for task in observed:

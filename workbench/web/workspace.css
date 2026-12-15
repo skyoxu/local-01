@@ -175,3 +175,8 @@ details[open] > .ls-section::before { transform: translateY(-2px) rotate(45deg);
 .ls #live-studio #project-chat:has(#project-chat-empty:not([hidden])) #project-chat-timeline { flex:1 }
 .ls #live-studio #project-chat:has(#project-chat-empty:not([hidden])) #project-chat-form { margin-bottom:0 }
 .ls #project-chat-timeline { scrollbar-gutter:stable }
+
+/* AD-8. A single stable button retains keyboard focus throughout the stream. */
+#project-chat #project-chat-send { display:grid; place-items:center; width:36px; height:36px; padding:0; border-radius:50%; font-size:0 }
+#project-chat-send::before { content:""; width:18px; height:18px; background:currentColor; clip-path:polygon(50% 3%,94% 47%,85% 56%,57% 28%,57% 97%,43% 97%,43% 28%,15% 56%,6% 47%) }
+#project-chat-send[data-action=stop]::before { width:13px; height:13px; border-radius:3px; clip-path:none }

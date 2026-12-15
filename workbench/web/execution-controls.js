@@ -28,7 +28,7 @@ function formatExecutionStopCheckpoint(task, statuses) {
     saved.gds && gdsCheckpointLabel(saved.gds)].filter(Boolean).join(" · ");
 }
 
-function bindExecutionStop(document, api, request, isCurrent, statuses, redraw) {
+function bindExecutionStop(document, api, request, isCurrent, statuses, redraw, notify) {
   const panel = document.createElement("div");
   const confirmation = document.createElement("div");
   const [prompt, checkpoint, feedback] = Array.from({ length: 3 }, () => document.createElement("p"));
@@ -83,8 +83,8 @@ function bindExecutionStop(document, api, request, isCurrent, statuses, redraw) 
     update(task);
     open.focus();
   });
-  confirm.addEventListener("click", async () => {
-    const target = selected;
+  confirm.addEventListener("click", () => stopAttempt(selected));
+  async function stopAttempt(target) {
     if (!target || !canStop(task) || !sameAttempt(task, target) || !isCurrent(request) || pending) return;
     pending = true;
     message("正在提交停止请求。");
@@ -117,10 +117,14 @@ function bindExecutionStop(document, api, request, isCurrent, statuses, redraw) 
     } finally {
       pending = false;
       selected = null;
-      if (isCurrent(request)) update(task);
+      if (isCurrent(request)) {
+        update(task);
+        if (notify && feedback.textContent) notify(feedback.textContent);
+      }
     }
-  });
-  return { panel, update, engaged: () => pending || Boolean(selected) };
+  }
+  return {panel, update, engaged: () => pending || Boolean(selected), available: () => canStop(task),
+    stopped: () => Boolean(request.tasks.get(task.task_id)?.run?.stop_checkpoint), stopNow: () => stopAttempt(task)};
 }
 
 function resultReviewSummary(summary) {
@@ -183,17 +187,18 @@ function canRetryStoppedTask(task) {
 }
 
 // AD-8: use the same attempt controls in the Studio conversation and in the event ledger.
-function appendChatAttempt(document, api, row, state, task, current, redraw) {
+function appendChatAttempt(document, api, row, state, task, current, redraw, main = false) {
   if (api.operation?.role === "observer" || !Number.isSafeInteger(task.run?.generation) ||
       !["queued", "starting", "session_ready", "running", "stopping", "paused"].includes(task.status) ||
       canRetryOpenCodeAuth(task)) return;
   const request = { workspaceId: state.workspace, projectId: state.project.id, name: state.project.name,
     tasks: new Map([[task.task_id, task]]) };
+  row.dataset.taskId = task.task_id;
+  if (main && task.status !== "paused") return;
   const stop = bindExecutionStop(document, api, request, current, projectChatStatuses, redraw);
   const recovery = bindExecutionResultRecovery(document, api, request, current, redraw);
   stop.update(task);
   recovery.update(task);
-  row.dataset.taskId = task.task_id;
   row.append(stop.panel, recovery.panel);
 }
 
@@ -338,4 +343,56 @@ function makeExecutionAnswer(document) {
   }
 
   return { details, update, engaged: () => details.open && !details.hidden };
+}
+
+// AD-8 / ADR-0035. The main composer never follows the selection in the child inspector.
+function composerAttempt(state) {
+  const live = task => ["queued","starting","session_ready","running","stopping"].includes(task?.status);
+  if (live(state.nativeTask)) return state.nativeTask;
+  const turn = mainSkillTurn(state);
+  return [turn?.activity, turn?.task].find(live);
+}
+
+function bindComposerStop(document, api, current, active, button, refreshSoon, note) {
+  let owner, target, stop, pressed, locked;
+  const same = (state, task) => state === owner && matchesExecutionAttempt(
+    {workspaceId:state.workspace,projectId:state.project.id}, task, target);
+  const remember = () => { pressed = {owner,target}; };
+  button.addEventListener("pointerdown", remember);
+  button.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") remember(); });
+  button.addEventListener("click", async event => {
+    const prior = pressed;
+    pressed = null;
+    if (prior && (prior.owner !== owner || prior.target !== target)) return event.preventDefault();
+    if (!target) return;
+    event.preventDefault();
+    const state = current(), control = stop;
+    if (!state || !active(state) || !same(state,composerAttempt(state)) || locked || button.disabled) return;
+    locked = button.disabled = true;
+    state.pauseQueue?.();
+    await control.stopNow();
+    if (control !== stop || !active(state)) return;
+    locked = control.stopped();
+    button.disabled = locked || !control.available();
+    refreshSoon(state,0);
+  });
+  return state => {
+    let task = composerAttempt(state);
+    if (!Number.isSafeInteger(task?.run?.generation) || api.operation?.role === "observer") task = null;
+    if (!task || !same(state,task)) {
+      owner = state; target = task; stop = null; locked = false;
+      if (task) {
+        const request = {workspaceId:state.workspace,projectId:state.project.id,name:state.project.name,
+          tasks:new Map([[task.task_id,task]])};
+        const valid = () => active(state) && target === task && same(state,composerAttempt(state));
+        stop = bindExecutionStop(document,api,request,valid,projectChatStatuses,()=>refreshSoon(state,0),note);
+      }
+    }
+    if (stop) { stop.update(task); button.disabled = locked || !stop.available(); }
+    const label = stop ? "停止生成" : "发送";
+    button.dataset.action = stop ? "stop" : "send";
+    button.setAttribute("aria-label",label);
+    button.title = label;
+    if (button.textContent !== label) button.textContent = label;
+  };
 }
