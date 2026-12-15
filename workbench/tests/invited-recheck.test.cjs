@@ -20,10 +20,11 @@ async function page({access=operator,check,reply=deny}={}) {
     return nodes.get(id);
   }
   let paired=false;
+  const signals=[];
   const storage=new Map([["local01.session","marker"],["draft","still here"]]), calls=[];
   const body={dataset:{},inert:false};
   const context=vm.createContext({
-    AbortSignal,location:{protocol:"https:"},
+    AbortSignal,setTimeout,location:{protocol:"https:"},
     document:{getElementById:id=>id==="project-chat-form"?null:get(id),body,
       querySelector:key=>key==='script[src="/local01-access.js"]',createElement:()=>({})},
     sessionStorage:{getItem:k=>storage.get(k),removeItem:k=>storage.delete(k)},
@@ -34,6 +35,7 @@ async function page({access=operator,check,reply=deny}={}) {
       assert.equal(opts.cache,"no-store");
       if(paired) calls.push(path);
       if(!probe.includes(path)) return reply(path);
+      if (paired) signals.push(opts.signal);
       assert.equal(opts.method||"GET","GET");
       assert.equal(opts.body,undefined);
       const data=path===probe[0]?identity:access;
@@ -44,7 +46,7 @@ async function page({access=operator,check,reply=deny}={}) {
   const api=context.bindWorkbenchRequest("marker");
   await context.connectParticipant(api,()=>{get("workspace").hidden=false;},assert.fail);
   paired=true;
-  return {api,storage,calls,body,get};
+  return {api,storage,calls,body,get,signals};
 }
 
 test("a single unclassified failure rechecks the same invitation without replaying a send",async()=>{
@@ -126,4 +128,64 @@ test("explicit denials, replaced markers and business errors never trigger a cha
   assert.equal(p.storage.get("local01.session"),"replacement");
   assert.equal(p.calls.length,1);
   assert.equal(p.api.closed,true);
+});
+
+test("independent read deadlines and a single transient retry do not replay the original mutation",async()=>{
+  for(const [failed,cause] of [[0,"net"],[1,"timeout"],[0,503],[1,524]]) {
+    let transient=true;
+    const p=await page({check:(path,data)=>{
+      if (path===probe[failed] && transient) {
+        transient=false;
+        if(cause==="net")throw new TypeError("offline");
+        if(cause==="timeout")throw Object.assign(new Error("slow"),{name:"TimeoutError"});
+        return new Response(null,{status:cause});
+      }
+      return asJson(data);
+    }});
+    const send="/api/projects/chat/send";
+    await assert.rejects(p.api(send,{operation_id:"once"}),e=>e.code==="outcome_unknown" && !e.status);
+    assert.deepEqual(p.calls,[send,probe[0],probe[failed],probe[1]]);
+    assert.equal(p.signals.length,3);
+    assert.equal(new Set(p.signals).size,3);
+    assert.equal(p.storage.get("local01.session"),"marker");
+    assert.equal(p.body.inert,false);
+    assert.ok(!p.api.closed);
+  }
+});
+
+test("one budget across both probes, precise stage, no retry on explicit refusal or bad data",async()=>{
+  for(const [fail,reason,attempts] of [
+    [()=>new Response(null,{status:503}),"P2-ID-503",2],
+    [()=>{throw new TypeError("secret");},"P2-ID-NET",2],
+    [(path,data)=>path===probe[0]?asJson(data):new Response("private"),"P2-ROLE-DATA",2],
+    [(path,data,n)=>n===2?asJson(data):new Response(null,{status:502}),"P2-ROLE-502",3],
+    [(path,data)=>path===probe[0]?asJson(data):new Response(null,{status:429}),"P2-ROLE-429",2],
+    [(_,data,n)=>n===1?new Response(null,{status:503}):deny(),"P1",2],
+    [(path,data)=>path===probe[0]?asJson(data):Promise.reject(Object.assign(new Error(),{name:"TimeoutError"})),"P2-ROLE-TIME",3]
+  ]){
+    let n=0;
+    const p=await page({check:(path,data)=>fail(path,data,++n)});
+    await assert.rejects(p.api("/api/projects"));
+    assert.equal(n,attempts);
+    const message=p.get("connection").textContent;
+    assert.ok(message.includes(reason),message);
+    assert.doesNotMatch(message,/secret|private/);
+    assert.equal(p.api.closed,true);
+    assert.equal(p.get("workspace").hidden,true);
+    assert.equal(p.storage.has("local01.session"),false);
+    assert.equal(p.storage.get("draft"),"still here");
+  }
+});
+
+test("a changed pairing during the backoff prevents any further use of the old marker",async()=>{
+  const p=await page({check:()=>new Response(null,{status:503})});
+  const failed=assert.rejects(p.api("/api/projects"));
+  await new Promise(setImmediate);
+  assert.equal(p.body.inert,true);
+  p.storage.set("local01.session","new");
+  await failed;
+  assert.equal(p.calls.length,2);
+  assert.equal(p.api.closed,true);
+  assert.equal(p.storage.get("local01.session"),"new");
+  assert.match(p.get("connection").textContent,/P3/);
 });

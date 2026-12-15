@@ -31,8 +31,8 @@ function bindWorkbenchRequest(session) {
   api.close = (code, status = 401, ref) => {
     if (api.closed) return;
     const reason = reasons.has(code) ? code : "not_authenticated";
-    const known = reason === "invitation_required" && diagnostics.has(ref);
-    const message = known ? diagnostics.get(ref) + "（排查编号 " + ref + "）" : reasons.get(reason);
+    const hint = reason === "invitation_required" && (diagnostics.get(ref) || invitationCheckHint(ref));
+    const message = hint ? hint + "（排查编号 " + ref + "）" : reasons.get(reason);
     failure = Object.assign(new Error(message), { code: reason, status });
     api.closed = true;
     delete api.operation;
