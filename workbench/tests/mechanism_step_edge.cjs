@@ -23,6 +23,8 @@ async function run(){
     await primary.filter({hasText:"提取并核对机制"}).waitFor();
     assert.match(await at("#project-chat-guide-text").innerText(),/上次机制提取的结果待核对/);
     assert.doesNotMatch(await at(".chat-actions").innerText(),/核对视觉与交互|查看 GDD 核验/);
+    assert.equal(await at("#project-chat-guide button").count(),0);
+    assert.equal(await at(".chat-actions button:visible").filter({hasText:"提取并核对机制"}).count(),1);
     const task=at("#execution-task-"+sample.task);
     for(const entry of [primary,at("#project-flow [data-step=mechanics]")]){
       await entry.click();

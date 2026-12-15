@@ -262,7 +262,12 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
     state.needsResearch = state.isMain && !state.branch && !designStarted(state) && state.research?.choice === "enabled" &&
       !project.option_state?.research_task && !state.turns.some(turn => turn.kind === "research");
     const briefs = state.guideInputs?.briefs || [];
-    const changed = () => { if (active(state)) { notice.textContent = ""; render(state, blocked); } };
+    const changed = () => {
+      if (!active(state)) return;
+      notice.textContent = "";
+      if (state.refreshDraftStatus && globalThis.bindChatActions) state.refreshDraftStatus();
+      else render(state, blocked);
+    };
     guidePicker(document, "guide-brief", project.id, briefs, designing && briefs.length > 0, blocked, "简报", state, changed);
     const drafts = state.guideInputs?.drafts || [];
     guidePicker(document, "guide-draft", project.id, drafts, designing && (drafts.length > 0 || !!state.designInputs?.draft), blocked, "GDD", state, () => {
@@ -310,6 +315,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
       state.guidance = recommendation.reason;
     }
     next.textContent = recommendation.label; next.dataset.route = recommendation.key;
+    next.dataset.mode = recommendation.mode || "";
     next.disabled = !state.loaded || (["compose", "research"].includes(recommendation.key) && blocked);
     hint.textContent = designing ? state.guidance : recommendation.reason;
     skip.hidden = !state.isMain || designStarted(state) || recommendation.key !== "research" &&

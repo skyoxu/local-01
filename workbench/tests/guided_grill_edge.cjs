@@ -42,10 +42,12 @@ async function run() {
     // Prior briefs remain in the timeline. Wait for the current prompt before replying.
     await chat("").locator(".chat-actions").getByRole("button",{name:"采纳简报",exact:true}).waitFor();
     await send("采纳简报");
-    const invitation = main.getByRole("button",{name:/^开始访谈/});
+    const invitation = main.getByRole("button",{name:/^进入访谈/});
     await invitation.waitFor();
     assert.equal(await invitation.count(),1);
-    assert.match(await main.locator(".chat-step-help").innerText(),/访谈.*哪类玩家.*可跳过/);
+    assert.equal(await chat("-guide").locator("button").count(),0);
+    assert.equal(await main.locator(".chat-step-help").count(),0);
+    assert.match(await chat("-guide-text").innerText(),/访谈.*哪类玩家.*可跳过/);
   };
   const saved = async () => {
     await page.waitForFunction(()=>!Object.keys(sessionStorage).some(k=>k.startsWith("local01.unsaved.")));
@@ -75,18 +77,21 @@ async function run() {
     stage="first invitation";
     await createBrief("Create brief A");
     assert.equal(await chat("-children").isVisible(),false);
-    await chat("").locator(".chat-actions").getByRole("button",{name:/^开始访谈/}).click();
+    await chat("-guide-close").click();
+    assert.equal(await chat("-guide").isVisible(),false);
+    await chat("").locator(".chat-actions").getByRole("button",{name:/^进入访谈/}).click();
     await chat("-timeline").getByText(/哪类玩家/).first().waitFor();
     const actions = chat("").locator(".chat-actions");
     await actions.getByRole("button",{name:"退出流程",exact:true}).waitFor();
     assert.equal(await actions.getByRole("button",{name:"回答问题",exact:true}).count(),0);
     assert.equal(await chat("-text").isEditable(),true);
-    assert.equal(await chat("-guide").isVisible(),false);
+    assert.equal(await chat("-guide").isVisible(),true);
+    assert.match(await chat("-guide-text").innerText(),/访谈第 1 \/ 3 轮，可提前结束/);
     assert.equal(await at("#guide-brief-row").isVisible(),false);
     assert.equal(await actions.count(),1);
     assert.match(await actions.innerText(),/深入访谈/);
     assert.doesNotMatch(await chat("-timeline").innerText(),/访谈操作|可以直接回答|直接回答当前问题/);
-    const hint = actions.locator(".chat-step-help");
+    const hint = chat("-guide-text");
     assert.match(await hint.innerText(),/明确简报中的设计取舍.*直接在下方回答.*采纳后.*继续上次工作/);
     assert.equal(await actions.locator("details,summary").count(),0);
     for (const width of [1540,960]) {
@@ -102,10 +107,11 @@ async function run() {
     await page.setViewportSize({width:1540,height:980});
     const checkpoint=calls.length;
     await actions.getByRole("button",{name:"退出流程"}).click();
-    await hint.filter({hasText:"原问题已保留"}).waitFor();
+    await actions.locator(".chat-step-help").filter({hasText:"原问题已保留"}).waitFor();
     await actions.getByRole("button",{name:"继续上次工作"}).click();
     await chat("-timeline").getByText(/哪类玩家/).first().waitFor();
-    assert.equal(await chat("-guide").isVisible(),false);
+    assert.equal(await chat("-guide").isVisible(),true);
+    assert.match(await chat("-guide-text").innerText(),/访谈第 1 \/ 3 轮，可提前结束/);
     assert.equal(calls.length,checkpoint);
     assert.equal(await chat("-children").isVisible(),false);
     await at("#studio-children-toggle").click();
@@ -136,6 +142,7 @@ async function run() {
     await question(/哪类玩家/);
     assert.equal(await child.getByText(/哪类玩家/).first().innerText(),first);
     await draft("");
+    await hint.filter({hasText:"访谈第 1 / 3 轮"}).waitFor();
     assert.equal(await measure("returned"),empty);
     assert.equal(calls.length,noSends);
     await send("Puzzle veterans");
@@ -145,6 +152,7 @@ async function run() {
     assert.match(await hint.innerText(),/采纳.*继续追问/);
     await actions.getByRole("button",{name:"下一轮追问"}).click();
     await question(/失败后/);
+    await hint.filter({hasText:"访谈第 2 / 3 轮"}).waitFor();
     await inputBox.fill("Retry hint");
     await saved();
     await chat("-discussion").click();
@@ -160,6 +168,7 @@ async function run() {
     await actions.getByRole("button",{name:"暂停并返回原步骤"}).click();
     await actions.getByRole("button",{name:"继续访谈"}).waitFor();
     assert.match(await hint.innerText(),/问题和回答已保留/);
+    assert.match(await hint.innerText(),/访谈第 2 \/ 3 轮/);
     assert.equal(await actions.locator("details,summary").count(),0);
     await action("继续访谈").waitFor();
     await draft("Separate discussion");
@@ -174,11 +183,14 @@ async function run() {
     stage="reload and reopen";
     await page.reload();
     await action(/^重新打开访谈/).waitFor();
-    assert.equal(await action(/^开始访谈/).count(),0);
+    assert.equal(await action(/^进入访谈/).count(),0);
     await page.getByRole("tab",{name:/Create brief A/}).click();
     await action("继续访谈").waitFor();
     await question(/Puzzle veterans/);
     await question(/失败后/);
+    // The main thread still targets B. Viewing A in a side tab must not change that target.
+    await child.getByText(/访谈第 2 \/ 3 轮/).first().waitFor();
+    assert.doesNotMatch(await chat("-guide-text").textContent(),/访谈第 2 \/ 3 轮/);
     await draft("Separate discussion");
     assert.equal(await measure("after"),cursor);
     stage="same-workspace service restart";
@@ -192,6 +204,7 @@ async function run() {
     await question(/Puzzle veterans/);
     await question(/A separate design discussion/);
     await question(/失败后/);
+    await child.getByText(/访谈第 2 \/ 3 轮/).first().waitFor();
     assert.equal(await child.getByText(/失败后/).first().innerText(),second);
     await draft("Separate discussion");
     assert.equal(await measure("reconnected"),cursor);

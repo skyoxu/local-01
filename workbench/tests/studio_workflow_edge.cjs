@@ -77,7 +77,10 @@ async function run(){
     assert.equal(await at(main+"-mode-name").innerText(),"开始GDD创作");
     assert.match(await at(main+"-guide-text").innerText(),/^建议先进行公开研究/);
     assert.equal(await at("#guide-brief-row").isVisible(),false);
-    const hint=await at(main+"-guide-text").boundingBox(),nextBox=await at(main+"-next-action").boundingBox();
+    assert.equal(await at(main+"-guide button").count(),0);
+    assert.equal(await at(main+"-next-action").isVisible(),false);
+    const research=at(main+" .chat-actions").getByRole("button",{name:"公开研究",exact:true});
+    const hint=await at(main+"-guide-text").boundingBox(),nextBox=await research.boundingBox();
     assert.ok(nextBox.y>=hint.y+hint.height-1);
     await at(main+"-text").fill("我要如何开始工作？");
     await at(main+"-send").click();

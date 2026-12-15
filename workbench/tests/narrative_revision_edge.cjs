@@ -8,7 +8,9 @@ async function run(){
   const page = await browser.newPage({viewport:{width:1540,height:980}});
   page.setDefaultTimeout(20000);
   const at = query=>page.locator(query), chat = id=>at("#project-chat-"+id);
-  const child = chat("child-timeline"), button = name=>child.getByRole("button",{name}).first();
+  const transcript = chat("timeline"), button = name=>transcript.getByRole("button",{name}).first();
+  const actions = chat("actions");
+  const invitation = actions.getByRole("button",{name:/^进入访谈/});
   const errors = [], writes = [];
   page.on("pageerror", error=>errors.push(error.message));
   page.on("request", request=>{
@@ -16,19 +18,19 @@ async function run(){
   });
   const saved = ()=>page.waitForFunction(()=>!Object.keys(sessionStorage).some(k=>k.startsWith("local01.unsaved.")));
   let stage="opening";
-  async function send(value, prefix=""){
+  async function send(value){
     stage = value;
-    await chat(prefix+"text").fill(value);
+    await chat("text").fill(value);
     await saved();
-    await chat(prefix+"send").click();
+    await chat("send").click();
   }
   async function plot(n){
     for(let i=1;i<=11;i++){
       stage = "Plot "+n+"."+i+"?";
-      await child.getByText(stage,{exact:true}).first().waitFor();
-      await send(i===11?"Exit workflow":"c","child-");
+      await transcript.getByText(stage,{exact:false}).first().waitFor();
+      await send(i===11?"Exit workflow":"c");
     }
-    await button(/^开始访谈/).waitFor();
+    await invitation.waitFor();
   }
   try{
     await page.goto(sample.bootstrap,{waitUntil:"commit"});
@@ -42,8 +44,8 @@ async function run(){
     await chat("mode-design").click();
     await saved();
     await send("Create brief A");
-    await child.getByText(/输入「采纳简报」/).first().waitFor();
-    await send("采纳简报","child-");
+    await actions.getByRole("button",{name:"采纳简报"}).waitFor();
+    await send("采纳简报");
     await page.waitForFunction(()=>document.getElementById("guide-brief").value.length===64);
     await send("Create GDD A");
     await page.waitForFunction(()=>document.getElementById("guide-draft").value.length===64 &&
@@ -52,9 +54,10 @@ async function run(){
     await send("Create narrative");
     await plot(1);
     stage="interview";
-    await button(/^开始访谈/).click();
-    await child.getByText(/影响 · /).first().waitFor();
-    await send("Keep the gates locked.","child-");
+    await invitation.click();
+    await transcript.getByText(/影响 · /).first().waitFor();
+    await chat("guide-text").filter({hasText:"访谈第 1 / 3 轮"}).waitFor();
+    await send("Keep the gates locked.");
     await button(/^采纳此回答/).click();
     stage="adopted";
     const prepare = button("准备重新生成叙事");

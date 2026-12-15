@@ -387,6 +387,12 @@ function bindGuideVisibility(document, api, guide) {
     owner = state;
     signals = state.turns.map(t => t.activity).filter(t => t?.option_current !== false &&
       t?.status === "awaiting_answer" && t.gds?.checkpoint?.question).map(t => t.task_id + "/" + t.gds.checkpoint.id);
+    const session = globalThis.bindChatActions && state.mode === "design" && stageInterview(state,mainSkillTurn(state));
+    if (session && !session.stale_reason && ["offered","active","paused"].includes(session.status)) {
+      const event = "interview/" + session.id + "/" + session.status + "/" + session.round;
+      signals.push(event);
+      if (muted && !muted.includes(event)) save(null);
+    }
     if (muted && task && signals.includes(task.task_id + "/" + task.gds?.checkpoint?.id) &&
         !muted.includes(task.task_id + "/" + task.gds.checkpoint.id)) save(null);
     reveal.hidden = guide.hidden || !muted;

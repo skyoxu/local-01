@@ -1,5 +1,10 @@
 "use strict";
 
+// The service keeps one counter per possible round, not one per question.
+function interviewProgress(session) {
+  return "访谈第 " + session.round + " / " + session.counts.length + " 轮";
+}
+
 // AD-6/8/9, ADR-0031/35. Reading or rendering an interview never dispatches a question.
 function bindStageInterview(document, api, active, scope, render, refresh, redraw, main = false) {
   const route = "/api/projects/interview";
@@ -204,14 +209,14 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     if (status === "offered") {
       for (const file of offer.materials) {
         const suffix = offer.materials.length > 1 ? " · " + file.filename : "";
-        const button = command("开始访谈" + suffix, "accept", {version_id:file.version_id});
+        const button = command("进入访谈" + suffix, "accept", {version_id:file.version_id});
         button.title = "围绕「" + file.filename + "」继续追问";
       }
       command("跳过访谈","decline");
       return;
     }
     const paused = status === "paused";
-    title.textContent = paused ? "访谈已暂停" : "深入访谈 · 第 " + session.round + " 轮";
+    title.textContent = paused ? "访谈已暂停" : "深入访谈";
     if (paused) command("继续访谈","resume",{},true);
     else if (!asked.some(q=>q.status === "awaiting_answer")) {
       if (!flight || ["failed","invalid_result","unavailable"].includes(flight.status))
@@ -251,7 +256,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       }
       const prompt = row("深入访谈", fresh ? purpose(offer) : "已跳过访谈。");
       for (const file of offer.materials)
-        action(prompt, (fresh ? "开始访谈 · " : "重新打开访谈 · ") + name(file), "accept", {version_id:file.version_id});
+        action(prompt, (fresh ? "进入访谈 · " : "重新打开访谈 · ") + name(file), "accept", {version_id:file.version_id});
       if (fresh) action(prompt, "跳过访谈", "decline");
     } else if (status === "adopted" || status === "ended") {
       row("已回到原步骤", session.adoption ? "已保存新修订 · " + name(session.adoption.revision) : "未采纳，原文件不变。");
@@ -260,7 +265,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
           "尚未进入交付包。准备后，请核对引用并发送。完成新叙事并核验后，在原 GDD 的交付树选入新版本，再预审。"));
       }
     } else {
-      if (!merged) row("深入访谈", name(source) + " · 第 " + session.round + " 轮 · 最多三轮，每轮至多六问");
+      if (!merged) row("深入访谈", name(source) + " · " + interviewProgress(session) + "，每轮至多六问");
       for (const q of asked) {
         const citation = q.sources[0];
         row("第 " + q.round + " 轮 · " + name(source) + " · 第 " + citation.line + " 行",

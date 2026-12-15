@@ -143,15 +143,19 @@
         <p id="project-chat-branch-note" role="status" class="secondary" hidden></p>
         <p id="project-chat-empty" class="secondary">这条对话还没有消息。</p>
         <div id="project-chat-timeline" class="project-chat-timeline" aria-label="创作消息" role="log" tabindex="0"></div>
-        <aside id="project-chat-guide" class="project-chat-guide" aria-label="对话中的下一步" hidden>
+        <div class="chat-guide-shell">
+          <aside id="project-chat-guide" class="project-chat-guide" aria-label="对话中的下一步" hidden>
+            <p id="project-chat-guide-text"></p>
+            <label id="guide-draft-row" hidden>分支来源 <select id="guide-draft"></select></label>
+            <label id="guide-brief-row" hidden>游戏简报 <select id="guide-brief"></select></label>
+            <p id="project-chat-guide-note" class="secondary" role="status"></p>
+          </aside>
           <button id="project-chat-guide-close" class="quiet" type="button" aria-label="关闭下一步提示" title="关闭下一步提示">×</button>
-          <p id="project-chat-guide-text"></p>
-          <label id="guide-draft-row" hidden>分支来源 <select id="guide-draft"></select></label>
-          <label id="guide-brief-row" hidden>游戏简报 <select id="guide-brief"></select></label>
-          <button id="project-chat-next-action" type="button" class="primary"></button>
-          <button id="project-chat-research-skip" type="button" class="quiet" hidden>跳过研究</button>
-          <p id="project-chat-guide-note" class="secondary" role="status"></p>
-        </aside>
+        </div>
+        <section id="project-chat-actions" class="chat-actions" aria-label="创作操作" hidden>
+          <button id="project-chat-next-action" type="button" class="action-other"></button>
+          <button id="project-chat-research-skip" type="button" class="action-other" hidden>跳过研究</button>
+        </section>
         <form id="project-chat-form">
           <section id="project-chat-queue" aria-label="待发送消息" hidden>
             <div><span id="project-chat-queue-status" role="status"></span>

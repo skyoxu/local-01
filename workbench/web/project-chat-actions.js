@@ -4,9 +4,8 @@
 // Model prose, quoted material and old timeline messages never become executable controls.
 function bindChatActions({document, api, current, active, form, input, timeline, focusMode, setNote, render, childChat, refreshSoon}) {
   const byId = id => document.getElementById(id);
-  const card = document.createElement("section");
-  card.className = "chat-actions";
-  card.setAttribute("aria-label", "创作操作");
+  const card = byId("project-chat-actions");
+  const next = byId("project-chat-next-action"), skip = byId("project-chat-research-skip");
   const flow = byId("project-flow");
   let signature, owner, sendingChoice, choiceNote;
   const busy = turn => ["queued","starting","session_ready","running","stopping"].includes(
@@ -194,28 +193,48 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const signed = flow?.delivery?.project_id === state.project.id && flow.delivery.root_id;
     const guide = byId("project-chat-guide");
     const answering = point && state.mode === "design" && (waiting === turn || !waiting);
-    if (!signed && api.operation?.role !== "observer" &&
-        (state.mode === "chat" && state.turns.length && resume || answering ||
-         merged && (session.status !== "offered" || !guides.drafts?.length))) {
+    const interviewGuide = merged && state.mode === "design" && !busy(turn) &&
+      (session.status !== "offered" || !signed && !point);
+    const help = childChat.mainGrill.guidance(state,merged ? session : null,waiting,answering);
+    if (interviewGuide) {
+      const hint = byId("project-chat-guide-text");
+      if (session.status === "offered") {
+        hint.textContent = [hasDraft && state.guidance,help].filter(Boolean).join("\n");
+      } else {
+        hint.textContent = interviewProgress(session) + "，可提前结束。\n" + help;
+      }
+    } else if (!signed && api.operation?.role !== "observer" &&
+        (state.mode === "chat" && state.turns.length && resume || answering)) {
       guide.hidden = byId("project-chat-guide-show").hidden = true;
     }
-    const help = childChat.mainGrill.guidance(state,merged ? session : null,waiting,answering);
     const choiceKey = mainTargetKey(state,turn);
     const pendingChoice = sendingChoice?.state === state && sendingChoice.key === choiceKey;
     const detail = choiceNote?.state === state && choiceNote.key === choiceKey ? choiceNote.text : "";
     const disabled = Boolean(pendingChoice || state.request || state.mainSending || state.record?.dispatch ||
       state.forking || state.grillBusy || state.replacing);
-    const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
-      choiceKey, help, session?.status, session?.in_flight?.status, merged, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, resume, waiting?.operation_id, task?.status, busy(turn), disabled,
-      gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
-      briefs.map(x=>x.version_id), drafts.map(x=>[x.version_id,draftStage(x)]), state.hasDesign, state.guideSource, state.designNext, signed]);
-    if (["loading","choose","checking"].includes(state.recall?.phase) || !state.loaded || api.operation?.role === "observer" || state.threadId === null && state.mode === "chat" ||
-        state.mode === "chat" && (!state.turns.length || state.dismissedActions === state.turns.at(-1)?.operation_id)) {
-      card.remove();
-      byId("project-chat-guide").classList.remove("has-design-actions","answer-here");
+    const unavailable = ["loading","choose","checking"].includes(state.recall?.phase) ||
+      !state.loaded || api.operation?.role === "observer";
+    const quiet = state.mode === "chat" && (state.threadId === null || !state.turns.length ||
+      state.dismissedActions === state.turns.at(-1)?.operation_id);
+    // Keep unique navigation shortcuts, including a pending task in another design stream.
+    const shortcuts = !unavailable && state.mode !== "research" && !answering && !busy(turn) &&
+      (!merged || session.status === "offered") && !(state.mode === "chat" && state.turns.length && resume);
+    const route = next.dataset.route;
+    next.hidden = !shortcuts || !(route === "saved-research" || route === "activity" ||
+      route === "compose" && next.dataset.mode === "research" ||
+      state.mode === "chat" && (route === "research" || quiet && (route !== "compose" || next.dataset.mode)));
+    skip.hidden = skip.hidden || !shortcuts;
+    if (unavailable || quiet && next.hidden && skip.hidden) {
+      card.hidden = true;
       signature = null;
       return;
     }
+    card.hidden = false;
+    const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
+      quiet, interviewGuide, next.hidden, skip.hidden,
+      choiceKey, help, session?.status, session?.in_flight?.status, merged, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, resume, waiting?.operation_id, task?.status, busy(turn), disabled,
+      gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
+      briefs.map(x=>x.version_id), drafts.map(x=>[x.version_id,draftStage(x)]), state.hasDesign, state.guideSource, state.designNext, signed]);
     const atBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 90;
     if (owner !== state || signature !== key) {
       signature = key;
@@ -225,8 +244,13 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       feedback.setAttribute("role","status");
       feedback.hidden = !detail;
       feedback.textContent = detail;
+      buttons.append(next,skip);
       card.replaceChildren(title,buttons,feedback);
-      if (help) {
+      if (quiet) {
+        title.hidden = true;
+        return;
+      }
+      if (help && !interviewGuide) {
         const hint = document.createElement("span");
         hint.className = "chat-step-help";
         hint.textContent = help;
@@ -380,9 +404,6 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         action("继续讨论",leave);
       }
     }
-    if (card.parentNode !== form.parentNode) form.before(card);
-    guide.classList.toggle("has-design-actions",state.mode==="design" && !signed);
-    guide.classList.toggle("answer-here",Boolean(point && state.mode==="design" && !signed));
     if (atBottom) timeline.scrollTop = timeline.scrollHeight;
   }
   return draw;
