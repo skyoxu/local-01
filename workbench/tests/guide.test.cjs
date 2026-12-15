@@ -197,19 +197,25 @@ test("Progress questions stay local across modes and never consume the next chil
   }
 });
 
-test("A running task allows only a local progress lookup, never a second dispatch",async()=>{
+test("A running task queues text but answers progress locally without a second dispatch",async()=>{
   const page=browser();
   page.chat.update();
   await page.response({thread_id:"thread-a",turns:[turn("running")]});
   const flow=page.element("project-flow");
   flow.readProgress=()=>({source:"Current GDD",steps:[{id:"draft",title:"设计稿",status:"active",label:"进行中"}]});
   write(page,"创建简报");
-  assert.equal(page.get("-send").disabled,true);
+  assert.equal(page.get("-send").disabled,false);
+  assert.equal(page.get("-send").title,"发送（加入队列）");
+  page.get("-form").trigger("submit");
+  assert.equal(page.get("-text").value,"");
+  assert.equal(page.get("-queue-list").children.length,1);
+  assert.equal(page.calls.length,0);
   write(page,"现在进度怎么样？");
   assert.equal(page.get("-send").disabled,false);
   page.get("-form").trigger("submit");
   assert.match(page.get("-timeline").children.at(-1).children[1].textContent,/无需重复启动/);
   assert.equal(page.get("-send").disabled,true);
+  assert.equal(page.get("-queue-list").children.length,1);
   assert.equal(page.calls.length,0);
 });
 
