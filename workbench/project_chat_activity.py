@@ -42,6 +42,26 @@ def research_intent(connection, project, scope, intent):
     return replace(intent, role=_ROLE, workflow=WorkflowRequest.parse(RESEARCH_ID, "create", None))
 
 
+def hidden_research(connection, scope, task_id):
+    """ADR-0035 / AD-8. Recover a project checkpoint without reopening its hidden chat."""
+    if not project_options._exists(connection, "navigation_item"):
+        return False
+    owners = connection.execute(
+        """SELECT turn.thread_id, nav.hidden FROM project_chat_turn turn
+           LEFT JOIN navigation_item nav ON nav.workspace_id=turn.workspace_id
+               AND nav.project_id=turn.project_id AND nav.item=turn.thread_id
+           WHERE turn.workspace_id=? AND turn.project_id=? AND turn.task_id=? AND turn.kind='research'""",
+        (*scope, task_id)).fetchall()
+    if len(owners) != 1 or not owners[0]["hidden"]:
+        return False
+    if project_options._exists(connection, "project_chat_branch") and branches.branch(connection, scope, owners[0]["thread_id"]):
+        return False
+    project = connection.execute("SELECT options, revision FROM project WHERE singleton=1").fetchone()
+    choice = project_options.choices(connection, project, scope)["choices"]["research"]
+    saved = project_options.research_task(connection, project, scope, choice)
+    return bool(saved and saved["current"] and saved["task_id"] == task_id)
+
+
 def is_research_checkpoint(connection, scope, task_id, checkpoint_id):
     return checkpoint_id is not None and connection.execute(
         """SELECT 1 FROM project_chat_turn JOIN executor_gds USING (workspace_id, project_id, task_id)

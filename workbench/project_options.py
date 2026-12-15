@@ -131,29 +131,36 @@ def view(connection, project, scope):
         result["draft_narratives"] = candidates
         result["narrative_suggestion"] = narrative_options.suggestion(
             connection, scope, project, narrative["generation"], candidates=candidates)
-    if _exists(connection, "executor_gds"):
-        recent = connection.execute(
-            """SELECT gds.task_id, COALESCE(json_extract(gds.checkpoint, '$.confirmed_topic'),
-                   json_extract(gds.checkpoint, '$.topic_proposal'), gds.initial_prompt) AS topic, task.status, task.base_revision
-               FROM executor_gds AS gds JOIN executor_task AS task USING (workspace_id, project_id, task_id)
-               WHERE workspace_id=? AND project_id=? AND gds.workflow_id=? ORDER BY gds.rowid DESC LIMIT 1""",
-            (*scope, RESEARCH_ID),
-        ).fetchone()
-        if recent:
-            bound = None
-            if _exists(connection, "executor_choice_window"):
-                bound = connection.execute(
-                    """SELECT project_revision, research_generation FROM executor_choice_window
-                       WHERE workspace_id=? AND project_id=? AND task_id=?""",
-                    (*scope, recent["task_id"]),
-                ).fetchone()
-            observed_revision = bound["project_revision"] if bound else recent["base_revision"]
-            observed_generation = bound["research_generation"] if bound else 0
-            choice = result["choices"]["research"]
-            result["research_task"] = {**dict(recent), "current": choice["choice"] != "skipped"
-                                       and choice["generation"] == observed_generation
-                                       and project["revision"] == observed_revision}
+    research = research_task(connection, project, scope, result["choices"]["research"])
+    if research:
+        result["research_task"] = research
     return result
+
+
+def research_task(connection, project, scope, choice):
+    """AD-8. The guide and recovery must agree on the exact latest research window."""
+    if not _exists(connection, "executor_gds"):
+        return None
+    recent = connection.execute(
+        """SELECT gds.task_id, COALESCE(json_extract(gds.checkpoint, '$.confirmed_topic'),
+               json_extract(gds.checkpoint, '$.topic_proposal'), gds.initial_prompt) AS topic, task.status, task.base_revision
+           FROM executor_gds AS gds JOIN executor_task AS task USING (workspace_id, project_id, task_id)
+           WHERE workspace_id=? AND project_id=? AND gds.workflow_id=? ORDER BY gds.rowid DESC LIMIT 1""",
+        (*scope, RESEARCH_ID),
+    ).fetchone()
+    if recent:
+        bound = None
+        if _exists(connection, "executor_choice_window"):
+            bound = connection.execute(
+                """SELECT project_revision, research_generation FROM executor_choice_window
+                   WHERE workspace_id=? AND project_id=? AND task_id=?""",
+                (*scope, recent["task_id"]),
+            ).fetchone()
+        observed_revision = bound["project_revision"] if bound else recent["base_revision"]
+        observed_generation = bound["research_generation"] if bound else 0
+        return {**dict(recent), "current": choice["choice"] != "skipped"
+                and choice["generation"] == observed_generation
+                and project["revision"] == observed_revision}
 
 
 def request(index, body):

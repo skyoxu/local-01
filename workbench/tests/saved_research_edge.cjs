@@ -37,6 +37,10 @@ async function run() {
     await next.click();
     await button("激活公开研究").click();
     await at("#project-chat-mode-name").filter({hasText:"公开研究"}).waitFor();
+    if (sample.hidden) {
+      assert.match(await at("#project-chat-timeline").innerText(),/New conversation/);
+      assert.doesNotMatch(await reply.innerText(),/无法在此会话核对任务归属/);
+    }
     await page.waitForFunction(()=>!Object.keys(sessionStorage).some(k=>k.startsWith("local01.unsaved.")));
     assert.equal(await reply.count(),1);
     assert.equal(await at("#project-view").evaluate(e=>e.open),false);

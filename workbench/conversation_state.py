@@ -93,8 +93,10 @@ def _child(db, scope, thread, main, key):
         task_id = turn["child_task_id"] or turn["task_id"]
         info = {k: turn[k] for k in ("title", "operation_id", "kind", "sequence")}
     elif (main and _ID.fullmatch(key) and _present(db, "executor_gds")
-          and key not in project_chat_context.child_task_ids(db, scope) and gds_execution_state.read(db, scope, key)):
-        # An independently started workflow is available only from the default main conversation.
+          and gds_execution_state.read(db, scope, key)
+          and (key not in project_chat_context.child_task_ids(db, scope)
+               or project_chat_activity.hidden_research(db, scope, key))):
+        # The default main chat may answer a project checkpoint, never import the hidden turn.
         task_id, info = key, {"external": True}
     else:
         return None
