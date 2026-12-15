@@ -59,9 +59,13 @@ test("stage recovery binds a confirmed retry or explicit closure to the observed
   const session = {id:"stage",status:"active",source:{filename:"brief.md",version_id:"original"},version:2,
     offer:{task_id:"brief"},project_revision:3,in_flight:{task_id:"attempt",generation:7,status:"paused",retry_allowed:true}};
   const state = {project:{id:"harbor"}};
-  const context = vm.createContext({projectChatMessage:()=>new Element(),projectChatStatuses:{},
-    crypto:require("node:crypto"),projectChatSkillTurn:()=>null,stageInterview:()=>session});
-  for (const file of ["interview-recovery","project-chat-grill"])
+  const context = vm.createContext({projectChatMessage:()=>{
+    const card = new Element();
+    card.append(new Element("p"),new Element("p"));
+    return card;
+  },projectChatStatuses:{},
+    crypto:require("node:crypto"),stageInterview:()=>session});
+  for (const file of ["project-materials","interview-recovery","project-chat-grill"])
     vm.runInContext(readFileSync(path.join(__dirname,"../web/"+file+".js"),"utf8"),context);
   const calls = [];
   const api = async (route,body) => {
@@ -69,7 +73,9 @@ test("stage recovery binds a confirmed retry or explicit closure to the observed
     const retry = body.action === "retry_dispatch";
     return {...body,status:retry?"queued":"attempt_closed",generation:body.generation + Number(retry)};
   };
-  const view = context.bindStageInterview(document,api,()=>true,()=>({project_id:"harbor"}),()=>{},()=>{});
+  context.projectChatSkillTurn = () => null;
+  let redraws = 0;
+  const view = context.bindStageInterview(document,api,()=>true,()=>({project_id:"harbor"}),()=>{},()=>{},()=>redraws++);
   view.append(state,session,[]);
   assert.equal(calls.length,0);
   await elements[2].trigger("click");
@@ -85,6 +91,9 @@ test("stage recovery binds a confirmed retry or explicit closure to the observed
   elements[1].value = "Checked original receipt";
   await elements[3].trigger("submit");
   assert.equal(calls.length,2);
+  // The form dispatches asynchronously without returning the change promise.
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(redraws,2);
   assert.equal(calls[1].body.action,"close_attempt");
   assert.equal(calls[1].body.reason,elements[1].value);
   assert.equal(calls[1].body.generation,7);
