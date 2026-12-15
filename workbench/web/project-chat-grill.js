@@ -2,7 +2,9 @@
 
 // The service keeps one counter per possible round, not one per question.
 function interviewProgress(session) {
-  return "访谈第 " + session.round + " / " + session.counts.length + " 轮";
+  const round = session.round || session.asked?.at(-1)?.round;
+  const total = session.counts?.length;
+  return round ? "访谈第 " + round + (total ? " / " + total : "") + " 轮" : "深入访谈";
 }
 
 // AD-6/8/9, ADR-0031/35. Reading or rendering an interview never dispatches a question.
