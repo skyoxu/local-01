@@ -322,6 +322,8 @@ function projectProgress(project, { revision, review, delivery, exported, checks
     else if (task.status === "awaiting_answer" && !result[key]) result[key] = "answer";
   }
   const job = evidence?.jobs.find(j => j.kind === "mechanics");
+  if (!result.mechanics && job?.state === "completed" && evidence.mechanics_ready === false &&
+      job.result_id && evidence.mechanics?.result_id === job.result_id) result.mechanics = "answer";
   if ((!tree || !result.mechanics) && job?.state === "running") result.mechanics = "active";
   if (!result.mechanics && ["unknown","failed","blocked","cancelled_unknown","unsent"].includes(job?.state)) result.mechanics = "blocked";
   return result;
@@ -376,9 +378,11 @@ function bindProjectProgress(document) {
       check.source_status === "current" && check.source?.id === draft.source_id && check.source.sha256 === draft.sha256 &&
       check.source.revision === state.revision && check.save_evidence?.version_id === draft.version_id ?
       check.save_evidence.jobs.find(j=>j.kind==="mechanics") : undefined;
+    const stepLabel = id => id === "mechanics" && progress[id] === "answer" && job?.state === "completed"
+      ? "已提取，待核对" : labels[progress[id] || "waiting"];
     snapshot = valid && !historical || delivery ? { source, version:draft?.version_id,
       mechanic:job && {state:job.state,task:job.task_id,retry:!!job.retry}, reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,
-      steps:steps.map(([id,title]) => ({id,title,status:progress[id] || "waiting",label:labels[progress[id] || "waiting"]})) } : undefined;
+      steps:steps.map(([id,title]) => ({id,title,status:progress[id] || "waiting",label:stepLabel(id)})) } : undefined;
     const key = JSON.stringify([steps, progress, snapshot?.mechanic, source, h1, preparable, roots, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
     if (key === signature) return;
     signature = key;
@@ -389,7 +393,7 @@ function bindProjectProgress(document) {
       row.dataset.status = status;
       row.append(span("flow-icon"), span("flow-number", String(index+1) + "."), span("flow-title", title));
       const description = id==="mechanics" && status==="blocked" && ["unknown","cancelled_unknown"].includes(job?.state)
-        ? "原任务待核对，点击查看子智能体" : labels[status];
+        ? "原任务待核对，点击查看子智能体" : stepLabel(id);
       row.title = title + " · " + description;
       row.setAttribute("aria-label", [index+1, title, description].join("，"));
       return row;

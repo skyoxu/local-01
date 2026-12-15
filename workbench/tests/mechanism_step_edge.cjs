@@ -82,7 +82,8 @@ async function run(){
     assert.notEqual(fresh.task.task_id,sample.task);
     await at("#mechanics-agent-"+fresh.task.task_id+"[data-status=completed]").waitFor();
     // The fixture contains an inferred fact. A completed extraction still needs human review.
-    await at("#project-flow [data-step=mechanics][data-status=blocked]").waitFor({state:"detached"});
+    await at("#project-flow [data-step=mechanics][data-status=answer]").waitFor();
+    assert.match(await at("#project-flow [data-step=mechanics]").getAttribute("title"),/已提取，待核对/);
     await at("#project-chat-guide-text").filter({hasText:"请核对本版机制的原文依据与未决项"}).waitFor();
     assert.equal(await bottom.evaluate(el=>el.open),false);
     assert.deepEqual(writes,["/api/projects/execution/control","/api/projects/execution/retry-evidence"]);

@@ -152,6 +152,15 @@ test("review identity is not approval, historical H1 and same-revision evidence 
   list.observe({review,checks,exported:"one"});
   assert.equal(row("mechanics").dataset.status,"done");
   for (const step of ["review","sign","export"]) assert.equal(row(step).dataset.status,"waiting");
+  checks.save_evidence.mechanics_ready=false;
+  list.observe({});
+  assert.equal(row("mechanics").dataset.status,"answer");
+  assert.match(row("mechanics").title,/已提取，待核对/);
+  checks.save_evidence.mechanics.result_id="foreign";
+  list.observe({});
+  assert.equal(row("mechanics").dataset.status,"waiting");
+  checks.save_evidence.mechanics_ready=true;
+  checks.save_evidence.mechanics.result_id="ok";
   checks.save_evidence.jobs[0].state="stale";
   list.observe({});
   assert.equal(row("mechanics").dataset.status,"waiting");

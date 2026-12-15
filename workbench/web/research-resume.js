@@ -304,7 +304,7 @@ function designStep(progress, draft) {
     job?.state==="running" || step.status==="active" ? "机制正在提取，可查看进度，无需重复提交。" :
     job?.retry ? "机制尚未提取完成，可在本版记录中核对后手动重试。" :
     ["unknown","cancelled_unknown"].includes(job?.state) ? "上次机制提取的结果待核对。请在右侧子智能体中点击「核对原结果」，不会重新发送。" :
-    job?.state==="completed" ? "请核对本版机制的原文依据与未决项。" : "请先核对本版设计稿中的玩家操作、规则和反馈。" :
+    job?.state==="completed" ? "已提取，请核对本版机制的原文依据与未决项。打开右侧任务，点击「查看本版核验」。" : "请先核对本版设计稿中的玩家操作、规则和反馈。" :
     step.id==="review" ? "请在摘要中核对预审材料，确认后再启动预审。" :
     step.id==="narrative" ? "本项目已启用叙事，请继续完善故事与玩法的关系。" :
     "请核对画面信息、操作方式和反馈是否清楚。";
