@@ -204,9 +204,10 @@ function guideIntent(state, text, attachment, explain) {
 function projectChatNextAction(state, project, revision, designSource) {
   const matches = gds => !gds?.checkpoint?.branch_input && !["gds-ux","gds-create-narrative"].includes(gds?.workflow_id) ||
     (designSource ? (gds.checkpoint?.branch_input?.source_id || gds.source_id) === designSource : designSource !== null && !(state.guideInputs?.drafts?.length > 1));
-  const inProgress = state.turns.findLast(({ activity, inherited }) => !inherited && activity && activity.option_current !== false && matches(activity.gds) && (
+  let inProgress = state.turns.findLast(({ activity, inherited }) => !inherited && activity && activity.option_current !== false && matches(activity.gds) && (
     ["queued", "starting", "session_ready", "running", "stopping", "awaiting_answer", "paused", "retryable", "invalid_result"]
       .includes(activity.status) || canResumeResearchWithoutSession(activity)));
+  if (inProgress?.kind === "research") inProgress = preferredResearch(state, inProgress);
   if (inProgress) {
     const task = inProgress.activity;
     const kind = inProgress.kind === "research" ? "公开研究" : "设计任务";

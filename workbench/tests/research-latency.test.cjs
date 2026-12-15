@@ -169,3 +169,60 @@ test("continuing paused research reselects the skill on every visit without disp
     assert.equal(page.calls.length,0);
   }
 });
+
+// ADR-0035. A new clarification task must not capture a command targeting the older research.
+async function researchPair(extra=[],mode="research") {
+  const page=browser();
+  const study=(id,n,step,overrides={})=>{
+    const task={...turn("paused").task,task_id:id.repeat(32),role:"design-child",operation_id:"op"+id,
+      executor:"opencode",diagnostic:"outcome_unknown",run:{generation:0,dispatch_state:"uncertain"},
+      gds:{workflow_id:"gds-domain-research",checkpoint:{id:"p"+id,step:"domain-steps/step-0"+step+"-study.md",
+        completed_steps:Array(step-1).fill("section"),choices:[],question:"Confirm?"}},...overrides};
+    return turn(task.status,{sequence:n,operation_id:id,kind:"research",text:step===1?"那继续第六步":"Study "+id,task,activity:task});
+  };
+  page.chat.update();
+  const turns=[study("a",1,6), ...extra.map((override,i)=>study("c",2+i,6,override)),
+    study("b",2+extra.length,1,{status:"awaiting_answer",diagnostic:null})];
+  await page.response({thread_id:"thread-a",turns,research:{choice:"enabled",generation:1}});
+  if(mode==="research") {
+    page.get("-mode-toggle").trigger("click");
+    page.get("-mode-research").trigger("click");
+  }
+  return page;
+}
+
+for(const mode of ["research","chat"]) test("route the sixth step from "+mode+" to the older task without sending",async()=>{
+  const page=await researchPair([],mode);
+  const input=page.get("-text");
+  input.value=mode==="chat"?"请继续第 6 步":"那继续第六步";
+  input.trigger("input");
+  await page.get("-form").trigger("submit");
+  await tick();
+  assert.equal(page.calls.length,0);
+  assert.match(page.get("-note").textContent,/原研究第 6 步.*暂停/);
+  assert.equal(page.get("-mode-name").textContent,"公开研究");
+  assert.match(input.placeholder,/暂停/);
+  assert.equal(input.value,"");
+  assert.equal(page.get("-children").hidden,true);
+  page.get("-mode-exit").trigger("click");
+  await page.get("-next-action").trigger("click");
+  assert.match(input.placeholder,/暂停/);
+  assert.equal(page.calls.length,0);
+});
+
+test("ambiguous and missing step commands never dispatch or select a different project",async()=>{
+  const page=await researchPair([{}, {project_id:"other"}, {option_current:false}]);
+  const input=page.get("-text");
+  input.value="继续第六步";
+  await page.get("-form").trigger("submit");
+  const note=page.get("-note");
+  assert.match(note.textContent,/多条研究/);
+  assert.equal(note.children.length,2);
+  note.children[0].trigger("click");
+  assert.match(note.textContent,/原研究第 6 步/);
+  input.value="继续第五步";
+  await page.get("-form").trigger("submit");
+  assert.match(note.textContent,/未新建研究/);
+  assert.equal(input.value,"继续第五步");
+  assert.equal(page.calls.length,0);
+});

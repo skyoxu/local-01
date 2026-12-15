@@ -48,6 +48,7 @@ ASSETS = {
     "/interview-recovery.js": ("interview-recovery.js", "text/javascript; charset=utf-8"),
     "/interview-related.js": ("interview-related.js", "text/javascript; charset=utf-8"),
     "/interview.js": ("interview.js", "text/javascript; charset=utf-8"),
+    "/research-resume.js": ("research-resume.js", "text/javascript; charset=utf-8"),
     "/execution-cursors.js": ("execution-cursors.js", "text/javascript; charset=utf-8"),
     "/execution-controls.js": ("execution-controls.js", "text/javascript; charset=utf-8"),
     "/execution-history.js": ("execution-history.js", "text/javascript; charset=utf-8"),

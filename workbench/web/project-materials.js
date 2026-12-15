@@ -374,7 +374,7 @@ function mainComposerIntent(state, input, {document, active, render, focusMode, 
     return;
   }
   if (new TextEncoder().encode(prompt).byteLength > 8192) return setNote("消息不能超过 8 KiB。");
-  // History polling guards dispatch, but a local delivery question only reads the current tree.
+  if (researchNavigation(state, input, document, focusMode, setNote, active)) return;
   if (answerProgress(document, state, input, active, render)) return;
   if (mainSkillCommand(state, input, focusMode, setNote)) return;
   if (state.progressOnly) return;

@@ -185,7 +185,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
         else if (tail && !canContinue(tail) && !running(tail)) {
           setNote("原生会话不可用。可检查执行器状态后新建对话。");
         }
-        else setNote(state.nameError);
+        else if (state.nameError || !researchStepRequest(input.value)) setNote(state.nameError);
       }
       state.loaded = true;
       render(state);
