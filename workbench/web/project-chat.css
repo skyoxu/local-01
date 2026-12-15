@@ -375,7 +375,7 @@
 
 #project-chat .chat-step-help {flex:1 1 280px; min-width:0; color:var(--muted,#616b78); font-size:14px; line-height:1.5; overflow-wrap:anywhere}
 #project-chat .chat-actions [role=status] { flex-basis:100%; font-size:14px; color:#9a450a; }
-#project-chat-guide.has-design-actions #project-chat-next-action[data-route="compose"] {display:none}
+#project-chat-guide.has-design-actions #project-chat-next-action:is([data-route="compose"],[data-route="stage"]) {display:none}
 #project-chat-guide.has-design-actions #project-chat-guide-text {white-space:pre-line}
 
 #project-flow li[role=button] {cursor:pointer}

@@ -68,6 +68,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
   }
   function visit(state, id) {
     if (!active(state) || !state.loaded || state.request || state.mainSending || state.forking || state.record?.dispatch) return;
+    if (id==="mechanics" && !flow.delivery?.root_id) return openMechanics(document,state,active,focusMode,byId("project-chat-guide-note"));
     if (!Object.hasOwn(routes,id)) return inspect(state,id);
     if (flow.delivery?.project_id === state.project.id && flow.delivery.root_id)
       return tell("正在核对已选的交付版本。请先在摘要中结束选材，再切换创作流程。");
@@ -207,7 +208,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
       choiceKey, help, session?.status, session?.in_flight?.status, merged, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, resume, waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
-      briefs.map(x=>x.version_id), drafts.map(x=>[x.version_id,draftStage(x)]), state.hasDesign, state.guideSource, signed]);
+      briefs.map(x=>x.version_id), drafts.map(x=>[x.version_id,draftStage(x)]), state.hasDesign, state.guideSource, state.designNext, signed]);
     if (["loading","choose","checking"].includes(state.recall?.phase) || !state.loaded || api.operation?.role === "observer" || state.threadId === null && state.mode === "chat" ||
         state.mode === "chat" && (!state.turns.length || state.dismissedActions === state.turns.at(-1)?.operation_id)) {
       card.remove();
@@ -273,10 +274,12 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       },primary,true);
       const start = (label,text,slot,primary=true) => action(label,()=>runDesign(state,text,slot),primary,true);
       function existingDraft() {
-        action("查看 GDD 核验",()=>openGuideChecks(document,state,active,focusMode,state.guideSource,byId("project-chat-guide-note")),true);
+        const next = state.designNext;
+        if (next?.id==="direction" || next?.id==="narrative") start(next.label,next.id==="direction" ? "核对视觉与交互" : "创建叙事","draft");
+        else if (next) action(next.label,()=>visit(state,next.id),true);
+        else action("查看 GDD 核验",()=>openGuideChecks(document,state,active,focusMode,state.guideSource,byId("project-chat-guide-note")),true);
         if (drafts.length) action("查看设计稿",()=>inspect(state,"catalog","draft"));
         if (drafts.length > 1) action("切换设计稿",()=>chooseGuideFile(document,state,active,"draft"));
-        if (ready) start("核对视觉与交互","核对视觉与交互","draft",false);
       }
       const leave = () => {
         state.dismissedActions = state.mode === "chat" ? state.turns.at(-1)?.operation_id : null;

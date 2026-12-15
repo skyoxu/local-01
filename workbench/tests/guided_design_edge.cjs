@@ -132,7 +132,9 @@ async function run() {
     assert.equal(await at("#guide-draft-row").isVisible(),false);
     stage="saved GDD";
     await at('#project-flow [data-step=draft][data-status=done]').waitFor();
-    await actions.getByRole("button",{name:"查看 GDD 核验"}).waitFor();
+    await at('#project-flow [data-step=mechanics][data-status=done]').waitFor();
+    await actions.locator(".action-go").filter({hasText:"核对视觉与交互"}).waitFor();
+    assert.match(await chat("-guide-text").innerText(),/下一步 · 核对视觉与交互/);
     assert.doesNotMatch(await actions.innerText(),/开始编写 GDD/);
     stage="multiple briefs";
     await createBrief("Create brief B","Two rooms");
@@ -203,7 +205,7 @@ async function run() {
         await dialog.locator("[data-version='"+other+"']").click();
         await dialog.waitFor({state:"hidden"});
       } else {
-        await press("核对视觉与交互");
+        await press("切换设计稿");
         await chooseDraft.locator("[data-version='"+other+"']").click();
         await chooseDraft.waitFor({state:"hidden"});
       }
@@ -264,8 +266,9 @@ async function run() {
       await chooseDraft.locator("[data-version='"+choice.version_id+"']").click();
       await chooseDraft.waitFor({state:"hidden"});
       await saved();
-      await chat("-next-action").filter({hasText:"查看 GDD 核验"}).click();
-      await at("#rule-check-source").waitFor();
+      await page.waitForFunction(v=>document.querySelector(".ls-evidence")?.dataset.version===v,choice.version_id);
+      await stageRow("mechanics").click();
+      await at(".ls-evidence [data-mechanisms][open]").waitFor();
       selectedSources.push(await at("#rule-check-source").inputValue());
       assert.equal(await at("#guide-brief").inputValue(),brief);
     }

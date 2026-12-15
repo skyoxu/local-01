@@ -282,6 +282,9 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
     }
     recommendation = projectChatNextAction(state, project, navigation?.revision(project) ?? project.revision, designSource);
     state.hasDesign = recommendation.key === "checks";
+    state.designNext = state.hasDesign && !delivery(state) && designStep(flow?.readProgress?.(project.id),draftChoice);
+    if (state.designNext) recommendation = state.designNext;
+    if (flow?.readProgress) flow.refreshGuide = ()=>{ if (active(state) && state.loaded) state.refreshDraftStatus?.(); };
     if (designing && !guide.hidden) {
       const offer = state.needsResearch ? "建议先进行公开研究。可从加号打开「公开领域研究」，也可以直接继续创作。 " : "";
       const draft = state.attachment ? "、所附文字" : "", reference = state.referenceChoice ? "、已选参考" : "";
@@ -293,7 +296,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
       const fit = options?.draft_narratives?.find(s => s.source.source_id === draftChoice?.source_id);
       const story = options?.choices?.narrative?.choice === "declined" ? "" :
         fit ? " 「" + fit.event + "」影响「" + fit.consequence + "」。可在项目选项采用或拒绝叙事。" : " 可输入「创建叙事」。";
-      const branches = draftChoice?.ready ? " 可输入「核对视觉与交互」。" + story : "";
+      const branches = draftChoice?.ready && fit && state.designNext?.id!=="mechanics" ? story : "";
       state.guidance = [globalThis.bindChatActions ? offer.trim() : intro, recommendation.reason, globalThis.bindChatActions ? "" : prepare.trim(), branches.trim()].filter(Boolean).join("\n");
     }
     if (flow) flow.changedDelivery = () => {
@@ -317,7 +320,10 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
   }
   next.addEventListener("click", async () => {
     if (!shown || !active(shown) || next.disabled) return;
-    if (recommendation.key === "delivery") {
+    if (recommendation.key === "stage") {
+      if (recommendation.id==="mechanics") openMechanics(document,shown,active,focusMode,notice);
+      else flow.querySelector('[data-step="'+recommendation.id+'"]')?.click();
+    } else if (recommendation.key === "delivery") {
       globalThis.studioNavigation?.().setRight(true);
     } else if (recommendation.key === "activity") {
       const task = recommendation.task;

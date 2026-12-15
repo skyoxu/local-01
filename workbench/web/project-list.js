@@ -321,7 +321,9 @@ function projectProgress(project, { revision, review, delivery, exported, checks
     if (active.includes(task.status)) result[key] = "active";
     else if (task.status === "awaiting_answer" && !result[key]) result[key] = "answer";
   }
-  if ((!tree || !result.mechanics) && evidence?.jobs.some(job => job.kind === "mechanics" && job.state === "running")) result.mechanics = "active";
+  const job = evidence?.jobs.find(j => j.kind === "mechanics");
+  if ((!tree || !result.mechanics) && job?.state === "running") result.mechanics = "active";
+  if (!result.mechanics && ["unknown","failed","blocked","cancelled_unknown","unsent"].includes(job?.state)) result.mechanics = "blocked";
   return result;
 }
 function bindProjectProgress(document) {
@@ -369,11 +371,18 @@ function bindProjectProgress(document) {
     const baseline = state.review && state.review.project_id === selected.id && state.review.comparison?.baseline;
     const receipt = state.delivery?.owner?.history?.find(r => r.status === "confirmed" && r.project_id === selected.id);
     const h1 = receipt ? "项目最近签认 · v" + receipt.revision + " · " + receipt.confirmed_utc : savedProjectConfirmation(baseline) ? "项目最近签认 · v" + baseline.project_revision + " · " + baseline.confirmed_utc : "尚无 H1";
-    snapshot = valid && !historical || delivery ? { source, reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,
+    const check = state.checks;
+    const job = draft && check?.project_id === selected.id && check.project_revision === state.revision &&
+      check.source_status === "current" && check.source?.id === draft.source_id && check.source.sha256 === draft.sha256 &&
+      check.source.revision === state.revision && check.save_evidence?.version_id === draft.version_id ?
+      check.save_evidence.jobs.find(j=>j.kind==="mechanics") : undefined;
+    snapshot = valid && !historical || delivery ? { source, version:draft?.version_id,
+      mechanic:job && {state:job.state,task:job.task_id,retry:!!job.retry}, reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,
       steps:steps.map(([id,title]) => ({id,title,status:progress[id] || "waiting",label:labels[progress[id] || "waiting"]})) } : undefined;
-    const key = JSON.stringify([steps, progress, source, h1, preparable, roots, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
+    const key = JSON.stringify([steps, progress, snapshot?.mechanic, source, h1, preparable, roots, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
     if (key === signature) return;
     signature = key;
+    if (list.refreshGuide) Promise.resolve().then(()=>list.refreshGuide?.());
     list.replaceChildren(...steps.map(([id, title], index) => {
       const row = document.createElement("li"), status = progress[id] || "waiting";
       row.dataset.step = id;

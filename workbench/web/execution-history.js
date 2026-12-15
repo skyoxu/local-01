@@ -9,6 +9,14 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
   const pageSize = 50;
   let request, visibleCount, cards, revealedTaskId;
 
+  list.mechanicsRow = (project,source,id) => {
+    if (!request || !isCurrent(request) || request.projectId!==project ||
+        request.tasks.get(id)?.mechanics?.source_id!==source) return;
+    revealedTaskId = id;
+    render(request);
+    return cards.get(id)?.row;
+  };
+
   function reset(current) {
     request = current;
     visibleCount = pageSize;
