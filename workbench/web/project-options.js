@@ -8,7 +8,96 @@ function newerOptionState(previous, incoming) {
   return older ? previous : incoming;
 }
 
+// AD-6/8, ADR-0031/35. Authored UX and delivery evidence have different completion criteria.
+// Only a verified, current publication for this source can finish the authoring step.
+function publishedUx(items, projectId, revision, draft) {
+  const groups = new Map();
+  for (const item of items) {
+    if (item.project_id !== projectId || item.workflow_id !== "gds-ux" || item.source_id !== draft.source_id ||
+        item.base_revision !== revision || item.publication !== "current" || item.origin_status === "unverified" ||
+        !["candidate","adopted","signed"].includes(item.status) || !item.result_id || !item.task_id || !item.operation_id) continue;
+    const key = JSON.stringify([item.result_id,item.task_id,item.operation_id]);
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(item);
+  }
+  for (const group of groups.values()) {
+    if (group.length !== 2 || group[0].version_id === group[1].version_id ||
+        !["DESIGN.md","EXPERIENCE.md"].every(name=>group.some(item=>item.native_name===name && item.version_id && item.sha256))) continue;
+    return {source:draft.source_id,version:draft.version_id,result:group[0].result_id};
+  }
+}
+
+function bindUxProgress(flow, api, selectedProject, selectionToken) {
+  if (!flow) return;
+  let last;
+  function read(project, revision, completed, force) {
+    const selection = selectionToken();
+    const key = JSON.stringify([project,revision,completed]);
+    if (last?.key===key && last.selection===selection && (!force||last.pending)) return last;
+    const current = selectedProject();
+    if (!current || current.id!==project) return;
+    const same = last?.key===key && last.selection===selection;
+    const record = last = {key,selection,project,revision,completed,items:same ? last.items : []};
+    const valid = ()=>last===record && selectionToken()===selection && selectedProject()?.id===project;
+    record.pending = api("/api/projects/artifacts/list",{name:current.name,project_id:project}).then(data=>{
+      if (!valid() || data.project_id!==project || api.pairedWorkspace && data.workspace_id!==api.pairedWorkspace ||
+          !Array.isArray(data.artifacts)) return;
+      record.items = data.artifacts.filter(a=>a.workflow_id==="gds-ux");
+      record.verified = true;
+    }).catch(()=>{record.verified=false;}).finally(()=>{
+      record.pending = null;
+      if (valid()) flow.observe?.({});
+    });
+    return record;
+  }
+  flow.uxFor = (project,revision,draft,tasks=[])=>{
+    const completed = tasks.filter(t=>t.project_id===project && t.base_revision===revision &&
+      t.gds?.workflow_id==="gds-ux" && t.status==="completed").map(t=>t.operation_id).sort();
+    const record = read(project,revision,completed,false);
+    return (record?.verified || record?.pending) && publishedUx(record.items,project,revision,draft);
+  };
+  flow.checkUx = async (project,draft)=>{
+    if (!last || last.project!==project || last.selection!==selectionToken()) return;
+    const record = read(project,last.revision,last.completed,true);
+    if (!record) return;
+    await record.pending;
+    if (last!==record || record.selection!==selectionToken() || !record.verified) return;
+    return publishedUx(record.items,project,record.revision,draft) || null;
+  };
+}
+
+// ADR-0035. A stale suggestion can only read the current pair. Repeating UX needs a separate action.
+function uxStage(flow, state) {
+  const progress = flow?.readProgress?.(state.project.id);
+  const draft = state.guideInputs?.drafts?.find(d=>d.source_id===state.guideSource);
+  if (!draft || progress?.version!==draft.version_id) return;
+  const status = progress.steps.find(item=>item.id==="direction")?.status;
+  return {draft, status, saved:progress.ux?.result,
+    busy:progress.uxBusy || status==="active" || status==="answer"};
+}
+
+async function requestUx(flow, state, previous, valid, tell, submit) {
+  const original = uxStage(flow,state);
+  if (!original || !flow.checkUx || original.busy) return tell("请核对当前设计稿与已有视觉与交互任务。");
+  if (state.checkingUx) return;
+  state.checkingUx = true;
+  const current = ()=>valid() && state.mode==="design" && !flow.delivery?.root_id &&
+    uxStage(flow,state)?.draft.version_id===original.draft.version_id;
+  try {
+    const pair = await flow.checkUx(state.project.id,original.draft);
+    if (!current()) return;
+    if (pair===undefined) return tell("暂时无法核对已有成果，未启动新任务。请稍后再试。");
+    if ((pair?.result||null)!==(previous||null)) return tell("本版成果已更新，未重复启动。");
+    if (uxStage(flow,state).busy) return tell("请先继续已有任务。");
+    if (pair && !globalThis.confirm("本版已有视觉与交互成果。另做一版会保留原件并使用模型额度，继续吗？")) return;
+    if (current()) submit();
+  } finally {
+    state.checkingUx = false;
+  }
+}
+
 function bindProjectOptions(document, api, selectedProject, selectionToken, openWorkflow) {
+  bindUxProgress(document.getElementById("project-flow"), api, selectedProject, selectionToken);
   const panel = document.getElementById("project-options");
   const skip = document.getElementById("research-skip");
   const start = document.getElementById("research-start");

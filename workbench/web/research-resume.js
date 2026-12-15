@@ -223,6 +223,7 @@ function designResumePoint(state, source = state.guideSource) {
     const task = t.activity, g = task?.gds;
     if (!g) return false;
     const input = g.checkpoint?.branch_input?.source_id || g.source_id;
+    if (state.stageScreen==="draft" && g.workflow_id==="gds-ux" && input && state.returnedUx===input && task.status==="awaiting_answer") return false;
     if (g.checkpoint?.branch_input || ["gds-ux","gds-create-narrative"].includes(g.workflow_id)) {
       if (source ? input !== source : source === null || state.guideInputs?.drafts?.length > 1) return false;
     }
@@ -325,7 +326,8 @@ function designStep(progress, draft) {
     "请核对画面信息、操作方式和反馈是否清楚。";
   const reviewLater = pending && step.id!=="mechanics";
   const reminder = reviewLater ? "机制已提取，仍有待核对项，可在交付预审前处理。" : "";
-  return {key:"stage",id:step.id,label:step.title,job,reviewLater,reason:"下一步 · "+step.title+"。"+reason+reminder};
+  const label = pending && step.id==="mechanics" ? "查看待核对机制" : step.title;
+  return {key:"stage",id:step.id,label,job,reviewLater,reason:"下一步 · "+label+"。"+reason+reminder};
 }
 
 function openMechanics(document,state,active,focusMode,notice) {

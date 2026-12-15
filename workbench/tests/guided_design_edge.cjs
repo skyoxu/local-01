@@ -270,6 +270,8 @@ async function run() {
       await page.waitForFunction(v=>document.querySelector(".ls-evidence")?.dataset.version===v,choice.version_id);
       const expected=choice.version_id===draft?1:2;
       await at("[data-prototype-focus]").getByText("experience answer "+expected,{exact:true}).waitFor();
+      // AD-8, ADR-0031. Only the first GDD has a completed UX pair, even at equal revisions.
+      assert.equal(await stageRow("direction").getAttribute("data-status")==="done",choice.version_id===draft);
       const task = await at("#rule-checks").evaluate(el=>el.evidence.save_evidence.jobs.find(j=>j.kind==="mechanics").task_id);
       await stageRow("mechanics").click();
       await at("#mechanics-agent-"+task+"[data-status=completed]").waitFor();

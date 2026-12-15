@@ -349,6 +349,9 @@ function bindProjectProgress(document) {
     const projection = inspected ? {...state, designSource:draft?.source_id ?? null,
       draftVersion:draft?.version_id, briefVersion:undefined} : state;
     const progress = projectProgress(selected, projection);
+    const ux = !delivery && draft && list.uxFor?.(selected.id,state.revision,draft,state.tasks);
+    const uxBusy = ["active","answer"].includes(progress.direction);
+    if (ux) progress.direction = "done";
     if (!delivery && !inspected && valid && state.designSource === null && options.guide_inputs?.drafts?.length) progress.draft = "active";
     const steps = projectSteps.filter(([key]) => key !== "narrative" || narrative);
     const roots = !delivery && state.delivery?.project_id === selected.id ? state.delivery?.roots : undefined;
@@ -375,7 +378,7 @@ function bindProjectProgress(document) {
     const job = currentMechanicsJob(state, selected.id, draft);
     const stepLabel = id => id === "mechanics" && progress[id] === "answer" && job?.state === "completed"
       ? "已提取，待核对" : labels[progress[id] || "waiting"];
-    snapshot = valid && !historical || delivery ? { source, version:draft?.version_id,
+    snapshot = valid && !historical || delivery ? { source, version:draft?.version_id, ux, uxBusy,
       mechanic:job && {state:job.state,task:job.task_id,retry:!!job.retry}, reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,
       steps:steps.map(([id,title]) => ({id,title,status:progress[id] || "waiting",label:stepLabel(id)})) } : undefined;
     if (!delivery && draft && draft.version_id === state.draftVersion && draft.source_id === state.designSource &&
@@ -383,7 +386,7 @@ function bindProjectProgress(document) {
       progress.direction = "available";
       Object.assign(snapshot.steps.find(step => step.id === "direction"), {status:"available",label:labels.available});
     }
-    const key = JSON.stringify([steps, progress, snapshot?.mechanic, source, h1, preparable, roots, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
+    const key = JSON.stringify([steps, progress, ux?.result, uxBusy, snapshot?.mechanic, source, h1, preparable, roots, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
     if (key === signature) return;
     signature = key;
     if (list.refreshGuide) Promise.resolve().then(()=>list.refreshGuide?.());

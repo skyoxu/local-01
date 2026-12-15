@@ -81,6 +81,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       if (g.checkpoint.branch_input) return g.checkpoint.branch_input.source_id === source;
       return true;
     });
+    state.returnedUx = id==="draft" && uxStage(flow,state)?.saved ? state.guideSource : null;
     state.stageScreen = id;
     state.stageOperation = match?.operation_id;
     if (match) (state.mainTarget ??= {}).design = match.operation_id;
@@ -124,6 +125,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const guides = state.guideInputs || {}, drafts = guides.drafts || [], briefs = guides.briefs || [];
     const hasDraft = Boolean(drafts.length || state.hasDesign);
     const ready = drafts.some(d=>draftStage(d)==='ready' && (!state.guideSource || d.source_id===state.guideSource));
+    const ux = uxStage(flow,state);
     const waiting = designResumePoint(state), resume = Boolean(waiting || designStarted(state));
     const signed = flow?.delivery?.project_id === state.project.id && flow.delivery.root_id;
     const guide = byId("project-chat-guide");
@@ -177,7 +179,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       quiet, raw && state.attachment.filename, source, interviewGuide, next.hidden, skip.hidden,
       choiceKey, help, session?.status, session?.in_flight?.status, merged, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, resume, waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
-      briefs.map(x=>x.version_id), drafts.map(x=>[x.version_id,draftStage(x)]), state.hasDesign, state.guideSource, state.designNext, signed]);
+      briefs.map(x=>x.version_id), drafts.map(x=>[x.version_id,draftStage(x)]), state.hasDesign, state.guideSource, state.designNext, ux?.saved, ux?.busy, signed]);
     const atBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 90;
     if (owner !== state || signature !== key) {
       signature = key;
@@ -265,9 +267,13 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         }
       },primary,true);
       const start = (label,text,slot,primary=true) => action(label,()=>runDesign(state,text,slot),primary,true);
+      const startUx = (label,previous)=>action(label,()=>requestUx(flow,state,previous,
+        ()=>active(state)&&owner===state&&key===signature,tell,()=>runDesign(state,"核对视觉与交互","draft")),!previous,true);
       function existingDraft() {
         const next = state.designNext;
-        if (next?.id==="direction" || next?.id==="narrative") start(next.label,next.id==="direction" ? "核对视觉与交互" : "创建叙事","draft");
+        if (next?.id==="direction" && ux?.busy) action("查看视觉与交互任务",()=>visit(state,"direction"),true);
+        else if (next?.id==="direction") startUx(next.label);
+        else if (next?.id==="narrative") start(next.label,"创建叙事","draft");
         else if (next) action(next.label,()=>visit(state,next.id),true);
         else action("查看 GDD 核验",()=>openGuideChecks(document,state,active,focusMode,state.guideSource,byId("project-chat-guide-note")),true);
         if (next?.reviewLater) action("查看待核对机制",()=>visit(state,"mechanics"));
@@ -300,7 +306,9 @@ function bindChatActions({document, api, current, active, form, input, timeline,
           }
         }
         if (gds?.workflow_id === routes.draft) action("返回游戏简报",()=>visit(state,"brief"));
-        if ([routes.direction,routes.narrative].includes(gds?.workflow_id)) action("返回设计稿",()=>visit(state,"draft"));
+        if (ux?.saved && gds?.workflow_id===routes.direction && !interview && gds.source_id===state.guideSource)
+          action("沿用已有成果",()=>visit(state,"draft"),true);
+        else if ([routes.direction,routes.narrative].includes(gds?.workflow_id)) action("返回设计稿",()=>visit(state,"draft"));
         action("退出流程",leave);
       } else if (pausedResearch(turn)) {
         const done = gds.checkpoint?.completed_steps?.length || 0;
@@ -352,7 +360,9 @@ function bindChatActions({document, api, current, active, form, input, timeline,
           action("返回设计稿",()=>visit(state,"draft"));
           if (!ready) title.textContent = "请先完成一份可用的 GDD";
           else if (stage==="narrative") start("开始叙事设计","创建叙事","draft");
-          else start("开始视觉与交互设计","核对视觉与交互","draft");
+          else if (ux?.busy) title.textContent = "已有视觉与交互任务，请回到发起会话继续";
+          else if (ux?.saved) { action("查看项目成果",()=>inspect(state,"catalog"),true); startUx("另做一版视觉与交互",ux.saved); }
+          else startUx("开始视觉与交互设计");
         }
         action("退出流程",leave);
       } else {
