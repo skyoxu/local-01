@@ -21,8 +21,9 @@ type Answers = Record<'experience'|'decision'|'minimum',string>
 type Focus = {receipt_id:string;task_id?:string;state:'idle'|'running'|'completed'|'failed'
   questions:Answers;answers?:Answers;diagnostic?:string}
 type Snapshot = {prototype_focus?:Focus;project_id:string; source?:{id:string;filename:string;sha256:string}; counts:{passed:number;applicable:number;unknown:number}
-  save_evidence?:Evidence}
+  layers?:Record<string,{status:string}>;save_evidence?:Evidence}
 type Panel = HTMLDetailsElement & {selectSource:(id:string)=>boolean; evidence?:Snapshot; pillarReview:(job:Job, list:HTMLOListElement)=>void
+   renderLayers?:(container:HTMLElement,reports:Snapshot['layers'])=>void
    refreshPrototype?:(receipt:string)=>void;retryEvidence?:(job:Job)=>Promise<void>}
 const panel=()=>id('rule-checks') as Panel
 const read=()=>panel()?.evidence
@@ -167,7 +168,7 @@ function Advice({job}:{job:Job}){
   </>
 }
 
-function JobCard({job}:{job:Job}){
+function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
   const [busy,wait]=useState(false),[error,fail]=useState('')
   const title={layers:'GDD各阶段核验',mechanics:'机制提取',pillars:'支柱评审'}[job.kind]
   async function retry(){
@@ -178,7 +179,8 @@ function JobCard({job}:{job:Job}){
     finally{wait(false)}
   }
   return <div data-job={job.kind} data-state={job.state}>
-    <b>{title}</b> · {states[job.state]??job.state} · 已派工 {job.dispatches} 次
+    <b>{title}</b> · {job.kind==='layers'&&job.state==='completed'?'检查结束':states[job.state]??job.state}
+    {job.kind==='layers'?children:<span> · 已派工 {job.dispatches} 次</span>}
     {job.kind==='pillars'&&<>
       {job.mechanics_result_id&&<Identifier label="对应机制" value={job.mechanics_result_id}/>}
       {!job.review&&job.state!=='historical'&&<div>本次评审未完成</div>}
@@ -189,6 +191,7 @@ function JobCard({job}:{job:Job}){
     {job.retry&&!job.can_recheck&&<button type="button" disabled={busy} onClick={retry}>仅重试{title}</button>}
     {error&&<p role="alert">{error}</p>}
     <details><summary>任务依据</summary>
+      {job.kind==='layers'&&<div>已派工 {job.dispatches} 次</div>}
       <div>检查 {job.event_id}</div>{job.task_id&&<div>任务 {job.task_id}</div>}
       {job.mechanics_result_id&&<div>机制结果 {job.mechanics_result_id}</div>}
       <div>输入 {job.input_hash}</div><div>规约 {job.rule_hash}</div>
@@ -217,17 +220,35 @@ function Mechanics({data}:{data:Evidence}){
   </>
 }
 
+// ADR-0032. Render the current receipt with the same source guards as the original check panel.
+function StageDetails({view,stage}:{view:Snapshot;stage?:string}){
+  const root=useRef<HTMLDivElement>(null)
+  const render=panel()?.renderLayers
+  useLayoutEffect(()=>{
+    const el=root.current
+    if(!el||!render||!view.layers||read()!==view)return
+    const expanded=new Set(Array.from(el.querySelectorAll<HTMLDetailsElement>('details[data-layer][open]'),n=>n.dataset.layer))
+    if(!el.childElementCount&&stage)expanded.add(stage)
+    el.replaceChildren()
+    render(el,view.layers)
+    for(const item of el.querySelectorAll<HTMLDetailsElement>('details[data-layer]'))item.open=expanded.has(item.dataset.layer)
+  },[render,stage])
+  return <div ref={root} data-stage-details=""/>
+}
+
 export function VersionInspection({view}:{view?:Snapshot}){
   const dialog=useRef<HTMLDialogElement>(null)
   const [selected,select]=useState<string>()
+  const [stage,setStage]=useState<string>()
   const data=view?.save_evidence
   const identity=JSON.stringify([view?.project_id,view?.source?.id,data?.version_id])
   useLayoutEffect(()=>{
     function open(event:Event){
-      const {project,source,version}=(event as CustomEvent).detail
+      const {project,source,version,layer}=(event as CustomEvent).detail
       if(!data || !view?.source || project!==current().active || project!==view.project_id ||
           source!==view.source.id || version!==data.version_id)return
       event.preventDefault()
+      setStage(layer)
       select(identity)
     }
     document.addEventListener('local01-inspect-version',open)
@@ -246,7 +267,8 @@ export function VersionInspection({view}:{view?:Snapshot}){
     <DialogHeader title="本版核验"/>
     <div className="ls-inspection-body ls-evidence">
       <strong>{view.source.filename}</strong>
-      <p>GDD各阶段核验 · 已通过 {view.counts.passed} 项 · 待确定 {view.counts.unknown} 项</p>
+      <h3>GDD各阶段核验</h3>
+      <StageDetails view={view} stage={stage}/>
       {data.mechanics?<Mechanics data={data}/>:<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
       <EvidenceMeta version={data.version_id} hash={view.source.sha256}/>
     </div>
@@ -267,23 +289,29 @@ function EvidenceMeta({version,hash}:{version:string;hash:string}){
   </div>
 }
 
+const verdicts:Record<string,string>={pass:'通过',issue:'有问题',pending:'待判定',stale:'待复查',not_applicable:'不适用'}
 function EvidenceSummary({view}:{view?:Snapshot}){
   const data=view?.save_evidence
   if(!view?.source||!data?.version_id)return null
   const comparison=data.comparison
+  const inspect=(layer?:string)=>document.dispatchEvent(new CustomEvent('local01-inspect-version',{cancelable:true,
+    detail:{project:view.project_id,source:view.source?.id,version:data.version_id,layer}}))
   return <section className="ls-evidence" data-version={data.version_id} aria-label="本版核验与机制">
     <h3>本版核验与机制</h3>
     <strong>{view.source.filename}</strong>
-    <div>通过 {view.counts.passed} / 适用 {view.counts.applicable} · 待判定 {view.counts.unknown}</div>
-    {data.jobs.map(job=><JobCard job={job} key={job.event_id}/>)}
+    {data.jobs.map(job=><JobCard job={job} key={job.event_id}>
+      {job.kind==='layers'&&<div className="ls-stages">{Object.entries(stages).map(([id,title])=>{
+        const status=view.layers?.[id]?.status
+        return <button key={id} type="button" data-check-stage={id} data-status={status} aria-haspopup="dialog"
+          onClick={()=>inspect(id)}><span>{id}　{title}</span><b>{status?verdicts[status]??'待判定':'待检查'}</b></button>
+      })}</div>}
+    </JobCard>)}
     {comparison?.parent_version&&<details><summary>与上版对照</summary><div>上版 · {comparison.parent_version}</div>
       {!!comparison.changed?.length&&<div>依据已变更 · {comparison.changed.map(k=>stages[k]??k).join('、')}</div>}
       {Object.entries(comparison.reused??{}).map(([name,row])=><p key={name}>
         {stages[name]??name} 沿用依据 · 规约 {row.rule} · 未变输入 {row.inputs}</p>)}
     </details>}
-    <button type="button" className="ls-inspect" aria-haspopup="dialog" onClick={()=>document.dispatchEvent(
-      new CustomEvent('local01-inspect-version',{cancelable:true,detail:{
-        project:view.project_id,source:view.source?.id,version:data.version_id}}))}>查看本版核验</button>
+    <button type="button" className="ls-inspect" aria-haspopup="dialog" onClick={()=>inspect()}>查看本版核验</button>
     <EvidenceMeta key={data.version_id} version={data.version_id} hash={view.source.sha256}/>
   </section>
 }

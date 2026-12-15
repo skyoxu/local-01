@@ -2,7 +2,7 @@
 
 // ADR-0032. Layer keys remain stable on the wire and in stored receipts.
 const ruleStageNames = {G1:"文档结构与引用", G2:"数值与单位一致性", G3:"规则分支与场景", G4:"数值叠加与复算"};
-const ruleCheckStatus = { pass: "通过", issue: "有问题", pending: "待检查", stale: "待复查", not_applicable: "不适用" };
+const ruleCheckStatus = { pass: "通过", issue: "有问题", pending: "待判定", stale: "待复查", not_applicable: "不适用" };
 const ruleFindingTitle = {
   missing_file: "找不到附件", missing_anchor: "找不到章节或锚点", missing_design_body: "缺少设计正文",
   missing_table: "找不到对应表原件", resolved_table: "表原件已定位", ambiguous_table: "有多份同名表待确认",
@@ -175,8 +175,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       }
       loading.view = view;
       status();
-      summary(result);
-      renderRuleChecks(document, output, result, async ref => {
+      panel.renderLayers = renderRuleChecks(document, output, result, async ref => {
         const active = () => selected() && loading.view === view;
         if (!active()) return null;
         const reply = await api("/api/projects/execution/gdd-check-original", { ...parameters,
@@ -189,6 +188,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
         }
         return reply.context;
       });
+      summary(result);
       return result;
     } catch (error) {
       if (current()) {
@@ -385,4 +385,5 @@ function renderRuleChecks(document, output, view, readOriginal) {
     }
     output.append(meta);
   }
+  return layers;
 }

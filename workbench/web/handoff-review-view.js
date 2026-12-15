@@ -307,12 +307,19 @@ function ruleLayerRenderer(document, view, readOriginal) {
       };
       const reason = report.status === "not_applicable" ? report.reason :
         report.status === "stale" ? "依据已变更，需重新核验。" : explanations[id];
-      detail.append(node("summary", (ruleStageNames[id] || id) + " · " + ruleCheckStatus[report.status]), node("p", reason));
+      const prefix = container.hasAttribute?.("data-stage-details") ? id + "　" : "";
+      detail.append(node("summary", prefix + (ruleStageNames[id] || id) + " · " + ruleCheckStatus[report.status]), node("p", reason));
       const applies = {applicable:"适用", excluded:"有依据地不适用", unknown:"适用性待核对"};
       const next = {pass:"保留核验依据", issue:"修订所示原文后再核验", pending:"补充规则或说明不适用的理由",
         not_applicable:"保留原文理由", stale:"按本版规则重新核验"};
       detail.append(node("p", applies[report.applicability] + " · 下一步 · " + next[report.status]));
-      if (report.reason && report.reason !== reason) detail.append(node("p", report.reason));
+      const missing = {G2:"请在数值表里写明数值来源、使用位置、取值和单位。",
+        G3:"请在规则表里写明初始状态、触发条件、分支顺序和预期结果。",
+        G4:"请在计算表里写明起始值、叠加顺序、取整方式和预期结果。"};
+      if (report.status === "pending" && report.applicability === "unknown" && missing[id] && view.history?.length &&
+          !report.findings.length && !report.table?.rows?.length)
+        detail.append(node("p", "这版原稿中未识别到可核对的规则表。" + missing[id] + "如果不适用，请在原稿中注明具体原因。"));
+      else if (report.reason && report.reason !== reason) detail.append(node("p", report.reason));
       if (view.source && !report.table?.rows?.length && !report.findings.some(f => f.sources?.length)) {
         const gap = report.status === "pass" ? "整稿检查，无单独引文" : "暂无可定位的依据";
         detail.append(node("p", "核验范围 · " + view.source.filename + " · 原稿 v" + view.source.revision + " · " + gap));

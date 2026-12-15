@@ -18,6 +18,16 @@
 .ls-evidence [data-job],.ls-evidence [data-fact]{margin:8px 0}
 .ls-evidence [data-job] button,.ls .ls-row .ls-evidence-note{color:var(--accent);background:var(--pale)}
 .ls-evidence [data-job] details{color:var(--muted)}
+.ls-evidence .ls-stages{display:grid;gap:2px;margin:5px 0}
+.ls .ls-evidence .ls-stages button{display:flex;align-items:center;justify-content:space-between;width:100%;gap:6px;
+  padding:6px 8px;font:inherit;color:var(--ink);text-align:left;background:transparent;border:0;border-radius:7px}
+.ls .ls-evidence .ls-stages button:hover{background:var(--pale)}
+.ls-stages button b{font-weight:500;white-space:nowrap;color:var(--muted)}
+.ls-stages [data-status=pass] b,[data-stage-details] [data-status=pass]>summary{color:#156247}
+.ls-stages [data-status=issue] b,[data-stage-details] [data-status=issue]>summary{color:#a7331d}
+.ls-stages [data-status=stale] b,.ls-stages [data-status=pending] b{color:#865513}
+.ls-evidence [data-stage-details]>details{padding:8px 0;border-bottom:1px solid var(--line)}
+.ls-evidence [data-stage-details]>details>summary{font-weight:550}
 .ls-evidence summary{cursor:pointer}
 .ls-summary #rule-checks [data-status=issue]>summary{color:#9a4319}
 .ls-summary #rule-checks [data-status=pass]>summary{color:#156247}

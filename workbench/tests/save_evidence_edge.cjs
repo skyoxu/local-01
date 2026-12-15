@@ -46,6 +46,27 @@ async function run(){
     await displayed(first);
     await at(".ls-summary #rule-checks[open]").waitFor();
     assert.equal(await at("#rule-check-output > [data-layer]").count(),4);
+    const stageList=at('.ls-summary [data-job="layers"] [data-check-stage]');
+    assert.equal(await stageList.count(),4);
+    for(const [i,name] of ["文档结构与引用","数值与单位一致性","规则分支与场景","数值叠加与复算"].entries()){
+      const row=stageList.nth(i);
+      assert.ok(await row.isVisible());
+      assert.ok((await row.innerText()).includes(name));
+      assert.equal(await row.getAttribute("data-check-stage"),"G"+(i+1));
+      assert.equal(await row.getAttribute("data-status"),await at("#rule-check-output > [data-layer]").nth(i).getAttribute("data-status"));
+    }
+    await stageList.nth(1).click();
+    const modal=at("dialog[open] [data-stage-details]");
+    await modal.locator("[data-layer=G2][open]").waitFor();
+    assert.equal(await modal.locator("[data-layer]").count(),4);
+    assert.equal(await modal.locator("[data-layer][open]").count(),1);
+    await modal.getByText("DBT · 规则表原文").first().click();
+    await modal.locator("[data-check-original] > summary").first().click();
+    await modal.locator("[data-original-line]").first().waitFor();
+    await page.keyboard.press("Escape");
+    await modal.waitFor({state:"hidden"});
+    assert.equal(focusPosts,0);
+    assert.deepEqual(calls,[]);
     const structure=at("#rule-check-output > [data-layer=G1]");
     assert.match(await structure.textContent(),/核验范围 .*原稿 v0 .*下一步|下一步.*核验范围 .*原稿 v0/s);
     assert.equal(await structure.locator("blockquote").count(),0);
@@ -86,6 +107,7 @@ async function run(){
     stage="mechanics";
     await button("查看本版核验").click();
     await at("dialog[data-mechanisms][open]").waitFor();
+    assert.equal(await modal.locator("[data-layer]").count(),4);
     const facts=await at("[data-mechanisms]").innerText();
     for(const text of ["原文","推断","未决","触发","条件","结果","限制","例外","10 件"]) assert.ok(facts.includes(text),text);
     await at("dialog[open]").getByRole("button",{name:"关闭",exact:true}).click();
@@ -115,6 +137,11 @@ async function run(){
     assert.notEqual(edited.version_id, first.version_id);
     assert.match(await at(".ls-evidence").innerText(),/已派工 2 次/);
     assert.equal(await at("#rule-check-output > [data-layer=G4]").getAttribute("data-status"),"issue");
+    assert.match(await stageList.nth(3).innerText(),/G4.*数值叠加与复算[\s\S]*有问题/);
+    await stageList.nth(3).click();
+    await modal.locator("[data-layer=G4][data-status=issue][open]").waitFor();
+    await modal.locator("[data-finding=led_result_mismatch]").first().waitFor();
+    await page.keyboard.press("Escape");
     await at(".ls-evidence summary").filter({hasText:"与上版"}).click();
     assert.match(await at(".ls-evidence").innerText(),/未变输入/);
     await button("返回项目目录").click();
@@ -165,7 +192,7 @@ async function run(){
     assert.deepEqual(calls,["revise","retry-evidence"]);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({edge:browser.version(),calls,versions:[first,edited,typing,last].map(j=>j.version_id),
-      receiptRefreshes:2,focusPosts,prototypeAutoRefresh:true,independentCollapse:true,layerCount:4,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
+      receiptRefreshes:2,focusPosts,prototypeAutoRefresh:true,independentCollapse:true,layerCount:4,stageBreakdown:true,stageEvidence:true,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
   }catch(error){
     throw new Error(stage+" "+JSON.stringify({errors,calls,focusPosts,summary:(await at(".ls-summary").allTextContents()).join("").slice(0,480)})+" "+error.stack);
   }finally{await browser.close();input.close();}
