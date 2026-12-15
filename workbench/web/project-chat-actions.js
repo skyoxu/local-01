@@ -302,6 +302,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         if (next?.id==="direction" || next?.id==="narrative") start(next.label,next.id==="direction" ? "核对视觉与交互" : "创建叙事","draft");
         else if (next) action(next.label,()=>visit(state,next.id),true);
         else action("查看 GDD 核验",()=>openGuideChecks(document,state,active,focusMode,state.guideSource,byId("project-chat-guide-note")),true);
+        if (next?.reviewLater) action("查看待核对机制",()=>visit(state,"mechanics"));
         if (drafts.length) action("查看设计稿",()=>inspect(state,"catalog","draft"));
         if (drafts.length > 1) action("切换设计稿",()=>chooseGuideFile(document,state,active,"draft"));
       }

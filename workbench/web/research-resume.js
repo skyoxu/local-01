@@ -297,7 +297,13 @@ function chooseGuideFile(document, state, active, slot, selected) {
 // The same version-bound projection drives the flow, the next-step explanation and its primary action.
 function designStep(progress, draft) {
   if (!draft || draftStage(draft)!=="ready" || progress?.version!==draft.version_id) return;
-  const step = progress.steps.find(item=>item.status!=="done");
+  let step = progress.steps.find(item=>item.status!=="done");
+  // AD-8/10, ADR-0035. Pending factual review does not block authored work on a ready draft.
+  const pending = step?.id==="mechanics" && step.status==="answer" && progress.mechanic?.state==="completed";
+  if (pending) {
+    const authoring = progress.steps.find(s=>["narrative","direction"].includes(s.id) && s.status!=="done");
+    if (authoring) step = authoring;
+  }
   if (!step || !["mechanics","narrative","direction","review"].includes(step.id)) return;
   const job = step.id==="mechanics" ? progress.mechanic : undefined;
   const reason = step.id==="mechanics" ?
@@ -308,7 +314,9 @@ function designStep(progress, draft) {
     step.id==="review" ? "请在摘要中核对预审材料，确认后再启动预审。" :
     step.id==="narrative" ? "本项目已启用叙事，请继续完善故事与玩法的关系。" :
     "请核对画面信息、操作方式和反馈是否清楚。";
-  return {key:"stage",id:step.id,label:step.title,job,reason:"下一步 · "+step.title+"。"+reason};
+  const reviewLater = pending && step.id!=="mechanics";
+  const reminder = reviewLater ? "机制已提取，仍有待核对项，可在交付预审前处理。" : "";
+  return {key:"stage",id:step.id,label:step.title,job,reviewLater,reason:"下一步 · "+step.title+"。"+reason+reminder};
 }
 
 function openMechanics(document,state,active,focusMode,notice) {

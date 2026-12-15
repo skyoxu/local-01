@@ -84,7 +84,10 @@ async function run(){
     // The fixture contains an inferred fact. A completed extraction still needs human review.
     await at("#project-flow [data-step=mechanics][data-status=answer]").waitFor();
     assert.match(await at("#project-flow [data-step=mechanics]").getAttribute("title"),/已提取，待核对/);
-    await at("#project-chat-guide-text").filter({hasText:"请核对本版机制的原文依据与未决项"}).waitFor();
+    await at("#project-chat-guide-text").filter({hasText:"下一步 · 核对视觉与交互"}).waitFor();
+    await primary.filter({hasText:"核对视觉与交互"}).waitFor();
+    await at(".chat-actions").getByRole("button",{name:"查看待核对机制"}).click();
+    await at("#mechanics-agent-"+fresh.task.task_id).waitFor();
     assert.equal(await bottom.evaluate(el=>el.open),false);
     assert.deepEqual(writes,["/api/projects/execution/control","/api/projects/execution/retry-evidence"]);
     assert.deepEqual(errors,[]);
