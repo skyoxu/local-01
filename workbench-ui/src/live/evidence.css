@@ -19,3 +19,10 @@
 .ls-evidence [data-advice] [hidden]{display:none}
 .ls-evidence [data-pillar-disposition]{color:var(--accent)}
 .ls-summary [data-bound-evidence] #rule-check-form{display:none}
+
+.ls .ls-summary .ls-check-meta,.ls-check-meta{display:block;margin:12px 0 0;overflow-wrap:anywhere}
+.ls-check-meta>div:first-child{display:flex;gap:8px;flex-wrap:wrap}
+.ls .ls-check-meta>div>button{border:1px solid var(--line);background:var(--pale);color:var(--ink);border-radius:8px;padding:5px 12px}
+.ls .ls-check-meta>div>button:is(:hover,[aria-expanded=true]){color:var(--accent);border-color:currentColor}
+.ls-check-meta>div+div{white-space:pre-wrap;user-select:text;margin-top:6px;overflow-wrap:anywhere;font-family:monospace}
+.ls-check-meta>[hidden]{display:none}

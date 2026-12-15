@@ -1,5 +1,7 @@
 "use strict";
 
+// ADR-0032. Layer keys remain stable on the wire and in stored receipts.
+const ruleStageNames = {G1:"文档结构与引用", G2:"数值与单位一致性", G3:"规则分支与场景", G4:"数值叠加与复算"};
 const ruleCheckStatus = { pass: "通过", issue: "有问题", pending: "待检查", stale: "待复查", not_applicable: "不适用" };
 const ruleFindingTitle = {
   missing_file: "找不到附件", missing_anchor: "找不到章节或锚点", missing_design_body: "缺少设计正文",
@@ -348,7 +350,7 @@ function renderRuleChecks(document, output, view, readOriginal) {
       };
       const reason = report.status === "not_applicable" ? report.reason :
         report.status === "stale" ? "依据已变更，需重新核验。" : explanations[id];
-      detail.append(node("summary", id + " · " + ruleCheckStatus[report.status]), node("p", reason));
+      detail.append(node("summary", (ruleStageNames[id] || id) + " · " + ruleCheckStatus[report.status]), node("p", reason));
       const applies = {applicable:"适用", excluded:"有依据地不适用", unknown:"适用性待核对"};
       const next = {pass:"保留核验依据", issue:"修订所示原文后再核验", pending:"补充规则或说明不适用的理由",
         not_applicable:"保留原文理由", stale:"按本版规则重新核验"};
@@ -420,8 +422,6 @@ function renderRuleChecks(document, output, view, readOriginal) {
   output.replaceChildren();
   output.append(node("p", (view.source?.filename || "暂无 GDD") +
     (view.source_status === "historical" ? " · 历史原稿" : "")));
-  if (view.source) output.append(identifier("版本", "原稿 v" + view.source.revision + " · 编辑 v" +
-    view.project_revision + " · " + view.source.id), identifier("哈希", "SHA-256 " + view.source.sha256));
   const counts = node("p", "通过 " + view.counts.passed + " / 适用 " + view.counts.applicable +
     (view.counts.unknown ? " · 待确定 " + view.counts.unknown : ""));
   counts.dataset.checkCounts = "";
@@ -437,5 +437,25 @@ function renderRuleChecks(document, output, view, readOriginal) {
       node("code", check.operation_id + " · 编辑 v" + check.project_revision));
     layers(past, check.layers);
     output.append(past);
+  }
+  if (view.source) {
+    const meta = document.createElement("div");
+    meta.className = "ls-identifier ls-check-meta";
+    const labels = document.createElement("div");
+    meta.append(labels);
+    for (const [title,value] of [["版本","原稿 v" + view.source.revision + " · 编辑 v" + view.project_revision + " · " + view.source.id],
+        ["哈希", "SHA-256 " + view.source.sha256]]) {
+      const button = node("button",title), content = node("div",value);
+      button.type = "button";
+      content.hidden = true;
+      button.ariaExpanded = "false";
+      button.addEventListener("click",()=>{
+        content.hidden = !content.hidden;
+        button.ariaExpanded = String(!content.hidden);
+      });
+      labels.append(button);
+      meta.append(content);
+    }
+    output.append(meta);
   }
 }

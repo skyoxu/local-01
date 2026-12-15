@@ -212,7 +212,7 @@ function renderHandoffReview(document, output, view) {
   const evidence = view.rule_evidence;
   renderRuleChecks(document, checks, { ...evidence, source: view.source, project_revision: view.project_revision },
     ref => handoffRuleContext(documents, ref));
-  nodes.push(handoffDetail(document, "G1–G4 核验证据", ...(evidence.receipt ? [
+  nodes.push(handoffDetail(document, "GDD各阶段核验证据", ...(evidence.receipt ? [
     handoffText(document, "p", "核验回执 · " + evidence.receipt.result_id),
   ] : []), checks));
   if (view.decisions.length) {

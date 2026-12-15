@@ -266,6 +266,15 @@ test("the rule sidebar count follows its own named GDD and source revision", asy
   await new Promise(setImmediate);
   assert.match(summary.textContent, /alternate\.md · 原稿 v3 · 4 \/ 4/);
 
+  const [controls,version,hash] = h.get("rule-check-output").children.at(-1).children;
+  assert.deepEqual(controls.children.map(item=>item.textContent),["版本","哈希"]);
+  assert.ok(version.hidden && hash.hidden);
+  controls.children[0].trigger("click");
+  assert.ok(!version.hidden && hash.hidden);
+  controls.children[1].trigger("click");
+  assert.ok(!version.hidden && !hash.hidden);
+  controls.children[0].trigger("click");
+  assert.ok(version.hidden && !hash.hidden);
   const picker = h.get("rule-check-source");
   picker.value = "gdd";
   picker.trigger("change");

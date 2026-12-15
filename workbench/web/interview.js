@@ -10,7 +10,7 @@ function bindInterview(document, api, selectedProject, selection) {
   const recovery = bindInterviewRecovery(document, change, () => observed);
   const related = bindRelatedInterviewChoices(document);
   const topics = {
-    G1: "G1 文档结构", G2: "G2 一致性", G3: "G3 行为路径", G4: "G4 数值叠加",
+    G1: "文档结构与引用", G2: "数值与单位一致性", G3: "规则分支与场景", G4: "数值叠加与复算",
     "spine-pillar": "SPINE 单条支柱", "spine-coverage": "SPINE 整组覆盖",
     "spine-conflict": "SPINE 支柱冲突", "spine-fit": "SPINE 机制与支柱适配",
   };

@@ -16,7 +16,7 @@ type Evidence = {version_id:string; jobs:Job[]
   comparison?:{changed?:string[];reused?:Record<string,{inputs:string;rule:string}>;parent_version?:string}
   mechanics?:{mechanisms:{id:string;title:string;facts:Fact[]}[]
     comparison?:{affected?:{id:string;reason:string;dependency?:string}[]}}}
-type Snapshot = {project_id:string; source?:{id:string;filename:string}; counts:{passed:number;applicable:number;unknown:number}
+type Snapshot = {project_id:string; source?:{id:string;filename:string;sha256:string}; counts:{passed:number;applicable:number;unknown:number}
   save_evidence?:Evidence}
 type Panel = HTMLDetailsElement & {selectSource:(id:string)=>boolean; evidence?:Snapshot; pillarReview:(job:Job, list:HTMLOListElement)=>void
    retryEvidence?:(job:Job)=>Promise<void>}
@@ -89,7 +89,7 @@ export function useEvidence(tree?:DeliveryView){
       if(!next || next.project_id!==current().active || !data?.version_id){notify(undefined);locate(undefined);return}
       const fresh=(event as CustomEvent).detail?.newResult
       for(const job of data.jobs){
-        const label={layers:'分层核验',mechanics:'机制提取',pillars:'支柱评审'}[job.kind]
+        const label={layers:'GDD各阶段核验',mechanics:'机制提取',pillars:'支柱评审'}[job.kind]
         if(label)document.dispatchEvent(new CustomEvent('local01-activity',{detail:{
           label,project:next.project_id,key:job.task_id?'task:'+job.task_id:'job:'+job.event_id,
           status:job.state,baseline:!fresh,
@@ -122,7 +122,7 @@ function Advice({job}:{job:Job}){
 
 function JobCard({job}:{job:Job}){
   const [busy,wait]=useState(false),[error,fail]=useState('')
-  const title={layers:'分层核验',mechanics:'机制提取',pillars:'支柱评审'}[job.kind]
+  const title={layers:'GDD各阶段核验',mechanics:'机制提取',pillars:'支柱评审'}[job.kind]
   async function retry(){
     if(job.can_recheck&&!window.confirm('用新版规则核验已保存的回包？不会重新提取，核验成功后会使用模型额度评审支柱。'))return
     wait(true);fail('')
@@ -170,20 +170,35 @@ function Mechanics({data}:{data:Evidence}){
   </details>
 }
 
+const stages:Record<string,string>={G1:'文档结构与引用',G2:'数值与单位一致性',G3:'规则分支与场景',G4:'数值叠加与复算'}
+
+function EvidenceMeta({version,hash}:{version:string;hash:string}){
+  const [showVersion,setVersion]=useState(false),[showHash,setHash]=useState(false)
+  return <div className="ls-identifier ls-check-meta">
+    <div>
+      <button type="button" aria-expanded={showVersion} onClick={()=>setVersion(!showVersion)}>版本</button>
+      <button type="button" aria-expanded={showHash} onClick={()=>setHash(!showHash)}>哈希</button>
+    </div>
+    <div hidden={!showVersion}>{version}</div>
+    <div hidden={!showHash}>SHA-256 {hash}</div>
+  </div>
+}
+
 function EvidenceSummary({view}:{view?:Snapshot}){
   const data=view?.save_evidence
   if(!view?.source||!data?.version_id)return null
   const comparison=data.comparison
   return <section className="ls-evidence" data-version={data.version_id} aria-label="本版核验与机制">
     <h3>本版核验与机制</h3>
-    <strong>{view.source.filename}</strong> <Identifier label="版本" value={data.version_id}/>
+    <strong>{view.source.filename}</strong>
     <div>通过 {view.counts.passed} / 适用 {view.counts.applicable} · 待判定 {view.counts.unknown}</div>
     {data.jobs.map(job=><JobCard job={job} key={job.event_id}/>)}
     {comparison?.parent_version&&<details><summary>与上版对照</summary><div>上版 · {comparison.parent_version}</div>
-      {!!comparison.changed?.length&&<div>依据已变更 · {comparison.changed.join('、')}</div>}
+      {!!comparison.changed?.length&&<div>依据已变更 · {comparison.changed.map(k=>stages[k]??k).join('、')}</div>}
       {Object.entries(comparison.reused??{}).map(([name,row])=><p key={name}>
-        {name} 沿用依据 · 规约 {row.rule} · 未变输入 {row.inputs}</p>)}
+        {stages[name]??name} 沿用依据 · 规约 {row.rule} · 未变输入 {row.inputs}</p>)}
     </details>}
     <Mechanics data={data}/>
+    <EvidenceMeta key={data.version_id} version={data.version_id} hash={view.source.sha256}/>
   </section>
 }
