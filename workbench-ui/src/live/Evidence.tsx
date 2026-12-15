@@ -7,7 +7,7 @@ import type { DeliveryView } from './Delivery.tsx'
 import './evidence.css'
 
 type Job = {kind:'layers'|'mechanics'|'pillars'; mechanics_result_id?:string
-  review?:{result_id:string;dispositions:unknown[]}; state:string; dispatches:number; retry?:boolean
+  review?:{result_id:string;dispositions:unknown[]}; state:string; dispatches:number; retry?:boolean; can_recheck?:boolean
   event_id:string; diagnostic?:string; task_id?:string; rule_hash:string; input_hash:string}
 type Ref = {name:string; line:number; excerpt:string}
 type Fact = {id:string; kind:string; status:'explicit'|'inferred'|'open'; detail:string|null
@@ -124,6 +124,7 @@ function JobCard({job}:{job:Job}){
   const [busy,wait]=useState(false),[error,fail]=useState('')
   const title={layers:'分层核验',mechanics:'机制提取',pillars:'支柱评审'}[job.kind]
   async function retry(){
+    if(job.can_recheck&&!window.confirm('用新版规则核验已保存的回包？不会重新提取，核验成功后会使用模型额度评审支柱。'))return
     wait(true);fail('')
     try{await panel().retryEvidence!(job)}
     catch{fail('重试未确认，请核对当前版本、操作权与原任务。')}
@@ -137,7 +138,8 @@ function JobCard({job}:{job:Job}){
       {job.review&&<Advice job={job}/>}
     </>}
     {job.diagnostic&&<div>{reasons[job.diagnostic]??job.diagnostic}</div>}
-    {job.retry&&<button type="button" disabled={busy} onClick={retry}>仅重试{title}</button>}
+    {job.can_recheck&&<button type="button" disabled={busy} onClick={retry}>重新核验已保存的回包</button>}
+    {job.retry&&!job.can_recheck&&<button type="button" disabled={busy} onClick={retry}>仅重试{title}</button>}
     {error&&<p role="alert">{error}</p>}
     <details><summary>任务依据</summary>
       <div>检查 {job.event_id}</div>{job.task_id&&<div>任务 {job.task_id}</div>}

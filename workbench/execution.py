@@ -164,12 +164,16 @@ class ExecutionStore:
     def parent_history(self, body):
         return execution_history.parent(self, body)
 
-    def complete(self, task: dict, projection: dict, materials=(), *, recovered=False) -> dict:
+    def complete(self, task: dict, projection: dict, materials=(), *, recovered=False, recheck=None) -> dict:
         grant = operation_access.commit() if task["role"] in (MECHANICS_ROLE, PILLAR_ROLE, INTERVIEW_ROLE) else nullcontext()
         with grant, self.index.project_transaction(self.name, self.project_id, include_path=True) as (connection, project, path):
             row = self._owned_attempt(connection, task)
             run = execution_runs.read(connection, self.scope, row)
-            execution_results.permit_publication(connection, self.scope, row, run, recovered=recovered)
+            if recheck is not None:
+                from .mechanics_revalidation import adopt
+                adopt(connection, project, path, self, row, recheck)
+            execution_results.permit_publication(connection, self.scope, row, run, recovered=recovered,
+                                                 revalidated=recheck is not None)
             running = row["status"] == "running" or recovered
             if row["session_id"] is None:
                 raise ProjectError("session_unavailable", "Record a confirmed native session before accepting results.")
@@ -185,6 +189,8 @@ class ExecutionStore:
                     raise ProjectError("mechanics_source_mismatch", "The confirmed extraction scope has changed.")
                 review = source.review
                 projection = mechanics_state.effective(connection, self.scope, projection, review, task_id=row["task_id"])
+                if recheck is not None and not projection["current_revision"]:
+                    raise ProjectError("evidence_changed", "The GDD is no longer current.")
                 if execution_runs.blocked(run):
                     projection.update(current_revision=False, evidence_status="historical")
             elif row["role"] == PILLAR_ROLE:

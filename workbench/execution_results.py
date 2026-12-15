@@ -258,7 +258,7 @@ def publish(connection, scope, task, run):
     )
 
 
-def permit_publication(connection, scope, row, run, *, recovered):
+def permit_publication(connection, scope, row, run, *, recovered, revalidated=False):
     if not recovered:
         execution_runs.allow_publication(run)
         return
@@ -269,5 +269,6 @@ def permit_publication(connection, scope, row, run, *, recovered):
            AND operation_id=? AND generation=?""",
         _addresses(scope, row, run),
     ).fetchone()
-    if pending is None or pending["published"] or row["status"] != "paused":
+    expected = "invalid_result" if revalidated else "paused"
+    if pending is None or pending["published"] or row["status"] != expected:
         raise ProjectError("operation_conflict", "Only a single verified pending result can restore this receipt.")

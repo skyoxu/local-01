@@ -63,8 +63,19 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
   panel.retryEvidence = async job => {
     const request = openRequest();
     if (!request || !isCurrent(request) || !panel.evidence?.save_evidence.jobs.includes(job) ||
-        job.source_id !== picker.value || !job.retry) throw new Error("重新核对所选版本。");
+        job.source_id !== picker.value || !(job.retry || job.can_recheck)) throw new Error("重新核对所选版本。");
     const { source_id, version_id, event_id, attempt } = job;
+    if (job.can_recheck) {
+      const {task_id, operation_id, generation} = job;
+      const checked = await api("/api/projects/execution/retry-evidence", {
+        name: request.name, project_id: request.projectId, source_id, version_id, event_id, attempt,
+        task_id, operation_id, generation, confirm_recheck:true,
+      });
+      if (checked.project_id !== request.projectId || checked.task?.task_id !== task_id ||
+          checked.task.status !== "completed") throw new Error("原结果核验未确认。");
+      if (isCurrent(request)) await load({ force:true });
+      return;
+    }
     const receipt = await api("/api/projects/execution/retry-evidence", {
       name: request.name, project_id: request.projectId, source_id, version_id, event_id, attempt,
     });

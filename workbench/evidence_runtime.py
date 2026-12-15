@@ -193,6 +193,9 @@ def summary(db, scope, job, worker=None, interrupted=()):
         item.update(state="unsent", diagnostic="save_interrupted")
     if job["rule_hash"] != ledger.rules(job["kind"]):
         item.update(state="stale", diagnostic="rules_changed")
+        from .mechanics_revalidation import eligible
+        if eligible(job):
+            item["can_recheck"] = True
     if job["kind"] == "pillars":
         try:
             snapshot, _ = pillar_feedback.verify(db, scope, job)
@@ -311,6 +314,9 @@ def consume(runtime, store, key, retry=None):
 
 
 def retry(runtime, store, body):
+    if "confirm_recheck" in body:
+        from .mechanics_revalidation import recheck
+        return recheck(runtime, store, body)
     if "confirm_new_extraction" in body:
         from .mechanism_repeat import start
         return start(runtime, store, body)

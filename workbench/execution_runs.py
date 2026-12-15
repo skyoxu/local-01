@@ -304,7 +304,9 @@ def _control(store, body, inspect_only):
             if row["worker_id"] != store.worker_id:
                 raise ProjectError("task_pending", "The original native process is still active or cannot be verified.")
             return _save_stop(store, connection, row, saved), None
-        if row["worker_id"] != store.worker_id and (row["status"] == "paused" or can_retry_unsent(card)):
+        rechecking = (inspect_only and action == "reconcile" and row["role"] == "local01-extract-mechanics"
+                      and row["status"] == "invalid_result" and row["diagnostic"] == "invalid_mechanics_result")
+        if row["worker_id"] != store.worker_id and (row["status"] == "paused" or can_retry_unsent(card) or rechecking):
             observed = observe_process(saved)
             if observed in ("active", "unknown"):
                 card["run"]["process_state"] = observed
