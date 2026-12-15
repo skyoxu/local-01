@@ -26,6 +26,7 @@ function bindProjectChatAttachment(document, current, active, render, prefix = "
     fileInput.value = "";
     if (!state || !active(state) || !file || state.request || state.attachmentReading ||
         (prefix === "project-chat" && !projectChatAllowsAttachment(state))) return;
+    state.attachment = null;
     state.attachmentReading = true;
     state.attachmentNote = "";
     render(state);
@@ -47,7 +48,6 @@ function bindProjectChatAttachment(document, current, active, render, prefix = "
     render(state);
     document.getElementById(prefix + "-text").focus();
   });
-
   return {
     pick() { fileInput.click(); },
     update(state, allowed) {
@@ -59,7 +59,6 @@ function bindProjectChatAttachment(document, current, active, render, prefix = "
     },
   };
 }
-
 function appendChatAttachment(document, row, attachment, hasText) {
   if (!attachment) return;
   row.children[1].hidden = !hasText;

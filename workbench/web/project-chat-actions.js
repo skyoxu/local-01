@@ -114,71 +114,6 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     flow.addEventListener("keydown",navigate);
   }
   wireFlow();
-  function previous(state, turn) {
-    const old = turn.activity.previous_question;
-    const identity = mainTargetKey(state,turn);
-    const dialog = document.createElement("dialog");
-    dialog.className = "chat-previous";
-    dialog.setAttribute("aria-label","修改上一步");
-    const node = (tag, text) => {
-      const el = document.createElement(tag);
-      el.textContent = text;
-      dialog.append(el);
-      return el;
-    };
-    node("h3","修改上一步");
-    node("p",old.question);
-    const editor = node(old.choices.length ? "select" : "textarea","");
-    editor.setAttribute("aria-label","上一步的回答");
-    for (const value of old.choices) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = friendlyChoice(value) || value;
-      editor.append(option);
-    }
-    const key = "local01.previous." + JSON.stringify([api.cacheScope,state.workspace,state.project.id,state.threadId,old.id,identity]);
-    editor.value = old.answer;
-    try { editor.value = sessionStorage.getItem(key) ?? old.answer; } catch { /* Original answer is still readable. */ }
-    const status = node("p","提交后重新生成后续问题。原回答和已保存的文件都会保留。");
-    editor.addEventListener("input",()=>{
-      try { sessionStorage.setItem(key,editor.value); }
-      catch { status.textContent = "浏览器无法保存修改草稿，请勿刷新。"; }
-    });
-    const cancel = node("button","返回当前问题");
-    const send = node("button","提交修改");
-    cancel.type = send.type = "button";
-    cancel.addEventListener("click",()=>dialog.close());
-    dialog.addEventListener("close",()=>dialog.remove(),{once:true});
-    send.addEventListener("click",async()=>{
-      const selected = target(state);
-      if (!active(state) || mainTargetKey(state,selected)!==identity ||
-          selected?.activity?.previous_question?.id!==old.id || !mainPoint(state,selected) ||
-          state.request || state.mainSending || state.record?.dispatch || !empty(state) || api.operation?.role==="observer") {
-        status.textContent = "当前问题或草稿已变化。请返回并核对后再试。";
-        return;
-      }
-      if (!editor.value.trim() || editor.value.trim()===old.answer.trim() ||
-          new TextEncoder().encode(editor.value).byteLength>8192) {
-        status.textContent = "请先修改回答，内容需在 8 KiB 以内。";
-        return;
-      }
-      send.disabled = true;
-      state.previousEdit = old.id;
-      try {
-        await childChat.sendMain(state,selected,editor,message=>{ status.textContent = message; });
-        if (!editor.value) {
-          try { sessionStorage.removeItem(key); } catch { /* Optional tab copy. */ }
-          dialog.close();
-        }
-      } finally {
-        delete state.previousEdit;
-        send.disabled = false;
-      }
-    });
-    document.body.append(dialog);
-    dialog.showModal();
-    editor.focus();
-  }
   function draw(state) {
     const stage = state.mode === "design" && state.stageScreen;
     const turn = target(state), task = turn?.activity, gds = task?.gds;
@@ -214,7 +149,14 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       state.forking || state.grillBusy || state.replacing);
     const unavailable = ["loading","choose","checking"].includes(state.recall?.phase) ||
       !state.loaded || api.operation?.role === "observer";
-    const quiet = state.mode === "chat" && (state.threadId === null || !state.turns.length ||
+    const canOrganize = guides.original_gdd && projectChatAllowsAttachment(state);
+    const raw = canOrganize && state.attachment && !state.attachmentReading;
+    const analysis = canOrganize && state.turns.findLast(t => t.kind === "design" ||
+      t.kind === "chat" && t.attachment && t.text.split("\n")[0] === "原始GDD整理分析");
+    const source = analysis?.kind === "chat" && !analysis.inherited && analysis.reply &&
+      analysis.thread_id === state.threadId && analysis.operation_id !== state.dismissedActions && !state.referenceChoice
+      && !signed && !state.stageScreen && !state.attachmentReading ? analysis.operation_id : null;
+    const quiet = !raw && !source && state.mode === "chat" && (state.threadId === null || !state.turns.length ||
       state.dismissedActions === state.turns.at(-1)?.operation_id);
     // Keep unique navigation shortcuts, including a pending task in another design stream.
     const shortcuts = !unavailable && state.mode !== "research" && !answering && !busy(turn) &&
@@ -224,6 +166,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       route === "compose" && next.dataset.mode === "research" ||
       state.mode === "chat" && (route === "research" || quiet && (route !== "compose" || next.dataset.mode)));
     skip.hidden = skip.hidden || !shortcuts;
+    if (raw || source) next.hidden = skip.hidden = true;
     if (unavailable || quiet && next.hidden && skip.hidden) {
       card.hidden = true;
       signature = null;
@@ -231,7 +174,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     }
     card.hidden = false;
     const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
-      quiet, interviewGuide, next.hidden, skip.hidden,
+      quiet, raw && state.attachment.filename, source, interviewGuide, next.hidden, skip.hidden,
       choiceKey, help, session?.status, session?.in_flight?.status, merged, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, resume, waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
       briefs.map(x=>x.version_id), drafts.map(x=>[x.version_id,draftStage(x)]), state.hasDesign, state.guideSource, state.designNext, signed]);
@@ -250,7 +193,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         title.hidden = true;
         return;
       }
-      if (help && !interviewGuide) {
+      if (help && !interviewGuide && !raw && !source) {
         const hint = document.createElement("span");
         hint.className = "chat-step-help";
         hint.textContent = help;
@@ -268,6 +211,31 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         });
         buttons.append(button);
         return button;
+      }
+      if (raw) {
+        title.textContent = "仅支持 TXT，分析时会一并发送输入框里的补充说明";
+        action("原始GDD整理分析",()=>{
+          const send = byId("project-chat-send");
+          if (send.disabled || send.dataset.action === "stop" || !state.attachment || state.attachmentReading)
+            return tell("请先等待当前操作完成。");
+          if (state.pins.get(state.mode)?.length || state.referenceChoice) return tell("请先移除其他引用，再单独整理原稿。");
+          if (input.value.split("\n")[0] !== "原始GDD整理分析") {
+            input.value = "原始GDD整理分析" + (input.value.trim() ? "\n" + input.value : "");
+            input.dispatchEvent(new Event("input",{bubbles:true}));
+          }
+          form.requestSubmit();
+        },true,true);
+        return;
+      }
+      if (source) {
+        title.textContent = "游戏简报可优先参考「" + analysis.attachment.filename + "」的整理结果";
+        action("用这份分析创建简报",()=>{
+          state.useOriginal = {original_gdd:source};
+          try { runDesign(state,"创建简报，优先采用这份原稿分析"); }
+          finally { delete state.useOriginal; }
+        },true,true);
+        action("继续讨论",()=>{state.dismissedActions=source; focusMode("chat");});
+        return;
       }
       // ADR-0035. Submit only the trusted choice against the still-visible checkpoint.
       const send = (label,text,primary=true) => action(label,async ()=>{
@@ -322,7 +290,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         childChat.mainGrill.controls(state,session,title,action,leave);
       } else if (point && gds?.pending_reply === undefined) {
         title.textContent = interview ? "深入访谈" : publicDesignLabel(gds.workflow_id);
-        if (task.previous_question && !interview) action("上一步",()=>previous(state,target(state)),false,true);
+        if (task.previous_question && !interview) action("上一步",()=>editPreviousQuestion(state,target(state),{document,api,target,active,empty,childChat}),false,true);
         if (!interview) {
           if (gds.mode === "guided" && gds.stage_review) send("采纳简报","采纳简报");
           else if (proposal) send("确认并开始公开搜索","C");

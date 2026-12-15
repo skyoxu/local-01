@@ -319,3 +319,70 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
   }
   return {append, answer, compact, controls, guidance};
 }
+
+// ADR-0035. Reopen a previous question only against its current, verified checkpoint.
+function editPreviousQuestion(state, turn, {document, api, target, active, empty, childChat}) {
+  const old = turn.activity.previous_question;
+  const identity = mainTargetKey(state,turn);
+  const dialog = document.createElement("dialog");
+  dialog.className = "chat-previous";
+  dialog.setAttribute("aria-label","修改上一步");
+  const node = (tag, text) => {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    dialog.append(el);
+    return el;
+  };
+  node("h3","修改上一步");
+  node("p",old.question);
+  const editor = node(old.choices.length ? "select" : "textarea","");
+  editor.setAttribute("aria-label","上一步的回答");
+  for (const value of old.choices) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = friendlyChoice(value) || value;
+    editor.append(option);
+  }
+  const key = "local01.previous." + JSON.stringify([api.cacheScope,state.workspace,state.project.id,state.threadId,old.id,identity]);
+  editor.value = old.answer;
+  try { editor.value = sessionStorage.getItem(key) ?? old.answer; } catch { /* Original answer is still readable. */ }
+  const status = node("p","提交后重新生成后续问题。原回答和已保存的文件都会保留。");
+  editor.addEventListener("input",()=>{
+    try { sessionStorage.setItem(key,editor.value); }
+    catch { status.textContent = "浏览器无法保存修改草稿，请勿刷新。"; }
+  });
+  const cancel = node("button","返回当前问题");
+  const send = node("button","提交修改");
+  cancel.type = send.type = "button";
+  cancel.addEventListener("click",()=>dialog.close());
+  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
+  send.addEventListener("click",async()=>{
+    const selected = target(state);
+    if (!active(state) || mainTargetKey(state,selected)!==identity ||
+        selected?.activity?.previous_question?.id!==old.id || !mainPoint(state,selected) ||
+        state.request || state.mainSending || state.record?.dispatch || !empty(state) || api.operation?.role==="observer") {
+      status.textContent = "当前问题或草稿已变化。请返回并核对后再试。";
+      return;
+    }
+    if (!editor.value.trim() || editor.value.trim()===old.answer.trim() ||
+        new TextEncoder().encode(editor.value).byteLength>8192) {
+      status.textContent = "请先修改回答，内容需在 8 KiB 以内。";
+      return;
+    }
+    send.disabled = true;
+    state.previousEdit = old.id;
+    try {
+      await childChat.sendMain(state,selected,editor,message=>{ status.textContent = message; });
+      if (!editor.value) {
+        try { sessionStorage.removeItem(key); } catch { /* Optional tab copy. */ }
+        dialog.close();
+      }
+    } finally {
+      delete state.previousEdit;
+      send.disabled = false;
+    }
+  });
+  document.body.append(dialog);
+  dialog.showModal();
+  editor.focus();
+}

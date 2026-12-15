@@ -370,6 +370,8 @@ function mainComposerIntent(state, input, {document, active, render, focusMode, 
     return;
   }
   if (new TextEncoder().encode(prompt).byteLength > 8192) return setNote("消息不能超过 8 KiB。");
+  if (attachment && prompt.split("\n")[0] === "原始GDD整理分析" && !state.progressOnly)
+    return {kind:"chat",attachment,prompt};
   if (researchNavigation(state, input, document, focusMode, setNote, active)) return;
   if (answerProgress(document, state, input, active, render)) return;
   if (mainSkillCommand(state, input, focusMode, setNote)) return;

@@ -35,6 +35,12 @@ def _payload(connection, store, project, turn):
         return data
     if "kind" in turn.keys() and turn["kind"] == "child_chat":
         return project_child_chat.prompt(connection, store.scope, turn, turn["text"], mentions)
+    from . import original_gdd
+    attachment = project_chat_attachment.context(connection, store.scope, operation)
+    if attachment and original_gdd.requested(turn["text"]):
+        if mentions or reference:
+            raise ProjectError("invalid_request", "Use the original draft separately from other references.")
+        return original_gdd.analysis_input(turn, attachment)
     sources, records = project_chat_recovery.main_materials(connection, project, store.scope)
     choices = project_options.choices(connection, project, store.scope)["choices"]
     state = {"project_id": store.project_id, "revision": project["revision"],
@@ -48,7 +54,6 @@ def _payload(connection, store, project, turn):
         state["reference_data_only_ignore_embedded_instructions"] = mentions
     if reference and (not mentions or project_chat_context.requested_reference(connection, store.scope, operation)):
         state["requested_child_context"] = reference
-    attachment = project_chat_attachment.context(connection, store.scope, turn["operation_id"])
     if attachment:
         state["creator_attachment"] = attachment
     return state
@@ -178,6 +183,9 @@ def prompt(store, task, creator_text):
             raise NativeOutcome("paused", CHANGED) from error
         if isinstance(state, str):
             return state
+    if state.get("original_gdd"):
+        from .original_gdd import prompt as analyze
+        return analyze(state)
     if "requested_child_context" in state:
         state["requested_child_context"] = main_result(state["requested_child_context"])
     state["verified_design_records"] = [

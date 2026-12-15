@@ -44,6 +44,7 @@ def choices(db, scope, project, *, interview_worker=None):
     if interview_worker is not None:
         from .guided_grill import views
         result["interviews"] = views(db, scope, project, items, interview_worker)
+        result["original_gdd"] = True
     return result
 
 
@@ -51,6 +52,9 @@ def selection(body, kind):
     if "design_selection" not in body:
         return None
     item = body["design_selection"]
+    if kind == "design" and isinstance(item, dict) and item.keys() == {"original_gdd"}:
+        from .execution_intent import _operation
+        return {"original_gdd": _operation({"operation_id": item["original_gdd"]})}
     if (kind != "design" or not isinstance(item, dict) or item.keys() not in ({"brief"}, {"draft"}, {"draft", "delivery_brief"})
             or any(not isinstance(v, str) or not re.fullmatch("[a-f0-9]{64}", v) for v in item.values())):
         raise ProjectError("invalid_request", "Choose a design input in the design workflow.")
@@ -133,6 +137,13 @@ def _delivery_branch(db, scope, project, selected):
 
 
 def prepare(db, scope, turn, context, guided, selected):
+    if selected and "original_gdd" in selected:
+        from .original_gdd import first_source
+        if _target(turn["text"], guided) != brief_progress.ID:
+            raise ProjectError("design_target_required", "Use original draft analysis only for a brief.")
+        context["guide"] = {"target": brief_progress.ID, "selection": selected}
+        context["original_gdd_analysis"] = first_source(db, scope, turn, selected["original_gdd"])
+        return
     if public_check(turn["text"], selected):
         context["guide"] = {"verify_public": True}
         return

@@ -238,7 +238,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       base_revision: revision(selectedProject()), operation_id: crypto.randomUUID(), text: input.value,
       ...(state.isMain && { main: true }), ...(kind !== "chat" && { kind }),
       ...(kind !== state.mode && { discussionSlot: state.mode }),
-      ...(kind === "design" && state.designSelection && {design_selection:state.designSelection}),
+      ...(kind === "design" && (state.useOriginal || state.designSelection) && {design_selection:state.useOriginal || state.designSelection}),
       ...(attachment && { attachment }),
       ...(kind === "research" && { research_choice: state.research }),
       ...((kind === "chat" || kind === "design") && state.referenceChoice &&
@@ -352,7 +352,6 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     render(state);
     (document.getElementById("studio-children-toggle") || get("-children-toggle")).focus();
   }
-
   get("-children-close").addEventListener("click", () => {
     if (current() && active(current())) closeChildren(current());
   });
