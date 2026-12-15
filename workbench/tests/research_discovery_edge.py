@@ -57,7 +57,7 @@ def main():
             assert len({key for key, _ in calls}) == 1
             assert searches == ["Tide game", "Puzzle game"]
             assert [value for _, value in calls] == [
-                "Discuss a game", "Tide game", "C", "What does scope mean?", "改题：Puzzle game", "continue"]
+                "Discuss a game", "Harbor game", "Tide game", "C", "What does scope mean?", "改题：Puzzle game", "continue"]
             print(run.stdout.strip(), len(calls), "synthetic turns, 2 approved searches, 0 provider calls")
 
 

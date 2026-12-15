@@ -40,14 +40,24 @@ async function run() {
     await say("继续上次工作");
     await chat("mode-label").waitFor();
     assert.doesNotMatch(await chat("note").textContent(),/Failed to fetch/);
+    // ADR-0035. A plain reply revises a proposal without any action or search confirmation.
+    await say("Harbor game");
+    await wait("待确认的公开检索主题 · Harbor game");
+    const confirmSearch = page.getByRole("button",{name:"确认并开始公开搜索"});
+    const suggest = page.getByRole("button",{name:"修改建议",exact:true});
+    await confirmSearch.waitFor();
+    assert.equal(await suggest.count(),0);
     await say("Tide game");
     await wait("待确认的公开检索主题 · Tide game");
     await page.reload();
     await wait("待确认的公开检索主题 · Tide game");
     await wait("Which game shall we research?");
     await chat("timeline").getByText("Tide game",{exact:true}).first().waitFor();
-    await page.getByRole("button",{name:"确认并开始公开搜索"}).click();
+    await confirmSearch.waitFor();
+    assert.equal(await suggest.count(),0);
+    await confirmSearch.click();
     await wait("Review Tide game");
+    assert.equal(await suggest.count(),0);
     await chat("timeline").getByText("打开子会话").first().click();
     await chat("child-timeline").waitFor();
     await say("What does scope mean?",true);

@@ -256,7 +256,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
             if (label) send(label,choice,i===0);
           }
         }
-        action(interview || buttons.children.length===choicesStart ? "回答问题" : "修改建议",()=>input.focus());
+        if (interview || buttons.children.length===choicesStart) action("回答问题",()=>input.focus());
         if (gds?.workflow_id === routes.draft) action("返回游戏简报",()=>visit(state,"brief"));
         if ([routes.direction,routes.narrative].includes(gds?.workflow_id)) action("返回设计稿",()=>visit(state,"draft"));
         action("退出流程",leave);
