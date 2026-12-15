@@ -20,17 +20,10 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     else setNote(message);
     input.focus();
   }
-  function reveal(slot) {
-    if (byId("project-chat-guide").hidden) byId("project-chat-guide-show").click();
-    const select = byId("guide-" + slot);
-    select.focus();
-    select.scrollIntoView({block:"nearest"});
-  }
   function deliver(state, text, slot) {
     if (!empty(state)) return tell("保留了输入框里的草稿或引用。请先处理，再点击操作。");
     if (slot && !byId("guide-"+slot).value) {
-      if (slot === "brief" && state.guideInputs?.briefs?.length) return chooseBriefFile(document,state,active);
-      reveal(slot);
+      if (state.guideInputs?.[slot+"s"]?.length) return chooseGuideFile(document,state,active,slot);
       return setNote(slot === "brief" ? "请先选择一份简报，再开始编写 GDD。" : "请先选择一份 GDD。");
     }
     if (byId("project-chat-send").dataset.action === "stop" || byId("project-chat-send").disabled || state.request || state.mainSending || state.record?.dispatch)
@@ -48,9 +41,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
   function inspect(state, id, slot) {
     const picker = slot && byId("guide-"+slot);
     if (picker && !picker.value) {
-      if (slot === "brief") return chooseBriefFile(document,state,active);
-      reveal(slot);
-      return setNote("请先选定要查看的版本。");
+      return chooseGuideFile(document,state,active,slot,()=>inspect(state,id,slot));
     }
     const version = picker?.value, digest = picker?.dataset.digest;
     globalThis.studioNavigation?.().setRight(true);
@@ -339,7 +330,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         if (stage === "brief") {
           if (briefs.length) {
             action("查看简报",()=>inspect(state,"catalog","brief"));
-            if (briefs.length > 1) action("切换简报",()=>chooseBriefFile(document,state,active));
+            if (briefs.length > 1) action("切换简报",()=>chooseGuideFile(document,state,active,"brief"));
             action("返回设计稿",()=>visit(state,"draft"),true);
           }
           start(briefs.length ? "另建简报" : "创建游戏简报","创建简报",null,!briefs.length);
@@ -350,8 +341,9 @@ function bindChatActions({document, api, current, active, form, input, timeline,
           } else {
             action("返回游戏简报",()=>visit(state,"brief"));
             start("开始编写 GDD","生成 GDD","brief");
-            if (drafts.length) action("查看设计稿",()=>inspect(state,"catalog","draft"));
           }
+          if (drafts.length) action("查看设计稿",()=>inspect(state,"catalog","draft"));
+          if (drafts.length > 1) action("切换设计稿",()=>chooseGuideFile(document,state,active,"draft"));
         } else {
           action("返回设计稿",()=>visit(state,"draft"));
           if (!ready) title.textContent = "请先完成一份可用的 GDD";

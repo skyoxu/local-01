@@ -228,7 +228,7 @@ function projectChatNextAction(state, project, revision, designSource) {
   };
   const hasDraft = project.design_inputs?.some(input => input.revision === revision) ||
     (project.design_preview?.status === "ready" && project.revision === revision);
-  if (designSource === null) return {key:"compose", mode:"design", label:"选择 GDD", reason:"请先选定一份 GDD。"};
+  if (designSource === null) return {key:"checks", designSource, label:"查看 GDD 核验", reason:"核验和后续创作将使用同一份设计稿。"};
   if (designSource || hasDraft) return { key: "checks", designSource, label: "查看 GDD 核验",
     reason: "当前修订已有 GDD。先查看原稿核验结果，再处理需要修改的地方。" };
   const brief = state.guideInputs?.briefs?.length || state.turns.some(turn => turn.activity?.gds?.workflow_id === "gds-create-game-brief" &&
@@ -302,7 +302,6 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
     if (delivery(state)) {
       recommendation = {key:"delivery", label:delivery(state).owner?.current ? "在摘要核对签认版本与导出" : "查看交付选材", reason:delivery(state).reason};
       state.guidance = recommendation.reason;
-      for (const key of ["brief","draft"]) document.getElementById("guide-"+key+"-row").hidden = true;
     }
     next.textContent = recommendation.label; next.dataset.route = recommendation.key;
     next.disabled = !state.loaded || (["compose", "research"].includes(recommendation.key) && blocked);
@@ -328,9 +327,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
       const saved = (projectChatPanels.get(document)?.project() || shown.project).option_state?.research_task;
       if (saved?.task_id === recommendation.taskId) await recallResearch(shown, saved);
     } else if (recommendation.key === "checks") {
-      if (recommendation.designSource && !document.getElementById("rule-checks").selectSource?.(recommendation.designSource))
-        notice.textContent = "当前无法核对所选 GDD，请刷新后重选。";
-      else projectChatPanels.get(document)?.reveal("checks", "rule-checks", true);
+      openGuideChecks(document,shown,active,focusMode,recommendation.designSource,notice);
     } else {
       focusMode(recommendation.mode || "chat");
     }
@@ -375,7 +372,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
       const brief = document.getElementById("guide-brief").value;
       if (!brief) {
         notice.textContent = state.guideInputs.briefs.length ? "请先选定本次写作的来源文件。" : "还没有可用简报。请直接输入「创建简报」，沿用已讨论的想法。";
-        if (state.guideInputs.briefs.length) chooseBriefFile(document,state,active);
+        if (state.guideInputs.briefs.length) chooseGuideFile(document,state,active,"brief");
         return;
       }
       state.designSelection = {brief};
@@ -385,8 +382,9 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
       const item = state.guideInputs.drafts?.find(i => i.version_id === draft);
       if (!item?.ready) {
         notice.textContent = item?.brief_verified === false ? "请先在成果目录中为这份 GDD 核对并确认复用简报。" :
-          !item && state.guideInputs.drafts?.length ? "请先选定一份 GDD。" :
+          !item && state.guideInputs.drafts?.length ? "请先选定本次创作使用的 GDD。" :
           "请先保存含核心循环、主要机制和目标体验的 GDD 初稿。目前可直接输入想法进行讨论。";
+        if (!item && state.guideInputs.drafts?.length) chooseGuideFile(document,state,active,"draft");
         return;
       }
       if (/叙事|narrative/i.test(text) && state.project.option_state?.choices?.narrative?.choice === "declined") {

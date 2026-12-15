@@ -237,19 +237,20 @@ function resumeCreation(state, focusMode) {
 }
 
 // Let the creator pick an exact file only at the point of use. Never dispatch from this dialog.
-function chooseBriefFile(document, state, active) {
-  const picker = document.getElementById("guide-brief");
-  const choices = state.guideInputs?.briefs;
+function chooseGuideFile(document, state, active, slot, selected) {
+  const draft = slot === "draft", kind = draft ? "GDD" : "游戏简报";
+  const picker = document.getElementById("guide-" + slot);
+  const choices = state.guideInputs?.[slot+"s"];
   if (!document.body || !choices?.length || picker.disabled || !active(state)) return;
-  if (document.querySelector("dialog.chat-brief-files[open]")) return;
+  if (document.querySelector("dialog.chat-guide-files[open]")) return;
   const dialog = document.createElement("dialog");
-  dialog.className = "chat-previous chat-brief-files";
+  dialog.className = "chat-previous chat-guide-files";
   const heading = document.createElement("h3");
-  heading.textContent = "使用哪份游戏简报？";
+  heading.textContent = "使用哪份" + (draft ? " GDD" : kind) + "？";
   dialog.setAttribute("aria-label",heading.textContent);
   const note = document.createElement("p");
   note.setAttribute("role","status");
-  note.textContent = picker.dataset.withdrawn === "true" ? "原简报已变化，请重新核对。草稿已保留。" : "选定后保留草稿，不会立即发送。";
+  note.textContent = picker.dataset.withdrawn === "true" ? "原" + kind + "已变化，请重新核对。草稿已保留。" : "选定后保留草稿，不会立即发送。";
   dialog.append(heading,note);
   const original = picker.dataset.choices;
   for (const file of choices) {
@@ -260,13 +261,15 @@ function chooseBriefFile(document, state, active) {
     item.setAttribute("aria-pressed",String(file.version_id === picker.value));
     item.addEventListener("click",()=>{
       if (!active(state) || state.mode !== "design" || picker.disabled || picker.dataset.choices !== original ||
-          !state.guideInputs.briefs.some(i => i.version_id === file.version_id && i.sha256 === file.sha256)) {
-        note.textContent = "简报或会话已变化，请关闭后重新选择。";
+          !state.guideInputs?.[slot+"s"]?.some(i => i.version_id === file.version_id && i.sha256 === file.sha256 &&
+            (!draft || i.source_id === file.source_id))) {
+        note.textContent = kind + " 或会话已变化，请关闭后重新选择。";
         return;
       }
       picker.value = file.version_id;
       picker.dispatchEvent(new Event("change",{bubbles:true}));
       dialog.close();
+      if (active(state) && picker.value === file.version_id) selected?.(file);
     });
     dialog.append(item);
   }
@@ -278,4 +281,19 @@ function chooseBriefFile(document, state, active) {
   dialog.addEventListener("close",()=>dialog.remove(),{once:true});
   document.body.append(dialog);
   dialog.showModal();
+}
+
+function openGuideChecks(document, state, active, focusMode, source, notice) {
+  const reveal = id => {
+    if (id && !document.getElementById("rule-checks").selectSource?.(id))
+      notice.textContent = "当前无法核对所选 GDD，请刷新后重选。";
+    else projectChatPanels.get(document)?.reveal("checks", "rule-checks", true);
+  };
+  if (source !== null) return reveal(source);
+  if (!state.guideInputs?.drafts?.length) {
+    notice.textContent = "原设计稿已不可用，请先核对项目成果。";
+    return;
+  }
+  if (state.mode !== "design") focusMode("design");
+  chooseGuideFile(document,state,active,"draft",file=>reveal(file.source_id));
 }

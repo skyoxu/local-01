@@ -410,6 +410,7 @@ test("A second GDD invalidates an automatic branch default and incomplete choice
   choose(page,"design");
   const pick=page.element("guide-draft");
   assert.equal(pick.value,"a");
+  assert.equal(page.element("guide-draft-row").hidden,true);
   await page.poll();
   await page.response({guide_inputs:{briefs:[],drafts:[b,a]}});
   assert.equal(pick.value,"");
@@ -534,7 +535,10 @@ test("The checks action refuses a missing source and reveals only the selected G
   choose(page,"design");
   checks.tagName="DETAILS";
   checks.selectSource=id=>{ requested.push(id); return id==="B"; };
-  assert.equal(page.get("-next-action").textContent,"选择 GDD");
+  assert.equal(page.get("-next-action").textContent,"查看 GDD 核验");
+  assert.equal(page.element("guide-draft-row").hidden,true);
+  assert.equal(page.element("guide-draft").value,"");
+  assert.deepEqual(requested,[]);
   for (const id of ["A","B"]) {
     const picker=page.element("guide-draft");
     picker.value="v"+id;

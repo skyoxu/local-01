@@ -60,7 +60,7 @@ async function run() {
   };
 
   const options = async (id,n) => {
-    await page.waitForFunction(([id,n])=>document.getElementById(id)?.options.length===n+(id==="guide-brief"?0:1),[id,n]);
+    await page.waitForFunction(([id,n])=>document.getElementById(id)?.options.length===n,[id,n]);
     return at("#"+id).inputValue();
   };
   const artifact = async text => {
@@ -129,6 +129,7 @@ async function run() {
     await artifact(sample.plot);
     const draft=await options("guide-draft",1);
     assert.equal(draft.length,64);
+    assert.equal(await at("#guide-draft-row").isVisible(),false);
     stage="multiple briefs";
     await createBrief("Create brief B","Two rooms");
     assert.equal(await options("guide-brief",2),"");
@@ -152,7 +153,23 @@ async function run() {
     await artifact("Other dial.");
     assert.equal(await options("guide-draft",2),"");
     stage="select original draft";
-    await at("#guide-draft").selectOption(draft);
+    const chooseDraft = page.getByRole("dialog",{name:"使用哪份 GDD？"});
+    assert.equal(await at("#guide-draft-row").isVisible(),false);
+    assert.doesNotMatch(await at("#guide-draft").textContent(),/请选择.*GDD/);
+    const beforePick=calls.length;
+    await send("Create narrative");
+    await chooseDraft.waitFor();
+    assert.equal(await chooseDraft.locator("button[data-version]").count(),2);
+    await chooseDraft.getByRole("button",{name:"取消"}).click();
+    assert.equal(await at("#guide-draft").inputValue(),"");
+    assert.equal(await chat("-text").inputValue(),"Create narrative");
+    await chat("-send").click();
+    await chooseDraft.locator("[data-version='"+draft+"']").click();
+    await chooseDraft.waitFor({state:"hidden"});
+    assert.equal(await chat("-text").inputValue(),"Create narrative");
+    assert.equal(calls.length,beforePick);
+    await chat("-text").fill("");
+    await saved();
     await chat("-guide-text").getByText(/影响/).first().waitFor();
     assert.match(await chat("-guide-text").innerText(),/承诺/);
     stage="switch empty design views";
@@ -179,12 +196,16 @@ async function run() {
         await press("开始编写 GDD");
         await dialog.locator("[data-version='"+other+"']").click();
         await dialog.waitFor({state:"hidden"});
-      } else await at("#"+id).selectOption(other);
+      } else {
+        await press("核对视觉与交互");
+        await chooseDraft.locator("[data-version='"+other+"']").click();
+        await chooseDraft.waitFor({state:"hidden"});
+      }
     }
     await saved();
     const alternate=await readPins();
     await main.click();
-    await at("#guide-draft").waitFor();
+    await at("#guide-draft").waitFor({state:"attached"});
     await options("guide-draft",2);
     const returned=await readPins();
     assert.deepEqual(returned,original);
@@ -232,7 +253,10 @@ async function run() {
     const selectedSources=[];
     const prior=calls.length;
     for (const choice of [alternate.draft,original.draft]) {
-      await at("#guide-draft").selectOption(choice.version_id);
+      await stageRow("draft").click();
+      await press("切换设计稿");
+      await chooseDraft.locator("[data-version='"+choice.version_id+"']").click();
+      await chooseDraft.waitFor({state:"hidden"});
       await saved();
       await chat("-next-action").filter({hasText:"查看 GDD 核验"}).click();
       await at("#rule-check-source").waitFor();

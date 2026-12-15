@@ -394,8 +394,12 @@ async function run(){
     await displayed(closed.version);
     await at(main+"-mode-toggle").click();
     await at(main+"-mode-design").click();
+    assert.equal(await at("#guide-draft-row").isVisible(),false);
+    await draft.fill("");
+    await at('#project-flow [data-step=draft]').click();
     for(const {version} of [first,typing]){
-      await at("#guide-draft").selectOption(version);
+      await button("切换设计稿").click();
+      await page.getByRole("dialog",{name:"使用哪份 GDD？"}).locator("[data-version='"+version+"']").click();
       await displayed(version);
       await text("#flow-summary",version.slice(0,12));
     }
