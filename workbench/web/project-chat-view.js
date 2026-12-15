@@ -15,7 +15,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
   const form = get("-form"), timeline = get("-timeline");
   const selector = get("-threads"), input = get("-text");
   const drawActions = globalThis.bindChatActions?.({
-    document, api, current, active, form, input, timeline, focusMode, setNote, render, childChat,
+    document, api, current, active, form, input, timeline, focusMode, setNote, render, childChat, refreshSoon,
   });
   const sendButton = get("-send"), newButton = get("-new");
   const queue = bindComposerQueue({document, api, active, current, input, form, get, setNote});
@@ -169,7 +169,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const taskLocked = modeBlocked && !localExit && !canAskProgress(document, state, input);
     composer.update(state.mode, state.isMain, state.loaded, Boolean(state.record?.restricted || blocked || taskLocked || unavailable || readingAttachment),
       Boolean(allowsAttachment && state.loaded && !pending && !readingAttachment));
-    if (pausedResearch(mainSkillTurn(state))) input.placeholder = "当前研究已暂停。填写新主题会另开研究";
+    if (pausedResearch(mainSkillTurn(state))) input.placeholder = "当前研究已暂停。直接输入可讨论，输入「新研究 + 主题」另开研究";
     else if (mainPoint(state, mainSkillTurn(state))) input.placeholder = "回复当前问题，或选择下方操作";
     const limit = get("-send-limit");
     const waiting = pending || state.mainSending || !state.loaded && mounted ||

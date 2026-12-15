@@ -2,7 +2,7 @@
 
 // ADR-0031 / ADR-0035. Commands come from trusted UI state or the current checkpoint.
 // Model prose, quoted material and old timeline messages never become executable controls.
-function bindChatActions({document, api, current, active, form, input, timeline, focusMode, setNote, render, childChat}) {
+function bindChatActions({document, api, current, active, form, input, timeline, focusMode, setNote, render, childChat, refreshSoon}) {
   const byId = id => document.getElementById(id);
   const card = document.createElement("section");
   card.className = "chat-actions";
@@ -202,7 +202,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const disabled = Boolean(pendingChoice || state.request || state.mainSending || state.record?.dispatch ||
       state.forking || state.grillBusy || state.replacing);
     const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
-      choiceKey, pendingChoice, detail, task?.previous_question?.id, waiting?.operation_id, task?.status, busy(turn), disabled,
+      choiceKey, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
       guides.briefs?.map(x=>x.version_id), guides.drafts?.map(x=>[x.version_id,x.ready]), signed]);
     if (["loading","choose","checking"].includes(state.recall?.phase) || !state.loaded || api.operation?.role === "observer" || state.threadId === null && state.mode === "chat" ||
@@ -291,8 +291,16 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         if ([routes.direction,routes.narrative].includes(gds?.workflow_id)) action("返回设计稿",()=>visit(state,"draft"));
         action("退出流程",leave);
       } else if (pausedResearch(turn)) {
-        title.textContent = "公开研究已暂停";
-        action("查看暂停步骤",()=>revealPausedResearch(timeline, task.task_id),true);
+        const done = gds.checkpoint?.completed_steps?.length || 0;
+        title.textContent = done ? "公开研究已暂停 · 已保存 " + done + " 步" : "公开研究已暂停";
+        if (task.can_repeat_search && !disabled && !state.branch) {
+          const request = {workspaceId:state.workspace,projectId:state.project.id,name:state.project.name};
+          const currentAttempt = () => active(state) && owner === state && signature === key &&
+            !state.request && !state.mainSending && !state.record?.dispatch && api.operation?.role !== "observer" &&
+            matchesExecutionAttempt(request,target(state)?.activity,task) && pausedResearch(target(state));
+          appendResearchRepeat(document,buttons,state,turn,request,currentAttempt,api,refreshSoon,feedback);
+        }
+        action("查看暂停步骤",()=>revealPausedResearch(timeline, task.task_id),!task.can_repeat_search);
         action("退出流程",leave);
       } else if (state.mode === "research") {
         title.textContent = point ? "请在子会话核对上次回复" : "公开研究";

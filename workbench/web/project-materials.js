@@ -112,7 +112,7 @@ function mainSkillTurn(state, mode = state.mode) {
   if (mode === "design" && state.stageScreen) return state.turns.find(t => t.operation_id === state.stageOperation && t.activity?.option_current !== false);
   const eligible = t => t.kind === mode && !t.inherited && t.activity?.option_current !== false;
   return state.turns.find(t => eligible(t) && t.operation_id === state.mainTarget?.[mode]) ||
-    state.turns.findLast(eligible);
+    preferredDefaultResearch(state, mode, state.turns.findLast(eligible));
 }
 
 function mainPoint(state, turn) {
@@ -389,8 +389,8 @@ function mainComposerIntent(state, input, {document, active, render, focusMode, 
   const newTask = state.mode === "design" && /^(?:请|帮我|先|重新|\s)*(?:新建|创建|生成|核对|制作|create\s+|generate\s+)(?:一份|新的|新|\s)*(?:简报|设计稿|叙事|视觉|交互|brief|gdd|ux|narrative)/i.test(prompt.trim());
   if (target && !newTask && !state.referenceChoice && !attachment && !aside && mainPoint(state, target))
     return {reply:childChat.sendMain(state, target, input, setNote)};
-  if (pausedResearch(target) && !aside && /^(?:c|continue|继续)$/i.test(prompt.trim()))
-    return setNote("研究仍在暂停中。请先在原研究卡片查看原因，结果不明时可点「核对原结果」。");
+  if (pausedResearch(target) && !aside)
+    return pausedResearchIntent(document,target,prompt,attachment,setNote);
   const busy = target && ["running","starting","session_ready","queued","stopping"].includes(visibleTask(target)?.status);
   if (/^(?:c|continue|继续)$/i.test(prompt.trim())) {
     if (busy) return setNote("正在处理上一步，请等待下一条问题。");

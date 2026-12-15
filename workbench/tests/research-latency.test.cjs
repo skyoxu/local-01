@@ -264,3 +264,27 @@ test("a stale research action and a dropped reply never repeat a request",async(
   await other.row.children.at(-2).trigger("click");
   assert.equal(other.page.calls.length,before);
 });
+
+test("reopening the mode prefers the original pause and routes open questions to discussion",async()=>{
+  const page=await researchPair();
+  const input=page.get("-text");
+  assert.match(input.placeholder,/暂停/);
+  input.value="我想了解研究内容";
+  input.trigger("input");
+  await page.get("-form").trigger("submit");
+  await tick();
+  assert.equal(page.calls.length,1);
+  assert.equal(page.calls[0].route,"/api/projects/chat/send");
+  assert.equal(page.calls[0].body.kind,undefined);
+  assert.equal(page.calls[0].body.text,input.value);
+});
+
+test("explicit new topics still open a separate research after a pause",async()=>{
+  const page=await researchPair();
+  const input=page.get("-text");
+  input.value="新研究：Tide game";
+  input.trigger("input");
+  await page.get("-form").trigger("submit");
+  await tick();
+  assert.equal(page.calls[0].body.kind,"research");
+});
