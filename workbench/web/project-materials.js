@@ -181,11 +181,12 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
   link("打开子会话", () => openChild(state, turn));
   const interview = stageInterview(state, turn);
   if ((point || interview) && !current) link("在主会话继续", () => focusMainTurn(state, turn, focusMode));
-  rows.push(row);
+  if (turn.kind !== "research") rows.push(row);
   for (const item of task.main_answers || []) {
     if (item.question) rows.push(message("", item.question.replace("输入「采纳简报」保存", "选择「采纳简报」保存"), "assistant"));
     rows.push(message("创作者", item.answer, "creator"));
   }
+  if (turn.kind === "research") rows.push(row);
   if (turn.activity && task.status === "running" && task.gds?.mode === "guided" && task.question_preview)
     rows.push(message("", task.question_preview, "assistant", firstReply));
   if (turn.activity && point && !stageQuestion(state, turn)) {
@@ -225,8 +226,7 @@ async function sendMainPoint(state, turn, input, sendReply, active, render, note
     return note("原回复待核对，请在子会话核对后重试。");
   if (interview && /^(c|continue|继续)$/i.test(text.trim())) return note("请写下具体决定，或输入 X 离开。");
   const checkpoint = turn.activity.gds?.checkpoint;
-  if (mode === "research" && checkpoint?.step === "domain-steps/step-01-init.md" && !checkpoint.topic_proposal
-      && /^(?:c|continue|继续)$/i.test(text.trim()))
+  if (mode === "research" && checkpoint?.step === "domain-steps/step-01-init.md" && !checkpoint.topic_proposal && /^(?:c|continue|继续)$/i.test(text.trim()))
     return note("还没有待确认的主题。请先说明想研究的游戏和目标。");
   const versions = state.pins.get(mode) || [];
   Object.assign(entry, {text, versions, checkpoint:point, key:projectChildCheckpoint(turn)?.key, edit:entry.edit+1});

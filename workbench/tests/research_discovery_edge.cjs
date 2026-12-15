@@ -17,6 +17,15 @@ async function run() {
     await chat(prefix+"send").click();
   };
   const wait = text => chat("timeline").getByText(text, {exact:false}).first().waitFor();
+  const checkOrder = async answer => {
+    const rows = chat("timeline").locator("[data-role]");
+    const status = rows.filter({hasText:"打开子会话"});
+    assert.equal(await status.count(),1);
+    const previous = status.locator("xpath=preceding-sibling::*[1]");
+    assert.equal(await previous.getAttribute("data-role"),"creator");
+    assert.ok((await previous.innerText()).includes(answer));
+    assert.equal(await status.locator("xpath=following-sibling::*[1]").getAttribute("data-role"),"assistant");
+  };
   try {
     await page.goto(file, {waitUntil:"commit"});
     await page.locator("#live-studio .ls-nav").waitFor();
@@ -48,18 +57,21 @@ async function run() {
     await chat("note").filter({hasText:/还没有待确认的主题/}).waitFor();
     await say("Harbor game");
     await wait("待确认的公开检索主题 · Harbor game");
+    await checkOrder("Harbor game");
     const confirmSearch = page.getByRole("button",{name:"确认并开始公开搜索"});
     const suggest = page.getByRole("button",{name:"修改建议",exact:true});
     await confirmSearch.waitFor();
     assert.equal(await suggest.count(),0);
     await say("Tide game");
     await wait("待确认的公开检索主题 · Tide game");
+    await checkOrder("Tide game");
     await page.reload();
     await wait("待确认的公开检索主题 · Tide game");
     await wait("Which game shall we research?");
     await chat("timeline").getByText("Tide game",{exact:true}).first().waitFor();
     await confirmSearch.waitFor();
     assert.equal(await suggest.count(),0);
+    await checkOrder("Tide game");
     await confirmSearch.click();
     await wait("Review Tide game");
     assert.equal(await suggest.count(),0);
