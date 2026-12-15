@@ -1,5 +1,5 @@
 // AD-4, ADR-0033. Exercise the actual controls with isolated, synthetic receipts.
-const {readFileSync} = require("node:fs");
+const {readFileSync,writeFileSync} = require("node:fs");
 const assert = require("node:assert/strict");
 const {chromium} = require("../../logs/local01/tooling/browser-test/node_modules/playwright-core");
 
@@ -34,7 +34,28 @@ async function run() {
       const settled=page.waitForResponse(r=>r.url().endsWith("/execution/resume"));
       await say("C");
       await settled;
+      if(i===2) {
+        // ADR-0035. Only the active label animates, including when the child panel is closed.
+        const label=actions.locator("strong[data-working]");
+        const back=actions.getByRole("button",{name:"返回普通聊天"});
+        await label.waitFor();
+        assert.equal(await label.innerText(),"正在处理，可以继续聊天");
+        // A queued title can be replaced by a running one between browser reads.
+        const motion=async expected=>page.waitForFunction(names=>{
+          const node=document.querySelector(".chat-actions strong[data-working]");
+          return node && getComputedStyle(node).animationName===names[0] &&
+            getComputedStyle(node,"::after").animationName===names[1];
+        },expected);
+        await page.emulateMedia({reducedMotion:"no-preference"});
+        await motion(["workbench-sheen","workbench-dots"]);
+        assert.equal(await back.evaluate(node=>getComputedStyle(node).animationName),"none");
+        await page.emulateMedia({reducedMotion:"reduce"});
+        await motion(["none","none"]);
+        await page.emulateMedia({reducedMotion:"no-preference"});
+        writeFileSync(new URL("motion-checked",file),"ok");
+      }
       if(i<6) await wait("example.com/game/"+i);
+      await actions.locator("strong[data-working]").waitFor({state:"detached"});
     }
     await actions.getByText(/公开研究已暂停/).waitFor();
     await say("那继续第六步");
@@ -54,7 +75,7 @@ async function run() {
     assert.equal(await chat("text").inputValue(),"Keep this draft");
     assert.equal(messages.filter(m=>m[0]==="send").length,2);
     assert.deepEqual(errors,[]);
-    console.log("PASS Edge: paused discussion, cancellation, explicit synthesis and retained draft.");
+    console.log("PASS Edge: working motion, reduced motion, paused discussion, cancellation, explicit synthesis and retained draft.");
   } catch (error) {
     console.error(String(error),errors, (await chat("timeline").innerText()).slice(-500),await chat("note").textContent());
     if (await chat("child-timeline").isVisible()) console.error((await chat("child-timeline").innerText()).slice(-500));

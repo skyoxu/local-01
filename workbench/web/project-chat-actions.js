@@ -272,6 +272,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         if (waiting?.kind !== "design") action("开始GDD创作",()=>focusMode("design"),!waiting);
         action("继续讨论",leave);
       } else if (busy(turn)) {
+        title.dataset.working = "true";
         title.textContent = "正在处理，可以继续聊天";
         action("返回普通聊天",leave);
       } else if (point && gds?.pending_reply === undefined) {

@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from workbench.browser import TICKET_ROUTE, bootstrap_form
 from workbench.instance import PROJECTS_ROUTE, Workspace
-from workbench.tests.resume_edge import ROOT, service
+from workbench.tests.resume_edge import ROOT, service, until
 from workbench.tests.test_research_repeat import RepeatSearchTests
 
 
@@ -27,7 +27,11 @@ def main():
             work.transition("session_ready", session_id=work.task["session_id"] or "discussion-session")
             work.before_send(running=True)
             return {"text":"Synthetic discussion reply"}
-        return scenario.adapter(work, directory)
+        result = scenario.adapter(work, directory)
+        # ADR-0035. Hold the live second step until Edge has checked both motion preferences.
+        if run.research_search and len(scenario.attempts) == 1:
+            until((root / "motion-checked").exists)
+        return result
 
     with TemporaryDirectory(dir=ROOT / "logs", prefix="research-pause-edge-") as tmp:
         root = Path(tmp).resolve()
