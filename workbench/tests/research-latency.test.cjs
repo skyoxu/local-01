@@ -92,3 +92,50 @@ test("a lost view receipt only permits an unchanged revision to save the same dr
     assert.equal(page.get("-text").value,"Private draft");
   }
 });
+
+// AD-8 / ADR-0035. Reconciliation is bound to the child operation, not the conversation turn.
+async function pausedStudy(overrides={}) {
+  const page=browser();
+  page.chat.update();
+  const study=result({operation_id:"original",text:"Research"});
+  const activity=study.activity;
+  Object.assign(activity,{status:"paused",executor:"opencode",operation_id:"last-search",base_revision:4,
+    diagnostic:"outcome_unknown",run:{generation:2,dispatch_state:"uncertain"},updated_utc:"2026-12-15T08:39:40Z",...overrides});
+  Object.assign(activity.gds.checkpoint,{step:"domain-steps/step-06-research-synthesis.md",completed_steps:["a","b","c","d","e"]});
+  await page.response({thread_id:"thread-a",turns:[study],research:{choice:"enabled",generation:1}});
+  const row=page.get("-timeline").children.find(item=>item.children[0]?.textContent==="公开研究");
+  assert.ok(row);
+  return {page,row,activity};
+}
+
+test("a paused research summary exposes progress and only checks the original receipt",async()=>{
+  const {page,row,activity}=await pausedStudy();
+  assert.match(row.children[1].textContent,/研究汇总已暂停.*可能已发送.*5 个.*不会重新发送/);
+  const [check,note]=row.children[3].children;
+  assert.equal(check.textContent,"核对原结果");
+  assert.equal(check.hidden,false);
+  assert.equal(page.calls.length,0);
+  const pending=check.trigger("click");
+  check.trigger("click");
+  assert.equal(page.calls.length,1);
+  const call=page.calls.shift();
+  assert.equal(call.route,"/api/projects/execution/control");
+  assert.deepEqual({...call.body},{name:"Harbor",project_id:"a",task_id:activity.task_id,
+    operation_id:"last-search",generation:2,action:"reconcile"});
+  call.resolve({...activity});
+  await pending;
+  assert.match(note.textContent,/未找到.*没有重新搜索/);
+  assert.equal(page.calls.length,0);
+});
+test("stale, superseded and confirmed unsent research cannot issue an uncertain check",async()=>{
+  const {page,row}=await pausedStudy();
+  page.select("b","Other");
+  const n=page.calls.length;
+  await row.children[3].children[0].trigger("click");
+  assert.equal(page.calls.length,n);
+  const old=await pausedStudy({option_current:false});
+  assert.equal(old.row.children[3],undefined);
+  const unsent=await pausedStudy({diagnostic:"dispatch_not_sent",run:{generation:2,dispatch_state:"not_sent"}});
+  assert.match(unsent.row.children[1].textContent,/已确认原请求未发送/);
+  assert.equal(unsent.row.children[3],undefined);
+});

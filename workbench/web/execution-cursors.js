@@ -345,3 +345,35 @@ function mergeChatSkills(state, incoming) {
   }
   state.skills = [...previous.values()].sort((a, b) => b.sequence - a.sequence);
 }
+
+// AD-8 / ADR-0035. An uncertain research operation can only be reconciled, never replayed.
+function researchReceiptRow(document, row, state, turn, {api, active, refreshSoon}) {
+  const task = turn.activity || turn.task;
+  if (task?.status !== "paused" || task.gds?.workflow_id !== "gds-domain-research") return row;
+  const diagnostic = projectChatDiagnostics[task.diagnostic];
+  const label = row.children[1];
+  if (task.diagnostic !== "outcome_unknown" || task.run?.dispatch_state !== "uncertain") {
+    if (diagnostic) label.textContent += " · " + diagnostic;
+    return row;
+  }
+  const checkpoint = task.gds.checkpoint;
+  const steps = checkpoint?.completed_steps;
+  const progress = Array.isArray(steps) && steps.length ? "已保留 " + steps.length + " 个已完成步骤。" : "";
+  const stage = checkpoint?.step === "domain-steps/step-06-research-synthesis.md" ? "研究汇总" : "公开研究";
+  label.textContent = stage + "已暂停。上次请求可能已发送，尚未收到可核对的结果。" + progress +
+    "核对原结果不会重新发送请求。";
+  if (!turn.activity || turn.inherited || task.option_current === false || api.operation?.role === "observer") return row;
+  const request = {workspaceId:state.workspace, projectId:state.project.id, name:state.project.name,
+    tasks:new Map([[task.task_id,task]])};
+  const current = () => {
+    if (!active(state) || api.operation?.role === "observer") return false;
+    const latest = state.turns.find(item => item.operation_id === turn.operation_id)?.activity;
+    return matchesExecutionAttempt(request, latest, task) && latest.status === "paused" &&
+      latest.diagnostic === task.diagnostic && latest.run?.dispatch_state === "uncertain" && latest.option_current !== false;
+  };
+  if (!current()) return row;
+  const recovery = bindExecutionResultRecovery(document, api, request, current, () => refreshSoon(state, 0));
+  recovery.update(task);
+  row.append(recovery.panel);
+  return row;
+}

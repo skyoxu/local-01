@@ -159,7 +159,7 @@ function markChatWork(row, task) {
   return row;
 }
 
-function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat, report) {
+function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childChat, report, view) {
   const task = turn.activity || turn.task;
   const point = mainPoint(state, turn);
   const message = (...args) => projectChatMessage(document, ...args);
@@ -186,7 +186,7 @@ function mainSkillInfo(document, state, turn, rows, openChild, focusMode, childC
     if (item.question) rows.push(message("", item.question.replace("输入「采纳简报」保存", "选择「采纳简报」保存"), "assistant"));
     rows.push(message("创作者", item.answer, "creator"));
   }
-  if (turn.kind === "research") rows.push(row);
+  if (turn.kind === "research") rows.push(researchReceiptRow(document, row, state, turn, view));
   if (turn.activity && task.status === "running" && task.gds?.mode === "guided" && task.question_preview)
     rows.push(message("", task.question_preview, "assistant", firstReply));
   if (turn.activity && point && !stageQuestion(state, turn)) {
