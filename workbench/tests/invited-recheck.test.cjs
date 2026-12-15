@@ -13,7 +13,7 @@ const asJson=(body,status=200)=>new Response(JSON.stringify(body),{status});
 const deny=()=>new Response(null,{status:403});
 const probe=["/api/browser/identity","/api/operation"];
 
-async function page({access=operator,check,reply=deny}={}) {
+async function page({access=operator,check,reply=deny,delay=setTimeout}={}) {
   const nodes=new Map();
   function get(id) {
     if(!nodes.has(id)) nodes.set(id,{dataset:{},addEventListener(){},append(){}});
@@ -24,7 +24,7 @@ async function page({access=operator,check,reply=deny}={}) {
   const storage=new Map([["local01.session","marker"],["draft","still here"]]), calls=[];
   const body={dataset:{},inert:false};
   const context=vm.createContext({
-    AbortSignal,setTimeout,location:{protocol:"https:"},
+    AbortSignal,setTimeout:delay,location:{protocol:"https:"},
     document:{getElementById:id=>id==="project-chat-form"?null:get(id),body,
       querySelector:key=>key==='script[src="/local01-access.js"]',createElement:()=>({})},
     sessionStorage:{getItem:k=>storage.get(k),removeItem:k=>storage.delete(k)},
@@ -97,7 +97,7 @@ test("failed, mismatched or revoked verification closes the page and retains dra
     assert.equal(p.storage.get("draft"),"still here");
     assert.equal(p.storage.has("local01.session"),false);
     assert.equal(p.body.inert,false);
-    assert.ok(p.calls.length<=3);
+    assert.ok(p.calls.length<=(check===deny ? 4 : 3));
   }
 });
 
@@ -110,7 +110,7 @@ test("failed rechecks give bounded reasons without forwarding upstream text",asy
     const message=p.get("connection").textContent;
     assert.ok(message.includes(reason),message);
     assert.doesNotMatch(message,/private|<html>/);
-    assert.equal(p.calls.length,2);
+    assert.equal(p.calls.length,check===deny ? 4 : 2);
     assert.equal(p.api.closed,true);
   }
 });
@@ -188,4 +188,48 @@ test("a changed pairing during the backoff prevents any further use of the old m
   assert.equal(p.api.closed,true);
   assert.equal(p.storage.get("local01.session"),"new");
   assert.match(p.get("connection").textContent,/P3/);
+});
+
+test("a short unclassified 403 burst recovers in place with no original send replay",async()=>{
+  for(const failed of probe) {
+    const delays=[];
+    let attempts=0;
+    const p=await page({delay:(done,ms)=>{delays.push(ms); setImmediate(done);},check:(path,data)=>{
+      if(path===failed && ++attempts<=2) return attempts===1 ? deny() : asJson({error:{code:"invitation_required"}},403);
+      return asJson(data);
+    }});
+    const send="/api/projects/execution/resume";
+    await assert.rejects(p.api(send,{operation_id:"once"}),e=>e.code==="outcome_unknown");
+    assert.deepEqual(delays,[1200,3000]);
+    assert.deepEqual(p.calls,[send,probe[0],failed,failed,probe[1]]);
+    assert.equal(p.storage.get("local01.session"),"marker");
+    assert.equal(p.storage.get("draft"),"still here");
+    assert.equal(p.get("workspace").hidden,false);
+    assert.equal(p.body.inert,false);
+    assert.ok(!p.api.closed);
+  }
+});
+
+test("unclassified grace is shared across stages and stops on explicit denial or changed pairing",async()=>{
+  for(const reason of ["P1","G4","P3"]) {
+    const delays=[];
+    let n=0;
+    const p=await page({delay:(done,ms)=>{delays.push(ms);setImmediate(done);},check:(_,data)=>{
+      if(++n===1) return deny();
+      if(reason==="G4") return asJson({error:{code:"invitation_required",ref:"G4"}},403);
+      return n===2 ? asJson(data) : deny();
+    }});
+    const done=assert.rejects(p.api("/api/projects"));
+    await new Promise(setImmediate);
+    assert.equal(p.body.inert,true);
+    if(reason==="P3") p.storage.set("local01.session","changed");
+    await done;
+    assert.equal(p.api.closed,true);
+    assert.equal(p.get("workspace").hidden,true);
+    assert.ok(p.get("connection").textContent.includes(reason));
+    assert.equal(p.storage.get("local01.session"),reason==="P3"?"changed":undefined);
+    assert.equal(p.storage.get("draft"),"still here");
+    assert.equal(delays.length,reason==="P1"?2:1);
+    assert.equal(n,reason==="P1"?4:reason==="G4"?2:1);
+  }
 });

@@ -7,8 +7,9 @@ async function confirmInvitedPage(api, session) {
   const initial = api.operation;
   const same = () => !api.closed && api.operation === initial && sessionStorage.getItem("local01.session") === session;
   let diagnostic = "P3";
-  // ADR-0035. Identity and role have independent deadlines. One retry budget for
-  // the entire challenge, only for the two fixed GETs and never for a denial.
+  // ADR-0035. Allow a brief burst of unclassified 403s on the two fixed GETs only.
+  // Both stages share the same budget. Access stays suspended until both succeed.
+  const grace = [1200, 3000];
   let retryAvailable = true;
   const read = async (path, stage) => {
     for (;;) {
@@ -35,6 +36,14 @@ async function confirmInvitedPage(api, session) {
           else {
             const ref = typeof error?.ref === "string" && /^(R[1-3]|G[1-7])$/.test(error.ref)
               ? error.ref : text.trim() && !error ? "P4" : "P1";
+            const ambiguous = !text.trim() || error?.code === "invitation_required" && error.ref == null;
+            if (ambiguous && grace.length && same()) {
+              diagnostic = "P1";
+              retryAvailable = false;
+              status.textContent = "正在恢复工作台，已保留草稿…";
+              await new Promise(resolve => setTimeout(resolve, grace.shift()));
+              continue;
+            }
             api.close("invitation_required", 403, ref);
           }
           return null;
@@ -49,7 +58,8 @@ async function confirmInvitedPage(api, session) {
       }
       if (!retryable || !retryAvailable || !same()) return null;
       retryAvailable = false;
-      status.textContent = stage === "ID" ? "连接不稳定，正在重新核对登录身份…" : "连接不稳定，正在重新核对访问角色…";
+      grace.length = 0;
+      status.textContent = "正在恢复工作台，已保留草稿…";
       await new Promise(resolve => setTimeout(resolve, 700));
     }
   };

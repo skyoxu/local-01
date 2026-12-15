@@ -10,7 +10,7 @@ function bindWorkbenchRequest(session) {
   ]);
   // ADR-0035. Only display known diagnostics, never upstream text or redirect URLs.
   const diagnostics = new Map([
-    ["P1", "再次核验仍被拒绝。请重新打开工作台，若仍失败，请联系管理员核对邀请。"],
+    ["P1", "暂时无法恢复访问，未收到具体拒绝原因。请重新打开工作台。"],
     ["P2", "无法完成访问核验。请检查网络和连接器，再重新打开工作台。"],
     ["P3", "工作台或当前会话信息已变化。请从首页重新登录。"],
     ["P4", "访问核验收到非预期页面。请直接打开工作台首页。"],
