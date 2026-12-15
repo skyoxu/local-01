@@ -59,6 +59,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     return mergeChatTurn(state, state.turns.find(item => item.operation_id === operation) || state.detachedTurn, turn);
   }
   function selectChild(state, turn) {
+    if (state.mechanismTab) state.mechanismTab.selected = false;
     if (!state.loaded) state.earlyChild = true;
     if (projectChildId(projectChatSkillTurn(state)) !== projectChildId(turn)) state.discussion = false;
     state.hiddenChildren.delete(projectChildId(turn));

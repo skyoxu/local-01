@@ -366,7 +366,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const turn = projectChatSkillTurn(state);
     const first = projectChildEntries(state).find(item =>
       !state.hiddenChildren.has(item.operation_id || item.external?.task_id));
-    if (turn && !state.hiddenChildren.has(projectChildId(turn))) {
+    if (state.mechanismTab?.selected || turn && !state.hiddenChildren.has(projectChildId(turn))) {
       state.rightOpen = true;
       state.childrenOpen = true;
       render(state);

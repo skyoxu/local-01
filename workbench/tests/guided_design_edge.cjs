@@ -267,7 +267,11 @@ async function run() {
       await chooseDraft.waitFor({state:"hidden"});
       await saved();
       await page.waitForFunction(v=>document.querySelector(".ls-evidence")?.dataset.version===v,choice.version_id);
+      const task = await at("#rule-checks").evaluate(el=>el.evidence.save_evidence.jobs.find(j=>j.kind==="mechanics").task_id);
       await stageRow("mechanics").click();
+      await at("#mechanics-agent-"+task+"[data-status=completed]").waitFor();
+      assert.equal(await at("#project-view").evaluate(el=>el.open),false);
+      await at("#project-chat-mechanism").getByRole("button",{name:"查看本版核验"}).click();
       await at(".ls-evidence [data-mechanisms][open]").waitFor();
       selectedSources.push(await at("#rule-check-source").inputValue());
       assert.equal(await at("#guide-brief").inputValue(),brief);

@@ -303,7 +303,7 @@ function designStep(progress, draft) {
   const reason = step.id==="mechanics" ?
     job?.state==="running" || step.status==="active" ? "机制正在提取，可查看进度，无需重复提交。" :
     job?.retry ? "机制尚未提取完成，可在本版记录中核对后手动重试。" :
-    ["unknown","cancelled_unknown"].includes(job?.state) ? "上次机制提取的结果待核对。请先查看原任务，避免重复提交。" :
+    ["unknown","cancelled_unknown"].includes(job?.state) ? "上次机制提取的结果待核对。请在右侧子智能体中点击「核对原结果」，不会重新发送。" :
     job?.state==="completed" ? "请核对本版机制的原文依据与未决项。" : "请先核对本版设计稿中的玩家操作、规则和反馈。" :
     step.id==="review" ? "请在摘要中核对预审材料，确认后再启动预审。" :
     step.id==="narrative" ? "本项目已启用叙事，请继续完善故事与玩法的关系。" :
@@ -322,43 +322,14 @@ function openMechanics(document,state,active,focusMode,notice) {
     return;
   }
   const flow = document.getElementById("project-flow");
-  const progress = flow.readProgress?.(state.project.id);
-  const job = progress?.version===draft.version_id && progress.mechanic;
   const panel = document.getElementById("rule-checks");
   if (!panel?.selectSource?.(draft.source_id)) {
     notice.textContent = "当前无法核对所选 GDD，请刷新后重选。";
     return;
   }
-  if (job?.task && ["unknown","cancelled_unknown"].includes(job.state)) {
-    const row = document.getElementById("execution-tasks")?.mechanicsRow?.(state.project.id, draft.source_id, job.task);
-    if (row) {
-      projectChatPanels.get(document)?.reveal("tasks");
-      row.focus({preventScroll:true});
-      row.scrollIntoView({block:"center"});
-      return;
-    }
-  }
-  globalThis.studioNavigation?.().setRight(true);
-  requestAnimationFrame(()=>{
-    if (!active(state) || state.guideSource!==draft.source_id) return;
-    const section = document.querySelector(".ls-summary .ls-evidence");
-    if (section?.dataset.version===draft.version_id) {
-      const item = section.querySelector("[data-job=mechanics]");
-      const details = section.querySelector("[data-mechanisms]");
-      if (details) details.open = true;
-      if (item || details) {
-        (details || item).scrollIntoView({block:"center"});
-        return;
-      }
-    }
-    const field = document.getElementById("mechanics-source");
-    if (!job && field && Array.from(field.options).some(o=>o.value===draft.source_id)) {
-      field.value=draft.source_id;
-      field.dispatchEvent(new Event("change"));
-      projectChatPanels.get(document)?.reveal("checks","mechanics-form",true);
-      field.scrollIntoView({block:"center"});
-    } else projectChatPanels.get(document)?.reveal("checks","rule-checks",true);
-  });
+  const progress = flow.readProgress?.(state.project.id);
+  const job = progress?.version===draft.version_id && progress.mechanic;
+  document.getElementById("project-chat-children").openMechanics(state,draft,job);
 }
 
 function openGuideChecks(document, state, active, focusMode, source, notice) {

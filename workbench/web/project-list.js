@@ -388,8 +388,10 @@ function bindProjectProgress(document) {
       row.dataset.step = id;
       row.dataset.status = status;
       row.append(span("flow-icon"), span("flow-number", String(index+1) + "."), span("flow-title", title));
-      row.title = title + " · " + labels[status];
-      row.setAttribute("aria-label", [index+1, title, labels[status]].join("，"));
+      const description = id==="mechanics" && status==="blocked" && ["unknown","cancelled_unknown"].includes(job?.state)
+        ? "原任务待核对，点击查看子智能体" : labels[status];
+      row.title = title + " · " + description;
+      row.setAttribute("aria-label", [index+1, title, description].join("，"));
       return row;
     }));
     const reason = delivery ? delivery.reason : projection.designSource === null ? "请在设计流程选择 GDD 版本" :

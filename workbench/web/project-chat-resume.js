@@ -94,7 +94,7 @@ async function closeChildTab(state, entries, index, open, redraw, active) {
   const closing = id(entries[index]);
   if (!active(state) || !state.loaded || state.hiddenChildren.has(closing)) return;
   state.hiddenChildren.add(closing);
-  if (closing !== projectChildId(projectChatSkillTurn(state))) return redraw(state);
+  if (state.mechanismTab?.selected || closing !== projectChildId(projectChatSkillTurn(state))) return redraw(state);
   state.childSelection++;
   state.childrenOpen = false;
   const available = item => !state.hiddenChildren.has(id(item));

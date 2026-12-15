@@ -63,7 +63,7 @@ function browser(storage = new Map(), workspace = "workspace", studioNavigation,
     setTimeout: callback => { timers.set(++sequence, callback); return sequence; },
     clearTimeout: timer => timers.delete(timer),
   });
-  for (const script of ["mechanics.js", "gds.js", "research-resume.js", "execution-cursors.js", "execution-controls.js", "execution-session-history.js",
+  for (const script of ["../../workbench-ui/src/live/agent-tabs.js", "mechanics.js", "gds.js", "research-resume.js", "execution-cursors.js", "execution-controls.js", "execution-session-history.js",
     "project-materials.js", "project-chat-guide.js", "project-chat-activities.js", "project-chat-composer.js", "project-chat-grill.js", "project-chat-children.js",
     "project-chat-resume.js", "conversation-dispatch.js", "conversation-state.js", "project-chat-view.js", "project-chat.js"]) {
     vm.runInContext(readFileSync(path.join(__dirname, "../web", script), "utf8"), context);

@@ -43,7 +43,7 @@ function conversationViews(api, root, input, active, note) {
     drafts.push(...state.earlierDrafts);
     const selected = state.skillOperation || state.replyTaskId || null;
     return {mode:state.mode, discussion:Boolean(state.discussion), right_open:state.rightOpen !== false,
-      panel:state.childrenOpen && selected ? "child" : "summary", selected, hidden:[...state.hiddenChildren],
+      panel:state.childrenOpen && !state.mechanismTab?.selected && selected ? "child" : "summary", selected, hidden:[...state.hiddenChildren],
       reference:state.referenceChoice?.operation_id || null, drafts,
       ...(state.designInputs && {design_inputs:state.designInputs})};
   }

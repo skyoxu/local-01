@@ -49,6 +49,13 @@
   border-color: #8fb0a1;
 }
 #project-chat-more-children { justify-self: end; }
+#project-chat-mechanism { display:grid; align-content:start; gap:12px; overflow:auto; min-width:0; padding:12px 3px; overflow-wrap:anywhere; line-height:1.55 }
+#project-chat-mechanism[hidden], #project-chat-children #project-chat-child-conversation[hidden] {display:none!important}
+#project-chat-mechanism h4 {margin:0}
+#project-chat-mechanism article {display:grid; gap:10px; min-width:0; border-block:1px solid var(--line,#ddd); padding:12px 0}
+#project-chat-mechanism summary {cursor:pointer}
+#project-chat-mechanism button {justify-self:start; padding:7px 12px; border:1px solid var(--line,#ddd); border-radius:18px}
+#project-chat-mechanism small {font-size:14px; user-select:all}
 #project-chat-child-timeline { max-height: clamp(15rem, 48vh, 36rem); }
 #project-chat-child-form {
   display: grid;

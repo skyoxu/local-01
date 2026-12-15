@@ -9,18 +9,12 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
   const pageSize = 50;
   let request, visibleCount, cards, revealedTaskId;
 
-  list.mechanicsRow = (project,source,id) => {
-    if (!request || !isCurrent(request) || request.projectId!==project ||
-        request.tasks.get(id)?.mechanics?.source_id!==source) return;
-    revealedTaskId = id;
-    render(request);
-    return cards.get(id)?.row;
-  };
-
+  const agent = bindMechanismHistory(list,api,()=>request,isCurrent,makeCard);
   function reset(current) {
     request = current;
     visibleCount = pageSize;
     cards = new Map();
+    agent.reset();
     revealedTaskId = null;
     list.hidden = !request;
     list.replaceChildren();
@@ -34,6 +28,7 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
 
   function render(current) {
     if (!current || current !== request || !isCurrent(current)) return;
+    agent.update(current);
     const tasks = [...current.tasks.values()].reverse();
     tasks.sort((left, right) => right.updated_utc.localeCompare(left.updated_utc));
     const rows = tasks.flatMap((task, index) => {
@@ -58,10 +53,10 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
     older.hidden = tasks.length <= visibleCount && current.before === null;
   }
 
-  function makeCard(current, initialTask) {
-    const row = document.createElement("li");
+  function makeCard(current, initialTask, child = false) {
+    const row = document.createElement(child ? "article" : "li");
     row.dataset.taskId = initialTask.task_id;
-    row.id = "execution-task-" + initialTask.task_id;
+    row.id = (child ? "mechanics-agent-" : "execution-task-") + initialTask.task_id;
     row.tabIndex = -1;
     const title = document.createElement("strong");
     const id = document.createElement("small");
@@ -86,7 +81,8 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
     const result = makeResult(current, initialTask);
     const stop = bindExecutionStop(document, api, current, isCurrent, statuses, () => render(current));
     const recovery = bindExecutionResultRecovery(document, api, current, isCurrent, () => render(current));
-    row.append(title, document.createElement("br"), id, document.createElement("br"), operation, workflow,
+    appendTaskHeading(document,row,child,title,id,operation);
+    row.append(workflow,
       diagnostic, login.button, loginFeedback, sessionHistory.panel, stop.panel, recovery.panel, slot, continueInChat, reply.details, result.details);
     let latest, actionable, wasResearchUnsupported;
     let checkpointKey = null;
@@ -117,6 +113,8 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
       }
       diagnostic.hidden = !task.diagnostic;
       diagnostic.textContent = closed || (researchUnsupported ? OPENCODE_RESEARCH_NOTICE : diagnostics[task.diagnostic] || task.diagnostic || "");
+      if (child && task.status==="paused" && task.diagnostic==="outcome_unknown")
+        diagnostic.textContent = "上次提取已暂停，暂时无法确认是否完成。「核对原结果」只查找原回执，不会重新提取。";
       if (changed) loginFeedback.textContent = "";
       login.update(task);
       sessionHistory.update(task);
@@ -397,6 +395,7 @@ function bindExecutionHistory(document, api, statuses, diagnostics, isCurrent, s
     },
     refreshSources(current, onlyPillars) {
       if (!current || current !== request || !isCurrent(current)) return;
+      agent.refresh(onlyPillars);
       for (const card of cards.values()) card.refreshSources(onlyPillars);
     },
     retryPillars(current) {

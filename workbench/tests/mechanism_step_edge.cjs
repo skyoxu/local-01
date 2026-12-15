@@ -25,18 +25,56 @@ async function run(){
     assert.doesNotMatch(await at(".chat-actions").innerText(),/核对视觉与交互|查看 GDD 核验/);
     assert.equal(await at("#project-chat-guide button").count(),0);
     assert.equal(await at(".chat-actions button:visible").filter({hasText:"提取并核对机制"}).count(),1);
-    const task=at("#execution-task-"+sample.task);
+    const task=at("#mechanics-agent-"+sample.task);
+    const tab=page.getByRole("tab",{name:"提取并核对机制",exact:true});
+    const bottom=at("#project-view");
+    assert.equal(await bottom.evaluate(el=>el.open),false);
     for(const entry of [primary,at("#project-flow [data-step=mechanics]")]){
       await entry.click();
       await task.waitFor();
-      assert.ok(await task.evaluate(el=>el===document.activeElement));
+      await tab.waitFor();
+      assert.equal(await tab.getAttribute("aria-selected"),"true");
+      assert.equal(await at("#studio-children-toggle").getAttribute("aria-pressed"),"true");
+      assert.equal(await bottom.evaluate(el=>el.open),false);
+      assert.match(await task.innerText(),/只查找原回执/);
+      assert.equal(await at("#project-chat-child-form").isVisible(),false);
       await task.getByRole("button",{name:"核对原结果",exact:true}).waitFor();
+      await page.getByRole("button",{name:"关闭标签 · 提取并核对机制",exact:true}).click();
+      await at(".ls-summary").waitFor();
+      await at(".ls-child-sessions").getByRole("button",{name:/提取并核对机制/}).click();
+      await task.waitFor();
+      await at("#studio-children-toggle").click();
+      await at(".ls-summary").waitFor();
     }
+    await primary.click();
+    await task.waitFor();
+    // Delay the first task snapshot to exercise a chat restoring before its execution history.
+    await page.route("**/api/projects/execution/events",async route=>{
+      const body = route.request().postDataJSON();
+      if (body && !body.task_id && body.cursor===undefined) await new Promise(resolve=>setTimeout(resolve,850));
+      await route.continue();
+    });
+    await page.reload();
+    await task.waitFor();
+    assert.equal(await tab.getAttribute("aria-selected"),"true");
+    assert.equal(await bottom.evaluate(el=>el.open),false);
     assert.deepEqual(writes,[]);
+    const receipt=page.waitForRequest(r=>new URL(r.url()).pathname.endsWith("/execution/control"));
+    await task.getByRole("button",{name:"核对原结果",exact:true}).click();
+    const request=await receipt;
+    assert.equal(request.postDataJSON().action,"reconcile");
+    assert.equal(request.postDataJSON().task_id,sample.task);
+    assert.ok((await request.response()).ok());
+    assert.deepEqual(writes,["/api/projects/execution/control"]);
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),exactTask:true,dispatches:writes.length}));
+    console.log(JSON.stringify({edge:browser.version(),exactTask:true,dispatches:0,checks:writes.length}));
   }catch(e){
-    console.error(errors,await at(".chat-actions").allTextContents(),await at("#project-chat-guide-text").allTextContents());
+    console.error(await page.evaluate(()=>({
+      layout:document.getElementById("project-chat")?.dataset.right,
+      tab:document.getElementById("project-chat-children-list")?.textContent,
+      status:document.getElementById("project-chat-mechanism")?.innerText?.slice(0,160),
+      saved:Object.keys(sessionStorage).filter(k=>k.startsWith("local01.mechanism-tab.")).map(k=>JSON.parse(sessionStorage.getItem(k))),
+    })),errors,await at(".chat-actions").allTextContents(),await at("#project-chat-guide-text").allTextContents());
     throw e;
   }finally{await browser.close();input.close();}
 }

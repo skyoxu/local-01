@@ -3,7 +3,7 @@
 function bindProjectChildChat(document, api, current, active, scope, activity, refresh, redraw, open, openTask, revision) {
   const get = id => document.getElementById("project-chat-" + id);
   const panel = get("children");
-  const tabs = get("children-list");
+  const agents = bindAgentTabs(document,api,active,get,open,redraw,()=>shown);
   const title = get("child-title");
   const timeline = get("child-timeline");
   const input = get("child-text");
@@ -14,7 +14,6 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
   const grill = bindStageInterview(document, api, active, scope, render, refresh, redraw);
   const mainGrill = bindStageInterview(document, api, active, scope, redraw, refresh, redraw, true);
   let shown;
-  let tabsDisplay;
   let timelineDisplay;
   const upload = get("child-upload");
   const attachments = bindChildFiles(document, () => shown, active, render);
@@ -27,52 +26,16 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     return entry?.pending?.prompt ?? target?.task.gds.pending_reply;
   }
   const message = (...args) => projectChatMessage(document, ...args);
-  function renderTabs(state, entries, selected) {
-    const display = JSON.stringify([entries.map(({ external, ...item }) => [external?.task_id, item]), selected, [...state.hiddenChildren]]);
-    if (display === tabsDisplay && shown?.state === state) return;
-    const items = entries.map((item,index) => {
-      const id = item.operation_id || item.external.task_id;
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "quiet";
-      const label = projectChildLabel(item.kind);
-      const subject = item.title.trim().replace(/\s+/g, " ").slice(0, 96);
-      button.textContent = subject ? label + " · " + subject : label;
-      if (entries.filter(other => other.kind === item.kind && other.title === item.title).length > 1)
-        button.textContent += " · " + (item.sequence || id.slice(0, 8));
-      button.hidden = state.hiddenChildren.has(id);
-      button.title = button.textContent;
-      button.setAttribute("role", "tab");
-      button.setAttribute("aria-selected", String(id === selected));
-      button.setAttribute("aria-controls", "project-chat-child-conversation");
-      button.addEventListener("click", () => open(state, item));
-      const group = document.createElement("span"), close = document.createElement("button");
-      group.hidden = button.hidden;
-      group.setAttribute("role","presentation");
-      Object.assign(close,{type:"button",className:"quiet child-tab-close",title:"关闭标签",textContent:"×"});
-      close.setAttribute("aria-label","关闭标签 · "+button.title);
-      close.addEventListener("click", () => tabsDisplay === display && closeChildTab(state,entries,index,open,redraw,active));
-      group.append(button,close);
-      return group;
-    });
-    tabs.replaceChildren(...items);
-    tabsDisplay = display;
-    if (selected && state.childrenOpen) globalThis.requestAnimationFrame?.(() => {
-      if (tabsDisplay === display && !panel.hidden) tabs.querySelector('[aria-selected="true"]')?.parentElement
-        ?.scrollIntoView({block:"nearest",inline:"nearest"});
-    });
-  }
   function render(state) {
-    const turn = projectChatSkillTurn(state);
-    const selected = projectChildId(turn);
-    const entries = projectChildEntries(state);
-    const toggle = get("children-toggle");
-    toggle.hidden = !entries.length;
-    panel.hidden = !state.rightOpen || !state.childrenOpen || !entries.length;
-    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    const {viewing,turn,selected} = agents(state);
     get("more-children").hidden = !state.skillsBefore;
     get("ask-child").hidden = !state.isMain || !turn?.operation_id;
-    renderTabs(state, entries, selected);
+    if (viewing) {
+      shown = {state};
+      input.disabled = send.disabled = retry.disabled = true;
+      state.saveDraft(state);
+      return;
+    }
     const entry = turn && thread(state, turn);
     displayResume(document, state, redraw, turn, entry);
     if (input.value !== (entry?.text || ""))
