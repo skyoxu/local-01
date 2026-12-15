@@ -5,12 +5,34 @@ from http.client import HTTPConnection, HTTPException
 import json
 from socket import SHUT_RDWR
 from threading import Event, Thread
+from time import monotonic
+
+from .native import NativeOutcome
 
 
 _MAX_LINE = 64 * 1024
 _DELTA = "session.text.delta"
 _END = ("session.execution.succeeded", "session.execution.failed", "session.execution.interrupted")
 _EVENT_ROUTE = "/api/event?types=" + "&types=".join((_DELTA, *_END))
+
+
+def wait_for_completion(api, work, session_id, read_result):
+    """ADR-0031/34. Wait on the same prompt. A timeout never authorizes another send."""
+    # Full-GDD extraction can spend over three minutes reasoning before the first JSON token.
+    deadline = monotonic() + (900 if getattr(work, "mechanics", None) is not None else 180)
+    while monotonic() < deadline and not work.stop.is_set():
+        try:
+            api.request("POST", f"/api/experimental/session/{session_id}/wait")
+        except TimeoutError:
+            if monotonic() < deadline:
+                continue
+        if work.stop.is_set():
+            break
+        result = read_result()
+        if result is not None:
+            return result
+        work.stop.wait(0.3)
+    raise NativeOutcome("paused", "outcome_unknown")
 
 
 def _consume(response, session_id, emit, closed):

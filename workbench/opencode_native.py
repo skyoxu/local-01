@@ -18,7 +18,7 @@ from . import opencode_receipts, opencode_research, opencode_shared_auth
 from .gds_native_scope import stage_skill
 from .gds_research import RESEARCH_ID
 from .native import NativeOutcome
-from .opencode_reply import reply_stream
+from .opencode_reply import reply_stream, wait_for_completion
 from .paths import pin_directory, pin_project_file, plain_file
 
 
@@ -252,18 +252,8 @@ def _ready_scope(api, selected, stop):
 
 
 def _await_result(api, work, session_id, previous, prompt_id):
-    deadline = monotonic() + 180
-    while monotonic() < deadline and not work.stop.is_set():
-        try:
-            api.request("POST", f"/api/experimental/session/{session_id}/wait")
-        except TimeoutError:
-            continue
-        messages = _messages(api, session_id)
-        result = _parse_messages(messages, session_id, previous, prompt_id)
-        if result is not None:
-            return result
-        work.stop.wait(0.3)
-    raise NativeOutcome("paused", "outcome_unknown")
+    return wait_for_completion(api, work, session_id,
+                               lambda: _parse_messages(_messages(api, session_id), session_id, previous, prompt_id))
 
 
 def _parse_messages(messages, session_id, previous, prompt_id):
