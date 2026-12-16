@@ -35,18 +35,19 @@ const intakeErrors = {
 const txtForm = byId("txt-form");
 const textSourceForm = byId("text-source-form");
 const intakeControls = document.querySelectorAll("#intake textarea, #intake input, #intake button, #intake select");
-let activeName = "";
-let activeProject = null;
-let rootBinding = "";
-let scanVersion = 0;
-let listedProjects = [];
-let navigationTimer;
+let activeName = "", activeProject = null;
+let rootBinding = "", scanVersion = 0;
+let listedProjects = [], navigationTimer;
+api.onThreadChange = refreshNavigation;
 const projectNavigation = project => project?.id && listedProjects.find(row => row.navigation?.project_id === project.id)?.navigation;
 const projectLabel = project => projectNavigation(project)?.title || project?.name;
 function refreshNavigation(delay = 250) {
   if (api.closed) return;
   clearTimeout(navigationTimer);
-  navigationTimer = setTimeout(() => scan().catch(showError), delay);
+  navigationTimer = setTimeout(() => scan().catch(error => {
+    if (!api.closed && listedProjects.some(row => row.navigation?.pending)) refreshNavigation(5000);
+    showError(error);
+  }), delay);
 }
 let selection = 0, projectSelection = 0;
 let pendingIntake = null;
@@ -206,7 +207,7 @@ async function scan() {
       || (activeName && !data.projects.some(project => project.name === activeName))) clearActiveProject();
   rootBinding = data.root_id;
   listedProjects = data.projects;
-  if (listedProjects.some(row => row.navigation?.pending)) refreshNavigation(3500);
+  if (listedProjects.some(row => row.navigation?.pending)) refreshNavigation(2200);
   projectList.render(listedProjects, activeName, rootBinding);
   const current = selectedProject();
   if (current) {
@@ -325,8 +326,7 @@ async function selectProject(name, create = false, expectedId = null, researchAc
   }
 }
 
-let loginCheck = 0;
-let loginTimer;
+let loginCheck = 0, loginTimer;
 async function refreshLogin() {
   if (!connectedWorkspace || api.closed) return;
   const check = ++loginCheck;
@@ -349,12 +349,13 @@ async function refreshLogin() {
     loginTimer = setTimeout(refreshLogin, 3000);
   }
 }
-globalThis.addEventListener?.("focus", refreshLogin);
+const onFocus = () => { refreshLogin(); refreshNavigation(); };
+globalThis.addEventListener?.("focus", onFocus);
 api.onClose?.(() => {
   loginCheck++;
   clearTimeout(loginTimer);
   clearTimeout(navigationTimer);
-  globalThis.removeEventListener?.("focus", refreshLogin);
+  globalThis.removeEventListener?.("focus", onFocus);
 });
 
 bindLocalLogin(byId,api,identity.workspace_id,refreshLogin);

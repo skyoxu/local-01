@@ -156,6 +156,9 @@ function bindWorkbenchRequest(session) {
     } catch (error) {
       api.activity({label,project,status:error.status >= 400 && error.status < 500 ? "failed" : "unknown"});
       throw error;
+    } finally {
+      if (/^\/api\/projects\/(?:chat\/send|execution\/(?:resume|control|replace-session|run|design-flow|gds-adapter))$/.test(route))
+        api.onThreadChange?.();
     }
   }
 

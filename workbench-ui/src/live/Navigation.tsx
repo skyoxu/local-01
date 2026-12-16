@@ -3,6 +3,7 @@ import { useEffect,useRef,useState } from 'react'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Dialog from '@radix-ui/react-dialog'
 import {Ellipsis,Folder,FolderOpen,FolderPlus,GitFork,MessageCircle,Pencil,Pin,PinOff,SquarePen,Trash2,X} from 'lucide-react'
+import {useUnread} from './useUnread.ts'
 import {buttons,id} from './native.ts'
 import {current,projects,children,recent,label,title,type Project,type Thread} from './navigation.ts'
 
@@ -108,6 +109,14 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
     return <>{t.parent_thread_id?<GitFork aria-label="分支会话"/>:inRecent&&<MessageCircle/>}
       <span>{title(p,t)}</span></>
   }
+  const unread=useUnread(nav)
+  function indicator(p:Project,t:Thread){
+    if(selected(p,t)) return null
+    const status=t.running?'running':unread.has(t)?'unread':null
+    if(!status) return null
+    const label=status==='running'?'正在运行':'有新消息'
+    return <span className="ls-thread-status" data-status={status} role="img" aria-label={label} title={label}/>
+  }
   const latest=recent(rows)
   const tree=<div className="ls-tree">
     <section aria-label="近期会话">
@@ -119,6 +128,7 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
           <button title={label(p)+' · '+title(p,t)} onClick={()=>open(p,t.thread_id)}>
             {threadName(p,t,true)}
           </button>
+          {indicator(p,t)}
         </div>)}
       {latest.length>8&&<button className="ls-more" onClick={()=>more(limit>=latest.length?8:limit+12)}>
         {limit>=latest.length?'收起':'显示更多'}</button>}
@@ -151,6 +161,7 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
                 <button title={title(p,t)} onClick={()=>open(p,t.thread_id)}>
                   {threadName(p,t)}
                 </button>
+                {indicator(p,t)}
                 <button title={'在项目内'+pinText(target)} aria-label={'项目内'+pinText(target)+' · '+name(target)}
                   aria-pressed={!!t.pinned} onClick={()=>toggle(target)}><Pin/></button>
                 {menu(target)}

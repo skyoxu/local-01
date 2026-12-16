@@ -157,6 +157,12 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls-item button[aria-pressed=true] svg,.ls-mark.lucide-pin{fill:#c5cfde;stroke:#345a86}
 .ls .ls-tree .ls-mark{width:15px;height:15px;color:var(--muted)}
 .ls-inside{margin-left:26px}
+.ls .ls-item .ls-thread-status{display:grid;place-items:center;flex:none;width:18px;height:18px;margin:0 4px 0 2px}
+.ls-thread-status::before{content:"";display:block;border-radius:50%;box-sizing:border-box}
+.ls-thread-status[data-status=running]::before{width:15px;height:15px;border:2px solid #c6d0df;border-top-color:#2163ce;animation:ls-thread-spin .85s linear infinite}
+.ls-thread-status[data-status=unread]::before{width:8px;height:8px;background:#1677ed}
+@keyframes ls-thread-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.ls-thread-status[data-status=running]::before{animation:none}}
 .ls-tree small,.ls-tree .ls-more{font-size:14px;color:var(--muted)}
 .ls-tree :is(details,.ls-inside)>small,.ls-tree .ls-more{display:block;padding:5px 9px}
 .ls-tree .ls-more:hover{background:var(--hover)}

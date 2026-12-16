@@ -14,3 +14,12 @@ test('project pins and conversation pins do not affect recency across all projec
   assert.equal(label(a),'Project A')
   assert.equal(title(a,a.navigation.threads[0]),'项目主对话')
 })
+
+test('a running first turn is discoverable and a workflow question updates recency',()=>{
+  const pending={...thread('pending',5),running:true}
+  const asked={...thread('asked',4),activity_at:'2026-01-01T00:40:00Z'}
+  const project={name:'Gamma',navigation:{threads:[pending,asked]}}
+  assert.deepEqual(recent([a,project]).map(r=>r.thread.thread_id),['pending','asked','a','b'])
+  pending.running=false
+  assert.deepEqual(recent([a,project]).map(r=>r.thread.thread_id),['asked','a','b'])
+})
