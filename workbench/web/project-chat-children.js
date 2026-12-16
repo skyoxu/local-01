@@ -356,7 +356,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
   });
   retry.addEventListener("click", () => sendReply(true));
 
-  return { render, confirm, mainGrill, sendMain:(state, turn, field, note, choice) =>
+  return { render, confirm, mainGrill, submitPoint:turn=>sendReply(false,turn), sendMain:(state, turn, field, note, choice) =>
     sendMainPoint(state, turn, field, sendReply, active, redraw, note, choice), focus() {
     if (input.disabled) title.focus();
     else input.focus();

@@ -37,7 +37,7 @@ test("saved research is an assistant reply with a local choice and preserves the
   assert.deepEqual(page.opened,[]);
   assert.equal(page.get("-timeline").children.at(-1).children.length,2);
 });
-test("activation alone sends nothing, then an explicit reply resumes the verified checkpoint",async()=>{
+test("activation alone sends nothing and ordinary main text never answers a checkpoint",async()=>{
   const page=await start();
   await page.response({task});
   await page.get("-timeline").children.at(-1).children[2].children[0].trigger("click");
@@ -50,9 +50,10 @@ test("activation alone sends nothing, then an explicit reply resumes the verifie
   page.get("-form").trigger("submit");
   await waitForChildRequest(page);
   assert.equal(page.calls.length,1);
-  assert.equal(page.calls[0].route,"/api/projects/execution/resume");
-  assert.equal(page.calls[0].body.checkpoint_id,"checkpoint");
-  assert.equal(page.calls[0].body.task_id,id);
+  assert.equal(page.calls[0].route,"/api/projects/chat/send");
+  assert.equal(page.calls[0].body.text,"Puzzle fans");
+  assert.equal(page.calls[0].body.checkpoint_id,undefined);
+  assert.equal(page.calls[0].body.child_task_id,undefined);
 });
 test("finished research recalls only the verified report and citations without another generation",async()=>{
   const page=await start("completed");

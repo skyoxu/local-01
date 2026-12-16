@@ -388,8 +388,8 @@ function makeExecutionAnswer(document) {
 function composerAttempt(state) {
   const live = task => ["queued","starting","session_ready","running","stopping"].includes(task?.status);
   if (live(state.nativeTask)) return state.nativeTask;
-  const turn = mainSkillTurn(state);
-  return [turn?.activity, turn?.task].find(live);
+  // Child work has independent controls and never owns the main queue.
+  return undefined;
 }
 
 function bindComposerStop(document, api, current, active, button, refreshSoon, note) {

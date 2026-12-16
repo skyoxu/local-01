@@ -1,0 +1,115 @@
+// ADR-0041. A checkpoint has its own editor. Main chat text never confirms an action.
+function bindCheckpointCard(document, api, active, children, openChild, render) {
+  const panel = document.createElement("details");
+  panel.id = "project-chat-checkpoint";
+  panel.hidden = true;
+  document.getElementById("project-chat-form").before(panel);
+  let owner, key, editor, submit, select, feedback, suggest, note, suggestion;
+  const label = (choice, gds) => gds.checkpoint.topic_proposal && choice === "C" ? "确认并开始公开搜索" :
+    friendlyChoice(choice) || choice;
+  const valid = (state, turn) => active(state) && owner === state && !panel.hidden &&
+    key === identity(state, mainSkillTurn(state)) && projectChildId(turn) === projectChildId(mainSkillTurn(state));
+  const identity = (s,t) => JSON.stringify([s.threadId, projectChildId(t), mainPoint(s,t),
+    t?.activity?.task_id,t?.activity?.operation_id,t?.activity?.run?.generation,t?.activity?.status]);
+  function draw(state) {
+    const turn = mainSkillTurn(state);
+    const task = turn?.activity, point = mainPoint(state,turn), gds = task?.gds;
+    const question = stageQuestion(state,turn);
+    const target = projectChildCheckpoint(turn);
+    if (!state.loaded || !turn || !gds || !point || turn.inherited || api.operation?.role === "observer") {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+    const id = projectChildId(turn);
+    const chosen = projectChildId(projectChatSkillTurn(state)) === id;
+    const aside = chosen && state.discussion;
+    const entry = aside ? state.childReplies.get(id) : childDraftEntry({...state,discussion:false}, turn);
+    const pending = gds.pending_reply !== undefined || entry?.pending || entry?.request || entry?.submitted === target?.key && target;
+    const disabled = Boolean(aside || pending || entry?.inFlight || entry?.attachment || state.request ||
+      state.record?.dispatch || state.grillBusy || state.mainSending || state.record?.halted);
+    const choices = question ? [] : gds.mode === "guided" && gds.stage_review ? ["采纳简报"] : gds.checkpoint.choices || [];
+    const nextKey = identity(state,turn);
+    if (owner !== state || nextKey !== key) {
+      owner = state;
+      key = nextKey;
+      panel.open = true;
+      const header = document.createElement("summary");
+      header.textContent = (question ? "深入访谈" : publicDesignLabel(gds.workflow_id)) + " · 待核对";
+      const text = document.createElement("p");
+      text.textContent = question?.text || question?.question || gds.checkpoint.question || "核对本步骤后再提交。";
+      const line = document.createElement("div");
+      select = document.createElement("select");
+      select.setAttribute("aria-label","本步骤选项");
+      select.add(new Option("选择答复…",""));
+      for (const choice of choices) select.add(new Option(label(choice,gds),choice));
+      select.hidden = !choices.length;
+      editor = document.createElement("textarea");
+      editor.rows = 1;
+      editor.placeholder = "只回复这个步骤…";
+      editor.setAttribute("aria-label","子会话答复");
+      submit = document.createElement("button");
+      submit.type = "button";
+      submit.textContent = "提交答复";
+      line.append(select,editor,submit);
+      feedback = document.createElement("div");
+      suggest = document.createElement("button");
+      suggest.type = "button";
+      note = document.createElement("span");
+      note.setAttribute("role","status");
+      const inspect = document.createElement("button");
+      inspect.type = "button";
+      inspect.textContent = "查看子会话";
+      inspect.onclick = () => { if (valid(state,turn)) openChild(state,mainSkillTurn(state)); };
+      feedback.append(suggest,note,inspect);
+      panel.replaceChildren(header,text,line,feedback);
+      const write = value => {
+        if (!valid(state,turn) || editor.disabled || !panel.contains(editor)) return;
+        const live = mainSkillTurn(state);
+        const draft = childDraftEntry({...state,discussion:false},live);
+        Object.assign(draft,{text:value,checkpoint:point,key:projectChildCheckpoint(live)?.key,edit:draft.edit+1,note:""});
+        state.saveDraft(state);
+        render(state,{keepPosition:true});
+      };
+      editor.oninput = () => write(editor.value);
+      select.onchange = () => { if (select.value) write(select.value); };
+      suggest.onclick = () => {
+        if (!valid(state,turn) || !suggestion || editor.value) return;
+        write(suggestion);
+        editor.focus();
+      };
+      submit.onclick = async () => {
+        if (!valid(state,turn) || submit.disabled) return;
+        const live = mainSkillTurn(state);
+        const draft = state.childReplies.get(id);
+        if (!draft || draft.text !== editor.value || draft.checkpoint !== point || !editor.value.trim()) return;
+        submit.disabled = true;
+        try { await children.submitPoint(live); }
+        finally { if (active(state)) render(state,{keepPosition:true}); }
+      };
+      editor.onkeydown = e => {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.repeat) {
+          e.preventDefault();
+          submit.click();
+        }
+      };
+    }
+    const current = aside ? "" : entry?.text || "";
+    if (editor.value !== current) editor.value = current;
+    select.value = choices.includes(current) ? current : "";
+    editor.disabled = select.disabled = disabled;
+    submit.disabled = disabled || !current.trim();
+    const proposal = state.turns.findLast(t => t.kind === "chat" && !t.inherited && t.reply &&
+      t.skill_reference?.operation_id === id && t.skill_reference.point === point);
+    suggestion = proposal?.reply.match(/(?:^|\n)建议回复[：:]\s*([^\n]{1,600})\s*$/u)?.[1].trim();
+    suggest.hidden = Boolean(!suggestion || disabled || current);
+    suggest.textContent = suggestion ? "填入建议 · " + (choices.includes(suggestion) ? label(suggestion,gds) : suggestion) : "";
+    note.textContent = aside ? "正在子会话中暂时讨论，可在右侧切回答复。" :
+      pending ? "原答复待核对，可在子会话查看。主聊天不受影响。" : entry?.note || "";
+    lineVisibility();
+  }
+  function lineVisibility() {
+    editor.parentElement.hidden = Boolean(editor.disabled && !editor.value && note.textContent);
+  }
+  return draw;
+}

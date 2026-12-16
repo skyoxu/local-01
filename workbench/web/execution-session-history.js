@@ -154,7 +154,7 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
   const toggle = get("-queue-pause"), send = get("-send");
   let owner, last, disabled;
   const live = state => active(state) && api.operation?.role !== "observer" && !state.record?.halted;
-  const waiting = state => Boolean(composerAttempt(state) || state.request || state.inFlight || state.mainSending);
+  const waiting = state => Boolean(composerAttempt(state) || state.request || state.inFlight || state.mainSending || state.record?.dispatch);
   const extra = state => state.attachment || state.attachmentReading || state.referenceChoice || state.pins.get(state.mode)?.length;
   const key = state => "local01.queue." + JSON.stringify([api.cacheScope,state.workspace,state.project.id,
     state.threadId === undefined ? "" : state.threadId]);
@@ -200,7 +200,7 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
     const q = state.outbox, rows = q.items.filter(entry=>entry!==item);
     if (rows.length === q.items.length) return;
     if (action === "first") rows.unshift(item);
-    if (action === "edit" && (input.value || extra(state) || item.mode !== state.mode)) {
+    if (action === "edit" && (input.value || extra(state) || (item.slot || item.mode) !== state.mode)) {
       return setNote("请先保留当前草稿，并切回这条消息的模式。");
     }
     if (!remember(state,rows)) return;
@@ -217,12 +217,12 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
     if (extra(state)) return setNote("队列只收文字。附件和引用已保留，请等当前回复结束后单独发送。");
     if (new TextEncoder().encode(input.value).length > 8192) return setNote("消息不能超过 8 KiB。");
     const q = attach(state);
-    const item = {text:input.value, mode:state.mode, model:api.modelChoice?.(state.project.id)};
+    const item = {text:input.value, mode:"chat", slot:state.mode, model:api.modelChoice?.(state.project.id)};
     if (!q.items.length) {
       const task = composerAttempt(state);
       q.attempt = state.request ? null : task;
       q.after = state.request?.operation_id || task?.operation_id;
-      q.paused = task?.status === "stopping" || state.check || !q.after;
+      q.paused = task?.status === "stopping" || state.check || !q.after && !state.mainSending && !state.record?.dispatch;
     }
     if (!remember(state,[...q.items,item])) return;
     input.value = "";
@@ -266,7 +266,7 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
     const q = state.outbox;
     if (!live(state) || !state.loaded || q.paused || q.sending || !q.items.length || waiting(state) ||
         state.record?.dispatch || state.record?.restricted || state.forking || state.replacing ||
-        state.busy && !state.busy.background || send.disabled || state.mode !== "chat" ||
+        state.busy && !state.busy.background || send.disabled || state.mode !== (q.items[0].slot || "chat") ||
         q.items[0].mode !== "chat" || extra(state)) return;
     if (q.after && (state.nativeTask?.operation_id !== q.after || state.nativeTask.status !== "completed" ||
         q.attempt && (q.attempt.task_id !== state.nativeTask.task_id ||
@@ -316,7 +316,7 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
     const manual = first && first.mode !== "chat";
     panel.hidden = !first || api.operation?.role === "observer";
     if (panel.hidden) { owner = null; if (list.children.length) list.replaceChildren(); return; }
-    const hint = manual ? "请取回并核对当前步骤" : state.mode !== "chat" ? "返回普通聊天后继续" :
+    const hint = manual ? "请取回并核对当前步骤" : state.mode !== (first.slot || "chat") ? "返回原输入框后继续" :
       q.paused ? "已暂停" : extra(state) ? "等待处理附件或引用" : "依次发送";
     const signature = JSON.stringify([q.items,q.paused,hint]);
     if (owner !== state || last !== signature) {

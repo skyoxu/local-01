@@ -1,0 +1,64 @@
+"""ADR-0041. Real Edge, synthetic model replies and a disposable workspace."""
+
+from collections import Counter
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+from workbench import brief_progress
+from workbench.browser import TICKET_ROUTE, bootstrap_form
+from workbench.gds_registry import GDSRegistry
+from workbench.instance import PROJECTS_ROUTE, Workspace
+from workbench.tests.resume_edge import ROOT, service
+from workbench.tests.test_guide_brief import DATA, envelope
+
+
+def main():
+    calls, contexts = [], []
+
+    def respond(work, _):
+        task = work.task
+        work.transition("session_ready", session_id=task["session_id"] or "ses_" + task["task_id"])
+        work.before_send(running=True)
+        calls.append((task["role"], work.prompt))
+        if work.design_flow:
+            return {"text": json.dumps(dict(project_id=work.store.project_id, base_revision=0,
+                                            workflow_id=brief_progress.ID, mode="create", source_id=""))}
+        if work.workflow:
+            if work.workflow.attempt_no == 1:
+                return {"text": envelope("players", dict(DATA, players=""), "Who plays this game?")}
+            if work.prompt == "采纳简报":
+                return {"text": json.dumps({"stage_output": "Readable malformed draft"})}
+            return {"text": envelope(brief_progress.REVIEW, DATA)}
+        contexts.append(json.loads(work.model_prompt.rsplit("\n", 1)[1]))
+        if len(contexts) > 2:
+            return {"text": "Plain reply despite pending child"}
+        return {"text": "Main channel response" if len(contexts) == 1 else "Agreed.\n建议回复：Puzzle fans"}
+
+    with TemporaryDirectory(dir=ROOT / "logs", prefix="main-checkpoint-") as tmp:
+        root = Path(tmp).resolve()
+        private = root / "private"
+        private.mkdir()
+        workspace = Workspace(root, uuid4().hex, private / "service.json")
+        with service(workspace, Counter()) as server:
+            server.execution.adapters = {"opencode": respond}
+            server.execution.gds = GDSRegistry()
+            api = server.instance
+            api.request("POST", PROJECTS_ROUTE, dict(name="Harbor", skip_research=True))
+            ticket = api.request("POST", TICKET_ROUTE, {"source": "launcher"})["ticket"]
+            file = root / "pair.html"
+            file.write_text(bootstrap_form(api.url, ticket), encoding="utf-8", newline="\n")
+            run = subprocess.run(["node", str(Path(__file__).with_suffix(".cjs"))], cwd=ROOT,
+                                 input=file.as_uri(), capture_output=True, timeout=85, encoding="utf-8")
+            if run.returncode:
+                raise AssertionError(str(calls) + run.stderr[-1800:])
+            assert len(contexts) == 3 and contexts[1]["requested_child_context"]["question"] == "Who plays this game?"
+            assert calls[-3][1] == "Puzzle fans" and calls[-1][0] == "project-chat", calls
+            assert not contexts[-1]["requested_child_context"]["can_propose"]
+            print(run.stdout.strip())
+
+
+if __name__ == "__main__":
+    main()

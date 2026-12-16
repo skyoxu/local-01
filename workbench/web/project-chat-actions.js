@@ -29,7 +29,8 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       return tell("请先等待当前操作完成。");
     input.value = text;
     input.dispatchEvent(new Event("input",{bubbles:true}));
-    form.requestSubmit();
+    state.explicitDesign = true;
+    try { form.requestSubmit(); } finally { delete state.explicitDesign; }
   }
   function runDesign(state, text, slot) {
     if (!empty(state)) return tell("草稿或引用已保留。请先处理后再开始新任务。");
@@ -239,7 +240,6 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         action("继续讨论",()=>{state.dismissedActions=source; focusMode("chat");});
         return;
       }
-      // ADR-0035. Submit only the trusted choice against the still-visible checkpoint.
       const send = (label,text,primary=true) => action(label,async ()=>{
         const update = message => { choiceNote = {state,key:choiceKey,text:message}; };
         const live = target(state);
@@ -300,7 +300,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         if (!interview) {
           if (gds.mode === "guided" && gds.stage_review) send("采纳简报","采纳简报");
           else if (proposal) send("确认并开始公开搜索","C");
-          else for (const [i,choice] of (gds.checkpoint.choices || []).entries()) {
+          else if (gds.checkpoint.choices?.length === 1 || !globalThis.bindCheckpointCard) for (const [i,choice] of (gds.checkpoint.choices || []).entries()) {
             const label = friendlyChoice(choice);
             if (label) send(label,choice,i===0);
           }

@@ -14,6 +14,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
   const message = (...args) => projectChatMessage(document, ...args);
   const form = get("-form"), timeline = get("-timeline");
   const selector = get("-threads"), input = get("-text");
+  const checkpoint = globalThis.bindCheckpointCard?.(document,api,active,childChat,openChild,render);
   const drawActions = globalThis.bindChatActions?.({
     document, api, current, active, form, input, timeline, focusMode, setNote, render, childChat, refreshSoon,
   });
@@ -171,7 +172,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     composer.update(state.mode, state.isMain, state.loaded, Boolean(state.record?.restricted || blocked || taskLocked || unavailable || readingAttachment),
       Boolean(allowsAttachment && state.loaded && !pending && !readingAttachment));
     if (pausedResearch(mainSkillTurn(state))) input.placeholder = "当前研究已暂停。直接输入可讨论，输入「新研究 + 主题」另开研究";
-    else if (mainPoint(state, mainSkillTurn(state))) input.placeholder = "回复当前问题…";
+    else if (mainPoint(state, mainSkillTurn(state))) input.placeholder = "给主会话发消息，步骤答复请用上方输入框";
     const limit = get("-send-limit");
     const waiting = pending || state.mainSending || !state.loaded && mounted ||
       ["queued","starting","session_ready","running","stopping"].includes(state.nativeTask?.status);
@@ -184,7 +185,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     replaceButton.hidden = !verifiedGap(tail);
     replaceButton.disabled = Boolean(state.replacing);
     queue.draw(state, sendButton.disabled);
-    drawActions?.(state);
+    drawActions?.(state); checkpoint?.(state);
   }
   function applyHistory(state, result, older = false) {
     if (older) {
@@ -227,9 +228,8 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const state = current();
     if (!state || !active(state) || queue.intercept(state) || sendButton.disabled) return;
     const intent = mainComposerIntent(state, input, {document, active, render, focusMode, setNote, guide, childChat, visibleTask});
-    if (!intent || intent.reply) return intent?.reply;
+    if (!intent?.kind) return;
     const {kind, prompt, attachment} = intent;
-    if (!kind) return;
     const tail = latest(state);
     if (attachment && !prompt.trim()) input.value = "";
     state.recall = null;

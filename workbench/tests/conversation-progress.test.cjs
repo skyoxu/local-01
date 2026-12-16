@@ -3,7 +3,7 @@
 // AD-8, ADR-0035. A workflow can advance during registration, before history refreshes.
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
-const {browser, turn, tick} = require("./project-chat-fixture.cjs");
+const {browser, turn, tick, waitForChildRequest} = require("./project-chat-fixture.cjs");
 
 const taskId = "e".repeat(32);
 function activity(id, operation_id = "start") {
@@ -107,7 +107,7 @@ test("Equivalent history during a pending save allows exactly one submission, re
     await tick();
     if (change === "edit") await page.response({...page.calls[0].body,revision:6});
     if (change === "same") {
-      for (let i=0;i<100 && !page.calls.length;i++) await tick();
+      await waitForChildRequest(page);
       assert.deepEqual(page.calls.map(c=>c.route),["/api/projects/execution/resume"]);
       const action = page.calls[0];
       assert.equal(action.body.checkpoint_id,"first");

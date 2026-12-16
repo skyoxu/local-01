@@ -192,7 +192,7 @@ function mainSkillInfo(document, state, turn, rows, openChild, childChat, report
     if (gds.pending_reply !== undefined) details.push("原回复待核对，请在子会话核对后重试。");
     else if (cp.topic_proposal) details.push("待确认的公开检索主题 · " + cp.topic_proposal,
       "确认主题后才会开始搜索。也可以直接补充或修改主题。");
-    else if (gds.mode === "guided" && gds.stage_review) details.push("请核对简报，选择「采纳简报」或直接写下修改意见。");
+    else if (gds.mode === "guided" && gds.stage_review) details.push("请核对简报，选择「采纳简报」或在步骤卡中写下修改意见。");
     else if (!cp.question && cp.choices?.length) details.push("请选择下一步。");
     rows.push(message("", details.filter(Boolean).join("\n\n"), "assistant", firstReply));
   }
@@ -378,22 +378,18 @@ function mainComposerIntent(state, input, {document, active, render, focusMode, 
   if (mainSkillCommand(state, input, focusMode, setNote)) return;
   if (state.progressOnly) return;
   delete state.progressReply;
+  // ADR-0041. A checkpoint is not an implicit destination, even for exact menu text.
+  const target = mainSkillTurn(state), task = target && visibleTask(target);
+  if (!state.explicitDesign && (state.outbox?.sending || state.referenceChoice || mainPoint(state,target) ||
+      target?.activity?.gds?.pending_reply !== undefined || task && !["completed","cancelled"].includes(task.status) && kind === "design" ||
+      task && ["starting","running","queued","session_ready","stopping"].includes(task.status)))
+    return {kind:"chat",attachment,prompt};
   if (guide.question(state, prompt, input)) return;
   if ((state.busy && !state.busy.background) || guide.busy()) {
     setNote("正在刷新对话，请稍后发送。");
     return;
   }
-  const target = mainSkillTurn(state);
-  const aside = /^(?:讨论|聊聊|先聊|先讨论|discuss\b)/i.test(prompt.trim());
-  const newTask = state.mode === "design" && /^(?:请|帮我|先|重新|\s)*(?:新建|创建|生成|核对|制作|create\s+|generate\s+)(?:一份|新的|新|\s)*(?:简报|设计稿|叙事|视觉|交互|brief|gdd|ux|narrative)/i.test(prompt.trim());
-  if (target && !newTask && !state.referenceChoice && !attachment && !aside && mainPoint(state, target))
-    return {reply:childChat.sendMain(state, target, input, setNote)};
-  if (pausedResearch(target) && !aside)
+  if (pausedResearch(target))
     return pausedResearchIntent(document,target,prompt,attachment,setNote);
-  const busy = target && ["running","starting","session_ready","queued","stopping"].includes(visibleTask(target)?.status);
-  if (/^(?:c|continue|继续)$/i.test(prompt.trim())) {
-    if (busy) return setNote("正在处理上一步，请等待下一条问题。");
-    if (kind === "research") return setNote("当前没有可确认的研究步骤。请先查看已保存的公开研究，或输入新的研究主题。");
-  }
-  return {kind:busy || target && aside ? "chat" : guide.intent(state, prompt, attachment), attachment, prompt};
+  return {kind:guide.intent(state, prompt, attachment), attachment, prompt};
 }

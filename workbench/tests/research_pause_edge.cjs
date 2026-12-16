@@ -33,7 +33,7 @@ async function run() {
     await wait("待确认的公开检索主题");
     for(let i=2;i<=6;i++){
       const settled=page.waitForResponse(r=>r.url().endsWith("/execution/resume"));
-      await say("C");
+      await actions.getByRole("button",{name:i===2?"确认并开始公开搜索":"继续",exact:true}).click();
       await settled;
       if(i===2) {
         // ADR-0035. Only the active label animates, including when the child panel is closed.

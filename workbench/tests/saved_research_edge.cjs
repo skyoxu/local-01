@@ -65,10 +65,10 @@ async function run() {
     assert.equal(await at("#project-view").evaluate(e=>e.open),false);
     assert.equal(await input.inputValue(),"");
     assert.equal(requests.length,0);
-    await input.fill("Focus on short harbor puzzles");
+    await at("#project-chat-checkpoint textarea").fill("Focus on short harbor puzzles");
     await page.waitForFunction(()=>!Object.keys(sessionStorage).some(k=>k.startsWith("local01.unsaved.")));
     const done=page.waitForResponse(r=>r.url().endsWith("/execution/resume"));
-    await at("#project-chat-send").click();
+    await at("#project-chat-checkpoint").getByRole("button",{name:"提交答复"}).click();
     const receipt=await done;
     assert.ok(receipt.ok(),String(receipt.status())+" "+(await receipt.text()).slice(0,250));
     assert.equal(requests.length,1);

@@ -732,6 +732,121 @@ function appendTaskHeading(document,row,child,title,id,operation) {
     row.append(title,identifiers);
   } else row.append(title,document.createElement("br"),id,document.createElement("br"),operation);
 }
+// ADR-0041. A checkpoint has its own editor. Main chat text never confirms an action.
+function bindCheckpointCard(document, api, active, children, openChild, render) {
+  const panel = document.createElement("details");
+  panel.id = "project-chat-checkpoint";
+  panel.hidden = true;
+  document.getElementById("project-chat-form").before(panel);
+  let owner, key, editor, submit, select, feedback, suggest, note, suggestion;
+  const label = (choice, gds) => gds.checkpoint.topic_proposal && choice === "C" ? "确认并开始公开搜索" :
+    friendlyChoice(choice) || choice;
+  const valid = (state, turn) => active(state) && owner === state && !panel.hidden &&
+    key === identity(state, mainSkillTurn(state)) && projectChildId(turn) === projectChildId(mainSkillTurn(state));
+  const identity = (s,t) => JSON.stringify([s.threadId, projectChildId(t), mainPoint(s,t),
+    t?.activity?.task_id,t?.activity?.operation_id,t?.activity?.run?.generation,t?.activity?.status]);
+  function draw(state) {
+    const turn = mainSkillTurn(state);
+    const task = turn?.activity, point = mainPoint(state,turn), gds = task?.gds;
+    const question = stageQuestion(state,turn);
+    const target = projectChildCheckpoint(turn);
+    if (!state.loaded || !turn || !gds || !point || turn.inherited || api.operation?.role === "observer") {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+    const id = projectChildId(turn);
+    const chosen = projectChildId(projectChatSkillTurn(state)) === id;
+    const aside = chosen && state.discussion;
+    const entry = aside ? state.childReplies.get(id) : childDraftEntry({...state,discussion:false}, turn);
+    const pending = gds.pending_reply !== undefined || entry?.pending || entry?.request || entry?.submitted === target?.key && target;
+    const disabled = Boolean(aside || pending || entry?.inFlight || entry?.attachment || state.request ||
+      state.record?.dispatch || state.grillBusy || state.mainSending || state.record?.halted);
+    const choices = question ? [] : gds.mode === "guided" && gds.stage_review ? ["采纳简报"] : gds.checkpoint.choices || [];
+    const nextKey = identity(state,turn);
+    if (owner !== state || nextKey !== key) {
+      owner = state;
+      key = nextKey;
+      panel.open = true;
+      const header = document.createElement("summary");
+      header.textContent = (question ? "深入访谈" : publicDesignLabel(gds.workflow_id)) + " · 待核对";
+      const text = document.createElement("p");
+      text.textContent = question?.text || question?.question || gds.checkpoint.question || "核对本步骤后再提交。";
+      const line = document.createElement("div");
+      select = document.createElement("select");
+      select.setAttribute("aria-label","本步骤选项");
+      select.add(new Option("选择答复…",""));
+      for (const choice of choices) select.add(new Option(label(choice,gds),choice));
+      select.hidden = !choices.length;
+      editor = document.createElement("textarea");
+      editor.rows = 1;
+      editor.placeholder = "只回复这个步骤…";
+      editor.setAttribute("aria-label","子会话答复");
+      submit = document.createElement("button");
+      submit.type = "button";
+      submit.textContent = "提交答复";
+      line.append(select,editor,submit);
+      feedback = document.createElement("div");
+      suggest = document.createElement("button");
+      suggest.type = "button";
+      note = document.createElement("span");
+      note.setAttribute("role","status");
+      const inspect = document.createElement("button");
+      inspect.type = "button";
+      inspect.textContent = "查看子会话";
+      inspect.onclick = () => { if (valid(state,turn)) openChild(state,mainSkillTurn(state)); };
+      feedback.append(suggest,note,inspect);
+      panel.replaceChildren(header,text,line,feedback);
+      const write = value => {
+        if (!valid(state,turn) || editor.disabled || !panel.contains(editor)) return;
+        const live = mainSkillTurn(state);
+        const draft = childDraftEntry({...state,discussion:false},live);
+        Object.assign(draft,{text:value,checkpoint:point,key:projectChildCheckpoint(live)?.key,edit:draft.edit+1,note:""});
+        state.saveDraft(state);
+        render(state,{keepPosition:true});
+      };
+      editor.oninput = () => write(editor.value);
+      select.onchange = () => { if (select.value) write(select.value); };
+      suggest.onclick = () => {
+        if (!valid(state,turn) || !suggestion || editor.value) return;
+        write(suggestion);
+        editor.focus();
+      };
+      submit.onclick = async () => {
+        if (!valid(state,turn) || submit.disabled) return;
+        const live = mainSkillTurn(state);
+        const draft = state.childReplies.get(id);
+        if (!draft || draft.text !== editor.value || draft.checkpoint !== point || !editor.value.trim()) return;
+        submit.disabled = true;
+        try { await children.submitPoint(live); }
+        finally { if (active(state)) render(state,{keepPosition:true}); }
+      };
+      editor.onkeydown = e => {
+        if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !e.repeat) {
+          e.preventDefault();
+          submit.click();
+        }
+      };
+    }
+    const current = aside ? "" : entry?.text || "";
+    if (editor.value !== current) editor.value = current;
+    select.value = choices.includes(current) ? current : "";
+    editor.disabled = select.disabled = disabled;
+    submit.disabled = disabled || !current.trim();
+    const proposal = state.turns.findLast(t => t.kind === "chat" && !t.inherited && t.reply &&
+      t.skill_reference?.operation_id === id && t.skill_reference.point === point);
+    suggestion = proposal?.reply.match(/(?:^|\n)建议回复[：:]\s*([^\n]{1,600})\s*$/u)?.[1].trim();
+    suggest.hidden = Boolean(!suggestion || disabled || current);
+    suggest.textContent = suggestion ? "填入建议 · " + (choices.includes(suggestion) ? label(suggestion,gds) : suggestion) : "";
+    note.textContent = aside ? "正在子会话中暂时讨论，可在右侧切回答复。" :
+      pending ? "原答复待核对，可在子会话查看。主聊天不受影响。" : entry?.note || "";
+    lineVisibility();
+  }
+  function lineVisibility() {
+    editor.parentElement.hidden = Boolean(editor.disabled && !editor.value && note.textContent);
+  }
+  return draw;
+}
 async function confirmInvitedPage(t,i){const o=document.body,a=document.getElementById("connection"),h=a.textContent,d=t.operation,l=()=>!t.closed&&t.operation===d&&sessionStorage.getItem("local01.session")===i;let c="P3";const m=[1200,3e3];let g=!0;const T=async(u,r)=>{for(;;){if(!l())return c="P3",null;const E=AbortSignal.timeout(9e3);let y=!1,P=!1;try{const e=await fetch(u,{method:"GET",headers:{Authorization:"Local01Browser "+i},mode:"same-origin",redirect:"error",cache:"no-store",signal:E});if(e.ok){const s=await e.json();return c="P3",s}if(e.status===401||e.status===403){P=!0;const s=await e.text();let n;try{n=JSON.parse(s)?.error}catch{}if(e.status===401)t.close(n?.code,401);else{const b=typeof n?.ref=="string"&&/^(R[1-3]|G[1-7])$/.test(n.ref)?n.ref:s.trim()&&!n?"P4":"P1";if((!s.trim()||n?.code==="invitation_required"&&n.ref==null)&&m.length&&l()){c="P1",g=!1,a.textContent="\u6B63\u5728\u6062\u590D\u5DE5\u4F5C\u53F0\uFF0C\u5DF2\u4FDD\u7559\u8349\u7A3F\u2026",await new Promise(I=>setTimeout(I,m.shift()));continue}t.close("invitation_required",403,b)}return null}c="P2-"+r+"-"+e.status,y=[502,503,504,520,521,522,523,524].includes(e.status)}catch(e){const s=E.aborted||e?.name==="TimeoutError",n=e?.name==="TypeError";c="P2-"+r+"-"+(s?"TIME":n?"NET":"DATA"),y=!P&&(s||n)}if(!y||!g||!l())return null;g=!1,m.length=0,a.textContent="\u6B63\u5728\u6062\u590D\u5DE5\u4F5C\u53F0\uFF0C\u5DF2\u4FDD\u7559\u8349\u7A3F\u2026",await new Promise(e=>setTimeout(e,700))}},v=o.inert,w=document.activeElement;o.inert=!0,o.dataset.verifying="true",a.textContent="\u6B63\u5728\u91CD\u65B0\u6838\u5BF9\u8BBF\u95EE\u6743\u9650\u2026";let f=!1;try{const u=await T("/api/browser/identity","ID");if(!l()||!u||u.workspace_id!==t.pairedWorkspace||u.instance_id!==t.pairedInstance)return!1;const r=await T("/api/operation","ROLE");return f=l()&&!!r&&!r.local&&r.role===d.role&&(r.role==="observer"||r.role==="operator"&&/^[a-f0-9]{64}$/.test(d.storage_id)&&r.storage_id===d.storage_id),f}catch{return c="P2",!1}finally{f||t.close("invitation_required",403,c),t.closed||(a.textContent=h),delete o.dataset.verifying,o.inert=v,f&&!t.closed&&!v&&w?.isConnected&&document.activeElement===o&&w.focus({preventScroll:!0})}}function invitationCheckHint(t){if(typeof t!="string")return;const i=/^P2-(ID|ROLE)-(TIME|NET|DATA|[345][0-9]{2})$/.exec(t);if(!i)return;const o=i[1]==="ID"?"\u767B\u5F55\u8EAB\u4EFD\u6838\u9A8C":"\u8BBF\u95EE\u89D2\u8272\u6838\u9A8C",a={TIME:"\u8D85\u65F6\uFF0C\u8BF7\u7A0D\u540E\u91CD\u65B0\u6253\u5F00\u5DE5\u4F5C\u53F0\u3002",NET:"\u8FDE\u63A5\u4E2D\u65AD\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u4ECE\u9996\u9875\u91CD\u65B0\u8FDB\u5165\u3002",DATA:"\u672A\u6536\u5230\u6709\u6548\u7ED3\u679C\uFF0C\u8BF7\u4ECE\u9996\u9875\u91CD\u65B0\u8FDB\u5165\u3002"}[i[2]]||"\u6536\u5230 HTTP "+i[2]+"\uFF0C\u8BF7\u7A0D\u540E\u91CD\u65B0\u6253\u5F00\u5DE5\u4F5C\u53F0\u3002";return o+a}
 /* Generated from workbench-ui/src/live by npm run build. */
 if (typeof document !== 'undefined' && document.getElementById('project-chat-form') && ((location.protocol === 'http:' && location.hostname === '127.0.0.1') || (['https://local01.example.invalid','https://gdd.example.invalid'].includes(location.origin) && document.querySelector('script[src="/local01-access.js"]')))) {

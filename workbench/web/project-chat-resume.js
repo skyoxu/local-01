@@ -388,7 +388,7 @@ function bindSavedRequest(state, request, key, transitKey) {
   if (request.view_guard) return;
   const slot = request.discussionSlot || request.kind || "chat";
   request.view_guard = {thread_id:record.address.thread_id, revision:record.revision, ...mentionFields(state,state.pins.get(slot))};
-  if (request.discussionSlot) request.view_guard.discussion_slot = request.discussionSlot;
+  if (request.discussionSlot) Object.assign(request.view_guard,{discussion_slot:slot,discussion_child:mainSkillTurn(state,slot)?.operation_id});
   try {
     // Publish a retryable operation only after its actual view save has succeeded.
     sessionStorage.setItem(transitKey(state, request), JSON.stringify(state.transit));
