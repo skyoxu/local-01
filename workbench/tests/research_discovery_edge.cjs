@@ -17,6 +17,11 @@ async function run() {
     await chat(prefix+"send").click();
   };
   const wait = text => chat("timeline").getByText(text, {exact:false}).first().waitFor();
+  const checkpointReply=async text=>{
+    const card=page.locator("#project-chat-checkpoint");
+    await card.locator("textarea").fill(text);
+    await card.getByRole("button",{name:"提交答复",exact:true}).click();
+  };
   const checkOrder = async answer => {
     const rows = chat("timeline").locator("[data-role]");
     const status = rows.filter({has:page.locator("button.chat-child-open")});
@@ -27,7 +32,9 @@ async function run() {
     assert.equal(await open.innerText(),"");
     assert.equal(await open.getAttribute("title"),"打开子会话");
     assert.equal(await status.getByRole("button",{name:"在主会话继续"}).count(),0);
-    const a=await label.boundingBox(), b=await open.locator("svg").boundingBox();
+    // Read both rectangles in the same layout frame while the new reply scrolls into view.
+    const [a,b]=await status.evaluate(row=>[".project-chat-content","button.chat-child-open svg"]
+      .map(selector=>row.querySelector(selector).getBoundingClientRect().toJSON()));
     assert.ok(b.x>=a.x+a.width && b.x-a.x-a.width<16 && Math.abs(a.y+a.height/2-b.y-b.height/2)<1,
       JSON.stringify({a,b}));
     const previous = status.locator("xpath=preceding-sibling::*[1]");
@@ -65,16 +72,16 @@ async function run() {
     await chat("mode-name").filter({hasText:"公开研究"}).waitFor();
     assert.doesNotMatch(await chat("note").textContent(),/Failed to fetch/);
     // ADR-0035. A plain reply revises a proposal without any action or search confirmation.
-    await say("继续");
-    await chat("note").filter({hasText:/还没有待确认的主题/}).waitFor();
-    await say("Harbor game");
+    await checkpointReply("继续");
+    await chat("checkpoint").filter({hasText:/还没有待确认的主题/}).waitFor();
+    await checkpointReply("Harbor game");
     await wait("待确认的公开检索主题 · Harbor game");
     await checkOrder("Harbor game");
     const confirmSearch = page.getByRole("button",{name:"确认并开始公开搜索"});
     const suggest = page.getByRole("button",{name:"修改建议",exact:true});
     await confirmSearch.waitFor();
     assert.equal(await suggest.count(),0);
-    await say("Tide game");
+    await checkpointReply("Tide game");
     await wait("待确认的公开检索主题 · Tide game");
     await checkOrder("Tide game");
     await page.reload();
@@ -134,9 +141,9 @@ async function run() {
     await wait("Scope means coverage.");
     await wait("当前主题 · Tide game");
     await page.locator("#studio-children-toggle").click();
-    await say("改题：Puzzle game");
+    await checkpointReply("改题：Puzzle game");
     await wait("待确认的公开检索主题 · Puzzle game");
-    await say("continue");
+    await checkpointReply("continue");
     await wait("Review Puzzle game");
     await wait("当前主题 · Puzzle game");
     await chat("text").fill(draft);

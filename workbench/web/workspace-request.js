@@ -771,7 +771,7 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
       const header = document.createElement("summary");
       header.textContent = (question ? "深入访谈" : publicDesignLabel(gds.workflow_id)) + " · 待核对";
       const text = document.createElement("p");
-      text.textContent = question?.text || question?.question || gds.checkpoint.question || "核对本步骤后再提交。";
+      text.textContent = question?.decision || question?.text || question?.question || gds.checkpoint.question || "核对本步骤后再提交。";
       const line = document.createElement("div");
       select = document.createElement("select");
       select.setAttribute("aria-label","本步骤选项");
@@ -817,6 +817,10 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
         const live = mainSkillTurn(state);
         const draft = state.childReplies.get(id);
         if (!draft || draft.text !== editor.value || draft.checkpoint !== point || !editor.value.trim()) return;
+        if (turn.kind === "research" && gds.checkpoint.step === "domain-steps/step-01-init.md" && !gds.checkpoint.topic_proposal && /^(c|continue|继续)$/i.test(editor.value.trim())) {
+          note.textContent = "还没有待确认的主题。请先说明想研究的游戏和目标。";
+          return;
+        }
         submit.disabled = true;
         try { await children.submitPoint(live); }
         finally { if (active(state)) render(state,{keepPosition:true}); }

@@ -11,6 +11,11 @@ async function run() {
   const page = await browser.newPage({viewport:{width:1540,height:980}});
   const at = selector => page.locator(selector);
   const chat = id => at("#project-chat" + id);
+  const checkpointReply=async text=>{
+    const card=page.locator("#project-chat-checkpoint");
+    await card.locator("textarea").fill(text);
+    await card.getByRole("button",{name:"提交答复",exact:true}).click();
+  };
   const child = chat("-timeline");
   const errors = [], calls = [];
   let stage = "pair", point, plot;
@@ -224,6 +229,7 @@ async function run() {
     await send("Create narrative");
     await wait("Plot 1?");
     stage="parallel UX";
+    await stageRow("direction").click();
     await send("Create UX");
     const answers=["Rotate dial","Show time first","Disable while rotating","Flash when locked"];
     let before, after;
@@ -244,7 +250,7 @@ async function run() {
         assert.deepEqual(await readPins(),original);
         assert.deepEqual(after,before);
       }
-      await send(answers[i]);
+      await checkpointReply(answers[i]);
     }
     stage="UX pair";
     await artifact("DESIGN.md");
@@ -254,7 +260,7 @@ async function run() {
     for (let i=1;i<=11;i++) {
       stage="plot "+i;
       await wait("Plot "+i+"?");
-      await send(i===11?"Exit workflow":"c");
+      await checkpointReply(i===11?"Exit workflow":"c");
     }
     stage="plot saved";
     await artifact("narrative-design.md");
@@ -290,7 +296,7 @@ async function run() {
     process.stdout.write(JSON.stringify({brief,draft,selectedSources,prototypeBySource:true,before,after,original,alternate,returned,switchRequests,restoreRequests:after.requests-before.requests,
       operations:calls.length}));
   } catch(error) {
-    const details=await Promise.all(["-note","-guide-note","-child-note","-child-timeline","-timeline"].map(
+    const details=await Promise.all(["-note","-guide-note","-child-note","-actions","-child-timeline","-timeline"].map(
       id=>chat(id).textContent({timeout:500}).catch(()=>"")));
     throw new Error([stage,error,...errors,...details.map(d=>d.slice(-300))].join("\n"));
   } finally {

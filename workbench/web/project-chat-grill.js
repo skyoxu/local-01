@@ -193,13 +193,13 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     if (session?.status === "paused") return "问题和回答已保留。选「继续访谈」接着上次的进度，或退出流程去聊天。";
     if (session?.status === "active") {
       if (session.asked?.some(q => q.status === "awaiting_answer"))
-        return purpose(session.offer,true) + "直接在下方回答，采纳后才会修订稿件。退出后可点「继续上次工作」回来。";
+        return purpose(session.offer,true) + "在步骤卡中回答，采纳后才会修订稿件。退出后可点「继续上次工作」回来。";
       if (session.in_flight?.status === "paused") return "请先核对原追问的结果，避免重复提交。";
       if (session.in_flight && !["failed","invalid_result","unavailable"].includes(session.in_flight.status))
         return "可以先退出流程去聊天，稍后用「继续上次工作」查看进度。";
       return "可采纳上方的回答来修订稿件，也可以继续追问。暂停会保留问题和回答。";
     }
-    if (answering) return "在下方直接回答或提出修改。退出流程后，可用「继续上次工作」回到这里。";
+    if (answering) return "在步骤卡中回答或提出修改。退出流程后，可用「继续上次工作」回到这里。";
     return "";
   }
 

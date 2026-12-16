@@ -380,7 +380,7 @@ function mainComposerIntent(state, input, {document, active, render, focusMode, 
   delete state.progressReply;
   // ADR-0041. A checkpoint is not an implicit destination, even for exact menu text.
   const target = mainSkillTurn(state), task = target && visibleTask(target);
-  if (!state.explicitDesign && (state.outbox?.sending || state.referenceChoice || mainPoint(state,target) ||
+  if (!state.explicitDesign && (state.outbox?.sending || mainPoint(state,target) ||
       target?.activity?.gds?.pending_reply !== undefined || task && !["completed","cancelled"].includes(task.status) && kind === "design" ||
       task && ["starting","running","queued","session_ready","stopping"].includes(task.status)))
     return {kind:"chat",attachment,prompt};
@@ -389,7 +389,7 @@ function mainComposerIntent(state, input, {document, active, render, focusMode, 
     setNote("正在刷新对话，请稍后发送。");
     return;
   }
-  if (pausedResearch(target))
-    return pausedResearchIntent(document,target,prompt,attachment,setNote);
+  if (kind === "research" && !target && /^(?:c|continue|继续)$/i.test(prompt.trim())) return setNote("当前没有可确认的研究步骤。请先输入研究主题。");
+  if (pausedResearch(target)) return pausedResearchIntent(document,target,prompt,attachment,setNote);
   return {kind:guide.intent(state, prompt, attachment), attachment, prompt};
 }

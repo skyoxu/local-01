@@ -41,7 +41,7 @@ async function run() {
     const main = chat("").locator(".chat-actions");
     // Prior briefs remain in the timeline. Wait for the current prompt before replying.
     await chat("").locator(".chat-actions").getByRole("button",{name:"采纳简报",exact:true}).waitFor();
-    await send("采纳简报");
+    await main.getByRole("button",{name:"采纳简报",exact:true}).click();
     const invitation = main.getByRole("button",{name:/^进入访谈/});
     await invitation.waitFor();
     assert.equal(await invitation.count(),1);
@@ -92,7 +92,7 @@ async function run() {
     assert.match(await actions.innerText(),/深入访谈/);
     assert.doesNotMatch(await chat("-timeline").innerText(),/访谈操作|可以直接回答|直接回答当前问题/);
     const hint = chat("-guide-text");
-    assert.match(await hint.innerText(),/明确简报中的设计取舍.*直接在下方回答.*采纳后.*继续上次工作/);
+    assert.match(await hint.innerText(),/明确简报中的设计取舍.*在步骤卡中回答.*采纳后.*继续上次工作/);
     assert.equal(await actions.locator("details,summary").count(),0);
     for (const width of [1540,960]) {
       await page.setViewportSize({width,height:980});
@@ -145,7 +145,8 @@ async function run() {
     await hint.filter({hasText:"访谈第 1 / 3 轮"}).waitFor();
     assert.equal(await measure("returned"),empty);
     assert.equal(calls.length,noSends);
-    await send("Puzzle veterans");
+    await chat("-checkpoint").locator("textarea").fill("Puzzle veterans");
+    await chat("-checkpoint").getByRole("button",{name:"提交答复"}).click();
     await question(/Puzzle veterans/);
     stage="second round";
     await actions.getByRole("button",{name:"下一轮追问"}).waitFor();

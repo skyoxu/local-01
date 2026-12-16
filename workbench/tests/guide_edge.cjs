@@ -10,6 +10,11 @@ async function run() {
   const at = selector => page.locator(selector);
   const chat = id => at("#project-chat" + id);
   const child = chat("-child-timeline");
+  const checkpointReply=async text=>{
+    const card=page.locator("#project-chat-checkpoint");
+    await card.locator("textarea").fill(text);
+    await card.getByRole("button",{name:"提交答复",exact:true}).click();
+  };
   const main = chat("-timeline");
   const tab = name => page.getByRole("tab",{name:new RegExp(name)});
   const button = name => page.getByRole("button",{name,exact:true});
@@ -95,7 +100,7 @@ async function run() {
       assert.equal(await chat("-children").isVisible(),false);
       researchTask ??= research.task_id;
       assert.equal(researchTask,research.task_id);
-      await send(n%2?"continue":"c");
+      await checkpointReply(n%2?"continue":"c");
     }
     stage="full report";
     await main.getByText("https://example.com/tides",{exact:true}).first().waitFor();
@@ -171,7 +176,7 @@ async function run() {
       assert.match(await main.innerText(),/游戏简报/);
       assert.doesNotMatch(await main.innerText(),/gds-create-game-brief/i);
       if (name === "Harbor") {
-        await send("New players");
+        await checkpointReply("New players");
         const operation = page.getByRole("region",{name:"创作操作"});
         const back = operation.getByRole("button",{name:"上一步",exact:true});
         await back.waitFor();
