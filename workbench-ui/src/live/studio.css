@@ -153,6 +153,7 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls-folder[aria-current=true][class]:hover{background:var(--hover)}
 .ls-item>button:not(:first-child),.ls-tree .ls-add-recent{width:26px;height:27px;justify-content:center;padding:0;color:var(--muted);flex:none}
 .ls-item>button:not(:first-child):is(:hover,[data-state=open]),.ls-tree .ls-add-recent:hover{background:#0000000c;color:var(--ink)}
+.ls .ls-inside .ls-item>button:not(:first-child) svg{width:16px;height:16px}
 .ls-item button[aria-pressed=true] svg,.ls-mark.lucide-pin{fill:#c5cfde;stroke:#345a86}
 .ls .ls-tree .ls-mark{width:15px;height:15px;color:var(--muted)}
 .ls-inside{margin-left:26px}
