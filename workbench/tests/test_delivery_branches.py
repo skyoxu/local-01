@@ -14,6 +14,37 @@ class DeliveryBranches(DeliveryFixture, unittest.TestCase):
         return self.instance.request("POST", delivery_selection.CHANGE, dict(
             self.address, generation=n, action=action, operation_id=f"change-{n}", **fields))
 
+    def test_complete_ux_pair_opens_diagnostics_before_evidence_is_sufficient(self):
+        # AD-11, ADR-0031/35. Preparation does not grant clearance or launch a comparison.
+        from unittest.mock import patch
+        from workbench.tests.gds_publication_fixture import link_brief
+        self.source = self.edit(self.gdd.removesuffix(DIRECTION))
+        self.root_id = next(i["version_id"] for i in self.catalog() if i.get("design_id") == self.source["id"])
+        link_brief(self.store, self.source)
+        self.save_mechanics(pending=True)
+
+        def pending():
+            view = self.instance.request("POST", delivery_selection.READ, self.address)
+            return next(r["pending_stage"] for r in view["roots"] if r["version_id"] == self.root_id)
+
+        self.assertEqual(pending(), "direction")
+        incomplete = (UX[0], ("EXPERIENCE.md", "# Overview\nNo confirmed response yet.\n"))
+        with patch("workbench.tests.test_handoff_combination.UX", incomplete):
+            group = self.save_ux()
+        self.assertIsNone(pending())
+        with patch.object(self.server.execution, "_schedule", side_effect=AssertionError):
+            view = self.change(0, "prepare", version_id=self.root_id)
+        self.assertFalse(view["eligible"])
+        self.assertFalse(view["owner"]["can_confirm"])
+        self.assertFalse(view["owner"]["can_export"])
+        self.assertFalse(view["preflight"].get("review_id"))
+        self.assertNotIn("ux", view["pins"])
+        self.assertTrue({"mechanic_fact_pending", "insufficient_direction"} <= {g["actual"] for g in view["gaps"]})
+        self.assertTrue({"G2", "G3", "G4"} <= {g["location"] for g in view["gaps"]})
+        self.change(1, "directory")
+        self.damage(group)
+        self.assertEqual(pending(), "direction")
+
     def test_first_match_diagnoses_missing_member_but_never_offers_the_group(self):
         from unittest.mock import patch
         from workbench import guide_inputs

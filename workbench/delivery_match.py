@@ -147,7 +147,7 @@ def pending_stage(db, scope, items, root, narrative, current):
                for r in evidence._mechanics(db, scope, source).values()):
         return "mechanics"
     portfolio = design_portfolio.bound_evidence(db, scope, evidence._pillar_source(source), docs)
-    _, choices, pairs, _ = delivery_tree.graph(db, scope, items, root, portfolio, narrative)
+    _, choices, _, _ = delivery_tree.graph(db, scope, items, root, portfolio, narrative)
     briefs = set(choices["brief"])
     if not briefs:
         return "brief"
@@ -155,9 +155,10 @@ def pending_stage(db, scope, items, root, narrative, current):
         briefs.intersection_update(o["brief"] for o in choices["narrative"].values())
         if not briefs:
             return "narrative"
+    # AD-11, ADR-0031/35. A verified pair completes authoring. Its evidence is checked by
+    # _materials when opening this branch, and remains mandatory before comparison or H1.
     if evidence._direction_blockers(portfolio["gdd"], None) and not any(
-            o["brief"] in briefs and not evidence._direction_blockers(portfolio["gdd"], pairs[key])
-            for key, o in choices["ux"].items()):
+            option["brief"] in briefs for option in choices["ux"].values()):
         return "direction"
     return None
 
