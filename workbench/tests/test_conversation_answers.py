@@ -26,7 +26,8 @@ class AnswerHistoryTests(GatewayFixture, unittest.TestCase):
             work.transition("session_ready", session_id=work.task["session_id"])
             work.before_send(running=True)
             self.calls.append(work.prompt)
-            return native_text("awaiting_answer", "pillars", question="Another idea?")
+            # ADR-0042. The fixture must follow the active group while the history grows.
+            return native_text("awaiting_answer", work.workflow.steps[0], question="Another idea?")
 
         def read(**kwargs):
             return self.instance.request("POST", EVENTS_ROUTE, dict(scope, **kwargs))
