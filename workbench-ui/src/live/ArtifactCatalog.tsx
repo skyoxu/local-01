@@ -42,18 +42,19 @@ function Description({item}:{item:Artifact}){
 }
 
 type Journal=ReturnType<typeof revisionJournal>
-type EditorProps={item:Original;api:Catalog;journal:Journal;prior:PendingRevision|null
+type EditorProps={review?:boolean;item:Original;api:Catalog;journal:Journal;prior:PendingRevision|null
   saved:(draft:Artifact)=>void;cancel:()=>void;reset:()=>void}
 
-function Editor({item,api,journal,prior,saved,cancel,reset}:EditorProps){
+export function Editor({item,api,journal,prior,saved,cancel,reset,review}:EditorProps){
   const [body,change]=useState(prior?.request.markdown??item.markdown)
   const [name,rename]=useState(prior?.request.new_filename??'')
   const [busy,setBusy]=useState(false),[error,fail]=useState('')
   const [pending,remember]=useState(prior)
   const mounted=useRef(true),sending=useRef(false)
   useEffect(()=>{mounted.current=true;return ()=>{mounted.current=false}},[])
+  const unchanged=review&&!pending&&body.replace(/\r\n?/g,'\n')===item.markdown.replace(/\r\n?/g,'\n')
   async function submit(){
-    if(sending.current)return
+    if(sending.current||unchanged)return
     if(!pending&&new TextEncoder().encode(body).byteLength>64*1024){fail(errors.input_too_large);return}
     if(!pending&&name.trim().length>255){fail(errors.invalid_name);return}
     const operation=pending??{artifact_id:item.artifact_id,request:{
@@ -101,8 +102,8 @@ function Editor({item,api,journal,prior,saved,cancel,reset}:EditorProps){
     {pending&&<p role="status">待核对原保存 · <Identifier label="操作编号" value={pending.request.operation_id}/></p>}
     {error&&<p role="alert">{error}</p>}
     <div className="ls-row">
-      <button type="button" disabled={busy||!!pending} onClick={cancel}>取消</button>
-      <button className="primary" disabled={busy||!body.trim()}>{busy?'正在保存…':pending?'核对原保存':'保存新版本'}</button>
+      <button type="button" disabled={busy||!!pending} onClick={cancel}>{review?'返回预审':'取消'}</button>
+      <button className="primary" disabled={busy||unchanged||!body.trim()}>{busy?'正在保存…':pending?'核对原保存':'保存新版本'}</button>
     </div>
   </form>
 }
@@ -118,6 +119,11 @@ export function ArtifactCatalog({thread,prepared}:{thread?:string|null;prepared?
     return {api:nav.artifacts,journal:revisionJournal(nav.journalWorkspace,nav.active!),workspace:nav.journalWorkspace,project:nav.active!}
   })
   const [{pending,issue},sync]=useState(()=>savedOperation(journal))
+  useEffect(()=>{
+    const reload=()=>sync(savedOperation(journal))
+    document.addEventListener('local01-artifacts',reload)
+    return ()=>document.removeEventListener('local01-artifacts',reload)
+  },[journal])
   const [copied,markCopied]=useState('')
   const reset=()=>{markCopied('');sync(savedOperation(journal))}
   const [items,update]=useState<Artifact[]|null>(null),[rejected,warn]=useState(0)

@@ -37,7 +37,7 @@ export function catalogControl(component,props,imports={},document){
   const react={useState,useRef,useEffect,useEffectEvent,useCallback:fn=>useRef(fn).current}
   const modules={react,'react/jsx-runtime':runtime,'./artifacts.ts':artifacts,...imports}
   const source=component==='ArtifactLineage'?readFileSync('src/live/ArtifactLineage.tsx','utf8'):
-    readFileSync('src/live/ArtifactCatalog.tsx','utf8')+'\nexport {Editor}'
+    readFileSync('src/live/ArtifactCatalog.tsx','utf8')
   const {code}=transformSync(source,{loader:'tsx',format:'cjs',jsx:'automatic'})
   const module={exports:{}}
   vm.runInNewContext(code,{module,document,TextEncoder,crypto,require:name=>modules[name]??{}})

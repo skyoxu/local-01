@@ -6,6 +6,8 @@ import {current} from './navigation.ts'
 import {Preflight,nextStep,reviewGuide,type Change,type Report,type Interview} from './Preflight.tsx'
 import {DeliveryOwner,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
 import {exportFailure,exportNotice,type ExportNotice} from './exportFeedback.ts'
+import {ReviewRevision} from './ReviewRevision.tsx'
+import type {Reference} from './artifacts.ts'
 import {ReviewItem,type EvidenceView} from './ReviewItem.tsx'
 import './delivery.css'
 
@@ -15,7 +17,7 @@ type Gap={location:string;expected:string;actual:string;action:string;files?:str
   detail?:{status?:string;mechanic_id?:string;fact_id?:string;reason?:string}}
 export type DeliveryView={root_id:string|null;generation:number;workspace_id:string;project_id:string
   owner?:Owner;snapshot_id?:string;preflight?:Report;combination_id?:string;interview?:Interview
-  root?:FileRef;roots:FileRef[];files:FileRef[];members:FileRef[];eligible:boolean;gaps:Gap[]
+  root?:FileRef&Reference;roots:FileRef[];files:FileRef[];members:FileRef[];eligible:boolean;gaps:Gap[]
   options:Record<string,Option[]>;pins:Record<string,Option>;layers?:Record<string,string>
   source?:{id:string};operation_id?:string;applied_generation?:number}
 type Flow=HTMLElement&{observe:(fields:{delivery?:DeliveryView})=>void;refreshDelivery?:()=>Promise<DeliveryView|undefined>
@@ -305,8 +307,12 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
                   review.current?.close()
                   document.getElementById('delivery-owner')?.focus()
                 }}>前往创作者签认</button>}
-              {view.source&&view.gaps.some(g=>layers[g.location]||g.location==='mechanics')&&
-                <button type="button" className="primary" aria-haspopup="dialog" onClick={()=>inspect(view)}>查看机制与各阶段核验</button>}
+              {view.source&&view.gaps.some(g=>layers[g.location]||g.location==='mechanics')&&<>
+                <ReviewRevision key={view.root_id} view={view} disabled={locked}>
+                  <ReviewIssues view={view} evidence={evidence}/>
+                </ReviewRevision>
+                <button type="button" aria-haspopup="dialog" onClick={()=>inspect(view)}>查看机制与各阶段核验</button>
+              </>}
               {message&&<small>{message}</small>}
             </div>
             <div className="ls-review-tools">

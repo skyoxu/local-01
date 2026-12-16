@@ -60,6 +60,8 @@ def run():
             result = harness(server, "ux", root / "profile", lambda *_: None,
                              script=Path(__file__).with_suffix(".cjs"), labels=ux_progress.LABELS)
             items = server.instance.request("POST", artifact_catalog.LIST_ROUTE, scope)["artifacts"]
+            draft, = [item for item in items if item["native_name"] == "gdd.md" and item["publication"] == "manual"]
+            assert any(item["version_id"] == draft["parent"]["version_id"] for item in items)
             ux = [f for f in items if f["workflow_id"] == "gds-ux"]
             assert len(ux) == 2 and len({f["result_id"] for f in ux}) == 1
             assert {f["native_name"] for f in ux} == {"DESIGN.md", "EXPERIENCE.md"}

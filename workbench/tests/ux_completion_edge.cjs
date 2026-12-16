@@ -130,12 +130,42 @@ async function run(){
     await dialog.waitFor({state:"hidden"});
     await button("查看交付材料").click();
     await dialog.waitFor();
+    phase="revise selected GDD with the matching checklist";
+    const original=await at('.ls-delivery').getAttribute('data-root');
+    const revisions=[];
+    page.on("request",r=>{if(r.url().endsWith("/artifacts/revise"))revisions.push(r.postDataJSON())});
+    const revise=page.getByRole("dialog",{name:"对照清单修订 GDD",exact:true});
+    await dialog.getByRole("button",{name:"对照清单修订 GDD",exact:true}).click();
+    const body=revise.getByLabel("修订正文");
+    await body.waitFor();
+    assert.match(await body.inputValue(),/背包最多放 10 件/);
+    const save=revise.getByRole("button",{name:"保存新版本"});
+    assert.equal(await save.isDisabled(),true);
+    await revise.getByText("溢出的战利品怎么处理？",{exact:true}).waitFor();
+    const updated=await body.inputValue()+"\n溢出的战利品留在原地。";
+    await body.fill(updated);
+    await page.keyboard.press("Escape");
+    await revise.waitFor({state:"hidden"});
+    await dialog.getByRole("button",{name:"继续修订本版 GDD"}).click();
+    assert.equal(await body.inputValue(),updated);
+    assert.deepEqual(revisions,[]);
+    const receipt=page.waitForResponse(r=>r.url().endsWith("/artifacts/revise"));
+    await save.click();
+    const draft=(await (await receipt).json()).artifact;
+    await revise.getByText(/已另存新版本/).waitFor();
+    assert.notEqual(draft.version_id,original);
+    assert.equal(draft.parent.version_id,original);
+    assert.equal(revisions.length,1);
+    assert.equal(revisions[0].version_id,original);
+    assert.equal(revisions[0].markdown,updated);
+    assert.equal(await at('.ls-delivery').getAttribute("data-root"),original);
+    await revise.getByRole("button",{name:"返回原版预审"}).click();
     await dialog.getByRole("button",{name:"返回项目目录"}).click();
     await dialog.waitFor({state:"hidden"});
     await at('.ls-delivery[data-root=""]').waitFor({state:"attached"});
     assert.equal(writes.length,second);
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),first,second,preflightGaps:true,stagePending:true,retained:true,reopened:true,mechanismReceipt:true,duplicates:0,reloadWrites:0}));
+    console.log(JSON.stringify({edge:browser.version(),first,second,preflightGaps:true,revisionSaved:true,stagePending:true,retained:true,reopened:true,mechanismReceipt:true,duplicates:0,reloadWrites:0}));
   }catch(e){
     console.error(phase,errors,writes,await at("#flow-summary [data-action=review]").getAttribute("data-reason"),
       (await at(".ls-delivery").allTextContents()).join("").slice(0,400),await row.getAttribute("data-status"),(await actions.allTextContents()).join("").slice(0,320),

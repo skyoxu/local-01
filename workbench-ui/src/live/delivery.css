@@ -85,6 +85,17 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-r
 /* ADR-0031/35. Keep the next decision separate from the full provenance tree. */
 .ls .ls-review-dialog .ls-review-next{border-radius:12px;background:#eef6f2;padding:14px 18px;color:#193e30}
 .ls-review-next strong{font-size:17px}
+.ls .ls-review-revision,.ls .ls-review-dialog .ls-review-next>button{display:inline-block;margin-right:8px}
+.ls-revision-columns{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:22px;height:100%}
+.ls-revision-columns>div{overflow:auto;min-width:0;padding:0 8px 8px 0}
+.ls-revision-columns h3{margin:0 0 6px;font-size:16px}
+.ls-revision-columns .ls-artifact-edit textarea{min-height:32vh}
+.ls .ls-revision-columns .ls-artifact-edit .ls-row{display:flex;gap:8px;justify-content:flex-end}
+@media(max-width:900px){
+  body.ls dialog.ls-revision-dialog{width:96vw;height:94dvh}
+  .ls-revision-columns{display:block;height:auto}
+  .ls-revision-columns>div:first-child{max-height:31vh;margin-bottom:12px}
+}
 .ls-review-next p{margin:4px 0}
 .ls .ls-review-dialog .ls-review-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 10px}
 .ls-review-tools h3{flex:1 1 16em;min-width:0;margin:0;font-size:16px}
