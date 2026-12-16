@@ -297,6 +297,26 @@ class DesignPortfolioTests(unittest.TestCase):
         ref, = self.query(owner, self.current(owner["name"]))["gdd"]["visual"]
         self.assertEqual((ref["line"], ref["excerpt"]), (3, text.splitlines()[2]))
 
+    def test_native_chinese_control_sections_preserve_original_positions(self):
+        # ADR-0031/32. Only native interaction documents assign these generic section names.
+        owner, source = self.project("Control response")
+        headers = ["基础操作", "组件行为", "状态与切换", "战斗反馈", "信息架构"]
+        text = "# Prototype\n" + "".join(f"## {h}\n- **手牌：**选中显示费用，能量不足则禁用出牌。\n" for h in headers)
+        text += "## 玩法规则\n点击显示外部内容。\n"
+        self.save_pair(owner, source, materials=(UX[0], ("EXPERIENCE.md", text)))
+        pair, = self.query(owner, source)["ux_options"]
+        refs = pair["artifacts"][1]["excerpts"]
+        self.assertEqual([r["line"] for r in refs], [3, 5, 7, 9, 11])
+        for ref in refs:
+            self.assertEqual(text[ref["start"]:ref["end"]], ref["excerpt"])
+
+    def test_native_control_section_does_not_validate_placeholder_or_unrelated_text(self):
+        owner, source = self.project("No control response")
+        text = "## 基础操作\n待定\n## 战斗反馈\n故事发生在港口。\n## 组件行为\n```\n点击显示费用。\n```\n"
+        self.save_pair(owner, source, materials=(UX[0], ("EXPERIENCE.md", text)))
+        pair, = self.query(owner, source)["ux_options"]
+        self.assertEqual(pair["artifacts"][1]["excerpts"], [])
+
     def test_native_pair_without_category_keeps_originals_and_reports_no_excerpt(self):
         owner, source = self.project("Unclassified UX")
         originals = (("DESIGN.md", "# Overview\nData arrives with the local project.\n"),

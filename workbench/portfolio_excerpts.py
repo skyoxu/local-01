@@ -57,6 +57,12 @@ _NARRATIVE = {
         r".*(?:响应|提示|反馈|显示|闪动|振动|震动|播放|弹出|打开|关闭|确认|提交|出现|跳转)",
     ),
 }
+# ADR-0031/32. These headings in native UX output need an actual response in the body.
+_NATIVE_CONTROLS = re.compile(r"^(?:[0-9]+[.、)]\s*)?(?:基础操作|组件行为|战斗反馈|状态与切换|信息架构)$")
+_CONTROL_RESPONSE = re.compile(
+    r"显示|隐藏|提示|高亮|闪烁|闪动|弹出|跳转|返回|切换到|禁用|置灰|不可用|打开|关闭|"
+    r"可查看|不可点击|无法选中|取消选中|触发|播放|震动|振动|变为|更新为"
+)
 _MAX_EXCERPTS = 10
 
 
@@ -121,6 +127,8 @@ def direction(source, *, artifact_category=None):
             while sections and sections[-1][0] >= level:
                 sections.pop()
             active = _kinds(title)
+            if not active and artifact_category == "interaction" and _NATIVE_CONTROLS.fullmatch(title):
+                active = ("native_controls",)
             mixed = _MIXED_HEADING.search(title) is not None
             if not active and sections and level < 7 and not _OTHER_SECTION.fullmatch(title):
                 active, mixed = sections[-1][1:]
@@ -130,6 +138,8 @@ def direction(source, *, artifact_category=None):
         label = _LABEL.match(line)
         explicit = _kinds(label[1]) if label else ()
         inherited = sections[-1][1] if sections else ()
+        if inherited == ("native_controls",):
+            inherited = ("interaction",) if _CONTROL_RESPONSE.search(passage) else ()
         unstructured = not sections or sections[-1][0] == 1
         narrative = tuple(key for key, pattern in _NARRATIVE.items() if unstructured and pattern.search(line))
         categories = dict.fromkeys((*explicit, *inherited, *narrative))
