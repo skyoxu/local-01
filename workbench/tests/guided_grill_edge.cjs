@@ -92,7 +92,7 @@ async function run() {
     assert.match(await actions.innerText(),/深入访谈/);
     assert.doesNotMatch(await chat("-timeline").innerText(),/访谈操作|可以直接回答|直接回答当前问题/);
     const hint = chat("-guide-text");
-    await chat("-checkpoint").getByText("暂存并看下一组").waitFor();
+    assert.equal(await chat("-checkpoint").getByText("暂存并看下一组").count(),0);
     const answers=chat("-checkpoint").getByRole("group",{name:"回答选项"});
     assert.equal(await answers.getByRole("button").count(),2);
     assert.equal(await answers.getByRole("button",{name:"Start with one guided turn"}).locator("strong").innerText(),"建议");
@@ -108,6 +108,18 @@ async function run() {
       assert.ok(await actions.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     }
     await page.setViewportSize({width:1540,height:980});
+    if (sample.defer) {
+      stage="automatic interview deferral";
+      if (sample.defer==="main") await send("Still unsure");
+      else {
+        await chat("-checkpoint").locator("textarea").fill("Still unsure");
+        await chat("-checkpoint").locator("textarea").press("Enter");
+      }
+      await chat("-checkpoint").getByText(/访谈第 1 \/ 3 轮/).waitFor({state:"hidden",timeout:23000});
+      assert.equal(await chat("-text").isEditable(),true);
+      assert.deepEqual(errors,[]);
+      return;
+    }
     const checkpoint=calls.length;
     await actions.getByRole("button",{name:"退出流程"}).click();
     await actions.locator(".chat-step-help").filter({hasText:"原问题已保留"}).waitFor();

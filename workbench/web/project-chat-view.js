@@ -255,6 +255,9 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     state.attachmentNote = "";
     state.scrollToEnd = true;
     state.freshRequest = state.request;
+    const child = kind === "chat" && globalThis.bindCheckpointCard && mainSkillTurn(state);
+    state.lastMainQuestion = child && stageQuestion(state,child) ?
+      {operation:state.request.operation_id,point:mainPoint(state,child)} : null;
     submit(state);
   });
   checkButton.addEventListener("click", () => { if (current()?.check && current().request) submit(current()); });

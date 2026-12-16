@@ -86,9 +86,13 @@ def rotate(mode, saved, result, reply, task):
     tentative = result["question"].startswith(DEFER)
     if tentative:
         result["question"] = result["question"][len(DEFER):].strip() or ASK[result["step"]]
+    context = saved.get("discussion_context", {})
+    offered = saved.get("answer_options", {}).get("answers", [])
+    if context.get("kind") in ("next", "update"):
+        offered = [item.strip().removeprefix("【建议】").strip() for item in context["text"].split("｜")[1:]]
     if (saved.get("question") and prior in GROUPS[mode] and reply.strip().casefold() not in brief.ADVANCE
             and (tentative or result["step"] == prior and not result["question"].startswith(READY))
-            and reply.strip() not in saved.get("answer_options", {}).get("answers", [])):
+            and reply.strip() not in offered):
         result["deferred_from"] = saved["id"]
         if mode == "guided":
             result["brief"][prior] = saved.get("brief", {}).get(prior, "")

@@ -145,8 +145,11 @@ async function run() {
     await tip.filter({hasText:"收益有限"}).waitFor();
     await send("Still exploring");
     await verifyOptions(2,"Relaxed");
-    await send("Rotate the room");
+    await send("I am unsure which style");
     await verifyOptions(2,"Two rooms");
+    await card.getByText(/已暂存，进入下一组/).waitFor();
+    assert.equal(sent.at(-1).child_task_id,undefined);
+    assert.equal(sent.at(-1).checkpoint_id,undefined);
     assert.equal(await preview.count(),0);
     await send("One room");
     await preview.waitFor();
@@ -160,8 +163,13 @@ async function run() {
     await card.getByText(/一局中/).waitFor();
     await verifyOptions(2,"Move the door");
     await preview.waitFor();
-    await card.getByRole("button",{name:"暂存并看下一组"}).click();
+    assert.equal(await card.getByRole("button",{name:"暂存并看下一组"}).count(),0);
+    assert.equal(await card.getByText(/已暂存，进入下一组/).count(),0);
+    await reply.fill("I have not decided yet");
+    await reply.press("Enter");
     await card.getByText(/只能验证一件事/).waitFor();
+    await card.getByText(/已暂存，进入下一组/).waitFor();
+    assert.equal(sent.at(-1).prompt,"I have not decided yet");
     await verifyOptions(2,"One puzzle");
     await preview.waitFor();
     assert.equal(await tip.isVisible(),false);

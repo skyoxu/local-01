@@ -18,7 +18,7 @@ from workbench.tests.resume_edge import ROOT, service, snapshot
 from workbench.tests.test_guide_brief import DATA, envelope, review
 
 
-def run_sample(stack, server, counts):
+def run_sample(stack, server, counts, defer=None):
     calls, briefs = [], {}
 
     def respond(work, _):
@@ -36,6 +36,15 @@ def run_sample(stack, server, counts):
             if work.prompt == "采纳简报":
                 return {"text": envelope(brief_progress.REVIEW, data, "", state="completed", stage_output="")}
             return {"text": envelope(brief_progress.REVIEW, data)}
+        if defer and role == "project-chat":
+            if defer == "panel":
+                assert work.prompt.startswith("只判断访谈答复") and "Still unsure" in work.prompt
+                return {"text":"DEFER"}
+            assert work.prompt == "Still unsure" and "换组提问" in work.model_prompt
+            return {"text":"OK.\n换组提问：Another topic?｜【建议】One turn｜Two turns"}
+        if role == "project-chat" and work.prompt.startswith("只判断访谈答复"):
+            assert "Which returning players?" in work.prompt and "Puzzle veterans" in work.prompt
+            return {"text":"ANSWER"}
         if role == "project-chat" and work.prompt == "Focus on returning players":
             context = json.loads(work.model_prompt.rsplit("\n", 1)[1])["requested_child_context"]
             assert context["can_propose"] and context["interview"] and "哪类玩家" in context["question"]
@@ -58,9 +67,19 @@ def run_sample(stack, server, counts):
     file = server.workspace.path / "pair.html"
     file.write_text(bootstrap_form(server.instance.url, ticket), encoding="utf-8", newline="\n")
     foreign = api.request("POST", PROJECTS_ROUTE, dict(name="Clock", skip_research=True))["project"]
-    browser = dict(bootstrap=file.as_uri(), project=project["id"], foreign=foreign["id"],
+    browser = dict(defer=defer, bootstrap=file.as_uri(), project=project["id"], foreign=foreign["id"],
                    profile=str(server.workspace.path / "private" / "isolated-edge"))
     # Pause only the test driver at each boundary. No monitoring endpoint or production state changes.
+    if defer:
+        run = subprocess.run(["node", str(Path(__file__).with_suffix(".cjs"))], cwd=ROOT, input=json.dumps(browser)+"\n",
+                             capture_output=True, timeout=85, encoding="utf-8")
+        assert not run.returncode, (run.stderr[-1100:], calls)
+        state = api.request("POST", interviews.ROUTE, dict(**scope, stage_task=next(iter(briefs))))
+        first = state["asked"][0]
+        assert first["status"] == "deferred" and "answer" not in first, (state["status"], first["status"])
+        assert calls.count("project-chat") == 1
+        assert state["status"] == "completed" or len(state["asked"]) > 1 and state["asked"][1]["id"] != first["id"]
+        return {"status":state["status"], "questions":len(state["asked"])}
     measurements = {}
     with subprocess.Popen(["node", str(Path(__file__).with_suffix(".cjs"))], cwd=ROOT, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8") as run:
@@ -133,12 +152,12 @@ def run_sample(stack, server, counts):
     assert state["adoption"]["question_id"] == answered["id"]
     assert state["asked"][1]["answer"] == "Retry hint"
     assert all(counts[key] == len(calls) for key in ("dispatches", "publication_hooks", "result_writes"))
-    assert calls.count(interviews.COMMAND) == 2 and calls.count("project-chat") == 2 and len(calls) == 10
+    assert calls.count(interviews.COMMAND) == 2 and calls.count("project-chat") == 3 and len(calls) == 11
     return dict(browser=view, originals=originals, adoption=state["adoption"], counts=dict(counts),
                 controlled_requests=dict(Counter(calls)), same_workspace_new_service=True, reload={**measurements, "delta": delta})
 
 
-def main():
+def main(defer=None):
     run = uuid4().hex
     counts = Counter()
     with TemporaryDirectory(dir=ROOT / "logs", prefix="guided-grill-edge-") as tmp:
@@ -147,7 +166,10 @@ def main():
         private.mkdir()
         with ExitStack() as stack:
             server = stack.enter_context(service(Workspace(root, run, private / "service.json"), counts))
-            evidence = run_sample(stack, server, counts)
+            evidence = run_sample(stack, server, counts, defer)
+    if defer:
+        print("PASS Edge: interview defer", defer, evidence)
+        return
     output = ROOT / "logs/local01/workflow-build/checks" / f"8.3-edge-{run}.json"
     output.parent.mkdir(parents=True, exist_ok=True)
     report = dict(run_id=run, story="8.3", finished_utc=datetime.now(timezone.utc).isoformat(),

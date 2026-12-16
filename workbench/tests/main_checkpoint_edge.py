@@ -28,9 +28,15 @@ def main():
                                             workflow_id=brief_progress.ID, mode="create", source_id=""))}
         if work.workflow:
             if work.workflow.initial_prompt == "Create brief with optional questions":
+                if work.prompt == "I have not decided yet":
+                    assert work.workflow.saved_checkpoint["step"] == "loop"
+                    return {"text": envelope("loop", dict.fromkeys(DATA, ""), "暂存本组：Which loop?", answer_options=[
+                        dict(step="scope", answers=["One puzzle", "Two rooms"], recommended=1)])}
                 if work.prompt == "Calm":
                     assert work.workflow.saved_checkpoint["discussion_context"]["text"].startswith("Which feeling?")
                 if work.prompt.startswith(question_groups.command("guided")):
+                    assert work.workflow.saved_checkpoint["deferred_from"]
+                    assert not work.workflow.saved_checkpoint["brief"]["loop"]
                     return {"text": envelope(brief_progress.REVIEW, DATA)}
                 return {"text": envelope("players", dict.fromkeys(DATA, ""), "Which audience?", answer_options=[
                     dict(step="players", answers=["Solo players", "Friends", "Families"], recommended=3),
@@ -50,7 +56,7 @@ def main():
         text = contexts[-1]["creator_message"]
         replies = {"What time is it?": "Main channel response",
                    "Enough for a prototype": "OK.\n可以起草：Keep the core choice.",
-                   "Rotate the room": "OK.\n换组提问：How large?｜One room｜【建议】Two rooms",
+                   "I am unsure which style": "OK.\n换组提问：How large?｜One room｜【建议】Two rooms",
                    "One room": "OK.\n换组提问：Which feeling?｜【建议】Calm｜Tense",
                    "Still exploring": "OK.\n更新问题：Which style?｜Fast｜【建议】Relaxed",
                    "Target a family audience instead": "Understood.\n更新问题：Which family members play together?",
