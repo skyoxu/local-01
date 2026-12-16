@@ -54,27 +54,53 @@ export function entries(){
   }
   return rows
 }
-export function observe(refresh:()=>void){
-  // The controller scrolls before the guide and action controls have their final size.
-  // Only align on the first page of a thread. Do not override a user reading earlier rows.
-  const log=chat('-timeline')
-  let empty=log.childElementCount===0,frame=0
-  const observer=new MutationObserver(records=>{
-    if(records.some(r=>r.target===log)){
-      const newThread=empty
-      empty=log.childElementCount===0
-      if(newThread&&!empty){
-        cancelAnimationFrame(frame)
-        frame=requestAnimationFrame(()=>{log.scrollTop=log.scrollHeight})
+// ADR-0031/35. Navigation and late layout changes share one independent anchor per pane.
+function followLatest(log:HTMLElement){
+  let identity='',frame=0,pinned=false
+  const align=()=>{
+    if(pinned&&log.clientHeight)log.scrollTop=log.scrollHeight
+  }
+  const scrolled=()=>{
+    if(identity&&log.clientHeight&&log.closest('.ls-slot'))pinned=log.scrollHeight-log.scrollTop-log.clientHeight<=2
+  }
+  const layout=new ResizeObserver(align)
+  layout.observe(log)
+  log.addEventListener('scroll',scrolled,{passive:true})
+  return {
+    select(key:string){
+      const next=log.childElementCount?key:''
+      if(next===identity)return
+      identity=next
+      cancelAnimationFrame(frame)
+      pinned=Boolean(next)
+      if(pinned){
+        align()
+        frame=requestAnimationFrame(align)
       }
+    },
+    close(){
+      cancelAnimationFrame(frame)
+      layout.disconnect()
+      log.removeEventListener('scroll',scrolled)
     }
-    refresh()
-  })
+  }
+}
+export function observe(refresh:()=>void){
+  const main=followLatest(chat('-timeline')),child=followLatest(chat('-child-timeline'))
+  const sync=()=>{
+    const nav=current()
+    const thread=ready()&&nav.active&&nav.thread?JSON.stringify([nav.active,nav.thread]):''
+    main.select(thread)
+    const tab=childrenOpen()&&chat('-children-list').querySelector<HTMLElement>('[aria-selected=true]')
+    child.select(thread&&tab&&tab.dataset.childId?JSON.stringify([thread,tab.dataset.childId]):'')
+  }
+  const observer=new MutationObserver(()=>{sync();refresh()})
+  sync()
   for(const node of [id('projects'),id('active-title'),chat('-threads'),chat('-timeline'),chat('-child-timeline'),
       chat('-children-list'),chat('-more-children'),chat('-new'),chat('-children'),chat('')]){
     const detail=![chat(''),chat('-children')].includes(node)
     observer.observe(node,{subtree:detail,childList:detail,characterData:detail,attributes:true,
       attributeFilter:['hidden','disabled','aria-selected','aria-current','data-right']})
   }
-  return ()=>{observer.disconnect();cancelAnimationFrame(frame)}
+  return ()=>{observer.disconnect();main.close();child.close()}
 }

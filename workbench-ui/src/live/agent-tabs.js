@@ -108,6 +108,7 @@ function bindAgentTabs(document,api,active,get,open,redraw,shown) {
       button.textContent = subject ? label + " · " + subject : label;
       if (entries.filter(other => other.kind === item.kind && other.title === item.title).length > 1)
         button.textContent += " · " + (item.sequence || id.slice(0, 8));
+      button.dataset.childId = id;
       button.hidden = state.hiddenChildren.has(id);
       button.title = button.textContent;
       button.setAttribute("role", "tab");

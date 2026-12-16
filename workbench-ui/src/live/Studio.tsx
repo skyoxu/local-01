@@ -30,8 +30,9 @@ function Slot({node}:{node:HTMLElement}){
     const marker=document.createComment('studio')
     node.before(marker)
     anchor.current!.append(node)
-    if(node===chat('-children')){
-      const log=chat('-child-timeline')
+    // Reparenting a restored pane can reset scrollTop after navigation has already rendered.
+    if(node===chat('-children')||node===canvas){
+      const log=chat(node===canvas?'-timeline':'-child-timeline')
       log.scrollTop=log.scrollHeight
     }
     return ()=>{marker.replaceWith(node)}
