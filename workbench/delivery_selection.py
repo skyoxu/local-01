@@ -176,6 +176,16 @@ def _update(db, scope, project, path, state, body):
     return view
 
 
+def record(db, scope, state, operation, fingerprint, view):
+    generation = state["generation"] + 1
+    data = generation, operation, fingerprint, view["root_id"], _json(view["pins"])
+    db.execute(_TABLE)
+    db.execute("INSERT INTO delivery_selection VALUES (?,?,?,?,?,?,?,?)", (*scope, *data, _digest(scope, *data)))
+    if active(db, scope)["generation"] != generation:
+        _changed()
+    return generation
+
+
 def request(store, route, body):
     from . import delivery_receipts
     scope = store.scope
@@ -191,6 +201,8 @@ def request(store, route, body):
             pending = delivery_match.stage_map(db, scope, project)
             for root in view["roots"]:
                 root["pending_stage"] = pending.get(root["version_id"], "unverified")
+        from . import delivery_repair
+        delivery_repair.attach(db, scope, project, view, store.worker_id)
         return delivery_export.attach(db, scope, view)
 
     if route == READ:
@@ -219,10 +231,5 @@ def request(store, route, body):
         if state["generation"] != body["generation"]:
             _changed()
         view = _update(db, scope, project, path, state, body)
-        generation = state["generation"] + 1
-        data = generation, operation, fingerprint, view["root_id"], _json(view["pins"])
-        db.execute(_TABLE)
-        db.execute("INSERT INTO delivery_selection VALUES (?,?,?,?,?,?,?,?)", (*scope, *data, _digest(scope, *data)))
-        if active(db, scope)["generation"] != generation:
-            _changed()
+        generation = record(db, scope, state, operation, fingerprint, view)
         return dict(read(), operation_id=operation, applied_generation=generation)

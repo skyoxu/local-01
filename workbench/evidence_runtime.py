@@ -291,7 +291,10 @@ def consume(runtime, store, key, retry=None):
             kind, request = work
             if kind == "layers":
                 from .gdd_focus import check
-                return check(runtime, store, request, event=key, on_evaluate=evaluating)
+                from . import delivery_repair
+                result = check(runtime, store, request, event=key, on_evaluate=evaluating)
+                delivery_repair.advance(runtime, store)
+                return result
             if kind == "native":
                 return runtime._schedule(store, request, "")
             resumed = runtime._recover(store, request)

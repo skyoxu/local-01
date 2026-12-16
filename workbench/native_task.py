@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import Event
 from typing import Callable
 
-from . import gdd_focus, delivery_preflight, delivery_semantics, execution_results, execution_runs, interview_rounds, operation_access, project_chat
+from . import gdd_focus, delivery_repair, delivery_preflight, delivery_semantics, execution_results, execution_runs, interview_rounds, operation_access, project_chat
 from .paths import ProjectError
 from ._private_state import task_directory
 from .design_flow import DesignFlowTurn
@@ -111,7 +111,7 @@ class NativeTask:
                 raise
 
     def _scoped_prompt(self) -> str:
-        if self.task["role"] in (delivery_preflight.ROLE, gdd_focus.ROLE):
+        if self.task["role"] in (delivery_preflight.ROLE, gdd_focus.ROLE, delivery_repair.ROLE):
             if not self.review_prompt:
                 raise NativeOutcome("invalid_result", "delivery_changed")
             return self.review_prompt
@@ -139,6 +139,8 @@ class NativeTask:
             return delivery_semantics.SCHEMA
         if self.task["role"] == gdd_focus.ROLE:
             return gdd_focus.SCHEMA
+        if self.task["role"] == delivery_repair.ROLE:
+            return delivery_repair.SCHEMA
         if self.task["role"] == project_chat.ROLE:
             return None
         if self.design_flow is not None:

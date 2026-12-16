@@ -8,7 +8,7 @@ from contextvars import copy_context
 from contextlib import nullcontext
 
 from . import artifact_catalog, artifact_lineage, artifact_revisions, execution_answers, execution_results, execution_runs, interview_recovery, interview_rounds, interviews, rule_checks
-from . import delivery_owner, delivery_preflight, delivery_receipts, delivery_selection, material_delegation, evidence_runtime, gdd_focus, operation_access, opencode_readback, project_chat, project_chat_branch, request_policy, session_replacement
+from . import delivery_owner, delivery_preflight, delivery_receipts, delivery_repair, delivery_selection, material_delegation, evidence_runtime, gdd_focus, operation_access, opencode_readback, project_chat, project_chat_branch, request_policy, session_replacement
 from .codex_native import run_codex
 from .design_flow import DESIGN_FLOW_ROLE, DESIGN_FLOW_ROUTE
 from .design_portfolio import PORTFOLIO_ROUTE
@@ -29,6 +29,7 @@ from .paths import ProjectError
 from .pillars import PILLAR_ROLE, PILLAR_ROUTE
 from .pillars_decisions import DECISION_ROUTE
 
+REVIEWS = {delivery_preflight.ROLE: delivery_receipts, gdd_focus.ROLE: gdd_focus, delivery_repair.ROLE: delivery_repair}
 
 class ExecutionRuntime:
     def __init__(self, workspace, worker_id, adapters=None):
@@ -233,6 +234,8 @@ class ExecutionRuntime:
     def _run_scheduled(self, work, key):
         try:
             self._execute(work)
+            if work.task["role"] in (MECHANICS_ROLE, PILLAR_ROLE):
+                delivery_repair.advance(self, work.store)
         finally:
             with self.running_lock:
                 self.running.pop(key)
@@ -290,9 +293,8 @@ class ExecutionRuntime:
 
     def _configure(self, work):
         if not work.recovered:
-            reviews = {delivery_preflight.ROLE: delivery_receipts, gdd_focus.ROLE: gdd_focus}
-            if work.task["role"] in reviews:
-                work.review_prompt = reviews[work.task["role"]].model_prompt(work)
+            if work.task["role"] in REVIEWS:
+                work.review_prompt = REVIEWS[work.task["role"]].model_prompt(work)
             if work.task["role"] == project_chat.ROLE:
                 work.chat_prompt = project_chat.prompt(work.store, work.task, work.prompt)
             work.replacement_memory = session_replacement.memory(work.store, work.task)
@@ -308,10 +310,8 @@ class ExecutionRuntime:
 
     def _publish(self, work, result):
         text = result.get("text") if isinstance(result, dict) else None
-        if work.task["role"] == delivery_preflight.ROLE:
-            delivery_receipts.publish(work, result)
-        elif work.task["role"] == gdd_focus.ROLE:
-            gdd_focus.publish(work, result)
+        if work.task["role"] in REVIEWS:
+            REVIEWS[work.task["role"]].publish(work, result)
         elif work.task["role"] == project_chat.ROLE:
             project_chat.publish(work.store, work.task, result, recovered=work.recovered)
         elif work.design_flow is not None:

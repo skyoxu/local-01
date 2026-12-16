@@ -249,6 +249,9 @@ def _reserve(store, db, scope, project, body, view, plan):
 
 
 def request(runtime, store, body):
+    if body.get("action") == "revise":
+        from . import delivery_repair
+        return delivery_repair.request(runtime, store, body)
     operation_access.check_write()
     fields = {"name","project_id","action","generation","combination_id","operation_id"}
     if body.get("action") == "review" and type(body.get("budget")) is bool and body.get("interview") in ("skip","returned"):

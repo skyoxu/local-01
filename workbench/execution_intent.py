@@ -149,7 +149,7 @@ class ExecutionIntent:
 
 
 def validate_resume(task, intent):
-    from . import delivery_preflight, gdd_focus
+    from . import delivery_preflight, delivery_repair, gdd_focus
 
     if tuple(task[field] for field in _OWNER) != intent.ownership:
         raise ProjectError("session_mismatch", "The saved task does not match the requested session ownership.")
@@ -159,7 +159,7 @@ def validate_resume(task, intent):
         raise ProjectError("mechanics_resume_denied", "Start a separate extraction for the selected GDD.")
     if task["role"] == PILLAR_ROLE:
         raise ProjectError("pillar_resume_denied", "Start a separate review for the selected GDD.")
-    if task["role"] == delivery_preflight.ROLE:
+    if task["role"] in (delivery_preflight.ROLE, delivery_repair.ROLE):
         raise ProjectError("delivery_changed", "Start a manual preflight from the selected tree.")
     if task["role"] == INTERVIEW_ROLE:
         raise ProjectError("interview_resume_denied", "Use the dedicated interview controls for the current decision.")
