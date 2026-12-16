@@ -53,12 +53,21 @@ async function run() {
     assert.equal(await main.inputValue(),"Another main draft");
     assert.equal(await reply.inputValue(),"采纳简报");
     assert.equal(sent.length,4);
+    // No request reaches the service. Only a new main message may release this stale view.
+    await page.route("**/api/projects/execution/resume",route=>route.fulfill({status:503,body:""}),{times:1});
+    await card.getByRole("button",{name:"提交答复"}).click();
+    await card.getByText(/原答复待核对/).waitFor();
+    await send("Keep chatting despite the lost request.");
+    await at("#project-chat-timeline").getByText("Plain reply despite pending child").first().waitFor();
+    assert.equal(sent.length,6);
+    assert.equal(await reply.inputValue(),"采纳简报");
     await card.getByRole("button",{name:"提交答复"}).click();
     await at("#project-chat-timeline").getByText("Readable malformed draft").first().waitFor();
     await card.getByText(/原答复待核对/).waitFor();
     await send("Let's talk about something else.");
     await at("#project-chat-timeline").getByText("Plain reply despite pending child").first().waitFor();
-    assert.equal(sent.length,6);
+    await at("#project-chat-timeline").getByText("Plain reply despite pending child").nth(1).waitFor();
+    assert.equal(sent.length,8);
     assert.equal(sent.at(-1).checkpoint_id,undefined);
     assert.equal(sent.at(-1).child_task_id,undefined);
     assert.deepEqual(errors,[]);

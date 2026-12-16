@@ -45,6 +45,23 @@ class ConversationStateTests(GatewayFixture, unittest.TestCase):
             self.state(**kwargs)
         self.assertEqual(caught.exception.code, code)
 
+    def test_release_unregistered_child_never_edits_the_view_or_releases_a_registered_operation(self):
+        self.seed()
+        self.instance.request("POST", project_chat.SEND_ROUTE, dict(
+            **self.scope, thread_id=self.threads["A"], text="Brief B", kind="design", main=True,
+            base_revision=0, operation_id="design", previous_operation="seed-A"))
+        until(lambda: "brief-B" in self.calls and not self.desktop.execution.running)
+        saved = view(panel="child", selected="design", drafts=[draft("idea", [], "child", "design")])
+        self.state(view=saved, revision=0)
+        self.denied("operation_conflict", settle_child="design", view=saved, revision=1)
+        self.denied("operation_conflict", settle_child="lost", view=view(), revision=1)
+        self.assertEqual(self.state()["revision"], 1)
+        ack = self.state(settle_child="lost", view=saved, revision=1)
+        self.assertEqual((ack["revision"], ack["settled"]), (2, "lost"))
+        self.assertEqual(self.state(settle_child="lost", view=saved, revision=1), ack)
+        self.assertEqual(self.state()["view"], saved)
+        self.denied("operation_conflict", view=view(), revision=1)
+
     def test_unavailable_design_pin_cannot_be_inserted_or_silently_replaced(self):
         self.seed()
         pin = dict(version_id="a" * 64, sha256="1" * 64)

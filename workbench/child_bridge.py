@@ -112,3 +112,20 @@ def include(db, scope, turn, reference):
     except (ProjectError, KeyError, ValueError, TypeError, RecursionError):
         return {}
     return result
+
+
+def settle(db, identity, revision, view, body, required):
+    """Advance only the view revision when the lost submission provably never registered."""
+    from .conversation_state import _put, _TOKEN, _json, _invalid
+    operation = body["settle_child"]
+    if not isinstance(operation, str) or not _TOKEN.fullmatch(operation) or view is None:
+        _invalid()
+    if _json(body["view"]) != _json(view) or not any(d["slot"] == "child" for d in view["drafts"]):
+        raise ProjectError("operation_conflict", "Keep the current view and read the original operation.")
+    if db.execute("SELECT 1 FROM executor_attempt WHERE workspace_id=? AND project_id=? AND operation_id=?",
+                  (*identity[:2], operation)).fetchone():
+        raise ProjectError("operation_conflict", "Read the registered operation from history.")
+    if revision == body["revision"]:
+        revision += 1
+        _put(db, identity, revision, view)
+    return {**{k: body[k] for k in required}, "workspace_id": identity[0], "revision": revision, "settled": operation}

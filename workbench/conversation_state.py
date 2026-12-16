@@ -355,7 +355,7 @@ def request(handler):
     if "cursor" in body:
         return _advance(index, body, scope)
     remember = body.get("remember") is True
-    _check_request(body, required | ({"view", "revision"} if write else {"remember"} if remember else set()),
+    _check_request(body, required | ({"view", "revision"} | ({"settle_child"} & body.keys()) if write else {"remember"} if remember else set()),
                    set() if write or remember else {"locate_task"})
     thread = body["thread_id"]
     context = (index.project_transaction(body["name"], scope[1], include_path=True) if write or remember
@@ -376,6 +376,9 @@ def request(handler):
                 _invalid()
             if expected != revision and not (expected == revision - 1 and _json(body["view"]) == _json(view)):
                 raise ProjectError("operation_conflict", "A newer view was saved. Keep local input and refresh.")
+            if "settle_child" in body:
+                from .child_bridge import settle
+                return settle(db, identity, revision, view, body, required)
             if _json(view) != _json(body["view"]):
                 details = _inspect(db, project, scope, thread, main, body["view"], view or {})
                 if main and body["view"]["mode"] == "design" and (view or {}).get("mode") != "design":

@@ -260,7 +260,7 @@ test("A discussion-only TXT remains in its own composer during and after file re
     await sending;
     toggle.trigger("click");
     const reply = page.get("-child-form").trigger("submit");
-    for (let i=0;i<50 && !page.calls.length;i++) await new Promise(resolve=>setImmediate(resolve));
+    await waitForChildRequest(page);
     assert.equal(page.calls[0].route,"/api/projects/execution/resume");
     assert.equal(page.calls[0].body.prompt,"my answer");
     assert.equal(page.calls[0].body.attachment,undefined);
@@ -291,7 +291,7 @@ test("Pending child sends keep independent edits and explicit exit through repea
     }
     const page = await reopen(4,[draft]);
     const done = page.get("-child-form").trigger("submit");
-    for (let i=0;i<50 && !page.calls.length;i++) await new Promise(resolve=>setImmediate(resolve));
+    await waitForChildRequest(page);
     const action = page.calls.shift();
     const operation_id = action.body.operation_id;
     page.get("-mode-exit").trigger("click");

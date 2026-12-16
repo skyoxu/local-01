@@ -54,8 +54,8 @@ def main():
                                  input=file.as_uri(), capture_output=True, timeout=85, encoding="utf-8")
             if run.returncode:
                 raise AssertionError(str(calls) + run.stderr[-1800:])
-            assert len(contexts) == 3 and contexts[1]["requested_child_context"]["question"] == "Who plays this game?"
-            assert calls[-3][1] == "Puzzle fans" and calls[-1][0] == "project-chat", calls
+            assert len(contexts) == 4 and contexts[1]["requested_child_context"]["question"] == "Who plays this game?"
+            assert calls[-4][1] == "Puzzle fans" and calls[-1][0] == "project-chat", calls
             assert not contexts[-1]["requested_child_context"]["can_propose"]
             print(run.stdout.strip())
 

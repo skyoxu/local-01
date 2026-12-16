@@ -264,7 +264,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
   async function sendReply(isRetry, direct) {
     const state = current();
     const turn = direct || state && projectChatSkillTurn(state);
-    if (!turn || !active(state) || !direct && (isRetry ? retry.disabled : send.disabled)) return;
+    if (!turn || !active(state) || state.record?.dispatch?.checking || !direct && (isRetry ? retry.disabled : send.disabled)) return;
     const entry = direct ? state.childReplies.get(projectChildId(turn)) : thread(state, turn);
     if (!direct && !isRetry && answerProgress(document, state, input, active, render, entry, turn)) return;
     delete entry.progressReply;

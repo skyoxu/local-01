@@ -310,6 +310,7 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
     if (!state.loaded && !state.outbox && !state.request) { panel.hidden = true; return; }
     const q = attach(state);
     const first = q.items[0];
+    if (first && state.record?.dispatch && live(state)) void releaseChildForChat(state,api,active,draw);
     if (first && q.after && !q.attempt && state.nativeTask?.operation_id === q.after) q.attempt = state.nativeTask;
     if (first && (state.check || state.record?.halted || state.record?.restricted ||
         ["paused","unavailable","cancelled","missing_session","retryable","invalid_result"].includes(state.nativeTask?.status))) q.paused = true;
@@ -346,6 +347,35 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
     if (!q.paused && !busy && !manual && !q.sending) Promise.resolve().then(()=>advance(state));
   }
   return {draw,intercept,updateButton};
+}
+
+// ADR-0041. A lost child response cannot hold the main outbox forever. Fence only
+// an unregistered attempt against its exact saved view. Never resend the child.
+async function releaseChildForChat(state, api, active, draw) {
+  const record = state.record, entry = record?.dispatch;
+  const operation = entry?.pending || entry?.request;
+  const guard = operation?.view_guard;
+  if (!guard || entry.inFlight || entry.interviewEntry || entry.checking || record.halted ||
+      record.revision !== guard.revision || record.saving || !state.outbox?.items.length || state.outbox.paused) return;
+  entry.checking = true;
+  try {
+    const address = record.address;
+    const settle_child = operation.operationId || operation.operation_id;
+    const reply = await api("/api/projects/chat/view", {...address,revision:guard.revision,
+      view:JSON.parse(record.last),settle_child});
+    if (!active(state) || state.record !== record || record.dispatch !== entry || entry.inFlight ||
+        (entry.pending || entry.request) !== operation || reply.settled !== settle_child ||
+        reply.workspace_id !== state.workspace || reply.revision !== guard.revision+1 ||
+        Object.keys(address).some(k=>reply[k]!==address[k])) return;
+    record.revision = reply.revision;
+    delete record.dispatch;
+    if (entry.pending) sessionStorage.removeItem(entry.pending.storageKey);
+    entry.pending = entry.request = null;
+    entry.note = "原操作未登记，子会话草稿已保留。";
+    state.saveDraft(state);
+    draw(state);
+  } catch { /* A registered operation is reconciled only by normal history. */ }
+  finally { delete entry.checking; }
 }
 
 // AD-3 / AD-8. A result fork owns a frozen report, never the source child or its controls.
