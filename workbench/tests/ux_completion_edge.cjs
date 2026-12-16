@@ -105,6 +105,15 @@ async function run(){
     assert.ok(await summary.locator("[data-review-issues='机制与规则'] li").count()>=1);
     assert.ok(await summary.locator("[data-review-issues='视觉与交互']").count());
     assert.match(await summary.innerText(),/待判定/);
+    const inferred=summary.locator("li").filter({hasText:"可能需要先到岸边"});
+    assert.match(await inferred.innerText(),/拾取.*生效条件.*推断待确认/);
+    await inferred.getByText("查看原文",{exact:true}).click();
+    assert.match(await inferred.locator("blockquote").innerText(),/第 3 行.*按 E/);
+    for(const [index,name] of ["DBT","RT","LED"].entries()){
+      const row=summary.locator('[data-review-issues="GDD 各阶段核验"] li').filter({hasText:"G"+(index+2)});
+      await row.locator("summary").click();
+      assert.ok((await row.locator("pre").innerText()).startsWith("## "+name));
+    }
     assert.equal(await at("#delivery-preflight").getByRole("button",{name:"启动交付预审"}).count(),0);
     assert.equal(await at("#flow-summary [data-action=sign][data-reason]").count(),1);
     assert.equal(await at("#flow-summary [data-action=export][data-reason]").count(),1);

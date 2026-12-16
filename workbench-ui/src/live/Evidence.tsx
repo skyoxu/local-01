@@ -15,7 +15,7 @@ type Fact = {id:string; kind:string; status:'explicit'|'inferred'|'open'; detail
   sources:Ref[]; evidence_status:string; depends_on:string[]}
 type Evidence = {version_id:string; jobs:Job[]
   comparison?:{changed?:string[];reused?:Record<string,{inputs:string;rule:string}>;parent_version?:string}
-  mechanics?:{mechanisms:{id:string;title:string;facts:Fact[]}[]
+  mechanics?:{result_id:string;mechanisms:{id:string;title:string;facts:Fact[]}[]
     comparison?:{affected?:{id:string;reason:string;dependency?:string}[]}}}
 type Answers = Record<'experience'|'decision'|'minimum',string>
 type Focus = {receipt_id:string;task_id?:string;state:'idle'|'running'|'completed'|'failed'

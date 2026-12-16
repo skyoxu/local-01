@@ -96,7 +96,11 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-r
 .ls-review-dialog [data-review-issues]{background:#fff7eb}
 .ls-review-dialog [data-review-issues] summary{cursor:pointer;font-weight:600}
 .ls-review-dialog ol{margin:6px 0;padding-left:24px}
-.ls-review-dialog li+li{margin-top:6px}
+.ls-review-dialog li+li{margin-top:12px}
+.ls-review-example{color:#41594d;font-size:14px;margin:4px 0}
+.ls-review-example pre{background:#fff;border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto}
+.ls-review-example blockquote{margin:5px 0;padding:6px 10px;border-left:3px solid #98bba7;background:#fff}
+.ls-fact-state{margin-left:8px;font-size:14px;color:#76532d}
 .ls .ls-review-dialog #delivery-preflight{border:0;background:#f7f8f9;padding:14px;margin:12px 0}
 .ls .ls-review-dialog #delivery-preflight legend{font-weight:600}
 .ls .ls-review-dialog #delivery-preflight button{display:inline-flex;margin:6px 8px 4px 0}

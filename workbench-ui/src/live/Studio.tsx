@@ -112,7 +112,7 @@ function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useA
     <SummaryIcons/>
     {nav.active&&<ChildSessions key={nav.active+":"+nav.thread}/>}
     {nav.active&&<>
-      <Delivery controller={delivery} key={nav.active+nav.generation}/>
+      <Delivery controller={delivery} evidence={view} key={nav.active+nav.generation}/>
       <ScopedEvidence tree={delivery.view} view={view}><Slot node={id("rule-checks")}/></ScopedEvidence>
       <div hidden={!delivery.view||!!delivery.view.root_id}>
         <ArtifactCatalog key={nav.active+nav.generation} thread={nav.thread} prepared={()=>{if(innerWidth<850)close()}}/>

@@ -6,12 +6,13 @@ import {current} from './navigation.ts'
 import {Preflight,nextStep,reviewGuide,type Change,type Report,type Interview} from './Preflight.tsx'
 import {DeliveryOwner,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
 import {exportFailure,exportNotice,type ExportNotice} from './exportFeedback.ts'
+import {ReviewItem,type EvidenceView} from './ReviewItem.tsx'
 import './delivery.css'
 
 type FileRef={pending_stage?:string|null;filename:string;native_name:string;version_id:string;group_id?:string;revision:number}
 type Option={id:string;files?:FileRef[];ids?:string[];task_id?:string;relation_id?:string}
 type Gap={location:string;expected:string;actual:string;action:string;files?:string[]
-  detail?:{mechanic_id?:string;fact_id?:string;reason?:string}}
+  detail?:{status?:string;mechanic_id?:string;fact_id?:string;reason?:string}}
 export type DeliveryView={root_id:string|null;generation:number;workspace_id:string;project_id:string
   owner?:Owner;snapshot_id?:string;preflight?:Report;combination_id?:string;interview?:Interview
   root?:FileRef;roots:FileRef[];files:FileRef[];members:FileRef[];eligible:boolean;gaps:Gap[]
@@ -42,26 +43,26 @@ const guidance:Record<string,string>={
   G1:'核对正文、附件和章节引用。',G2:'补充数值来源、单位及使用位置，或注明不适用的理由。',
   G3:'补充场景、条件及预期结果，或注明不适用的理由。',G4:'补充起始值、计算顺序与取整方式，或注明不适用的理由。'}
 function issues(view:DeliveryView){
-  const groups=new Map<string,string[]>()
+  const groups=new Map<string,{gap:Gap;text:string}[]>()
   for(const g of view.gaps){
     if(g.location==='mechanics'&&g.actual==='unavailable'&&view.gaps.some(i=>i.location==='mechanics'&&i.detail))continue
     const title=layers[g.location]?'GDD 各阶段核验':label(g.location)
     const list=groups.get(title)??[]
-    if(layers[g.location])list.push(g.location+' '+layers[g.location]+' · '+label(g.actual)+'。'+
-      (g.actual==='pending'?guidance[g.location]:'查看本版核验中的依据并修订。'))
-    else if(g.actual==='mechanic_fact_pending')list.push([g.detail?.reason||'请核对原文依据。',
-      g.detail?.mechanic_id,g.detail?.fact_id].filter(Boolean).join(' · '))
-    else list.push(['需要 '+label(g.expected),label(g.actual),...g.files||[],g.detail?.reason].filter(Boolean).join(' · '))
+    const text=layers[g.location]?g.location+' '+layers[g.location]+' · '+label(g.actual)+'。'+
+      (g.actual==='pending'?guidance[g.location]:'查看本版核验中的依据并修订。'):
+      g.actual==='mechanic_fact_pending'?g.detail?.reason||'请核对原文依据。':
+      ['需要 '+label(g.expected),label(g.actual),...g.files||[],g.detail?.reason].filter(Boolean).join(' · ')
+    list.push({gap:g,text})
     groups.set(title,list)
   }
   return [...groups]
 }
-function ReviewIssues({view}:{view:DeliveryView}){
+function ReviewIssues({view,evidence}:{view:DeliveryView;evidence?:EvidenceView}){
   return <div data-eligible="false">
     <p>{issues(view).map(([title,list])=>title+' '+list.length+' 项').join('，')}</p>
     {issues(view).map(([title,list])=><details key={title} open data-review-issues={title}>
       <summary>{title} · {list.length} 项</summary>
-      <ol>{list.map((item,i)=><li key={i}>{item}</li>)}</ol>
+      <ol>{list.map((item,i)=><li key={i}><ReviewItem {...item} view={view} evidence={evidence}/></li>)}</ol>
     </details>)}
     <small>材料核对通过前不能签认或导出。</small>
   </div>
@@ -173,19 +174,18 @@ export function useDelivery(visible:boolean){
   return {view,busy,error,update,recovery,entry,enter,download,feedback,catalog:()=>nav.artifacts}
 }
 
-export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>}){
+export function Delivery({controller,evidence}:{controller:ReturnType<typeof useDelivery>;evidence?:EvidenceView}){
   const {view,busy,error,update,recovery,entry,enter}=controller
   const [query,search]=useState(''),[choosing,choose]=useState(false)
   const modal=useRef<HTMLDialogElement>(null)
   const review=useRef<HTMLDialogElement>(null)
-  const requested=useRef('')
+  const [requested,requestReview]=useState('')
   const guide=view&&reviewGuide(view)
   useEffect(()=>{choose(false);search('')},[view?.root_id])
   function prepareRoot(file:FileRef){
     if(!view||locked||file.pending_stage!==null)return
     choose(false)
-    requested.current=file.version_id
-    review.current?.showModal()
+    requestReview(file.version_id)
     void update({action:'prepare',version_id:file.version_id})
   }
   useLayoutEffect(()=>{
@@ -200,8 +200,7 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
     if(!view||view.snapshot_id||view.generation!==entry)return
     if(view.root_id){
       note('')
-      review.current?.showModal()
-      review.current?.querySelector('.ls-inspection-body')?.scrollTo(0,0)
+      requestReview(view.root_id)
       return
     }
     if(error)return
@@ -211,10 +210,16 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
   useLayoutEffect(()=>{
     if(choosing&&!modal.current?.open)modal.current?.showModal()
     const dialog=review.current
-    if(!dialog?.open||busy)return
-    if(!error&&(!view?.root_id||view.snapshot_id||requested.current&&requested.current!==view.root_id))dialog.close()
-    requested.current=''
-  },[choosing,view,busy,error])
+    if(!requested||!dialog)return
+    // Open after the parent becomes visible, even when a pending read settled on the click.
+    if(!busy&&!error&&(view?.snapshot_id||view?.root_id!==requested)){
+      dialog.close()
+      requestReview('')
+    }else if(!dialog.open){
+      dialog.showModal()
+      dialog.querySelector('.ls-inspection-body')?.scrollTo(0,0)
+    }
+  },[choosing,requested,view,busy,error])
   useLayoutEffect(()=>{
     if(review.current?.open)review.current.querySelector('.ls-inspection-body')?.scrollTo(0,0)
   },[view?.generation,view?.preflight?.status,view?.interview?.status,error])
@@ -274,7 +279,7 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
       <button type="button" onClick={()=>choose(false)}>取消</button>
     </dialog>}
     <section className="ls-delivery" aria-label="交付记录"
-      hidden={!requested.current&&!view?.root_id&&!view?.owner?.history.length&&!error&&!recovery&&!controller.feedback.summary} data-generation={view?.generation} data-root={view?.root_id||''}>
+      hidden={!requested&&!view?.root_id&&!view?.owner?.history.length&&!error&&!recovery&&!controller.feedback.summary} data-generation={view?.generation} data-root={view?.root_id||''}>
       <div className="ls-row"><b>交付记录</b>
         <button type="button" disabled={busy} onClick={()=>void update()}><RefreshCw/>刷新选材</button></div>
       {view?.root_id&&!view.snapshot_id&&<button type="button" disabled={locked}
@@ -287,7 +292,7 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
       {view&&!error&&(view.root_id||view.owner?.history.length)?<DeliveryOwner catalog={controller.catalog} key={view.owner?.seen||view.generation}
         view={view} locked={locked} feedback={controller.feedback.inline} download={()=>void controller.download()} confirm={command=>void update(undefined,command)}
         open={snapshot_id=>void update({action:'snapshot',snapshot_id})}/>:null}
-      <dialog ref={review} className="ls-inspection ls-review-dialog" aria-label="交付预审" onClose={()=>{requested.current=''}}>
+      <dialog ref={review} className="ls-inspection ls-review-dialog" aria-label="交付预审" onClose={e=>{if(!e.currentTarget.open)requestReview('')}}>
         <header><strong>交付预审</strong>
           <button type="button" aria-label="关闭交付预审" onClick={()=>review.current?.close()}>×</button></header>
         <div className="ls-inspection-body">
@@ -309,7 +314,7 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
               <button type="button" disabled={busy} onClick={()=>void update()}><RefreshCw/>刷新选材</button>
               <button type="button" disabled={locked} onClick={()=>void update({action:'directory'})}><ArrowLeft/>返回项目目录</button>
             </div>
-            {!view.eligible&&<ReviewIssues view={view}/>}
+            {!view.eligible&&<ReviewIssues view={view} evidence={evidence}/>}
             {!view.eligible&&<button type="button" disabled={locked||!view.root}
               onClick={()=>void update({action:'match'})}>重新匹配关联产物</button>}
             {view.eligible&&<div className="delivery-matched" data-eligible="true">
