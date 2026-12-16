@@ -139,6 +139,11 @@ def create(store, body, stop):
                 "INSERT INTO project_chat_thread (workspace_id, project_id, thread_id) VALUES (?, ?, ?)",
                 (*store.scope, thread),
             )
+            if session and task:
+                from . import opencode_receipts
+                model = opencode_receipts.binding(connection, store.scope, task["task_id"], task["session_id"])
+                if model:
+                    opencode_receipts.remember(connection, store.scope, thread, session, model)
             connection.execute("INSERT INTO project_chat_branch VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                                (*store.scope, thread, parent, anchor, operation, session, title))
             connection.execute(

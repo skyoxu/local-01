@@ -41,13 +41,29 @@ class ReconcileTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(NativeOutcome):
                 opencode_receipts.lookup(store, {**work.task, key: "changed"})
 
+    def test_recovery_uses_recorded_model_and_depth_after_preferences_change(self):
+        store = self.store("worker")
+        task = store.start(self.register("model-receipt", store))
+        work = NativeTask(store, task, "Design a tide clock.", Event())
+        work.bound_model = {"providerID":"openai","id":"gpt-6.1-sol","variant":"medium"}
+        work.transition("session_ready", session_id="native-session")
+        work.before_send(running=True)
+        self.assertEqual(opencode_receipts.previous(work),work.bound_model)
+        opencode_receipts.prepare(work,"Synthetic",set(),None)
+        opencode_receipts.record(work,"native-user",set(),None)
+        work.transition("paused","outcome_unknown")
+        self.assertEqual(opencode_receipts.lookup(store,work.task,include_model=True)[-1],work.bound_model)
+
     def chat(self, adapter):
         runtime = self.runtime(adapter, "worker")
         store = self.store("worker")
         turn = project_chat.send(store, {**self.scope, "operation_id": "first", "base_revision": 0,
                                           "thread_id": None, "text": "A tide clock."})[0]["turn"]
         work = NativeTask(store, turn["task"], turn["text"], Event())
-        runtime._execute(work)
+        # Simulate a non-default dispatch independently of the machine's current configuration.
+        with patch.object(opencode_native.opencode_api,"resolve",return_value=(None,
+                {"providerID":"openai","id":"gpt-6.1-sol","variant":"medium"})):
+            runtime._execute(work)
         return runtime, work
 
     def audit(self, runtime, task):
@@ -98,7 +114,7 @@ class ReconcileTests(unittest.TestCase):
     def transcript(self, work, messages, model=None):
         api = Mock()
         session = {"id": "original", "location": {"directory": work.task["directory"]},
-                   "model": model or opencode_research.CHATGPT_MODEL}
+                   "model": model or opencode_receipts.model(work)}
         def request(method, path):
             self.assertEqual(method, "GET")
             return {"/api/session/original": session, "/api/plugin": [{"id": "opencode.config.policy"}],
@@ -199,6 +215,7 @@ class ReconcileTests(unittest.TestCase):
              patch.object(opencode_native, "_ready_scope", return_value=None), \
              patch.object(opencode_native, "reply_stream", return_value=nullcontext()):
             runtime, work = self.chat(opencode_native.run_opencode)
+        reply["model"] = opencode_receipts.model(work)
         task = self.read(runtime, work.task)
         self.assertEqual(task["diagnostic"], "outcome_unknown")
         self.assertEqual(len(sent), 1)
@@ -240,7 +257,7 @@ class ReconcileTests(unittest.TestCase):
                 "content": [{"type": "text", "text": sent[0]}]}
         done = {"sessionID": "original", "id": "idle", "type": "idle", "outcome": "succeeded"}
         reply = {"sessionID": "original", "id": "reply", "type": "assistant", "finish": "stop",
-                 "model": opencode_research.CHATGPT_MODEL, "content": [{"type": "text", "text": "Recovered."}]}
+                 "model": opencode_receipts.model(work), "content": [{"type": "text", "text": "Recovered."}]}
         for invalid in ([done, reply, user], [done, reply, user, {**user, "id": "duplicate"}, old],
                         [done, reply, {**user, "sessionID": "other"}, old], [done, {**reply, "parentID": "other"}, user, old],
                         [done, reply, {**user, "content": [{"type": "text", "text": work.prompt}]}, old],

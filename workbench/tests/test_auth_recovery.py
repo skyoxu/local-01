@@ -29,7 +29,8 @@ class AuthRecoveryTests(unittest.TestCase):
 
     def test_first_get_timeouts_are_unsent_but_session_creation_is_not_a_probe(self):
         auth = {"id": "openai", "connections": [{"type": "credential", "method": "oauth"}]}
-        model = {**research.CHATGPT_MODEL, "enabled": True, "status": "active"}
+        model = {**research.CHATGPT_MODEL, "enabled": True, "status": "active", "variants":[{"id":"high"}]}
+        self.enterContext(patch.object(native.opencode_api, "resolve", return_value=(None,dict(research.CHATGPT_MODEL,variant="high"))))
         for index, path in enumerate(("/api/location", "/api/integration/openai", "/api/model", "/api/session")):
             api = Mock()
             api.request.side_effect = [{}, auth, [model]][:index] + [TimeoutError()]

@@ -241,7 +241,7 @@ def research_auth_blocked(card):
 def can_retry_unsent(card):
     from . import chat_inputs
 
-    from . import delivery_repair, gdd_focus
+    from . import delivery_repair, gdd_focus, opencode_api
     from .delivery_preflight import ROLE
     if card.get("run", {}).get("dispatch_state") != "not_sent" or card["role"] in (ROLE, delivery_repair.ROLE, gdd_focus.ROLE, interview_recovery.interviews.COMMAND):
         return False
@@ -255,7 +255,7 @@ def can_retry_unsent(card):
     if card["executor"] != "opencode":
         return False
     if status == "paused":
-        return diagnostic in CHAT_AUTH_BLOCKERS or (diagnostic == "outcome_unknown" and bool(card["session_id"]))
+        return diagnostic in opencode_api.BLOCKERS or diagnostic in CHAT_AUTH_BLOCKERS or (diagnostic == "outcome_unknown" and bool(card["session_id"]))
     return research_auth_blocked(card) or (card["role"] == CHAT_ROLE and status == "unavailable"
                                            and diagnostic == "executor_scope_unverified")
 

@@ -66,8 +66,9 @@ class LoginWindow:
 
     def _probe(self):
         from . import opencode_api
-        if opencode_api.choose():
-            return "connected"
+        config = opencode_api.catalog()
+        if config["mode"] != "subscription":
+            return "config_error" if config["error"] else "api_configured"
         if self.running is not None and self.running.poll() is None:
             return "pending"
         try:
@@ -88,6 +89,7 @@ class LoginWindow:
         return "connected" if connected else "disconnected"
 
     def open_workspace(self):
+        _require_subscription()
         with self.lock, operation_access.commit():
             if self.running is not None and self.running.poll() is None:
                 raise ProjectError("opencode_login_active", "Complete or close the existing OpenCode sign-in window.")
@@ -167,7 +169,14 @@ def _has_login(command, directory, env):
     return any(p["id"] == "openai" and _connected(p["connections"]) for p in providers)
 
 
+def _require_subscription():
+    from . import opencode_api
+    if opencode_api.catalog()["mode"] != "subscription":
+        raise ProjectError("opencode_mode", "ChatGPT sign-in requires subscription mode.")
+
+
 def open_workspace_login(instance):
+    _require_subscription()
     workspace_id = instance.workspace_id
     instance.check_operator()
     try:

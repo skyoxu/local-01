@@ -6,7 +6,7 @@ import re
 from hashlib import sha256
 import json
 
-from . import execution_results, execution_runs
+from . import execution_results, execution_runs, opencode_api
 from .execution_intent import _json
 from .native import NativeOutcome
 from .opencode_research import CHATGPT_MODEL
@@ -31,6 +31,55 @@ def initialize(connection):
     )
 
 
+def model(work):
+    return getattr(work, "bound_model", CHATGPT_MODEL)
+
+
+def remember(db, scope, task, session, expected):
+    # ADR-0039. Preserve the new binding even if no prompt is sent after switching.
+    if not session or not opencode_api.verified(expected):
+        raise NativeOutcome("paused", "opencode_model_mismatch")
+    db.execute("""CREATE TABLE IF NOT EXISTS opencode_session_model(
+        workspace_id TEXT,project_id TEXT,task_id TEXT,session_id TEXT,model TEXT NOT NULL,
+        PRIMARY KEY(workspace_id,project_id,task_id,session_id))""")
+    db.execute("""INSERT INTO opencode_session_model VALUES(?,?,?,?,?)
+                ON CONFLICT(workspace_id,project_id,task_id,session_id) DO UPDATE SET model=excluded.model""",
+               (*scope,task,session,_json(expected)))
+
+
+def binding(db, scope, task, session):
+    if db.execute("SELECT 1 FROM sqlite_schema WHERE name='opencode_session_model'").fetchone():
+        row = db.execute("""SELECT model FROM opencode_session_model WHERE workspace_id=? AND project_id=?
+                         AND task_id=? AND session_id=?""", (*scope,task,session)).fetchone()
+        if row:
+            return _decode(row["model"])
+    return None
+
+
+def previous(work):
+    store = work.store
+    with store.index.project_observation(store.name, store.project_id) as (db, _, _, _):
+        row = store._owned_attempt(db, work.task)
+        current = binding(db, store.scope, row["task_id"], row["session_id"])
+        if current:
+            return current
+        last = db.execute("""SELECT model FROM opencode_intent WHERE workspace_id=? AND project_id=? AND
+            task_id=? ORDER BY rowid DESC LIMIT 1""", (*store.scope,row["task_id"])).fetchone()
+        if not last:
+            return CHATGPT_MODEL
+        return _decode(last["model"])
+
+
+def _decode(raw):
+    try:
+        candidate = json.loads(raw)
+        if opencode_api.verified(candidate) and _json(candidate) == raw:
+            return candidate
+    except (TypeError, ValueError, RecursionError):
+        pass
+    raise NativeOutcome("paused", "opencode_model_mismatch")
+
+
 def prepare(work, text, previous, sources):
     """Save the exact outbound text digest without copying the private prompt into events."""
     store = work.store
@@ -46,7 +95,7 @@ def prepare(work, text, previous, sources):
         inserted = connection.execute(
             """INSERT INTO opencode_intent VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
             (*execution_results._addresses(store.scope, row, run), execution_results._owner(row, run, name),
-             _json(CHATGPT_MODEL), sha256(text.encode("utf-8")).hexdigest(), _json(sorted(previous)), urls),
+             _json(model(work)), sha256(text.encode("utf-8")).hexdigest(), _json(sorted(previous)), urls),
         )
         if not inserted.rowcount:
             raise NativeOutcome("paused", "outcome_unknown")
@@ -168,14 +217,14 @@ def record(work, prompt_id, previous, sources):
         inserted = connection.execute(
             """INSERT INTO opencode_ack VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
             (*execution_results._addresses(store.scope, row, run), execution_results._owner(row, run, name),
-             _json(CHATGPT_MODEL), prompt_id, _json(sorted(previous)), urls),
+             _json(model(work)), prompt_id, _json(sorted(previous)), urls),
         )
         if not inserted.rowcount:
             raise NativeOutcome("paused", "outcome_unknown")
         return _message(connection, execution_results._addresses(store.scope, row, run))[1]
 
 
-def lookup(store, task):
+def lookup(store, task, *, include_model=False):
     with store.index.project_transaction(store.name, store.project_id) as (connection, _):
         row = store._owned_attempt(connection, task)
         run = execution_runs.read(connection, store.scope, row)
@@ -187,7 +236,7 @@ def lookup(store, task):
                 or ack["owner"] != execution_results._owner(row, run, name)
                 or ack["owner"] != execution_results._owner(task, run, name)):
             raise NativeOutcome("paused", "session_mismatch")
-        if ack["model"] != _json(CHATGPT_MODEL):
-            raise NativeOutcome("paused", "opencode_model_mismatch")
-        return (run["prompt"], message, set(json.loads(ack["previous_ids"])),
-                json.loads(ack["urls"]) if ack["urls"] is not None else None)
+        expected = _decode(ack["model"])
+        result = (run["prompt"], message, set(json.loads(ack["previous_ids"])),
+                  json.loads(ack["urls"]) if ack["urls"] is not None else None)
+        return (*result, expected) if include_model else result

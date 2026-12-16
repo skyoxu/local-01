@@ -23,6 +23,9 @@ from workbench import opencode_research as research
 
 class OpenCodeResearchTests(unittest.TestCase):
     def setUp(self):
+        # ADR-0039: exercise historical unqualified bindings independently of this machine's preferences.
+        self.enterContext(patch("workbench.opencode_api.resolve",return_value=(None,research.CHATGPT_MODEL)))
+        self.enterContext(patch("workbench.opencode_api.catalog",return_value={"mode":"subscription"}))
         self.workflow = SimpleNamespace(
             initial_prompt="Public tide puzzle",
             steps=("domain-steps/step-02-domain-analysis.md",),

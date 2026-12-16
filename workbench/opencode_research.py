@@ -35,25 +35,28 @@ def search_scope(scope):
     }
 
 
-def _matches_chatgpt(model):
-    return (isinstance(model, dict) and all(model.get(key) == value for key, value in CHATGPT_MODEL.items())
-            and model.get("variant") in (None, "default"))
+def _matches_chatgpt(model, expected):
+    return (isinstance(model, dict) and model.get("providerID") == expected["providerID"]
+            and model.get("id") == expected["id"]
+            and (model.get("variant") or "default") == expected.get("variant", "default"))
 
 
-def verify_chatgpt_response(messages):
+def verify_chatgpt_response(messages, expected=CHATGPT_MODEL):
     replies = [message for message in messages if message.get("type") == "assistant" and message.get("finish") == "stop"]
-    if not replies or any(not _matches_chatgpt(reply.get("model")) for reply in replies):
+    if not replies or any(not _matches_chatgpt(reply.get("model"), expected) for reply in replies):
         raise NativeOutcome("invalid_result", "executor_contract_unverified")
 
 
-def verify_binding(session, session_id):
+def verify_binding(session, session_id, expected=CHATGPT_MODEL):
     if not isinstance(session, dict) or session.get("id") != session_id:
         raise NativeOutcome("unavailable", "session_mismatch")
-    if not _matches_chatgpt(session.get("model")):
+    if not _matches_chatgpt(session.get("model"), expected):
         raise NativeOutcome("unavailable", "opencode_model_mismatch")
 
 
-def select_chatgpt(api, session_id, stop, is_available, native_http_error, *, research, existing=False, create_session=None, api_key=False):
+def select_chatgpt(api, session_id, stop, is_available, native_http_error, *, research, existing=False, create_session=None, api_key=False,
+                   expected=None, previous=None):
+    requested = expected or CHATGPT_MODEL
     def preflight(path):
         # Read-only probes before a possible create/model POST have no native side effect.
         try:
@@ -93,20 +96,30 @@ def select_chatgpt(api, session_id, stop, is_available, native_http_error, *, re
         models = preflight("/api/model")
         if not isinstance(models, list):
             raise NativeOutcome("unavailable", "executor_contract_unverified")
-        if not any(is_available(model) and all(model.get(key) == value for key, value in CHATGPT_MODEL.items())
-                   for model in models):
+        if not any(is_available(m) and m.get("providerID") == requested["providerID"] and m["id"] == requested["id"]
+                   and ("variant" not in requested or any(isinstance(v, dict) and v.get("id") == requested["variant"]
+                        for v in m.get("variants", []))) for m in models):
             continue
         if session_id is None and not existing:
             session_id = create_session()
         route = f"/api/session/{session_id}"
-        # AD-8 / ADR-0034: never rebind an existing session to repair a mismatch.
-        if not existing:
-            api.request("POST", route + "/model", {"model": CHATGPT_MODEL})
-        session = preflight(route) if existing else api.request("GET", route)
-        verify_binding(session, session_id)
+        if existing:
+            session = preflight(route)
+            if previous and not _matches_chatgpt(session.get("model"), requested):
+                # ADR-0039. Only the verified prior binding may be changed, never an unrelated session.
+                verify_binding(session, session_id, previous())
+                api.request("POST", route + "/model", {"model": requested})
+                session = preflight(route)
+        else:
+            api.request("POST", route + "/model", {"model": requested})
+            session = api.request("GET", route)
+        verify_binding(session, session_id, requested)
         return session_id
     if stop.is_set():
         raise NativeOutcome("paused", "outcome_unknown")
+    if api_key:
+        from .opencode_api import UNAVAILABLE
+        raise NativeOutcome("paused", UNAVAILABLE)
     if research:
         raise NativeOutcome("retryable", MODEL_UNAVAILABLE if has_connection or api_key else LOGIN_REQUIRED)
     raise NativeOutcome("paused", CHAT_MODEL_UNAVAILABLE if has_connection or api_key else CHAT_LOGIN_REQUIRED)

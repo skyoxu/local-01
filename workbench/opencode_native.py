@@ -134,9 +134,12 @@ def _server(work, directory, selected, endpoint=None):
     password = secrets.token_urlsafe(32)
     operation = work.artifact_key
     log = directory / f"opencode-{operation}.log"
-    credential_home = nullcontext(directory) if endpoint else opencode_shared_auth.profile(work.store.private_root, work.task["workspace_id"])
+    isolated = endpoint or getattr(work, "offline", False)
+    credential_home = nullcontext(directory) if isolated else opencode_shared_auth.profile(work.store.private_root, work.task["workspace_id"])
     with _installed_executable() as executable, credential_home as auth, log.open("xb") as output:
         env = _environment(directory, password, selected, auth)
+        if isolated:
+            env.pop(opencode_shared_auth.STORE_ENV, None)
         process = subprocess.Popen(
             [str(executable), "serve", "--hostname", _HOST, "--port", "0"],
             cwd=directory, env=opencode_api.configure(env, endpoint) if endpoint else env, stdin=subprocess.DEVNULL,
@@ -312,7 +315,6 @@ def _messages(api, session_id):
         raise NativeOutcome("paused", "outcome_unknown")
     return messages
 
-
 def _verified_result(work, result, skill_body, urls):
     if skill_body is not None:
         if not any(_loaded_body(message, skill_body) for message in result["messages"]
@@ -320,20 +322,19 @@ def _verified_result(work, result, skill_body, urls):
             raise NativeOutcome("paused", "opencode_native_skill_unverified")
         result["native_invocation"] = {"proof": "opencode_native_message",
                                        "skill_sha256": sha256(work.workflow.files["SKILL.md"]).hexdigest()}
-    opencode_research.verify_chatgpt_response(result["messages"])
+    opencode_research.verify_chatgpt_response(result["messages"], opencode_receipts.model(work))
     if urls is not None:
         result["research_urls"] = urls
         if urls:
             result["research_provider"] = opencode_research.PROVIDER
     return result
 
-
 def run_opencode(work, directory):
     phase = "starting"
     try:
         selected = _selected_skill(work, directory)
         research = work.workflow is not None and work.workflow.workflow.id == RESEARCH_ID
-        endpoint = opencode_api.choose()
+        endpoint, work.bound_model = opencode_api.resolve()
         server = _server(work, directory, selected, endpoint) if endpoint else _server(work, directory, selected)
         with server as api:
             phase = "native_session"
@@ -343,6 +344,7 @@ def run_opencode(work, directory):
             phase = "model_check"
             session_id = opencode_research.select_chatgpt(
                 api, existing, work.stop, _available, NativeHTTPError, research=research, api_key=bool(endpoint),
+                expected=work.bound_model, previous=lambda: opencode_receipts.previous(work),
                 existing=existing is not None, create_session=lambda: _native_session(api, directory, None),
             )
             work.transition("session_ready", session_id=session_id)

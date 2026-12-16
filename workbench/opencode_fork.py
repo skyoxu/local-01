@@ -63,7 +63,7 @@ def fork(store, task, anchor, thread_id, stop):
     from .operation_access import check_write
     check_write()
     # Both temporary servers are loopback-only and closed by _server on every exit.
-    work = SimpleNamespace(store=store, task=task, stop=stop, artifact_key="fork-" + uuid4().hex,
+    work = SimpleNamespace(store=store, task=task, stop=stop, offline=True, artifact_key="fork-" + uuid4().hex,
                            track_native=lambda process: None)
     source = store.private_root / "tasks" / task["task_id"]
     target = store.private_root / "tasks" / thread_id

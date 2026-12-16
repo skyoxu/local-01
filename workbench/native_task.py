@@ -42,6 +42,13 @@ class NativeTask:
 
     def transition(self, status, diagnostic=None, *, session_id=None):
         self.task = self.store.transition(self.task, status, diagnostic, session_id=session_id)
+        if session_id and status == "session_ready" and getattr(self, "bound_model", None):
+            from . import opencode_receipts
+            with self.store.index.project_transaction(self.store.name, self.store.project_id) as (db, _):
+                row = self.store._owned_attempt(db, self.task)
+                if row["session_id"] != session_id:
+                    raise NativeOutcome("paused", "session_mismatch")
+                opencode_receipts.remember(db, self.store.scope, row["task_id"], session_id, self.bound_model)
 
     def check_stop(self):
         if self.stop.is_set():

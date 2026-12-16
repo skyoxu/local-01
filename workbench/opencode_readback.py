@@ -16,11 +16,11 @@ _INCOMPLETE = object()
 def _read(work, directory, prompt_id, previous, urls):
     session = work.task["session_id"]
     selected = native._selected_skill(work, directory)
-    probe = SimpleNamespace(store=work.store, task=work.task, stop=work.stop,
+    probe = SimpleNamespace(offline=True, store=work.store, task=work.task, stop=work.stop,
                             artifact_key="inspect-" + uuid4().hex, track_native=lambda process: None)
     with native._server(probe, directory, selected) as api:
         native._native_session(api, directory, session)
-        native.opencode_research.verify_binding(api.request("GET", f"/api/session/{session}"), session)
+        native.opencode_research.verify_binding(api.request("GET", f"/api/session/{session}"), session, opencode_receipts.model(work))
         body = native._ready_scope(api, selected, work.stop)
         messages = native._messages(api, session)
         if isinstance(prompt_id, opencode_receipts.Pending):
@@ -53,11 +53,12 @@ def reconcile(runtime, store, task):
     """Return the unchanged or rejected card, or None to inspect the newly staged result."""
     try:
         with operation_access.commit():
-            ack = opencode_receipts.lookup(store, task)
+            ack = opencode_receipts.lookup(store, task, include_model=True)
             if ack is None:
                 return task
-            prompt, prompt_id, previous, urls = ack
+            prompt, prompt_id, previous, urls, expected = ack
             work = NativeTask(store, task, prompt, runtime.stop, recovered=True)
+            work.bound_model = expected
             runtime._configure(work)
         with work.directory() as directory, ExitStack() as locked:
             original = execution_results._read_bytes(directory / (work.artifact_key + ".input.txt"), 8192, locked)

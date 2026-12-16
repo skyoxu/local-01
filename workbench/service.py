@@ -1,19 +1,16 @@
 """Serve the workspace project operations over authenticated IPv4 loopback (AD-2)."""
 
 from __future__ import annotations
-
 from hashlib import sha256
 import hmac
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import os
-import secrets
-import socket
+import os, secrets, socket
 from threading import Thread
 from uuid import uuid4
 
-from . import conversation_state, operation_access, operation_rounds, owner_identity
+from . import opencode_api, conversation_state, operation_access, operation_rounds, owner_identity
 from . import delivery_owner, delivery_preflight, delivery_selection, artifact_catalog, artifact_lineage, artifact_revisions, browser_scope, navigation, request_policy
 from .browser import ASSETS, CONNECT_ROUTE, IDENTITY_ROUTE, TICKET_ROUTE, TICKET_STATUS_ROUTE
 from .browser import BrowserSessions, send_asset, send_browser_session
@@ -211,6 +208,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
                 if self.browser_token is not None:
                     result["root_id"] = self._root_binding(index)
                     navigation.attach(index, result["projects"])
+                    result["model_catalog"] = opencode_api.catalog()
                 return result
         elif self.command == "POST":
             if getattr(self, "observing", False):
@@ -349,6 +347,7 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
         if not isinstance(body, dict):
             raise ProjectError("invalid_request", "Send a UTF-8 JSON object.")
         if self.browser_token is not None:
+            opencode_api.bind(self, body)
             request_policy.check_request(body)
             browser_scope.bind_resume(body, self.server.workspace.record.parent)
         operation_access.before_command(self)
