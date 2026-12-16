@@ -1,5 +1,9 @@
 [![Windows Export Slim](https://github.com/skyoxu/godotgame/actions/workflows/windows-export-slim.yml/badge.svg)](https://github.com/skyoxu/godotgame/actions/workflows/windows-export-slim.yml) [![Windows Release](https://github.com/skyoxu/godotgame/actions/workflows/windows-release.yml/badge.svg)](https://github.com/skyoxu/godotgame/actions/workflows/windows-release.yml) [![Windows Quality Gate](https://github.com/skyoxu/godotgame/actions/workflows/windows-quality-gate.yml/badge.svg)](https://github.com/skyoxu/godotgame/actions/workflows/windows-quality-gate.yml)
 
+## Local 01 GDD 工作台
+
+[在第二台 Windows 电脑上安装 OpenCode 与七项设计工作流](docs/workflows/local01-windows-quickstart.md) · [专用构建与登录说明](docs/adr/ADR-0034-local01-shared-chatgpt.md)
+
 # Godot Windows-only Template (C#)
 
 即开即用，可复制的 Godot 4 + .NET（Windows-only）项目模板。
