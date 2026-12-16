@@ -14,7 +14,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
   const message = (...args) => projectChatMessage(document, ...args);
   const form = get("-form"), timeline = get("-timeline");
   const selector = get("-threads"), input = get("-text");
-  const checkpoint = globalThis.bindCheckpointCard?.(document,api,active,childChat,openChild,render);
+  const checkpoint = globalThis.bindCheckpointCard?.(document,api,active,childChat,openChild,render,()=>revision(selectedProject()));
   const drawActions = globalThis.bindChatActions?.({
     document, api, current, active, form, input, timeline, focusMode, setNote, render, childChat, refreshSoon,
   });

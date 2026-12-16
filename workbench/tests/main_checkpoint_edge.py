@@ -42,6 +42,10 @@ def main():
             if work.prompt == "采纳简报":
                 return {"text": json.dumps({"stage_output": "Readable malformed draft"})}
             return {"text": envelope(brief_progress.REVIEW, DATA)}
+        if work.prompt.startswith("请为当前创作问题补齐回答与建议"):
+            assert "Which family members play together?" in work.prompt
+            assert "Unsent child draft" not in work.prompt and "Keep main draft" not in work.prompt
+            return {"text": "Parents｜【建议】Siblings"}
         contexts.append(json.loads(work.model_prompt.rsplit("\n", 1)[1]))
         text = contexts[-1]["creator_message"]
         replies = {"What time is it?": "Main channel response",
@@ -50,8 +54,6 @@ def main():
                    "One room": "OK.\n换组提问：Which feeling?｜【建议】Calm｜Tense",
                    "Still exploring": "OK.\n更新问题：Which style?｜Fast｜【建议】Relaxed",
                    "Target a family audience instead": "Understood.\n更新问题：Which family members play together?",
-                   "请为当前待核对的问题补齐至少两个具体回答，并推荐其中一个。保留当前问题，不推进流程。":
-                       "OK.\n更新问题：Which family members play together?｜Parents｜【建议】Siblings",
                    "Drop audience targeting entirely": "Understood.\n问题已过时：Audience targeting has been dropped.",
                    "Tell me about the weather": "Unrelated main reply",
                    "Return to the original audience question": "OK.\n恢复原问题：The original audience applies.",
@@ -76,15 +78,15 @@ def main():
                                  input=file.as_uri(), capture_output=True, timeout=85, encoding="utf-8")
             if run.returncode:
                 raise AssertionError(str(calls) + run.stderr[-1800:])
-            assert len(contexts) == 13
+            assert len(contexts) == 12
             assert calls[-1][1].startswith(question_groups.command("guided"))
             assert contexts[-1]["requested_child_context"]["question_groups"]["remaining"] == 3
             assert contexts[-4]["requested_child_context"]["question_groups"]["remaining"] == 4
             contexts = contexts[:-4]
             boundary = next(i for i, (_, prompt) in enumerate(calls) if prompt == "Create brief with optional questions")
             calls = calls[:boundary]
-            assert len(contexts) == 9 and contexts[1]["requested_child_context"]["question"] == "Who plays this game?"
-            assert [c["requested_child_context"]["previous_advice"]["kind"] for c in contexts[3:7]] == [
+            assert len(contexts) == 8 and contexts[1]["requested_child_context"]["question"] == "Who plays this game?"
+            assert [c["requested_child_context"]["previous_advice"]["kind"] for c in contexts[2:6]] == [
                 "update", "stale", "stale", "restore"]
             assert calls[-4][1] == "Puzzle fans" and calls[-1][0] == "project-chat", calls
             assert not contexts[-1]["requested_child_context"]["can_propose"]

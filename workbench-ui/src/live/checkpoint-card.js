@@ -51,7 +51,8 @@ function checkpointAnswers(raw, group) {
   return {title, answers, preferred:Number.isInteger(preferred) && preferred>0 && preferred<=answers.length ? preferred : null};
 }
 
-function bindCheckpointCard(document, api, active, children, openChild, render) {
+function bindCheckpointCard(document, api, active, children, openChild, render, revision) {
+  const assistant = checkpointAssistant(api,active,revision,render);
   const panel = document.createElement("details");
   panel.id = "project-chat-checkpoint";
   panel.hidden = true;
@@ -168,19 +169,24 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
         ["next","ready","answer","update"].includes(t.checkpoint_feedback?.kind))
         .slice(-4).map(t=>t.text.trim().slice(0,240)).filter(Boolean).join(" / ") : "";
     const group = session ? question.answer_options : gds.checkpoint.answer_options;
-    const content = JSON.stringify([source,advice || null,Boolean(current),disabled,choices,plan,session?.version,group,picked]);
+    const changed = ["update","next","stale","ready"].includes(advice?.kind);
+    const contentText = changed ? advice.text : source;
+    const open = !choices.length && !pending && !aside && !["stale","ready"].includes(advice?.kind);
+    const supplied = checkpointAnswers(contentText,changed ? null : group);
+    const sameQuestion = () => valid(state,turn) &&
+      (currentCheckpointFeedback(state,mainSkillTurn(state),point)?.sequence ?? null) === (advice?.sequence ?? null);
+    const fill = open && !supplied.preferred && assistant.supply(state,turn,point,supplied.title,
+      !disabled && panel.open && Boolean(gds.checkpoint.question || question),sameQuestion);
+    const response = fill?.result || supplied;
+    const content = JSON.stringify([source,advice || null,Boolean(current),disabled,choices,plan,session?.version,group,picked,fill]);
     if (content !== lastContent) {
       lastContent = content;
       const status = {update:"问题已更新",next:"下一组问题",ready:"可以起草",stale:"原问题可能已过时",answer:"已有建议答复",restore:"已恢复原问题"};
       header.textContent = (session ? interviewProgress(session) : publicDesignLabel(gds.workflow_id)) +
         " · " + (status[advice?.kind] || (gds.stage_review ? "核对稿件" : "创作建议"));
-      const changed = ["update","next","stale","ready"].includes(advice?.kind);
       original.hidden = !changed;
       original.open = false;
       originalText.textContent = changed ? source : "";
-      const contentText = changed ? advice.text : source;
-      const response = checkpointAnswers(contentText,changed ? null : group);
-      const open = !choices.length && !pending && !aside && !["stale","ready"].includes(advice?.kind);
       text.textContent = open ? response.title : contentText;
       answersBox.replaceChildren();
       answersBox.hidden = !open || !response.answers.length;
@@ -250,20 +256,6 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
           note.title = "原访谈建议：" + question.suggested_answer;
         else note.removeAttribute("title");
       }
-      if (open && !response.preferred && !disabled) {
-        button("让 AI 补齐回答与建议",()=>{
-          const main = document.getElementById("project-chat-text");
-          const send = document.getElementById("project-chat-send");
-          if (main.value || state.attachment || state.attachmentReading || state.referenceChoice ||
-              state.pins.get(state.mode)?.length || send.disabled || send.dataset.action === "stop") {
-            note.textContent = "请先处理主会话的消息或附件。当前问题和草稿均已保留。";
-            return;
-          }
-          main.value = "请为当前待核对的问题补齐至少两个具体回答，并推荐其中一个。保留当前问题，不推进流程。";
-          main.dispatchEvent(new Event("input",{bubbles:true}));
-          document.getElementById("project-chat-form").requestSubmit();
-        });
-      }
       if (choices.length) for (const choice of choices)
         button(label(choice,gds),()=>act(choice),choice===choices[0]);
       if (plan) button(advice?.kind==="stale" ? "换个问题" : "暂存并看下一组",()=>act(plan.rotate));
@@ -276,7 +268,8 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
     suggest.hidden = Boolean(!suggestion || disabled || current);
     suggest.textContent = suggestion ? "填入建议 · " + (choices.includes(suggestion) ? label(suggestion,gds) : suggestion) : "";
     note.textContent = aside ? "正在子会话中暂时讨论，可在右侧切回答复。" :
-      pending ? "原答复待核对，可在子会话查看。主聊天不受影响。" : entry?.note || (suggestion && current ? "建议回复：" + suggestion : "");
+      pending ? "原答复待核对，可在子会话查看。主聊天不受影响。" : entry?.note || (suggestion && current ? "建议回复：" + suggestion :
+        fill?.pending ? "正在生成回答与建议…" : fill && !fill.result ? "暂未取得建议，可直接输入答复或继续聊天。" : "");
     lineVisibility();
   }
   function lineVisibility() {

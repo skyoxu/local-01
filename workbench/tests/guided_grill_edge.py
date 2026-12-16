@@ -39,7 +39,7 @@ def run_sample(stack, server, counts):
         if role == "project-chat" and work.prompt == "Focus on returning players":
             context = json.loads(work.model_prompt.rsplit("\n", 1)[1])["requested_child_context"]
             assert context["can_propose"] and context["interview"] and "哪类玩家" in context["question"]
-            return {"text": "Let's narrow it down.\n更新问题：Which returning players?"}
+            return {"text": "Let's narrow it down.\n更新问题：Which returning players?｜【建议】Puzzle veterans｜Casual players"}
         if role == "project-chat":
             return {"text": "A separate design discussion.", "messages": [
                 {"type": "idle", "id": "msg_" + work.task["operation_id"], "outcome": "succeeded"}]}
