@@ -23,9 +23,17 @@ async function run() {
     await at("#project-chat-mode-design").click();
     await send("Create brief");
     await card.getByText("Who plays this game?").waitFor();
+    const guide=at(".chat-guide-shell > aside#project-chat-guide");
+    await at(".chat-guide-shell > aside#project-chat-guide + #project-chat-checkpoint").waitFor();
     await reply.fill("Unsent child draft");
+    await at("#project-chat-guide-close").click();
+    assert.ok(await guide.isHidden() && await card.isHidden());
     await send("What time is it?");
     await at("#project-chat-timeline").getByText("Main channel response").first().waitFor();
+    assert.ok(await guide.isHidden() && await card.isHidden());
+    await at("#project-chat-mode-toggle").click();
+    await at("#project-chat-guide-show").click();
+    assert.ok(await guide.isVisible() && await card.isVisible());
     assert.equal(await reply.inputValue(),"Unsent child draft");
     assert.equal(sent.length,2);
     assert.equal(sent[1].checkpoint_id,undefined);

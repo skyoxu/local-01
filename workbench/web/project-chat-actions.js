@@ -143,7 +143,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         hint.textContent = interviewProgress(session) + "，可提前结束。\n" + help;
       }
     } else if (!signed && api.operation?.role !== "observer" &&
-        (state.mode === "chat" && state.turns.length && resume || answering)) {
+        state.mode === "chat" && state.turns.length && resume) {
       guide.hidden = byId("project-chat-guide-show").hidden = true;
     }
     const choiceKey = mainTargetKey(state,turn);

@@ -733,11 +733,17 @@ function appendTaskHeading(document,row,child,title,id,operation) {
   } else row.append(title,document.createElement("br"),id,document.createElement("br"),operation);
 }
 // ADR-0041. A checkpoint has its own editor. Main chat text never confirms an action.
+function activeCheckpointTurn(state, api) {
+  if (!state.loaded || api.operation?.role === "observer") return;
+  const turn = mainSkillTurn(state);
+  if (turn?.activity?.gds && !turn.inherited && mainPoint(state,turn)) return turn;
+}
+
 function bindCheckpointCard(document, api, active, children, openChild, render) {
   const panel = document.createElement("details");
   panel.id = "project-chat-checkpoint";
   panel.hidden = true;
-  document.getElementById("project-chat-form").before(panel);
+  document.getElementById("project-chat-guide").after(panel);
   let owner, key, editor, submit, select, feedback, suggest, note, suggestion;
   const label = (choice, gds) => gds.checkpoint.topic_proposal && choice === "C" ? "确认并开始公开搜索" :
     friendlyChoice(choice) || choice;
@@ -746,15 +752,12 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
   const identity = (s,t) => JSON.stringify([s.threadId, projectChildId(t), mainPoint(s,t),
     t?.activity?.task_id,t?.activity?.operation_id,t?.activity?.run?.generation,t?.activity?.status]);
   function draw(state) {
-    const turn = mainSkillTurn(state);
-    const task = turn?.activity, point = mainPoint(state,turn), gds = task?.gds;
+    const turn = activeCheckpointTurn(state,api);
+    panel.hidden = !turn;
+    if (!turn) return;
+    const task = turn.activity, point = mainPoint(state,turn), gds = task.gds;
     const question = stageQuestion(state,turn);
     const target = projectChildCheckpoint(turn);
-    if (!state.loaded || !turn || !gds || !point || turn.inherited || api.operation?.role === "observer") {
-      panel.hidden = true;
-      return;
-    }
-    panel.hidden = false;
     const id = projectChildId(turn);
     const chosen = projectChildId(projectChatSkillTurn(state)) === id;
     const aside = chosen && state.discussion;

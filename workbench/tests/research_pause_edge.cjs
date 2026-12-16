@@ -31,6 +31,14 @@ async function run() {
     });
     await say("Fictional tide clock");
     await wait("待确认的公开检索主题");
+    // ADR-0041. Research keeps the same guide and checkpoint controls as design.
+    const card=page.locator(".chat-guide-shell > #project-chat-guide + #project-chat-checkpoint");
+    await card.waitFor();
+    await chat("guide-close").click();
+    assert.ok(await card.isHidden() && await chat("guide").isHidden());
+    await chat("mode-toggle").click();
+    await chat("guide-show").click();
+    assert.ok(await card.isVisible() && await chat("guide").isVisible());
     for(let i=2;i<=6;i++){
       const settled=page.waitForResponse(r=>r.url().endsWith("/execution/resume"));
       await actions.getByRole("button",{name:i===2?"确认并开始公开搜索":"继续",exact:true}).click();

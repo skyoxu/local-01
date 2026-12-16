@@ -256,7 +256,9 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
   function render(state, blocked) {
     if (state !== shown) notice.textContent = "";
     const designing = (shown = state).mode === "design";
-    guide.hidden = (!state.loaded && !state.turns.length) || !state.isMain && !designing || state.mode === "research";
+    // ADR-0041. The guide and the child editor share one dismissal and reveal control.
+    const checkpoint = globalThis.activeCheckpointTurn?.(state,api);
+    guide.hidden = !checkpoint && ((!state.loaded && !state.turns.length) || !state.isMain && !designing || state.mode === "research");
     const navigation = projectChatPanels.get(document);
     const project = navigation?.project() || state.project;
     state.needsResearch = state.isMain && !state.branch && !designStarted(state) && state.research?.choice === "enabled" &&
@@ -317,11 +319,12 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
     next.textContent = recommendation.label; next.dataset.route = recommendation.key;
     next.dataset.mode = recommendation.mode || "";
     next.disabled = !state.loaded || (["compose", "research"].includes(recommendation.key) && blocked);
-    hint.textContent = designing ? state.guidance : recommendation.reason;
+    hint.textContent = checkpoint ? "请在下方核对当前步骤，也可以继续在主会话讨论。" :
+      designing ? state.guidance : recommendation.reason;
     skip.hidden = !state.isMain || designStarted(state) || recommendation.key !== "research" &&
       (state.research?.choice !== "undecided" || recommendation.key !== "compose");
     skip.disabled = blocked || pending;
-    visibility(state, recommendation.task);
+    visibility(state, checkpoint?.activity || recommendation.task);
     return pending;
   }
   next.addEventListener("click", async () => {
