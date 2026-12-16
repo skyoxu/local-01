@@ -267,9 +267,15 @@ details[open] > .ls-section::before { transform: translateY(-2px) rotate(45deg);
 #project-chat-checkpoint>div:not([hidden]){display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 #project-chat-checkpoint :is(select,textarea,button){margin:0;min-width:0;padding:7px 10px;max-width:100%;
  border:0;border-radius:12px;background:#f2f4f6;color:#25292f;font:inherit;line-height:1.4}
-#project-chat-checkpoint select{max-width:min(100%,230px);text-overflow:ellipsis}
 #project-chat-checkpoint textarea{resize:vertical;flex:1 1 150px;min-height:35px;max-height:110px;outline:none;box-shadow:none}
-#project-chat-checkpoint div:first-of-type button{background:#212427;color:#fff}
+/* ADR-0042. The checkpoint takes the guide's place in the same shell. */
+.chat-guide-shell:has(> #project-chat-checkpoint:not([hidden])) > #project-chat-guide{display:none!important}
+#project-chat-checkpoint>summary{padding-inline-end:30px}
+#project-chat-checkpoint .checkpoint-options{margin:7px 0}
+#project-chat-checkpoint .checkpoint-options button{white-space:normal;text-align:start;overflow-wrap:anywhere}
+#project-chat-checkpoint .checkpoint-ready{font-size:14px;color:#247751}
+#project-chat-checkpoint .checkpoint-compose button,#project-chat-checkpoint .checkpoint-primary{background:#212427;color:#fff}
+#project-chat-checkpoint button:hover:not(:disabled){filter:brightness(.93)}
 #project-chat-checkpoint div:last-child{margin-top:4px;color:#5e6975}
 #project-chat-checkpoint div:last-child button{background:transparent;font-size:14px;padding:4px 6px;overflow-wrap:anywhere}
 #project-chat-checkpoint div:last-child button:last-child{margin-left:auto}

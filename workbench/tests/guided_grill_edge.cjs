@@ -85,14 +85,14 @@ async function run() {
     await actions.getByRole("button",{name:"退出流程",exact:true}).waitFor();
     assert.equal(await actions.getByRole("button",{name:"回答问题",exact:true}).count(),0);
     assert.equal(await chat("-text").isEditable(),true);
-    assert.equal(await chat("-guide").isVisible(),true);
-    assert.match(await chat("-guide-text").innerText(),/访谈第 1 \/ 3 轮，可提前结束/);
+    assert.equal(await chat("-guide").isVisible(),false);
+    await chat("-checkpoint").getByText(/访谈第 1 \/ 3 轮/).waitFor();
     assert.equal(await at("#guide-brief-row").isVisible(),false);
     assert.equal(await actions.count(),1);
     assert.match(await actions.innerText(),/深入访谈/);
     assert.doesNotMatch(await chat("-timeline").innerText(),/访谈操作|可以直接回答|直接回答当前问题/);
     const hint = chat("-guide-text");
-    assert.match(await hint.innerText(),/明确简报中的设计取舍.*在步骤卡中回答.*采纳后.*继续上次工作/);
+    await chat("-checkpoint").getByText("暂存并看下一组").waitFor();
     assert.equal(await actions.locator("details,summary").count(),0);
     for (const width of [1540,960]) {
       await page.setViewportSize({width,height:980});
@@ -110,8 +110,8 @@ async function run() {
     await actions.locator(".chat-step-help").filter({hasText:"原问题已保留"}).waitFor();
     await actions.getByRole("button",{name:"继续上次工作"}).click();
     await chat("-timeline").getByText(/哪类玩家/).first().waitFor();
-    assert.equal(await chat("-guide").isVisible(),true);
-    assert.match(await chat("-guide-text").innerText(),/访谈第 1 \/ 3 轮，可提前结束/);
+    assert.equal(await chat("-guide").isVisible(),false);
+    await chat("-checkpoint").getByText(/访谈第 1 \/ 3 轮/).waitFor();
     assert.equal(calls.length,checkpoint);
     assert.equal(await chat("-children").isVisible(),false);
     await at("#studio-children-toggle").click();
@@ -142,7 +142,7 @@ async function run() {
     await question(/哪类玩家/);
     assert.equal(await child.getByText(/哪类玩家/).first().innerText(),first);
     await draft("");
-    await hint.filter({hasText:"访谈第 1 / 3 轮"}).waitFor();
+    await chat("-checkpoint").getByText(/访谈第 1 \/ 3 轮/).waitFor();
     assert.equal(await measure("returned"),empty);
     assert.equal(calls.length,noSends);
     // ADR-0041. Interview feedback belongs to one active question, even on a finished brief.
@@ -156,7 +156,7 @@ async function run() {
     assert.match(await hint.innerText(),/采纳.*继续追问/);
     await actions.getByRole("button",{name:"下一轮追问"}).click();
     await question(/失败后/);
-    await hint.filter({hasText:"访谈第 2 / 3 轮"}).waitFor();
+    await chat("-checkpoint").getByText(/访谈第 2 \/ 3 轮/).waitFor();
     await chat("-checkpoint").getByText(/失败后/).first().waitFor();
     assert.equal(await chat("-checkpoint").getByText("Which returning players?").count(),0);
     await inputBox.fill("Retry hint");

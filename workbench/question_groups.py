@@ -55,7 +55,9 @@ def guidance(mode, saved):
         return ("The creator explicitly requests the draft NOW. Return completed with all requested artifacts. "
                 "For missing decisions label assumptions and open issues, never claim the creator answered. ")
     return ("Questions are optional. If a detail is missing, keep it open, ask the next distinct group, and do not "
-            "block drafting. Never invent creator decisions. Where the material suffices to draft, prefix the "
+            "block drafting. Never invent creator decisions. For open questions offer two short, concrete alternatives "
+            "at the end of question separated by fullwidth vertical bars, e.g. 问题？｜方向一｜方向二. Keep choices empty. "
+            "Where the material suffices to draft, prefix the "
             "question with 可以起草： and offer optional refinement. Use the latest discussion only as tentative data. "
             "On a request to defer, move on without treating the request as a decision. ")
 
@@ -73,13 +75,16 @@ def rotate(mode, saved, result, reply, task):
         result["ready_to_draft"] = True
         result["question"] = result["question"][len(READY):].strip() or ASK[result["step"]]
     step = result["step"]
-    if not saved.get("question") or saved["step"] != step or reply.strip().casefold() in brief.ADVANCE:
+    if not saved.get("question") or reply.strip().casefold() in brief.ADVANCE:
         return result
     left = remaining(mode, result)
     order = GROUPS[mode]
+    unseen = [key for key in left if key not in shown]
+    if step != saved["step"] and not (mode == "guided" and step in shown and unseen):
+        return result
     if mode == "guided":
         following = order[order.index(step)+1:] + order[:order.index(step)]
-        other = next((key for key in following if key in left), None)
+        other = next((key for key in following if key in (unseen or left)), None)
     else:
         other = order[order.index(step)+1] if step != order[-1] else None
     if other:

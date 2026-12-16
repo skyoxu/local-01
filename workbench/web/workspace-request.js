@@ -749,15 +749,38 @@ function currentCheckpointFeedback(state, turn, point) {
   return saved?.point === point && (!recent || saved.sequence > recent.sequence) ? saved : recent;
 }
 
+// ADR-0042. Count the current open group. A numerical shortcut alone never asserts sufficiency.
+function checkpointOffer(gds, session, advice) {
+  const plan = gds.question_plan;
+  const ready = advice ? advice.kind === "ready" || advice.kind === "answer" && plan?.remaining === 1 :
+    plan?.sufficient || Boolean(gds.stage_review || gds.stage_draft);
+  const left = session ? session.counts?.length - session.round + 1 :
+    plan ? Math.max(1, plan.remaining - (advice?.kind === "next" ? 1 : 0)) : undefined;
+  return {ready:Boolean(ready), offer:Boolean(ready || left <= 2)};
+}
+
+function checkpointChoiceLabel(gds, value) {
+  if (gds.checkpoint.topic_proposal && value === "C") return "确认并开始公开搜索";
+  if (/^(c|continue|y|yes)$/i.test(value)) {
+    const names = {
+      "gds-domain-research":["领域分析","竞争格局","监管环境","技术趋势","研究综合"],
+      "gds-create-narrative":["故事基础","故事节拍","角色","世界观","对话","环境叙事","叙事呈现","玩法整合","制作规划","完整叙事核对"],
+      "gds-brainstorm-game":["创意背景","创意发散","整理创意"]
+    };
+    const next = names[gds.workflow_id]?.[gds.checkpoint.completed_steps?.length || 0];
+    if (next) return "进入" + next;
+  }
+  return friendlyChoice(value) || value;
+}
+
 function bindCheckpointCard(document, api, active, children, openChild, render) {
   const panel = document.createElement("details");
   panel.id = "project-chat-checkpoint";
   panel.hidden = true;
   document.getElementById("project-chat-guide").after(panel);
-  let owner, key, editor, submit, select, feedback, suggest, note, suggestion;
-  let header, text, original, originalText, lastContent;
-  const label = (choice, gds) => gds.checkpoint.topic_proposal && choice === "C" ? "确认并开始公开搜索" :
-    friendlyChoice(choice) || choice;
+  let owner, key, editor, submit, options, feedback, suggest, note, suggestion;
+  let header, text, original, originalText, lastContent, tip, write;
+  const label = (choice,gds) => checkpointChoiceLabel(gds,choice);
   const valid = (state, turn) => active(state) && owner === state && !panel.hidden &&
     key === identity(state, mainSkillTurn(state)) && projectChildId(turn) === projectChildId(mainSkillTurn(state));
   const identity = (s,t) => JSON.stringify([s.threadId, projectChildId(t), mainPoint(s,t),
@@ -792,11 +815,11 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
       original.append(title,originalText);
       lastContent = null;
       const line = document.createElement("div");
-      select = document.createElement("select");
-      select.setAttribute("aria-label","本步骤选项");
-      select.add(new Option("选择答复…",""));
-      for (const choice of choices) select.add(new Option(label(choice,gds),choice));
-      select.hidden = !choices.length;
+      options = document.createElement("div");
+      options.className = "checkpoint-options";
+      tip = document.createElement("p");
+      tip.className = "checkpoint-ready";
+      line.className = "checkpoint-compose";
       editor = document.createElement("textarea");
       editor.rows = 1;
       editor.placeholder = "只回复这个步骤…";
@@ -804,19 +827,15 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
       submit = document.createElement("button");
       submit.type = "button";
       submit.textContent = "提交答复";
-      line.append(select,editor,submit);
+      line.append(editor,submit);
       feedback = document.createElement("div");
       suggest = document.createElement("button");
       suggest.type = "button";
       note = document.createElement("span");
       note.setAttribute("role","status");
-      const inspect = document.createElement("button");
-      inspect.type = "button";
-      inspect.textContent = "查看子会话";
-      inspect.onclick = () => { if (valid(state,turn)) openChild(state,mainSkillTurn(state)); };
-      feedback.append(suggest,note,inspect);
-      panel.replaceChildren(header,text,original,line,feedback);
-      const write = value => {
+      feedback.append(suggest,note);
+      panel.replaceChildren(header,text,original,tip,options,line,feedback);
+      write = value => {
         if (!valid(state,turn) || editor.disabled || !panel.contains(editor)) return;
         const live = mainSkillTurn(state);
         const draft = childDraftEntry({...state,discussion:false},live);
@@ -825,7 +844,6 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
         render(state,{keepPosition:true});
       };
       editor.oninput = () => write(editor.value);
-      select.onchange = () => { if (select.value) write(select.value); };
       suggest.onclick = () => {
         if (!valid(state,turn) || !suggestion || editor.value) return;
         write(suggestion);
@@ -853,29 +871,79 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
     }
     const current = aside ? "" : entry?.text || "";
     if (editor.value !== current) editor.value = current;
-    select.value = choices.includes(current) ? current : "";
-    editor.disabled = select.disabled = disabled;
+    editor.disabled = disabled;
     submit.disabled = disabled || !current.trim();
     // Only the question display changes. Never rewrite the editor, choices or submission target.
     const advice = !pending && !aside && currentCheckpointFeedback(state,turn,point);
     const source = question?.decision || question?.text || question?.question || gds.checkpoint.question || "核对本步骤后再提交。";
-    const content = JSON.stringify([source,advice || null,Boolean(current)]);
+    const session = question && stageInterview(state,turn);
+    const plan = gds.question_plan;
+    const {ready,offer} = checkpointOffer(gds,session,advice);
+    const content = JSON.stringify([source,advice || null,Boolean(current),disabled,choices,plan,session?.version]);
     if (content !== lastContent) {
       lastContent = content;
-      const status = {update:"问题已更新",stale:"原问题可能已过时",answer:"已有建议答复",restore:"已恢复原问题"};
-      header.textContent = (question ? "深入访谈" : publicDesignLabel(gds.workflow_id)) + " · " + (status[advice?.kind] || "待核对");
-      const changed = advice?.kind === "update" || advice?.kind === "stale";
+      const status = {update:"问题已更新",next:"下一组问题",ready:"可以起草",stale:"原问题可能已过时",answer:"已有建议答复",restore:"已恢复原问题"};
+      header.textContent = (session ? interviewProgress(session) : publicDesignLabel(gds.workflow_id)) +
+        " · " + (status[advice?.kind] || (gds.stage_review ? "核对稿件" : "创作建议"));
+      const changed = ["update","next","stale","ready"].includes(advice?.kind);
       original.hidden = !changed;
       original.open = false;
       originalText.textContent = changed ? source : "";
-      text.textContent = changed ? advice.text : advice?.kind === "answer" && current ?
-        source + "\n建议回复：" + advice.text : source;
+      const contentText = changed ? advice.text : source;
+      const [prompt,...examples] = contentText.split("｜").map(s=>s.trim());
+      const alternatives = examples.length === 2 && examples.every(s=>s && s.length<=90) &&
+        !choices.length && !pending && examples[0] !== examples[1];
+      text.textContent = alternatives ? prompt : contentText;
+      tip.hidden = !ready || Boolean(pending || aside);
+      tip.textContent = tip.hidden ? "" : "现有信息已足够进入下一阶段。继续追问的收益有限，建议先推进，之后再按需补充。";
+      options.replaceChildren();
+      const button = (name,run,primary=false,local=false) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = name;
+        b.disabled = !local && disabled;
+        b.className = primary ? "checkpoint-primary" : "";
+        b.onclick = () => {
+          if (valid(state,turn) && options.contains(b) && !b.disabled && lastContent === content) run();
+        };
+        options.append(b);
+      };
+      const focus = () => editor.focus({preventScroll:false});
+      const draftFirst = () => {
+        if (!editor.value.trim()) return false;
+        note.textContent = "这一步已有草稿。可以先提交补充内容，或清空后选择其他操作。";
+        focus();
+        return true;
+      };
+      const act = async value => {
+        if (draftFirst()) return;
+        await children.sendMain(state,mainSkillTurn(state),editor,message=>{note.textContent=message;},value);
+      };
+      if (plan && offer) {
+        const context = ["ready","answer"].includes(advice?.kind) ? "\n讨论摘要（仅供参考）：" + advice.text : "";
+        button(plan.label,()=>act(plan.draft + context),true);
+      }
+      if (session) {
+        if (offer) button("结束访谈，返回创作",()=>!draftFirst() && children.mainGrill.finish(state,session),true);
+        button("暂存并看下一组",()=>!draftFirst() && children.mainGrill.defer(state,session,question));
+        if (question.suggested_answer) button("使用访谈建议",()=>{if (!draftFirst()) {write(question.suggested_answer); focus();}});
+      }
+      if (alternatives) for (const example of examples)
+        button(example,()=>{if (!draftFirst()) {write(example);focus();}});
+      if (choices.length) for (const choice of choices)
+        button(label(choice,gds),()=>act(choice),choice===choices[0]);
+      if (plan) button(advice?.kind==="stale" ? "换个问题" : "暂存并看下一组",()=>act(plan.rotate));
+      if (!choices.length || options.childElementCount < 2)
+        button(gds.stage_review ? "补充修改意见" : "补充想法",focus);
+      if (options.childElementCount < 2 || disabled || advice?.kind==="stale")
+        button("稍后再看",()=>document.getElementById("project-chat-guide-close").click(),false,true);
+      if (disabled) button("继续主会话",()=>document.getElementById("project-chat-text").focus(),false,true);
     }
     suggestion = advice?.kind === "answer" ? advice.text : "";
     suggest.hidden = Boolean(!suggestion || disabled || current);
     suggest.textContent = suggestion ? "填入建议 · " + (choices.includes(suggestion) ? label(suggestion,gds) : suggestion) : "";
     note.textContent = aside ? "正在子会话中暂时讨论，可在右侧切回答复。" :
-      pending ? "原答复待核对，可在子会话查看。主聊天不受影响。" : entry?.note || "";
+      pending ? "原答复待核对，可在子会话查看。主聊天不受影响。" : entry?.note || (suggestion && current ? "建议回复：" + suggestion : "");
     lineVisibility();
   }
   function lineVisibility() {

@@ -33,7 +33,11 @@ async function run() {
     assert.ok(await guide.isHidden() && await card.isHidden());
     await at("#project-chat-mode-toggle").click();
     await at("#project-chat-guide-show").click();
-    assert.ok(await guide.isVisible() && await card.isVisible());
+    assert.ok(await guide.isHidden() && await card.isVisible());
+    assert.ok(await card.locator(".checkpoint-options button:visible").count() >= 2);
+    assert.equal(await card.getByText("查看子会话").count(),0);
+    await card.getByRole("button",{name:"生成简报预览"}).waitFor();
+    assert.equal(await card.locator(".checkpoint-ready").isVisible(),false);
     assert.equal(await reply.inputValue(),"Unsent child draft");
     assert.equal(sent.length,2);
     assert.equal(sent[1].checkpoint_id,undefined);
@@ -70,7 +74,8 @@ async function run() {
     assert.equal(sent.at(-1).prompt,"Puzzle fans");
     assert.ok(sent.at(-1).checkpoint_id);
     assert.ok(await card.getByText(/已有建议答复/).count() === 0);
-    await card.locator("select").selectOption("采纳简报");
+    await card.getByRole("button",{name:"采纳简报"}).waitFor();
+    await reply.fill("采纳简报");
     assert.equal(sent.length,8);
     await page.waitForFunction(()=>!Object.keys(sessionStorage).some(k=>k.startsWith("local01.unsaved.")));
     await page.reload();
@@ -95,6 +100,33 @@ async function run() {
     assert.equal(sent.length,12);
     assert.equal(sent.at(-1).checkpoint_id,undefined);
     assert.equal(sent.at(-1).child_task_id,undefined);
+    // ADR-0042. Main advice can add or withdraw the shortcut. Two groups alone give no prompt.
+    await at(".ls-folder button[title=Shore]").click();
+    await at("#project-chat-mode-toggle").click();
+    await at("#project-chat-mode-design").click();
+    await send("Create brief with optional questions");
+    const preview=card.getByRole("button",{name:"生成简报预览"});
+    const tip=card.locator(".checkpoint-ready");
+    await card.getByRole("button",{name:"Solo players"}).waitFor();
+    assert.equal(await preview.count(),0);
+    await send("Enough for a prototype");
+    await preview.waitFor();
+    await tip.filter({hasText:"收益有限"}).waitFor();
+    await send("Still exploring");
+    await card.getByRole("button",{name:"Fast",exact:true}).click();
+    assert.equal(await reply.inputValue(),"Fast");
+    assert.equal(await preview.count(),0);
+    await card.getByRole("button",{name:"提交答复"}).click();
+    await card.getByText(/一局中/).waitFor();
+    assert.equal(await preview.count(),0);
+    await card.getByRole("button",{name:"暂存并看下一组"}).click();
+    await preview.waitFor();
+    assert.equal(await tip.isVisible(),false);
+    await main.fill("Unsent main draft");
+    await preview.click();
+    await card.getByRole("button",{name:"采纳简报"}).waitFor();
+    assert.equal(await main.inputValue(),"Unsent main draft");
+    assert.equal(await preview.count(),0);
     assert.deepEqual(errors,[]);
     console.log("PASS Edge: independent main exchange, child suggestion, confirmation, draft restore, no redispatch.");
   } catch(error) {

@@ -7,7 +7,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from workbench import brief_progress
+from workbench import brief_progress, question_groups
 from workbench.browser import TICKET_ROUTE, bootstrap_form
 from workbench.gds_registry import GDSRegistry
 from workbench.instance import PROJECTS_ROUTE, Workspace
@@ -27,6 +27,10 @@ def main():
             return {"text": json.dumps(dict(project_id=work.store.project_id, base_revision=0,
                                             workflow_id=brief_progress.ID, mode="create", source_id=""))}
         if work.workflow:
+            if work.workflow.initial_prompt == "Create brief with optional questions":
+                if work.prompt.startswith(question_groups.command("guided")):
+                    return {"text": envelope(brief_progress.REVIEW, DATA)}
+                return {"text": envelope("players", dict.fromkeys(DATA, ""), "Which audience?｜Solo players｜Friends")}
             if work.workflow.attempt_no == 1:
                 return {"text": envelope("players", dict(DATA, players=""), "Who plays this game?")}
             if work.prompt == "采纳简报":
@@ -35,6 +39,8 @@ def main():
         contexts.append(json.loads(work.model_prompt.rsplit("\n", 1)[1]))
         text = contexts[-1]["creator_message"]
         replies = {"What time is it?": "Main channel response",
+                   "Enough for a prototype": "OK.\n可以起草：Keep the core choice.",
+                   "Still exploring": "OK.\n更新问题：Which style?｜Fast｜Relaxed",
                    "Target a family audience instead": "Understood.\n更新问题：Which family members play together?",
                    "Drop audience targeting entirely": "Understood.\n问题已过时：Audience targeting has been dropped.",
                    "Tell me about the weather": "Unrelated main reply",
@@ -52,6 +58,7 @@ def main():
             server.execution.gds = GDSRegistry()
             api = server.instance
             api.request("POST", PROJECTS_ROUTE, dict(name="Harbor", skip_research=True))
+            api.request("POST", PROJECTS_ROUTE, dict(name="Shore", skip_research=True))
             ticket = api.request("POST", TICKET_ROUTE, {"source": "launcher"})["ticket"]
             file = root / "pair.html"
             file.write_text(bootstrap_form(api.url, ticket), encoding="utf-8", newline="\n")
@@ -59,6 +66,12 @@ def main():
                                  input=file.as_uri(), capture_output=True, timeout=85, encoding="utf-8")
             if run.returncode:
                 raise AssertionError(str(calls) + run.stderr[-1800:])
+            assert len(contexts) == 10
+            assert calls[-1][1].startswith(question_groups.command("guided"))
+            assert contexts[-2]["requested_child_context"]["question_groups"]["remaining"] == 4
+            contexts = contexts[:-2]
+            boundary = next(i for i, (_, prompt) in enumerate(calls) if prompt == "Create brief with optional questions")
+            calls = calls[:boundary]
             assert len(contexts) == 8 and contexts[1]["requested_child_context"]["question"] == "Who plays this game?"
             assert [c["requested_child_context"]["previous_advice"]["kind"] for c in contexts[2:6]] == [
                 "update", "stale", "stale", "restore"]

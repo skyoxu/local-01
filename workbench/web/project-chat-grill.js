@@ -67,7 +67,8 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
         if (!main) state.discussion = false;
         session = saved;
       }
-      if (action === "next" || action === "accept") {
+      if (action === "next" || action === "accept" || (action === "defer" && session.status === "active" &&
+          !session.in_flight && !session.asked.some(q=>q.status === "awaiting_answer") && session.frontier?.length)) {
         const receipt = await api("/api/projects/execution/interview-next", {...scope(state), operation_id:crypto.randomUUID(),
           interview_id:session.id, base_revision:session.project_revision, version:session.version});
         if (receipt.interview_id !== session.id || receipt.project_id !== state.project.id)
@@ -317,7 +318,9 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     }
     if (state.grillNote?.id === session.id) row("请核对访谈", main ? "请在子会话核对原操作，未自动重发。" : state.grillNote.text);
   }
-  return {append, answer, compact, controls, guidance};
+  return {append, answer, compact, controls, guidance,
+    defer:(state,session,q)=>change(state,session,"defer",{question_id:q.id}),
+    finish:(state,session)=>change(state,session,"end")};
 }
 
 // ADR-0035. Reopen a previous question only against its current, verified checkpoint.

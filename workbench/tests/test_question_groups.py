@@ -21,7 +21,7 @@ class GroupTests(unittest.TestCase):
             point["pending_reply"] = groups.NEXT
             run = self.run_for("guided", point)
             task = dict(task_id="t", operation_id=str(i))
-            state, point, files = run.parse_result(task, groups.NEXT, envelope(point["step"], blank, "Same?"))
+            state, point, files = run.parse_result(task, groups.NEXT, envelope("players", blank, "Same?"))
             self.assertEqual((state, point["step"], files), ("awaiting_answer", step, ()))
             self.assertEqual(point["id"], checkpoint("t", str(i), step)["id"])
             self.assertEqual(point["brief"], blank)
