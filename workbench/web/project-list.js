@@ -430,13 +430,10 @@ function bindProjectProgress(document) {
         button.disabled = false;
         button.addEventListener("click", () => document.getElementById(id === "export" && delivery?.owner?.current ? "delivery-export" : "delivery-owner")?.focus());
       }
-      if (id === "review" && canOpenPreflight(delivery)) {
+      if (id === "review" && (preparable || delivery && !delivery.snapshot_id)) {
         button.disabled = false;
-        button.addEventListener("click", () => document.getElementById("delivery-preflight")?.focus());
-      }
-      if (id === "review" && preparable) {
-        button.disabled = false;
-        button.title = roots.length === 1 ? "匹配这份 GDD 的预审材料" : "选择本次预审的 GDD 并匹配材料";
+        button.setAttribute("aria-haspopup","dialog");
+        button.title = delivery ? "查看交付预审与下一步" : roots.length === 1 ? "匹配这份 GDD 的预审材料" : "选择本次预审的 GDD 并匹配材料";
         const generation = state.delivery.generation;
         button.addEventListener("click", () => { if (button.isConnected) list.preparePreflight?.(generation); });
       } else if (id === "review") {

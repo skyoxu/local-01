@@ -40,26 +40,43 @@ async function run(){
     page.on("request",r=>{
       if(r.url().endsWith("/delivery/select"))writes.push(r.postDataJSON().action);
     });
-    await selector.click();
+    const dialog=page.getByRole("dialog",{name:"交付预审",exact:true});
+    const guide=dialog.locator("[data-review-next]");
+    async function reopen(){
+      await selector.click();
+      await dialog.waitFor();
+    }
+    async function close(){
+      await dialog.getByRole("button",{name:"关闭交付预审"}).click();
+      await dialog.waitFor({state:"hidden"});
+    }
+    await reopen();
     await at('.ls-delivery[data-root="'+sample.root+'"]').waitFor();
     assert.equal(await at("[data-root-choice]").count(),0);
     assert.deepEqual(writes,["prepare"]);
     await at('[data-option="'+sample.empty+'"]').click();
     await state("incomplete");
     await at('[data-eligible=true]').waitFor();
+    assert.match(await review.innerText(),/未找到可核对的设计正文/);
+    await review.getByText("检查依据",{exact:true}).click();
     assert.match(await review.innerText(),/no_design_excerpt/);
     assert.equal(await review.locator("button:not(.ls-identifier button)").count(),0);
     await at('[data-option="'+sample.brief+'"]').click();
     await state("ready");
     const reviewShortcut=summary.getByRole("button",{name:/交付预审/});
+    await guide.filter({hasText:"跳过预审访谈"}).waitFor();
+    await close();
     await reviewShortcut.locator('svg[aria-hidden=true]').waitFor();
     const size=await reviewShortcut.boundingBox();
     await reviewShortcut.hover({position:{x:size.width-10,y:size.height/2}});
     await page.waitForFunction(el=>getComputedStyle(el).backgroundColor==="rgb(14, 99, 60)",await reviewShortcut.elementHandle());
     await reviewShortcut.click({position:{x:size.width-10,y:size.height/2}});
-    assert.ok(await review.evaluate(el=>el===document.activeElement));
+    await dialog.waitFor();
+    assert.ok(await dialog.evaluate(el=>el.matches(":modal")&&el.contains(document.activeElement)));
+    assert.deepEqual(writes,["prepare","select","select"]);
     await click("跳过预审访谈");
     await button("仅本地检查与复用").waitFor();
+    await guide.filter({hasText:"预算"}).waitFor();
     await next("ready");
     await review.getByRole("checkbox").check();
     await click("启动交付预审");
@@ -72,7 +89,10 @@ async function run(){
     const original=await conflict.innerText();
     assert.match(original,/single-player offline/);
     assert.match(original,/two-player online/);
+    await guide.filter({hasText:"矛盾"}).waitFor();
+    await close();
     await ask(/Player count/);
+    await reopen();
     await next("conflict");
     await click("接受预审访谈");
     await click("请求本轮追问");
@@ -91,6 +111,8 @@ async function run(){
     await button("继续预审访谈").waitFor();
     await page.reload();
     await ready();
+    assert.equal(await dialog.count(),0);
+    await reopen();
     await click("继续预审访谈");
     await review.getByLabel("你的决定").fill("Campaign and online demo use different modes.");
     await click("记录回答");
@@ -106,6 +128,10 @@ async function run(){
     await click("手动复审 · 复用有效证据");
     await state("passed");
     assert.deepEqual(await lights(),["rgb(22, 134, 76)",gray,gray]);
+    await guide.filter({hasText:"签认"}).waitFor();
+    await click("前往创作者签认");
+    await dialog.waitFor({state:"hidden"});
+    assert.ok(await at("#delivery-owner").evaluate(el=>el===document.activeElement));
     await ask(/已登录的用户/);
     assert.equal(await summary.getByRole("button",{name:/签认.*H1|H1.*签认/}).first().getAttribute("data-reason"),null);
     const exportShortcut=summary.getByRole("button",{name:/导出交付包/});
@@ -117,6 +143,7 @@ async function run(){
     await next("passed");
     await page.reload();
     await ready();
+    await reopen();
     await state("passed");
     assert.equal(await at('#project-flow [data-step="review"]').getAttribute("data-status"),"done");
     assert.deepEqual(errors,[]);

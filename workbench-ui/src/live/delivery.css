@@ -81,3 +81,25 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-r
 .ls .ls-root-dialog button:enabled:hover{background:#e1f3e9}
 .ls .ls-root-dialog button:last-child{background:transparent;text-align:center}
 .ls-root-dialog small,.delivery-matched small{display:block;margin-top:4px}
+
+/* ADR-0031/35. Keep the next decision separate from the full provenance tree. */
+.ls .ls-review-dialog .ls-review-next{border-radius:12px;background:#eef6f2;padding:14px 18px;color:#193e30}
+.ls-review-next strong{font-size:17px}
+.ls-review-next p{margin:4px 0}
+.ls .ls-review-dialog .ls-review-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:16px 0 10px}
+.ls-review-tools h3{flex:1 1 16em;min-width:0;margin:0;font-size:16px}
+.ls .ls-review-dialog .ls-inspection-body button:not(.primary):not([aria-pressed]){
+  background:var(--pale);padding:7px 11px;border-radius:9px}
+.ls .ls-review-dialog .ls-inspection-body button:not(:disabled):hover{filter:brightness(.94)}
+.ls-review-dialog button svg{vertical-align:middle;margin-right:6px}
+.ls-review-dialog :is(.delivery-matched,[data-review-issues]){padding:10px 14px;border-radius:9px;margin:8px 0}
+.ls-review-dialog [data-review-issues]{background:#fff7eb}
+.ls-review-dialog [data-review-issues] summary{cursor:pointer;font-weight:600}
+.ls-review-dialog ol{margin:6px 0;padding-left:24px}
+.ls-review-dialog li+li{margin-top:6px}
+.ls .ls-review-dialog #delivery-preflight{border:0;background:#f7f8f9;padding:14px;margin:12px 0}
+.ls .ls-review-dialog #delivery-preflight legend{font-weight:600}
+.ls .ls-review-dialog #delivery-preflight button{display:inline-flex;margin:6px 8px 4px 0}
+.ls .ls-review-dialog #delivery-preflight textarea{display:block}
+.ls .ls-review-dialog .delivery-options button[aria-pressed]{padding:10px}
+@media(max-width:680px){body.ls dialog.ls-review-dialog{width:96vw;height:92dvh}}

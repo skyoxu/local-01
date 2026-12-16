@@ -16,7 +16,7 @@ async function run(){
   page.on("pageerror",e=>errors.push(e.message));
   page.on("request",r=>{
     const route=new URL(r.url()).pathname.split("/").pop();
-    if(["send","resume","run","retry","control","retry-evidence","extract-mechanics","check-gdd","gdd-focus"].includes(route))
+    if(["send","resume","run","retry","control","retry-evidence","extract-mechanics","check-gdd","gdd-focus","preflight","confirm","export"].includes(route))
       writes.push(route);
   });
   let phase="start";
@@ -93,7 +93,13 @@ async function run(){
     phase="preflight preparation with outstanding evidence";
     await at("#project-flow [data-step=review]").click();
     await at("#flow-summary [data-action=review]:not([data-reason])").click();
-    const summary=at(".ls-delivery [data-eligible=false]");
+    const dialog=page.getByRole("dialog",{name:"交付预审",exact:true});
+    await dialog.waitFor();
+    const summary=dialog.locator("[data-eligible=false]");
+    assert.equal(await dialog.evaluate(el=>el.matches(":modal")),true);
+    const bounds=await dialog.boundingBox();
+    assert.ok(Math.abs(bounds.width-1560*.8)<2 && Math.abs(bounds.height-970*.8)<2);
+    await dialog.locator("[data-review-next]").filter({hasText:"机制"}).waitFor();
     await summary.waitFor();
     assert.equal(await summary.locator("[data-review-issues='GDD 各阶段核验'] li").count(),3);
     assert.ok(await summary.locator("[data-review-issues='机制与规则'] li").count()>=1);
@@ -102,6 +108,22 @@ async function run(){
     assert.equal(await at("#delivery-preflight").getByRole("button",{name:"启动交付预审"}).count(),0);
     assert.equal(await at("#flow-summary [data-action=sign][data-reason]").count(),1);
     assert.equal(await at("#flow-summary [data-action=export][data-reason]").count(),1);
+    assert.equal(writes.length,second);
+    await dialog.getByRole("button",{name:"查看机制与各阶段核验"}).click();
+    await at("dialog[data-mechanisms][open]").waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor();
+    await dialog.getByRole("button",{name:"关闭交付预审"}).click();
+    await dialog.waitFor({state:"hidden"});
+    await at("#flow-summary [data-action=review]").click();
+    await dialog.waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state:"hidden"});
+    await button("查看交付材料").click();
+    await dialog.waitFor();
+    await dialog.getByRole("button",{name:"返回项目目录"}).click();
+    await dialog.waitFor({state:"hidden"});
+    await at('.ls-delivery[data-root=""]').waitFor({state:"attached"});
     assert.equal(writes.length,second);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({edge:browser.version(),first,second,preflightGaps:true,stagePending:true,retained:true,reopened:true,mechanismReceipt:true,duplicates:0,reloadWrites:0}));

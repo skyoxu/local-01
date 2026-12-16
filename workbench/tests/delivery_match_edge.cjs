@@ -27,6 +27,9 @@ async function run(){
     await at('.ls-delivery[data-generation="'+receipt.generation+'"]').waitFor({state:"attached"});
     return receipt;
   }
+  const modal=page.getByRole("dialog",{name:"交付预审",exact:true});
+  const open=async()=>{await at("#flow-summary [data-action=review]").click();await modal.waitFor()};
+  const close=async()=>{await modal.getByRole("button",{name:"关闭交付预审"}).click();await modal.waitFor({state:"hidden"})};
   async function select(data){
     const entry=at("#flow-summary [data-action=review]:not([data-reason])");
     await entry.click();
@@ -51,6 +54,7 @@ async function run(){
     assert.equal(await at("[data-file]").count(),0);
     assert.equal(await at("[data-option]").count(),0);
     await search.fill("");
+    await close();
     await field.fill("Discuss this design @");
     await at("#project-chat-mentions [role=option]").first().waitFor();
     const mentions=await at("#project-chat-mentions [role=option]").evaluateAll(nodes=>nodes.map(n=>n.dataset.version).sort());
@@ -65,7 +69,8 @@ async function run(){
     await at("#project-chat-send").click();
     await response;
     await at("#project-chat-guide-note").filter({hasText:pattern}).waitFor();
-    const ready=await at('#project-flow [data-step="review"]').getAttribute("data-status")==="ready";
+    // A selected tree can be inspected even when the service has blocked submission.
+    const ready=!!(await at("#project-flow").evaluate(el=>el.delivery?.root_id));
     // The unmounted native controls retain their disabled state until the Studio summary reopens.
     const mounted=await section.count()>0;
     const locked=mounted?"[data-reason]":":disabled";
@@ -97,19 +102,24 @@ async function run(){
     await at("#project-chat-pins button").waitFor({state:"hidden"});
     await next("sent");
     phase="optional selected group";
+    await open();
     await choose(at('[data-option="'+sample.a.ux[0]+'"]'));
     await next("damage");
-    await button("刷新选材").click();
+    await modal.getByRole("button",{name:"刷新选材"}).click();
     await at('[data-eligible=false]').filter({hasText:"EXPERIENCE.md"}).waitFor();
+    await close();
     await ask(/EXPERIENCE.md/);
+    await open();
     phase="explicit deselection";
     assert.equal((await choose(section.getByRole("button",{name:/取消选择视觉与交互/}))).eligible,true);
     await next("cleared");
+    await close();
     await ask(/交付预审未完成/);
+    await open();
     assert.equal(await at('#project-flow [data-step="review"]').getAttribute("data-status"),"waiting");
-    assert.equal(await at('#flow-summary button[data-reason]').count(),3);
+    assert.equal(await at('#flow-summary button[data-reason]').count(),2);
     assert.equal(await section.locator("small").filter({hasText:"no_design_excerpt"}).count(),2);
-    await choose(button("返回项目目录"));
+    await choose(modal.getByRole("button",{name:"返回项目目录"}));
     phase="missing pair before first selection";
     await at("#flow-summary [data-action=review]:not([data-reason])").click();
     const incomplete=at('[data-root-choice="'+sample.incomplete.root+'"]');
@@ -121,6 +131,7 @@ async function run(){
     const missing=await next("recover");
     await at("#studio-summary-toggle").click();
     await at('.ls-delivery[data-root="'+sample.incomplete.root+'"]').waitFor();
+    await open();
     const gap=missing.gaps.find(g=>g.actual==="missing_members");
     assert.equal(gap.expected,sample.incomplete.group);
     assert.deepEqual(gap.files,["EXPERIENCE.md"]);
@@ -140,8 +151,10 @@ async function run(){
     await field.press("Escape");
     await ask(/有多版/);
     phase="complete last group";
+    await open();
     const ready=await choose(at('[data-option="'+sample.b.ux[1]+'"]'));
     assert.equal(ready.eligible,true,JSON.stringify(ready.gaps));
+    await close();
     await ask(/手动启动交付预审/);
     assert.equal(await at('#project-flow [data-step="review"]').getAttribute("data-status"),"ready");
     phase="closed summary";
@@ -161,6 +174,7 @@ async function run(){
     const refreshing=page.waitForResponse(r=>r.url().endsWith("/delivery/tree"));
     await at("#studio-summary-toggle").click();
     await (await refreshing).finished();
+    await open();
     await at('.ls-delivery[data-root="'+sample.b.root+'"] [data-eligible=true]').waitFor();
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({browser:context.browser().version(),graphs,selected:ready.pins.ux.id,

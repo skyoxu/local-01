@@ -330,7 +330,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
       if (recommendation.id==="mechanics") openMechanics(document,shown,active,focusMode,notice);
       else flow.querySelector('[data-step="'+recommendation.id+'"]')?.click();
     } else if (recommendation.key === "delivery") {
-      globalThis.studioNavigation?.().setRight(true);
+      flow.openDelivery?.();
     } else if (recommendation.key === "activity") {
       const task = recommendation.task;
       if (designResumePoint(shown)?.activity === task) return resumeCreation(shown,focusMode);

@@ -330,7 +330,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         action("退出流程",leave);
       } else if (signed) {
         title.textContent = "已选择交付版本";
-        action("查看交付材料",()=>globalThis.studioNavigation?.().setRight(true),true);
+        action("查看交付材料",()=>flow.openDelivery?.(),true);
         action("退出流程",leave);
       } else if (point) {
         title.textContent = "请在子会话核对上次回复";
