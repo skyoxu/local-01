@@ -3,7 +3,7 @@
 import json
 
 from . import chat_inputs, execution_history, execution_results, execution_runs, project_chat_activity, project_chat_attachment, project_chat_context, project_chat_recovery, project_options
-from . import artifact_names, guide_inputs, material_intent, mention_bindings, project_child_chat, project_chat_branch as branches
+from . import artifact_names, child_bridge, guide_inputs, material_intent, mention_bindings, project_child_chat, project_chat_branch as branches
 from .design_flow import DESIGN_FLOW_ROLE
 from .chat_inputs import prompt
 from .execution_intent import CHAT_ROLE as ROLE, ExecutionIntent, _ID, _OWNER, _check_request, _operation, _revision
@@ -110,6 +110,15 @@ def _receipt(store, connection, turn, previews=None, *, history=False):
         # The UI link can name the selected child. Model context never receives the raw title.
         selected = _turn(connection, store.scope, reference["operation_id"])
         reference = {**reference, "title": selected["text"][:96]}
+    # ADR-0041. Hydrate older checkpoints even if the advising message paged out of chat history.
+    advice = None
+    if activity and activity.get("status") == "awaiting_answer" and (card := activity.get("gds")):
+        if "pending_reply" not in card and project_chat_context._has_references(connection):
+            advice = child_bridge.last_feedback(connection, store.scope, turn["thread_id"], turn["operation_id"],
+                                                card["checkpoint"]["id"])
+    elif kind == "chat" and reference and reference.get("live") and reference.get("point"):
+        if item := child_bridge.feedback(turn["reply"]):
+            advice = dict(item, point=reference["point"], sequence=turn["sequence"])
     attachment = project_chat_attachment.receipt(connection, store.scope, turn["operation_id"])
     return {
         "sequence": turn["sequence"], "thread_id": turn["thread_id"], "operation_id": turn["operation_id"],
@@ -121,6 +130,7 @@ def _receipt(store, connection, turn, previews=None, *, history=False):
         **({"discussion": project_child_chat.messages(store, connection, turn["task_id"], previews)}
            if kind in ("research", "design") else {}),
         **({"attachment": attachment} if attachment else {}),
+        **({"checkpoint_feedback": advice} if advice else {}),
         **({"skill_reference": {key: reference[key] for key in ("operation_id", "title", "kind", "point") if key in reference}} if reference else {}),
         **({"original_task": original} if replacement is not None else {}),
     }

@@ -25,6 +25,13 @@ class BridgeTests(unittest.TestCase):
         self.assertIs(self.choose("我的新想法", guard=self.guard), self.b)
         self.assertIsNone(self.choose("我的新想法", guard=dict(self.guard, discussion_child="other")))
 
+    def test_only_bounded_terminal_feedback_is_advisory(self):
+        for label, kind in (("更新问题", "update"), ("问题已过时", "stale"), ("建议回复", "answer"), ("恢复原问题", "restore")):
+            self.assertEqual(bridge.feedback("Answer.\n" + label + "： New topic?\n"), {"kind": kind, "text": "New topic?"})
+        for invalid in ("Update.", "建议回复： ", "更新问题：token=private", "Quoted 更新问题：Hi",
+                        "更新问题：Hi\nLater.", "问题已过时：" + "a" * 601):
+            self.assertIsNone(bridge.feedback(invalid))
+
     def test_read_overview_omits_private_lines(self):
         row = dict(candidate_id="one", artifact_name="brief.md", markdown="Loop.\ntoken=hidden\nDetails.")
         self.assertEqual(bridge.broader("读取子会话", [row], [])["artifacts"][0]["excerpt"], "Loop.\nDetails.")

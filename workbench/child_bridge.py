@@ -77,6 +77,36 @@ def live(db, scope, choice, snapshot, message):
     return result
 
 
+# ADR-0041. Only display advice from the same main thread and question. It has no execution authority.
+_LABELS = {"更新问题": "update", "问题已过时": "stale", "建议回复": "answer", "恢复原问题": "restore"}
+
+
+def feedback(reply):
+    if not reply:
+        return None
+    line = reply.rstrip().rsplit("\n", 1)[-1].strip()
+    match = re.fullmatch(r"(更新问题|问题已过时|建议回复|恢复原问题)[：:]([^\r\n]{1,600})", line)
+    if match and (text := match[2].strip()) and excerpt(text, 600) == text:
+        return {"kind": _LABELS[match[1]], "text": text}
+
+
+def last_feedback(db, scope, thread, operation, point, before=2**63-1):
+    if not point:
+        return None
+    rows = db.execute(
+        """SELECT t.sequence, t.reply FROM project_chat_turn t JOIN project_chat_reference r
+           USING (workspace_id,project_id,operation_id)
+           WHERE t.workspace_id=? AND t.project_id=? AND t.thread_id=? AND t.kind='chat'
+           AND t.sequence<? AND t.reply IS NOT NULL AND json_valid(r.snapshot)
+           AND json_extract(r.snapshot,'$.live')=1 AND json_extract(r.snapshot,'$.operation_id')=?
+           AND json_extract(r.snapshot,'$.point')=? ORDER BY t.sequence DESC""",
+        (*scope, thread, before, operation, point))
+    for row in rows:
+        if advice := feedback(row["reply"]):
+            return dict(advice, point=point, sequence=row["sequence"])
+    return None
+
+
 def include(db, scope, turn, reference):
     """Reauthorize at read time. No siblings, hidden prompts, tool streams, attachment bodies or pending sends."""
     from . import project_chat_context as context
@@ -99,6 +129,9 @@ def include(db, scope, turn, reference):
                 result["choices"] = [excerpt(c, 160) for c in point.get("choices", [])]
                 result["draft"] = excerpt(card.get("unaccepted_draft") or card.get("stage_review") or card.get("stage_draft"), 6000)
                 result["can_propose"] = status == "awaiting_answer" and "pending_reply" not in card
+                if result["can_propose"] and (prior := last_feedback(
+                        db, scope, turn["thread_id"], reference["operation_id"], point["id"], turn["sequence"])):
+                    result["previous_advice"] = {key: prior[key] for key in ("kind", "text")}
         if READ.search(turn["text"]):
             discussions = db.execute(
                 """SELECT s.text, t.reply FROM project_chat_turn t JOIN intake_source s

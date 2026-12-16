@@ -739,12 +739,23 @@ function activeCheckpointTurn(state, api) {
   if (turn?.activity?.gds && !turn.inherited && mainPoint(state,turn)) return turn;
 }
 
+function currentCheckpointFeedback(state, turn, point) {
+  const id = projectChildId(turn);
+  const message = state.turns.findLast(t => t.kind === "chat" && !t.inherited &&
+    t.thread_id === state.threadId && t.skill_reference?.operation_id === id &&
+    t.skill_reference.point === point && t.checkpoint_feedback?.point === point);
+  const saved = turn.checkpoint_feedback;
+  const recent = message?.checkpoint_feedback;
+  return saved?.point === point && (!recent || saved.sequence > recent.sequence) ? saved : recent;
+}
+
 function bindCheckpointCard(document, api, active, children, openChild, render) {
   const panel = document.createElement("details");
   panel.id = "project-chat-checkpoint";
   panel.hidden = true;
   document.getElementById("project-chat-guide").after(panel);
   let owner, key, editor, submit, select, feedback, suggest, note, suggestion;
+  let header, text, original, originalText, lastContent;
   const label = (choice, gds) => gds.checkpoint.topic_proposal && choice === "C" ? "确认并开始公开搜索" :
     friendlyChoice(choice) || choice;
   const valid = (state, turn) => active(state) && owner === state && !panel.hidden &&
@@ -771,10 +782,15 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
       owner = state;
       key = nextKey;
       panel.open = true;
-      const header = document.createElement("summary");
-      header.textContent = (question ? "深入访谈" : publicDesignLabel(gds.workflow_id)) + " · 待核对";
-      const text = document.createElement("p");
-      text.textContent = question?.decision || question?.text || question?.question || gds.checkpoint.question || "核对本步骤后再提交。";
+      header = document.createElement("summary");
+      text = document.createElement("p");
+      text.setAttribute("aria-live","polite");
+      original = document.createElement("details");
+      const title = document.createElement("summary");
+      title.textContent = "查看原问题";
+      originalText = document.createElement("p");
+      original.append(title,originalText);
+      lastContent = null;
       const line = document.createElement("div");
       select = document.createElement("select");
       select.setAttribute("aria-label","本步骤选项");
@@ -799,7 +815,7 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
       inspect.textContent = "查看子会话";
       inspect.onclick = () => { if (valid(state,turn)) openChild(state,mainSkillTurn(state)); };
       feedback.append(suggest,note,inspect);
-      panel.replaceChildren(header,text,line,feedback);
+      panel.replaceChildren(header,text,original,line,feedback);
       const write = value => {
         if (!valid(state,turn) || editor.disabled || !panel.contains(editor)) return;
         const live = mainSkillTurn(state);
@@ -840,9 +856,22 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
     select.value = choices.includes(current) ? current : "";
     editor.disabled = select.disabled = disabled;
     submit.disabled = disabled || !current.trim();
-    const proposal = state.turns.findLast(t => t.kind === "chat" && !t.inherited && t.reply &&
-      t.skill_reference?.operation_id === id && t.skill_reference.point === point);
-    suggestion = proposal?.reply.match(/(?:^|\n)建议回复[：:]\s*([^\n]{1,600})\s*$/u)?.[1].trim();
+    // Only the question display changes. Never rewrite the editor, choices or submission target.
+    const advice = !pending && !aside && currentCheckpointFeedback(state,turn,point);
+    const source = question?.decision || question?.text || question?.question || gds.checkpoint.question || "核对本步骤后再提交。";
+    const content = JSON.stringify([source,advice || null,Boolean(current)]);
+    if (content !== lastContent) {
+      lastContent = content;
+      const status = {update:"问题已更新",stale:"原问题可能已过时",answer:"已有建议答复",restore:"已恢复原问题"};
+      header.textContent = (question ? "深入访谈" : publicDesignLabel(gds.workflow_id)) + " · " + (status[advice?.kind] || "待核对");
+      const changed = advice?.kind === "update" || advice?.kind === "stale";
+      original.hidden = !changed;
+      original.open = false;
+      originalText.textContent = changed ? source : "";
+      text.textContent = changed ? advice.text : advice?.kind === "answer" && current ?
+        source + "\n建议回复：" + advice.text : source;
+    }
+    suggestion = advice?.kind === "answer" ? advice.text : "";
     suggest.hidden = Boolean(!suggestion || disabled || current);
     suggest.textContent = suggestion ? "填入建议 · " + (choices.includes(suggestion) ? label(suggestion,gds) : suggestion) : "";
     note.textContent = aside ? "正在子会话中暂时讨论，可在右侧切回答复。" :

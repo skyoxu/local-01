@@ -33,9 +33,14 @@ def main():
                 return {"text": json.dumps({"stage_output": "Readable malformed draft"})}
             return {"text": envelope(brief_progress.REVIEW, DATA)}
         contexts.append(json.loads(work.model_prompt.rsplit("\n", 1)[1]))
-        if len(contexts) > 2:
-            return {"text": "Plain reply despite pending child"}
-        return {"text": "Main channel response" if len(contexts) == 1 else "Agreed.\n建议回复：Puzzle fans"}
+        text = contexts[-1]["creator_message"]
+        replies = {"What time is it?": "Main channel response",
+                   "Target a family audience instead": "Understood.\n更新问题：Which family members play together?",
+                   "Drop audience targeting entirely": "Understood.\n问题已过时：Audience targeting has been dropped.",
+                   "Tell me about the weather": "Unrelated main reply",
+                   "Return to the original audience question": "OK.\n恢复原问题：The original audience applies.",
+                   "Keep puzzle fans as the audience": "Agreed.\n建议回复：Puzzle fans"}
+        return {"text": replies.get(text, "Plain reply despite pending child")}
 
     with TemporaryDirectory(dir=ROOT / "logs", prefix="main-checkpoint-") as tmp:
         root = Path(tmp).resolve()
@@ -54,7 +59,9 @@ def main():
                                  input=file.as_uri(), capture_output=True, timeout=85, encoding="utf-8")
             if run.returncode:
                 raise AssertionError(str(calls) + run.stderr[-1800:])
-            assert len(contexts) == 4 and contexts[1]["requested_child_context"]["question"] == "Who plays this game?"
+            assert len(contexts) == 8 and contexts[1]["requested_child_context"]["question"] == "Who plays this game?"
+            assert [c["requested_child_context"]["previous_advice"]["kind"] for c in contexts[2:6]] == [
+                "update", "stale", "stale", "restore"]
             assert calls[-4][1] == "Puzzle fans" and calls[-1][0] == "project-chat", calls
             assert not contexts[-1]["requested_child_context"]["can_propose"]
             print(run.stdout.strip())
