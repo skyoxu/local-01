@@ -46,7 +46,7 @@ def run_sample(stack, server, counts):
         assert role == interviews.COMMAND
         question, = work.interview["candidates"]
         assert question["sources"][0]["excerpt"] in work.model_prompt
-        return {"text": json.dumps({"recommendations": [{"candidate_id": question["id"], "recommendation": "first"}]})}
+        return {"text": json.dumps({"recommendations": [{"candidate_id": question["id"], "recommendation": "second", "answers": ["Learn by exploring", "Start with one guided turn"]}]})}
 
     api = server.instance
     server.execution.adapters = {"opencode": respond}

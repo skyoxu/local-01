@@ -32,9 +32,13 @@ def main():
                     assert work.workflow.saved_checkpoint["discussion_context"]["text"].startswith("Which feeling?")
                 if work.prompt.startswith(question_groups.command("guided")):
                     return {"text": envelope(brief_progress.REVIEW, DATA)}
-                return {"text": envelope("players", dict.fromkeys(DATA, ""), "Which audience?｜Solo players｜Friends")}
+                return {"text": envelope("players", dict.fromkeys(DATA, ""), "Which audience?", answer_options=[
+                    dict(step="players", answers=["Solo players", "Friends", "Families"], recommended=3),
+                    dict(step="loop", answers=["Rotate the room", "Move the door"], recommended=2),
+                    dict(step="scope", answers=["One puzzle", "Two rooms"], recommended=1)])}
             if work.workflow.attempt_no == 1:
-                return {"text": envelope("players", dict(DATA, players=""), "Who plays this game?")}
+                return {"text": envelope("players", dict(DATA, players=""), "Who plays this game?",
+                                             answer_options=[dict(step="players",answers=["Kids","Parents"],recommended=2)])}
             if work.prompt == "采纳简报":
                 return {"text": json.dumps({"stage_output": "Readable malformed draft"})}
             return {"text": envelope(brief_progress.REVIEW, DATA)}
@@ -42,10 +46,12 @@ def main():
         text = contexts[-1]["creator_message"]
         replies = {"What time is it?": "Main channel response",
                    "Enough for a prototype": "OK.\n可以起草：Keep the core choice.",
-                   "Rotate the room": "OK.\n换组提问：How large?｜One room｜Two rooms",
-                   "One room": "OK.\n换组提问：Which feeling?｜Calm｜Tense",
-                   "Still exploring": "OK.\n更新问题：Which style?｜Fast｜Relaxed",
+                   "Rotate the room": "OK.\n换组提问：How large?｜One room｜【建议】Two rooms",
+                   "One room": "OK.\n换组提问：Which feeling?｜【建议】Calm｜Tense",
+                   "Still exploring": "OK.\n更新问题：Which style?｜Fast｜【建议】Relaxed",
                    "Target a family audience instead": "Understood.\n更新问题：Which family members play together?",
+                   "请为当前待核对的问题补齐至少两个具体回答，并推荐其中一个。保留当前问题，不推进流程。":
+                       "OK.\n更新问题：Which family members play together?｜Parents｜【建议】Siblings",
                    "Drop audience targeting entirely": "Understood.\n问题已过时：Audience targeting has been dropped.",
                    "Tell me about the weather": "Unrelated main reply",
                    "Return to the original audience question": "OK.\n恢复原问题：The original audience applies.",
@@ -70,15 +76,15 @@ def main():
                                  input=file.as_uri(), capture_output=True, timeout=85, encoding="utf-8")
             if run.returncode:
                 raise AssertionError(str(calls) + run.stderr[-1800:])
-            assert len(contexts) == 12
+            assert len(contexts) == 13
             assert calls[-1][1].startswith(question_groups.command("guided"))
             assert contexts[-1]["requested_child_context"]["question_groups"]["remaining"] == 3
             assert contexts[-4]["requested_child_context"]["question_groups"]["remaining"] == 4
             contexts = contexts[:-4]
             boundary = next(i for i, (_, prompt) in enumerate(calls) if prompt == "Create brief with optional questions")
             calls = calls[:boundary]
-            assert len(contexts) == 8 and contexts[1]["requested_child_context"]["question"] == "Who plays this game?"
-            assert [c["requested_child_context"]["previous_advice"]["kind"] for c in contexts[2:6]] == [
+            assert len(contexts) == 9 and contexts[1]["requested_child_context"]["question"] == "Who plays this game?"
+            assert [c["requested_child_context"]["previous_advice"]["kind"] for c in contexts[3:7]] == [
                 "update", "stale", "stale", "restore"]
             assert calls[-4][1] == "Puzzle fans" and calls[-1][0] == "project-chat", calls
             assert not contexts[-1]["requested_child_context"]["can_propose"]

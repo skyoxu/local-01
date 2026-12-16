@@ -773,13 +773,25 @@ function checkpointChoiceLabel(gds, value) {
   return friendlyChoice(value) || value;
 }
 
+// ADR-0043. Only the model marks a preferred answer. A workflow action never counts as one.
+function checkpointAnswers(raw, group) {
+  const [title,...parts] = raw.split("｜").map(s=>s.trim());
+  const tagged = parts.flatMap((s,i)=>s.startsWith("【建议】") ? [i+1] : []);
+  const answers = (group?.answers ?? parts).map(s=>s.replace(/^【建议】\s*/u,"").trim());
+  const preferred = group?.recommended ?? (tagged.length === 1 ? tagged[0] : null);
+  const distinct = new Set(answers.map(s=>s.toLowerCase().replace(/\s+/g,"")));
+  if (answers.length < 2 || distinct.size !== answers.length || answers.some(s=>!s || s.length>160))
+    return {title:raw, answers:[]};
+  return {title, answers, preferred:Number.isInteger(preferred) && preferred>0 && preferred<=answers.length ? preferred : null};
+}
+
 function bindCheckpointCard(document, api, active, children, openChild, render) {
   const panel = document.createElement("details");
   panel.id = "project-chat-checkpoint";
   panel.hidden = true;
   document.getElementById("project-chat-guide").after(panel);
   let owner, key, editor, submit, options, feedback, suggest, note, suggestion;
-  let header, text, original, originalText, lastContent, tip, write;
+  let header, text, original, originalText, lastContent, tip, write, answersBox, picked;
   const label = (choice,gds) => checkpointChoiceLabel(gds,choice);
   const valid = (state, turn) => active(state) && owner === state && !panel.hidden &&
     key === identity(state, mainSkillTurn(state)) && projectChildId(turn) === projectChildId(mainSkillTurn(state));
@@ -815,6 +827,11 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
       original.append(title,originalText);
       lastContent = null;
       const line = document.createElement("div");
+      picked = "";
+      answersBox = document.createElement("div");
+      answersBox.className = "checkpoint-answers";
+      answersBox.setAttribute("role","group");
+      answersBox.setAttribute("aria-label","回答选项");
       options = document.createElement("div");
       options.className = "checkpoint-options";
       tip = document.createElement("p");
@@ -834,7 +851,7 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
       note = document.createElement("span");
       note.setAttribute("role","status");
       feedback.append(suggest,note);
-      panel.replaceChildren(header,text,original,tip,options,line,feedback);
+      panel.replaceChildren(header,text,answersBox,original,tip,options,line,feedback);
       write = value => {
         if (!valid(state,turn) || editor.disabled || !panel.contains(editor)) return;
         const live = mainSkillTurn(state);
@@ -843,7 +860,7 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
         state.saveDraft(state);
         render(state,{keepPosition:true});
       };
-      editor.oninput = () => write(editor.value);
+      editor.oninput = () => { picked = ""; write(editor.value); };
       suggest.onclick = () => {
         if (!valid(state,turn) || !suggestion || editor.value) return;
         write(suggestion);
@@ -884,7 +901,8 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
         t.skill_reference?.operation_id === id && t.skill_reference.point === point &&
         ["next","ready","answer","update"].includes(t.checkpoint_feedback?.kind))
         .slice(-4).map(t=>t.text.trim().slice(0,240)).filter(Boolean).join(" / ") : "";
-    const content = JSON.stringify([source,advice || null,Boolean(current),disabled,choices,plan,session?.version]);
+    const group = session ? question.answer_options : gds.checkpoint.answer_options;
+    const content = JSON.stringify([source,advice || null,Boolean(current),disabled,choices,plan,session?.version,group,picked]);
     if (content !== lastContent) {
       lastContent = content;
       const status = {update:"问题已更新",next:"下一组问题",ready:"可以起草",stale:"原问题可能已过时",answer:"已有建议答复",restore:"已恢复原问题"};
@@ -895,10 +913,42 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
       original.open = false;
       originalText.textContent = changed ? source : "";
       const contentText = changed ? advice.text : source;
-      const [prompt,...examples] = contentText.split("｜").map(s=>s.trim());
-      const alternatives = examples.length === 2 && examples.every(s=>s && s.length<=90) &&
-        !choices.length && !pending && examples[0] !== examples[1];
-      text.textContent = alternatives ? prompt : contentText;
+      const response = checkpointAnswers(contentText,changed ? null : group);
+      const open = !choices.length && !pending && !aside && !["stale","ready"].includes(advice?.kind);
+      text.textContent = open ? response.title : contentText;
+      answersBox.replaceChildren();
+      answersBox.hidden = !open || !response.answers.length;
+      if (open) response.answers.forEach((answer,index)=>{
+        const b = document.createElement("button");
+        b.type = "button";
+        b.disabled = disabled;
+        b.setAttribute("aria-label",answer);
+        b.setAttribute("aria-pressed",String(current === answer && picked === answer));
+        const recommended = response.preferred === index + 1;
+        if (recommended) {
+          const badge = document.createElement("strong");
+          badge.className = "checkpoint-recommended";
+          badge.textContent = "建议";
+          b.setAttribute("aria-description","模型建议");
+          b.className = "recommended-answer";
+          b.append(badge);
+        }
+        const caption = document.createElement("span");
+        caption.textContent = answer;
+        b.append(caption);
+        b.onclick = () => {
+          if (!valid(state,turn) || lastContent !== content || !answersBox.contains(b) || b.disabled) return;
+          if (editor.value.trim() && editor.value !== picked) {
+            note.textContent = "已保留你的补充内容。清空答复框后可选择其他回答。";
+            editor.focus();
+            return;
+          }
+          picked = answer;
+          write(answer);
+          editor.focus();
+        };
+        answersBox.append(b);
+      });
       tip.hidden = !ready || Boolean(pending || aside);
       tip.textContent = tip.hidden ? "" : "现有信息已足够进入下一阶段。继续追问的收益有限，建议先推进，之后再按需补充。";
       options.replaceChildren();
@@ -930,18 +980,29 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
       if (session) {
         if (offer) button("结束访谈，返回创作",()=>!draftFirst() && children.mainGrill.finish(state,session),true);
         button("暂存并看下一组",()=>!draftFirst() && children.mainGrill.defer(state,session,question));
-        if (question.suggested_answer) button("使用访谈建议",()=>{if (!draftFirst()) {write(question.suggested_answer); focus();}});
+        if (!group && !changed && question.suggested_answer && question.choices?.includes(question.suggested_answer))
+          note.title = "原访谈建议：" + question.suggested_answer;
+        else note.removeAttribute("title");
       }
-      if (alternatives) for (const example of examples)
-        button(example,()=>{if (!draftFirst()) {write(example);focus();}});
+      if (open && !response.preferred && !disabled) {
+        button("让 AI 补齐回答与建议",()=>{
+          const main = document.getElementById("project-chat-text");
+          const send = document.getElementById("project-chat-send");
+          if (main.value || state.attachment || state.attachmentReading || state.referenceChoice ||
+              state.pins.get(state.mode)?.length || send.disabled || send.dataset.action === "stop") {
+            note.textContent = "请先处理主会话的消息或附件。当前问题和草稿均已保留。";
+            return;
+          }
+          main.value = "请为当前待核对的问题补齐至少两个具体回答，并推荐其中一个。保留当前问题，不推进流程。";
+          main.dispatchEvent(new Event("input",{bubbles:true}));
+          document.getElementById("project-chat-form").requestSubmit();
+        });
+      }
       if (choices.length) for (const choice of choices)
         button(label(choice,gds),()=>act(choice),choice===choices[0]);
       if (plan) button(advice?.kind==="stale" ? "换个问题" : "暂存并看下一组",()=>act(plan.rotate));
-      if (plan && !alternatives && !choices.length && !offer && !disabled)
-        button("用现有信息试拟方案",()=>act("请结合现有信息给出两个可比较的暂定方向，未定内容保留为假设。"));
-      if ((!choices.length && !plan) || options.childElementCount < 2)
-        button(gds.stage_review ? "补充修改意见" : "补充想法",focus);
-      if (options.childElementCount < 2 || disabled || advice?.kind==="stale")
+      if (gds.stage_review) button("补充修改意见",focus);
+      if (!options.childElementCount || disabled || advice?.kind==="stale")
         button("稍后再看",()=>document.getElementById("project-chat-guide-close").click(),false,true);
       if (disabled) button("继续主会话",()=>document.getElementById("project-chat-text").focus(),false,true);
     }

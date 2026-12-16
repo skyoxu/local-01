@@ -93,6 +93,9 @@ async function run() {
     assert.doesNotMatch(await chat("-timeline").innerText(),/访谈操作|可以直接回答|直接回答当前问题/);
     const hint = chat("-guide-text");
     await chat("-checkpoint").getByText("暂存并看下一组").waitFor();
+    const answers=chat("-checkpoint").getByRole("group",{name:"回答选项"});
+    assert.equal(await answers.getByRole("button").count(),2);
+    assert.equal(await answers.getByRole("button",{name:"Start with one guided turn"}).locator("strong").innerText(),"建议");
     assert.equal(await actions.locator("details,summary").count(),0);
     for (const width of [1540,960]) {
       await page.setViewportSize({width,height:980});
