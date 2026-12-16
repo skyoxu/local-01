@@ -1,0 +1,114 @@
+"""Read-only main conversation access to one named or active child (ADR-0041)."""
+
+import re
+
+from . import child_evidence, gds_execution_state
+from .paths import ProjectError
+
+READ = re.compile(r"子会话|子智能体|读取|查看|读一下|调取|聊了|\b(?:child|read|conversation)\b", re.I)
+LABEL = {"research": "公开研究", "design": "GDD 创作"}
+WORKFLOWS = {"游戏简报": "gds-create-game-brief", "设计稿": "gds-gdd", "视觉与交互": "gds-ux",
+             "叙事设计": "gds-create-narrative", "公开研究": "gds-domain-research"}
+
+
+def named(tasks, message):
+    query = " ".join(message.casefold().split())
+    matches = []
+    for item in tasks:
+        title = " ".join(item["title"].casefold().split())
+        label = LABEL[item["kind"]].casefold() + " · " + title
+        if title and (label in query or title in query and (len(title) >= 3 or READ.search(message))):
+            matches.append(item)
+    if len(matches) > 1:
+        numbered = [t for t in matches if re.search(r"·\s*" + str(t["sequence"]) + r"(?!\d)", query)]
+        if len(numbered) == 1:
+            return numbered
+    return matches
+
+
+def select(tasks, message, guard, question, kinds):
+    matches = named(tasks, message)
+    if matches:
+        return matches[0] if len(matches) == 1 else None
+    if READ.search(message):
+        workflows = {v for k, v in WORKFLOWS.items() if k in message}
+        if workflows:
+            eligible = [t for t in tasks if t["workflow_id"] in workflows]
+            return eligible[0] if len(eligible) == 1 else None
+        if len(tasks) == 1:
+            return tasks[0]
+    if question.search(message) or READ.search(message):
+        labels = [kind for kind, pattern in kinds.items() if pattern.search(message)]
+        if labels:
+            eligible = [task for task in tasks if task["kind"] in labels]
+            return eligible[0] if len(eligible) == 1 else None
+    if guard and not READ.search(message):
+        return next((t for t in tasks if t["kind"] == guard.get("discussion_slot")
+                     and t["operation_id"] == guard.get("discussion_child")), None)
+
+
+def excerpt(text, limit):
+    return "\n".join(line for line in (text or "").splitlines() if not child_evidence._PRIVATE.search(line))[:limit]
+
+
+def broader(question, rows, links):
+    # Only an explicit request to read the child can request an overview without matching keywords.
+    if not READ.search(question):
+        return {"evidence_missing": True}
+    items = []
+    for row in rows[:3]:
+        text = excerpt(row["markdown"], 3200)
+        if text:
+            items.append({"id": row["candidate_id"], "name": row["artifact_name"],
+                          "excerpt": text, "truncated": text != row["markdown"]})
+    return {"artifacts": items, "citations": [u for u in links if any(u in i["excerpt"] for i in items)][:6]} if items else {"evidence_missing": True}
+
+
+def live(db, scope, choice, snapshot, message):
+    """Keep the binding stable while a child advances. Never substitute a new answer target."""
+    if snapshot["status"] not in ("awaiting_answer", "retryable", "invalid_result", "paused", "running", "queued"):
+        return snapshot
+    result = {k: snapshot[k] for k in ("operation_id", "kind", "base_revision")}
+    result["live"] = True
+    task = choice["child_task_id"] or choice["task_id"]
+    card = gds_execution_state.public(db, scope, task, snapshot["status"])
+    if card:
+        result["point"] = card["checkpoint"]["id"]
+    return result
+
+
+def include(db, scope, turn, reference):
+    """Reauthorize at read time. No siblings, hidden prompts, tool streams, attachment bodies or pending sends."""
+    from . import project_chat_context as context
+    result = {}
+    try:
+        rows = context._choices(db, scope, turn["thread_id"], reference["operation_id"], 1)
+        if len(rows) != 1 or rows[0]["sequence"] >= turn["sequence"]:
+            return result
+        choice = rows[0]
+        task = choice["child_task_id"] or choice["task_id"]
+        current = context._reference_context(db, scope, choice, turn["text"])
+        if current["status"] == "unavailable" or not context._owned_workflow(db, scope, choice, task):
+            return result
+        if reference.get("live"):
+            status = result["status"] = current["status"]
+            card = gds_execution_state.public(db, scope, task, status)
+            point = card["checkpoint"]
+            if reference.get("point") == point["id"] and status in ("awaiting_answer", "invalid_result", "retryable", "paused"):
+                result["question"] = excerpt(point.get("question"), 600)
+                result["choices"] = [excerpt(c, 160) for c in point.get("choices", [])]
+                result["draft"] = excerpt(card.get("unaccepted_draft") or card.get("stage_review") or card.get("stage_draft"), 6000)
+                result["can_propose"] = status == "awaiting_answer" and "pending_reply" not in card
+        if READ.search(turn["text"]):
+            discussions = db.execute(
+                """SELECT s.text, t.reply FROM project_chat_turn t JOIN intake_source s
+                   ON s.id=t.source_id AND s.operation_id=t.operation_id AND s.disposition='conversation'
+                   WHERE t.workspace_id=? AND t.project_id=? AND t.thread_id=? AND t.kind='child_chat'
+                   AND t.sequence<? AND t.reply IS NOT NULL ORDER BY t.sequence DESC LIMIT 4""",
+                (*scope, "child:" + choice["task_id"], turn["sequence"])).fetchall()
+            if discussions:
+                result["recent_discussion"] = [{"message": excerpt(r["text"], 480), "reply": excerpt(r["reply"], 900)}
+                                               for r in reversed(discussions)]
+    except (ProjectError, KeyError, ValueError, TypeError, RecursionError):
+        return {}
+    return result

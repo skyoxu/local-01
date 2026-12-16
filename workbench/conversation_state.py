@@ -244,7 +244,9 @@ def prepare_send(db, scope, thread, main, submission, kind, guard, filename, sel
         return consume_child(db, scope, guard, thread.removeprefix("child:"), submission.content.text,
                              operation=submission.operation_id)
     discussion = kind == "chat" and guard.get("discussion_slot") in ("design", "research")
-    if set(guard) - {"mentions", "delivery_generation"} != ({"thread_id", "revision", "discussion_slot"} if discussion else {"thread_id", "revision"}):
+    if "discussion_child" in guard and (not discussion or not isinstance(guard["discussion_child"], str)):
+        _invalid()
+    if set(guard) - {"mentions", "delivery_generation", "discussion_child"} != ({"thread_id", "revision", "discussion_slot"} if discussion else {"thread_id", "revision"}):
         _invalid()
     slot = thread if thread else ("" if main else None)
     if guard["thread_id"] != slot or type(guard["revision"]) is not int:

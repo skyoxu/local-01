@@ -121,7 +121,7 @@ def _receipt(store, connection, turn, previews=None, *, history=False):
         **({"discussion": project_child_chat.messages(store, connection, turn["task_id"], previews)}
            if kind in ("research", "design") else {}),
         **({"attachment": attachment} if attachment else {}),
-        **({"skill_reference": {key: reference[key] for key in ("operation_id", "title", "kind")}} if reference else {}),
+        **({"skill_reference": {key: reference[key] for key in ("operation_id", "title", "kind", "point") if key in reference}} if reference else {}),
         **({"original_task": original} if replacement is not None else {}),
     }
 
@@ -274,7 +274,7 @@ def _register(store, connection, project, submission, thread_id, previous, kind,
         project_chat_attachment.save(connection, store.scope, operation, attachment)
     infer_child = kind == "chat" and not mention_bindings.receipt(connection, store.scope, operation)
     if (infer_child or reference) and branches.allowed(connection, store.scope, actual_thread):
-        project_chat_context.save_reference(connection, store.scope, actual_thread, operation, reference, intent.prompt)
+        project_chat_context.save_reference(connection, store.scope, actual_thread, operation, reference, intent.prompt, guard)
     if kind == "design":
         project_chat_context.save(connection, project, store.scope, turn, guided=observed is not None,
                                   selection=selection)

@@ -68,10 +68,19 @@ class ProjectMainConversationTests(unittest.TestCase):
             self.send(instance, project, "ordinary", "A separate thought.", thread, main=True, previous_operation="research")
             self.finished(instance, project, "ordinary")
             self.assertNotIn("Confidential fixture", str(prompts[-1]))
+            self.assertNotIn("requested_child_context", prompts[-1])
+            self.send(instance, project, "read", "读取子会话「Public tide clocks」", thread, main=True, previous_operation="ordinary")
+            ref = self.finished(instance, project, "read")["skill_reference"]
+            self.assertEqual(ref["point"], skill["activity"]["gds"]["checkpoint"]["id"])
+            context = prompts[-1]["requested_child_context"]
+            self.assertIn("Fixture scope", context["draft"])
+            self.assertTrue(context["can_propose"])
+            self.assertEqual(context["recent_discussion"][-1]["reply"], "Saved discussion response.")
+            self.assertNotIn("Confidential fixture", str(context))
         with self.service(adapter) as instance:
             history = self.post(instance, HISTORY_ROUTE, **project)
             self.assertEqual(len(history["threads"]), 1)
-            self.assertEqual([row["operation_id"] for row in history["turns"]], ["research", "ordinary"])
+            self.assertEqual([row["operation_id"] for row in history["turns"]], ["research", "ordinary", "read"])
             saved = history["turns"][0]
             self.assertEqual(saved["activity"]["status"], "awaiting_answer")
             self.assertEqual([row["operation_id"] for row in saved["discussion"]], ["discussion", "follow-up"])

@@ -3,7 +3,7 @@
 import json
 import re
 
-from . import brief_progress, child_evidence, artifact_names, execution_choice, gds_execution_state, gds_publications, gds_research
+from . import child_bridge, brief_progress, child_evidence, artifact_names, execution_choice, gds_execution_state, gds_publications, gds_research
 from . import project_chat_attachment, project_options, session_memory
 from .design_flow import DESIGN_FLOW_ROLE
 from .design_projection import _object
@@ -17,7 +17,7 @@ _QUESTION = re.compile(
     re.IGNORECASE,
 )
 _KINDS = {"research": re.compile(r"研究|调研|\bresearch\b", re.IGNORECASE),
-          "design": re.compile(r"设计流程|设计任务|子会话设计|\bdesign (?:task|work|workflow)\b", re.IGNORECASE)}
+          "design": re.compile(r"设计流程|设计任务|子会话设计|GDD\s*创作|\bdesign (?:task|work|workflow)\b", re.IGNORECASE)}
 
 
 def has_turn_kind(connection):
@@ -196,6 +196,10 @@ def saved_reference(connection, scope, operation, *, expected=None):
         prior = _choices(connection, scope, owner["thread_id"], selected, 1)
         if len(prior) != 1 or prior[0]["sequence"] >= owner["sequence"]:
             return None
+        if snapshot.get("live") is True and owner["kind"] == "chat":
+            if prior[0]["kind"] == snapshot["kind"] and prior[0]["base_revision"] == snapshot["base_revision"]:
+                return snapshot
+            return None
         # A saved snapshot can identify a selection, never substitute for its original evidence.
         legacy = "title" in snapshot
         if legacy:
@@ -214,12 +218,14 @@ def saved_reference(connection, scope, operation, *, expected=None):
 def _choices(connection, scope, thread_id, requested, limit):
     return connection.execute(
         """SELECT turn.sequence, turn.operation_id, turn.task_id, turn.kind, source.base_revision,
-                  substr(source.text, 1, 96) AS title, design.child_task_id
+                  substr(source.text, 1, 96) AS title, design.child_task_id, g.workflow_id
            FROM project_chat_turn AS turn JOIN intake_source AS source ON source.id=turn.source_id
                AND source.operation_id=turn.operation_id AND source.disposition='conversation'
            LEFT JOIN project_chat_design_context AS design ON
                design.workspace_id=turn.workspace_id AND design.project_id=turn.project_id
                AND design.main_task_id=turn.task_id
+           LEFT JOIN executor_gds g ON g.workspace_id=turn.workspace_id AND g.project_id=turn.project_id
+               AND g.task_id=COALESCE(design.child_task_id,turn.task_id)
            WHERE turn.workspace_id=? AND turn.project_id=? AND turn.thread_id=?
            AND turn.kind IN ('research', 'design') AND (? IS NULL OR turn.operation_id=?)
            ORDER BY turn.sequence DESC LIMIT ?""",
@@ -227,8 +233,8 @@ def _choices(connection, scope, thread_id, requested, limit):
     ).fetchall()
 
 
-def save_reference(connection, scope, thread_id, operation, requested, message):
-    if not requested and not _QUESTION.search(message):
+def save_reference(connection, scope, thread_id, operation, requested, message, guard=None):
+    if not requested and not (_QUESTION.search(message) or child_bridge.READ.search(message) or (guard or {}).get("discussion_child")):
         return
     limit = 100
     tasks = _choices(connection, scope, thread_id, requested, limit)
@@ -239,7 +245,7 @@ def save_reference(connection, scope, thread_id, operation, requested, message):
     if requested:
         selected = tasks[0]
     else:
-        selected = _match_reference(tasks, message, limit)
+        selected = child_bridge.select(tasks, message, guard, _QUESTION, _KINDS) if len(tasks) <= limit else None
     if selected is None:
         return
     owner = connection.execute(
@@ -249,24 +255,12 @@ def save_reference(connection, scope, thread_id, operation, requested, message):
     if owner["kind"] == "design" and selected["kind"] == "research" and not requested:
         return
     snapshot = _reference_context(connection, scope, selected, message, design=owner["kind"] == "design")
+    if owner["kind"] == "chat":
+        snapshot = child_bridge.live(connection, scope, selected, snapshot, message)
     connection.execute(
         "INSERT INTO project_chat_reference VALUES (?, ?, ?, ?, ?)",
         (*scope, operation, requested, _json(snapshot)),
     )
-
-
-def _match_reference(tasks, message, limit):
-    if len(tasks) > limit:
-        return None
-    query = " ".join(message.casefold().split())
-    named = [task for task in tasks if len(title := " ".join(task["title"].casefold().split())) >= 3 and title in query]
-    if named:
-        return named[0] if len(named) == 1 else None
-    kinds = [kind for kind, pattern in _KINDS.items() if pattern.search(message)]
-    if len(kinds) != 1:
-        return None
-    eligible = [task for task in tasks if task["kind"] == kinds[0]]
-    return eligible[0] if len(eligible) == 1 else None
 
 
 def _owned_workflow(connection, scope, choice, task_id):
@@ -326,7 +320,10 @@ def _completed_context(connection, scope, task, question, title, design):
                 topic = re.sub(r"创建简报|制作简报|生成简报|简报|\bbrief\b", " ", question, flags=re.I).strip()
                 fallback = title if owner["workflow_id"] == gds_research.RESEARCH_ID else question
                 question = topic if child_evidence._terms(topic, title) else fallback
-            return child_evidence.select(rows, links, question, title, design=design)
+            evidence = child_evidence.select(rows, links, question, title, design=design)
+            if not design and evidence.get("evidence_missing"):
+                return child_bridge.broader(question, rows, links)
+            return evidence
         return {"citations": links[:12], "artifacts": [
             {"id": item["candidate_id"], "name": item["artifact_name"], "excerpt": item["markdown"][:3200],
              "truncated": len(item["markdown"]) > 3200} for item in rows[:3]
