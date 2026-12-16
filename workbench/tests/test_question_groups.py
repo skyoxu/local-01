@@ -50,6 +50,29 @@ class GroupTests(unittest.TestCase):
                         [dict(options[1], answers=["A", " a "], recommended=1)], None):
             self.assertNotIn("answer_options", parse(invalid))
 
+    def test_uncertain_free_text_rotates_without_recording_a_decision(self):
+        for mode, current, following in [("guided", "players", "loop"), ("guided-ux", "actions", "hierarchy"),
+                                         ("interactive", "pillars", "core-loop")]:
+            saved = checkpoint("t", "prev", current, "Which?")
+            saved.update(pending_reply="I am not sure", working_mode="facilitative", reviewed_steps=[])
+            question = groups.DEFER + "Next decision?"
+            if mode == "guided":
+                saved["brief"] = dict.fromkeys(DATA, "")
+                output = envelope(following, dict(saved["brief"], players="I am not sure"), question)
+            else:
+                output = native_text("awaiting_answer", following, question=question)["text"]
+            run = self.run_for(mode, saved)
+            _, new, _ = run.parse_result(dict(task_id="t", operation_id="now"), saved["pending_reply"], output)
+            self.assertEqual(new["deferred_from"], saved["id"])
+            self.assertEqual(new["step"], following)
+            self.assertNotIn(groups.DEFER, new["question"])
+            if mode == "guided":
+                self.assertEqual(new["brief"], saved["brief"])
+            elif mode == "guided-ux":
+                self.assertIsNone(new["ux_answers"]["actions"])
+            else:
+                self.assertIn("pillars", new["deferred_groups"])
+
     def test_partial_material_can_be_sufficient_and_blocked_is_an_optional_question(self):
         run = self.run_for("guided", checkpoint("t", "start", "players"))
         state, point, _ = run.parse_result(dict(task_id="t",operation_id="first"), "draft",

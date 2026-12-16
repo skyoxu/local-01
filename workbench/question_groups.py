@@ -16,6 +16,7 @@ ASK = {
     **ux.LABELS,
 }
 READY = "可以起草："
+DEFER = "暂存本组："
 
 
 def command(mode):
@@ -62,7 +63,11 @@ def guidance(mode, saved):
             "block drafting. Never invent creator decisions. Keep choices empty. "
             "Where the material suffices to draft, prefix the "
             "question with 可以起草： and offer optional refinement. Use the latest discussion only as tentative data. "
-            "On a request to defer, move on without treating the request as a decision. ")
+            "For each free-text answer that leaves the current decision unresolved, including uncertainty or "
+            "requests to skip, keep the answer tentative. Return awaiting_answer at the next allowed open group "
+            "and prefix its question with 暂存本组：. If only one group remains, offer a different angle there. "
+            "Do not set an unanswered brief field. An explicit selection among offered answers is a decision, "
+            "not a request to defer. Never apply this to a review, adoption, or explicit draft command. ")
 
 
 def rotate(mode, saved, result, reply, task):
@@ -76,6 +81,21 @@ def rotate(mode, saved, result, reply, task):
         shown.append(saved["step"])
     if shown:
         result["asked_groups"] = shown
+    # ADR-0043. A tentative remark is not a decision, even when the model already moved on.
+    prior = saved.get("step")
+    tentative = result["question"].startswith(DEFER)
+    if tentative:
+        result["question"] = result["question"][len(DEFER):].strip() or ASK[result["step"]]
+    if (saved.get("question") and prior in GROUPS[mode] and reply.strip().casefold() not in brief.ADVANCE
+            and (tentative or result["step"] == prior and not result["question"].startswith(READY))
+            and reply.strip() not in saved.get("answer_options", {}).get("answers", [])):
+        result["deferred_from"] = saved["id"]
+        if mode == "guided":
+            result["brief"][prior] = saved.get("brief", {}).get(prior, "")
+        elif mode == ux.MODE and result["step"] != prior:
+            result["ux_answers"][prior] = None
+        elif mode == "interactive":
+            result["deferred_groups"] = list(dict.fromkeys([*saved.get("deferred_groups", []), prior]))
     if result["question"].startswith(READY):
         result["ready_to_draft"] = True
         result["question"] = result["question"][len(READY):].strip() or ASK[result["step"]]
@@ -99,7 +119,7 @@ def rotate(mode, saved, result, reply, task):
             result["ux_answers"] = {**saved.get("ux_answers", {}), step: None}
         if mode == "interactive":
             result.update(gdd.metadata(saved, other))
-            result["deferred_groups"] = list(dict.fromkeys([*saved.get("deferred_groups", []), step]))
+            result["deferred_groups"] = list(dict.fromkeys([*result.get("deferred_groups", saved.get("deferred_groups", [])), step]))
     elif len(left) <= 1 or step == order[-1]:
         angles = ("首轮问题已看完。最想先验证哪一点？",
                   "可以保留待定项。还想补充哪种例外情况？",

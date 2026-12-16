@@ -246,7 +246,8 @@ def update_checkpoint(connection, scope, task, saved, *, blocked=False):
             saved = {**saved, field: previous[field]}
     if "validation_sha256" in previous:
         saved = {**saved, "validation_sha256": previous["validation_sha256"]}
-    replies = design_replies(previous)
+    replies = (previous.get("design_replies", []) if saved.get("deferred_from") == previous.get("id") and
+               "deferred_from" in saved else design_replies(previous))
     if replies:
         saved = {**saved, "design_replies": replies}
     connection.execute(
