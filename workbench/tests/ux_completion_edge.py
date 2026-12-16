@@ -34,7 +34,10 @@ def run():
             tasks[work.task["task_id"]] += 1
             step = flow.steps[-1]
             if flow.completion_step(work.prompt):
-                return native_text("completed", step, artifacts=flow.filenames)
+                # The synthetic publication must carry the same metadata fields checked by the portfolio.
+                result = native_text("completed", step, artifacts=flow.filenames)
+                result["native_invocation"] = {"proof": "opencode_native_message", "skill_sha256": "a" * 64}
+                return result
             return native_text("awaiting_answer", step, question=f"Check {step}?")
         result = native_text("completed", "SKILL.md", artifacts=flow.filenames)
         if flow.workflow.id == "gds-gdd":

@@ -31,16 +31,47 @@ const words:Record<string,string>={
   interaction_evidence_required:'交互反馈',visual_evidence_required:'视觉方向',mechanic:'机制原文',
   applicable_pass_or_exclusion:'适用层通过或有依据地排除',pillar:'设计支柱',premise:'设计前提',
   pillar_source_insufficient:'缺少支柱评审原文',mechanic_fact_pending:'未决事实',mechanic_evidence_required:'缺少机制出处',
-  full_extraction_required:'缺少完整机制提取',pass:'通过',not_applicable:'有据排除',stale:'待复查',issue:'存在问题',pending:'待检查',
+  full_extraction_required:'缺少完整机制提取',pass:'通过',not_applicable:'有据排除',stale:'待复查',issue:'存在问题',pending:'待判定',
 }
 const label=(value:string)=>words[value]||(/^[a-f0-9]{64}$/.test(value)?short(value):value)
 const describe=(file:FileRef)=>file.filename+' · '+short(file.version_id)
-const gaps=(view:DeliveryView)=>view.gaps.map(g=>[label(g.location),'需要 '+label(g.expected),label(g.actual),
-  ...g.files||[],g.detail?.mechanic_id,g.detail?.fact_id,g.detail?.reason].filter(Boolean).join(' · '))
+// ADR-0031/32/35. Show evidence gaps before comparison. The service alone grants clearance.
+const layers:Record<string,string>={
+  G1:'文档结构与引用',G2:'数值与单位一致性',G3:'规则分支与场景',G4:'数值叠加与复算'}
+const guidance:Record<string,string>={
+  G1:'核对正文、附件和章节引用。',G2:'补充数值来源、单位及使用位置，或注明不适用的理由。',
+  G3:'补充场景、条件及预期结果，或注明不适用的理由。',G4:'补充起始值、计算顺序与取整方式，或注明不适用的理由。'}
+function issues(view:DeliveryView){
+  const groups=new Map<string,string[]>()
+  for(const g of view.gaps){
+    if(g.location==='mechanics'&&g.actual==='unavailable'&&view.gaps.some(i=>i.location==='mechanics'&&i.detail))continue
+    const title=layers[g.location]?'GDD 各阶段核验':label(g.location)
+    const list=groups.get(title)??[]
+    if(layers[g.location])list.push(g.location+' '+layers[g.location]+' · '+label(g.actual)+'。'+
+      (g.actual==='pending'?guidance[g.location]:'查看本版核验中的依据并修订。'))
+    else if(g.actual==='mechanic_fact_pending')list.push([g.detail?.mechanic_id,g.detail?.fact_id,
+      g.detail?.reason||'请核对原文依据。'].filter(Boolean).join(' · '))
+    else list.push(['需要 '+label(g.expected),label(g.actual),...g.files||[],g.detail?.reason].filter(Boolean).join(' · '))
+    groups.set(title,list)
+  }
+  return [...groups]
+}
+function ReviewIssues({view}:{view:DeliveryView}){
+  return <div data-eligible="false">
+    <p role="status">{reason(view)}</p>
+    {issues(view).map(([title,list])=><details key={title} open data-review-issues={title}>
+      <summary>{title} · {list.length} 项</summary>
+      <ol>{list.map((item,i)=><li key={i}>{item}</li>)}</ol>
+    </details>)}
+    <small>请在下方核对选材。需补充原稿时，返回项目目录修改，再对新版进行预审。材料核对通过前不能签认或导出。</small>
+  </div>
+}
 const reason=(view:DeliveryView)=>view.owner?.current?'已签认修订 '+view.owner.current.revision+
   (view.owner.can_export?'。请在摘要点击「导出此快照并下载」，单独导出交付包。':'。请重新登录并核对签认快照。'):
   view.snapshot_id?'快照无法核实，请返回项目目录。':view.eligible?nextStep(view.preflight):
-  '待补齐 '+gaps(view).join('。')+'。请在摘要中核对预审材料。'
+  '交付预审 · 材料待补齐。'+issues(view).map(([title,list])=>title+' '+list.length+' 项').join('，')+'。'+
+  view.gaps.filter(g=>g.actual==='ambiguous'||g.files?.length).map(g=>
+    label(g.location)+' · '+label(g.actual)+' '+(g.files||[]).join('、')+'。').join('')+'请在摘要中查看详情。'
 
 // Keep the paired read available to the main composer while the right panel is closed or showing a child.
 export function useDelivery(visible:boolean){
@@ -238,10 +269,9 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
           {view.members.map(f=><small key={f.version_id}>{f.filename} <Identifier label="版本" value={f.version_id}/></small>)}
           {['mechanics','pillars'].map(k=>view.pins[k]&&<small key={k}>{label(k)} <Identifier label="版本" value={view.pins[k].id}/></small>)}
         </div>}
-        {!error&&<p role="status" data-eligible={String(view.eligible)}>{reason(view)}</p>}
+        {!error&&(view.eligible?<p role="status" data-eligible="true">{reason(view)}</p>:<ReviewIssues view={view}/> )}
         {!error&&<Preflight key={view.generation+'-'+view.combination_id+'-'+view.preflight?.operation_id}
           view={view} locked={locked} submit={command=>void update(undefined,command)}/>}
-        {view.gaps.length>0&&<small>在下方选材或取消失效选择。缺原件请返回项目目录补齐，再选回本稿。核验问题请查看本版核验记录。</small>}
         {view.pins.brief&&!view.gaps.some(g=>['gdd','brief'].includes(g.location))&&<>
           {view.gaps.some(g=>g.location==='ux'&&['prepare_ux','complete_stage','replace_or_clear'].includes(g.action))&&
             <button type="button" disabled={locked} onClick={()=>prepare('核对视觉与交互')}>准备补齐本稿的视觉与交互</button>}
@@ -249,7 +279,7 @@ export function Delivery({controller}:{controller:ReturnType<typeof useDelivery>
             <button type="button" disabled={locked} onClick={()=>prepare('创建叙事')}>准备补齐本稿的叙事</button>}
           {message&&<small role="status">{message}</small>}
         </>}
-        {view.layers&&<p>{Object.entries(view.layers).map(([k,v])=>k+' '+label(v)).join(' · ')}</p>}
+        {view.eligible&&view.layers&&<p>{Object.entries(view.layers).map(([k,v])=>k+' '+label(v)).join(' · ')}</p>}
         <label>搜索本树<input type="search" value={query} onChange={e=>search(e.target.value)} placeholder="文件名、类型或版本"/></label>
         {view.files.filter(f=>matches(f.filename+' '+f.version_id+' '+f.native_name)).map(f=>
           <div key={f.version_id} data-file={f.version_id} className="delivery-file">

@@ -89,10 +89,25 @@ async function run(){
     await at("#project-chat-mechanism").getByRole("button",{name:"查看本版核验"}).click();
     await at("dialog[data-mechanisms][open]").waitFor();
     assert.equal(writes.length,second);
+    await page.keyboard.press("Escape");
+    phase="preflight preparation with outstanding evidence";
+    await at("#project-flow [data-step=review]").click();
+    await at("#flow-summary [data-action=review]:not([data-reason])").click();
+    const summary=at(".ls-delivery [data-eligible=false]");
+    await summary.waitFor();
+    assert.equal(await summary.locator("[data-review-issues='GDD 各阶段核验'] li").count(),3);
+    assert.ok(await summary.locator("[data-review-issues='机制与规则'] li").count()>=1);
+    assert.ok(await summary.locator("[data-review-issues='视觉与交互']").count());
+    assert.match(await summary.innerText(),/待判定/);
+    assert.equal(await at("#delivery-preflight").getByRole("button",{name:"启动交付预审"}).count(),0);
+    assert.equal(await at("#flow-summary [data-action=sign][data-reason]").count(),1);
+    assert.equal(await at("#flow-summary [data-action=export][data-reason]").count(),1);
+    assert.equal(writes.length,second);
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),first,second,stagePending:true,retained:true,reopened:true,mechanismReceipt:true,duplicates:0,reloadWrites:0}));
+    console.log(JSON.stringify({edge:browser.version(),first,second,preflightGaps:true,stagePending:true,retained:true,reopened:true,mechanismReceipt:true,duplicates:0,reloadWrites:0}));
   }catch(e){
-    console.error(phase,errors,writes,await row.getAttribute("data-status"),(await actions.allTextContents()).join("").slice(0,320),
+    console.error(phase,errors,writes,await at("#flow-summary [data-action=review]").getAttribute("data-reason"),
+      (await at(".ls-delivery").allTextContents()).join("").slice(0,400),await row.getAttribute("data-status"),(await actions.allTextContents()).join("").slice(0,320),
       (await at("#project-chat-guide-text").allTextContents()).join("").slice(-200));
     throw e;
   }finally{await browser.close();input.close();}
