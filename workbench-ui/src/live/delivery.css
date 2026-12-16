@@ -118,3 +118,12 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-r
 .ls .ls-review-dialog #delivery-preflight textarea{display:block}
 .ls .ls-review-dialog .delivery-options button[aria-pressed]{padding:10px}
 @media(max-width:680px){body.ls dialog.ls-review-dialog{width:96vw;height:92dvh}}
+
+.ls-ai-repair{margin:10px 0;display:grid;justify-items:start;gap:6px}
+.ls-ai-repair small{line-height:1.55;color:#406053}
+.ls .ls-ai-repair button{display:inline-flex;align-items:center;gap:7px;padding:9px 14px}
+.ls-ai-repair svg{width:17px;height:17px}
+@media (prefers-reduced-motion:no-preference){
+  .ls-ai-repair:is([data-repair=writing],[data-repair=checking]) svg{animation:ls-repair-spin 1.4s linear infinite}
+  @keyframes ls-repair-spin{to{transform:rotate(360deg)}}
+}

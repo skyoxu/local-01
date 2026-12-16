@@ -6,6 +6,7 @@ import {current} from './navigation.ts'
 import {Preflight,nextStep,reviewGuide,type Change,type Report,type Interview} from './Preflight.tsx'
 import {DeliveryOwner,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
 import {exportFailure,exportNotice,type ExportNotice} from './exportFeedback.ts'
+import {ReviewRepair,repairing,type Repair} from './ReviewRepair.tsx'
 import {ReviewRevision} from './ReviewRevision.tsx'
 import type {Reference} from './artifacts.ts'
 import {ReviewItem,type EvidenceView} from './ReviewItem.tsx'
@@ -16,7 +17,7 @@ type Option={id:string;files?:FileRef[];ids?:string[];task_id?:string;relation_i
 type Gap={location:string;expected:string;actual:string;action:string;files?:string[]
   detail?:{status?:string;mechanic_id?:string;fact_id?:string;reason?:string}}
 export type DeliveryView={root_id:string|null;generation:number;workspace_id:string;project_id:string
-  owner?:Owner;snapshot_id?:string;preflight?:Report;combination_id?:string;interview?:Interview
+  repair?:Repair;owner?:Owner;snapshot_id?:string;preflight?:Report;combination_id?:string;interview?:Interview
   root?:FileRef&Reference;roots:FileRef[];files:FileRef[];members:FileRef[];eligible:boolean;gaps:Gap[]
   options:Record<string,Option[]>;pins:Record<string,Option>;layers?:Record<string,string>
   source?:{id:string};operation_id?:string;applied_generation?:number}
@@ -127,7 +128,7 @@ export function useDelivery(visible:boolean){
     try{
       const op=crypto.randomUUID(),api=owner.nav.artifacts
       if(command&&view){
-        const authority=command.route==='preflight'?{generation:view.generation,combination_id:view.combination_id}:{}
+        const authority=command.route==='preflight'?{generation:view.generation,...(command.body.action==='revise'?{}:{combination_id:view.combination_id})}:{}
         if(command.route==='confirm')await submitConfirmation(api,view,command,op)
         else await api(command.route,{operation_id:op,...authority,...command.body})
         if(!active())return
@@ -168,7 +169,7 @@ export function useDelivery(visible:boolean){
   },[owner])
   useEffect(()=>{if(visible)void update()},[visible])
   useEffect(()=>{
-    if(view?.preflight?.status!=='running'&&!['queued','starting','session_ready','running','stopping'].includes(view?.interview?.in_flight?.status||''))return
+    if(!repairing(view)&&view?.preflight?.status!=='running'&&!['queued','starting','session_ready','running','stopping'].includes(view?.interview?.in_flight?.status||''))return
     const timer=setInterval(()=>void update(),900)
     return ()=>clearInterval(timer)
   },[view,owner])
@@ -214,6 +215,10 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
     const dialog=review.current
     if(!requested||!dialog)return
     // Open after the parent becomes visible, even when a pending read settled on the click.
+    if(view?.repair?.phase==='reviewed'&&view.repair.root_id===requested&&view.root_id===view.repair.version_id&&view.root_id){
+      requestReview(view.root_id)
+      return
+    }
     if(!busy&&!error&&(view?.snapshot_id||view?.root_id!==requested)){
       dialog.close()
       requestReview('')
@@ -225,7 +230,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
   useLayoutEffect(()=>{
     if(review.current?.open)review.current.querySelector('.ls-inspection-body')?.scrollTo(0,0)
   },[view?.generation,view?.preflight?.status,view?.interview?.status,error])
-  const locked=busy||!!error
+  const locked=busy||!!error||repairing(view)
   const matches=(value:string)=>value.toLowerCase().includes(query.trim().toLowerCase())
   const selected=new Set(view?.members.map(f=>f.version_id))
   const [message,note]=useState('')
@@ -301,7 +306,10 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
           {error?<><p role="alert">{error}</p><button type="button" disabled={busy} onClick={()=>void update()}>刷新选材</button></>:
           view?.root_id&&!view.snapshot_id?<>
             <div className="ls-review-next" data-review-next="" role="status">
-              <strong>{guide?.[0]}</strong><p>{guide?.[1]}</p>
+              {repairing(view)?<strong>AI 修订进行中 · 可关闭窗口，稍后回来查看</strong>:
+                <><strong>{guide?.[0]}</strong><p>{guide?.[1]}</p></>}
+              <ReviewRepair key={view.root_id} view={view} disabled={locked} submit={()=>void update(undefined,
+                {route:'preflight',body:{action:'revise',root_id:view.root_id,budget:true,interview:'skip'}})}/>
               {view.owner?.can_confirm&&view.preflight?.review_id&&!view.owner.current&&
                 <button type="button" className="primary" disabled={locked} onClick={()=>{
                   review.current?.close()
