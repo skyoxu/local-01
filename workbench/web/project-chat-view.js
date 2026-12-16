@@ -234,6 +234,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     if (attachment && !prompt.trim()) input.value = "";
     state.recall = null;
     state.request = {
+      _model: state.queuedModel || api.modelChoice?.(state.project.id),
       thread_id: state.threadId || null, previous_operation: !tail || tail.inherited ? state.branch?.anchor_operation ?? tail?.operation_id : tail.operation_id,
       base_revision: revision(selectedProject()), operation_id: crypto.randomUUID(), text: input.value,
       ...(state.isMain && { main: true }), ...(kind !== "chat" && { kind }),

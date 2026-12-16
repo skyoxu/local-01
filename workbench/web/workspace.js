@@ -15,6 +15,7 @@ async function startOperator(identity) {
 if (api.operation && !/^[a-f0-9]{64}$/.test(api.operation.storage_id)) throw new Error("无法核对草稿归属，请重新连接。");
 api.cacheScope = api.operation ? "." + api.operation.storage_id : "";
 const activeKey = "local01.activeProject" + api.cacheScope;
+const models = bindModelPicker(api,identity.workspace_id);
 const selectProgress = bindProjectProgress(document);
 const projectList = bindProjectList(document, project => {
   if (project.error) showError(new Error(project.error.message));
@@ -87,6 +88,7 @@ function renderProject(project, read) {
     merged.sources = [...bySourceId.values()].sort((left, right) => left.id - right.id);
   }
   activeProject = merged;
+  models(merged?.options?.executor === "codex" ? null : merged?.id);
   selectProgress(merged, merged && execution.observedRevision(merged), selection);
   const loaded = chat.update(), epoch = selection;
   if (loaded) loaded.then(() => { if (epoch === selection && !api.closed) execution.update(); });
@@ -199,6 +201,7 @@ async function scan() {
   const request = ++scanVersion;
   const data = await api("/api/projects");
   if (request !== scanVersion) return null;
+  models(activeProject?.options?.executor === "codex" ? null : activeProject?.id, data.model_catalog);
   if ((rootBinding && data.root_id !== rootBinding)
       || (activeName && !data.projects.some(project => project.name === activeName))) clearActiveProject();
   rootBinding = data.root_id;
@@ -334,6 +337,11 @@ async function refreshLogin() {
   const status = receipt?.workspace_id === connectedWorkspace ? receipt.status : "unknown";
   button.hidden = status === "connected" || status === "pending";
   if (status !== "pending") note.hidden = true;
+  if (status === "api_configured" || status === "config_error") {
+    button.hidden = true;
+    note.hidden = status === "api_configured";
+    if (!note.hidden) note.textContent = "模型配置无效，请在主机检查 openai.local.json 后刷新。";
+  }
   if (status === "pending") {
     note.hidden = false;
     note.textContent = "请在授权窗口完成 ChatGPT 登录。";
@@ -349,24 +357,7 @@ api.onClose?.(() => {
   globalThis.removeEventListener?.("focus", refreshLogin);
 });
 
-byId("local01-chatgpt-login").addEventListener("click", async event => {
-  const button = event.currentTarget;
-  const note = byId("local01-chatgpt-note");
-  button.disabled = true;
-  note.hidden = false;
-  note.textContent = "正在打开 ChatGPT 授权…";
-  try {
-    const receipt = await api("/api/opencode/login", {});
-    if (receipt.workspace_id !== connectedWorkspace || receipt.status !== "login_window_started") {
-      throw new Error("登录窗口回执与当前工作台不匹配。");
-    }
-    await refreshLogin();
-  } catch (error) {
-    note.textContent = error.code === "opencode_login_active" ? "请先完成已打开的 ChatGPT 授权窗口。" : error.message;
-  } finally {
-    button.disabled = false;
-  }
-});
+bindLocalLogin(byId,api,identity.workspace_id,refreshLogin);
 
 byId("toggle-sidebar").addEventListener("click", () => setSidebar(workspace.dataset.sidebar !== "expanded"));
 byId("rescan").addEventListener("click", async () => {

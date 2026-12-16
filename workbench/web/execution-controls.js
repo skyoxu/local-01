@@ -9,6 +9,10 @@ const executionRecoveryDiagnostics = {
   dispatch_not_sent: "已确认原请求未发送。",
   unsent_cancelled: "已取消未发送的消息。",
   native_cancelled: "原生会话已确认取消。",
+  opencode_config_invalid: "未发送。请在主机检查 openai.local.json 的模式和模型配置。",
+  opencode_api_invalid: "未发送。请检查本机 API 地址和密钥，未调用订阅。",
+  opencode_selection_changed: "模型列表或连接配置已改变。请刷新页面，核对所选模型后重试。",
+  opencode_configured_model_unavailable: "所选 API 模型或思考深度不可用。请核对配置后重试。",
   opencode_model_mismatch: "原生会话使用的模型与原任务不一致，已拒绝续接。",
   session_mismatch: "原生会话或目录不属于此任务。",
 };
@@ -182,7 +186,7 @@ function cancelledUnsentChat(task) {
 function canRetryStoppedTask(task) {
   if (task?.replacement?.initial_retry === false) return false;
   return task?.status === "paused" && task.role !== "local01-grill" &&
-    task.run?.dispatch_state === "not_sent" && (["dispatch_not_sent", "chat_context_changed"].includes(task.diagnostic) ||
+    task.run?.dispatch_state === "not_sent" && (["dispatch_not_sent", "chat_context_changed", "opencode_api_invalid", "opencode_config_invalid", "opencode_selection_changed", "opencode_configured_model_unavailable"].includes(task.diagnostic) ||
       (task.executor === "opencode" && !!task.session_id && task.diagnostic === "outcome_unknown"));
 }
 

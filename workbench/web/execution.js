@@ -114,7 +114,7 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
     opencode_shared_auth_scope: "本机无法验证 Local 01 的 ChatGPT 登录目录。",
     opencode_research_model_unavailable: "已登录 ChatGPT，当前任务使用的模型暂不可用。",
     opencode_chat_login_required: "原任务未发送。请先登录 Local 01 的 ChatGPT。",
-    opencode_chat_model_unavailable: "GPT‑6.2 Sol 暂不可用。可稍后重试原任务。",
+    opencode_chat_model_unavailable: "当前订阅不支持所选模型或思考深度，请核对后重试。",
     gds_workflow_blocked: "当前工作流需要补充信息。",
     gds_package_missing: "找不到锁定的本地 GDS 安装包。",
     gds_package_invalid: "本地 GDS 安装包未通过校验。",

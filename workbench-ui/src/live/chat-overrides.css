@@ -21,3 +21,23 @@
 #project-chat .project-chat-author[data-elapsed], #project-chat-children .project-chat-author[data-elapsed] {
   color:var(--muted); font-size:14px; font-weight:400; font-variant-numeric:tabular-nums;
 }
+
+.ls-model-group{display:inline-flex;align-items:center;gap:5px;flex:0 1 auto;max-width:100%;margin-inline-start:auto}
+.ls-model-trigger span{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ls-model-group :is(#project-chat-send,#project-chat-child-send){flex:none}
+/* ADR-0039. Group the model with its send button, including the narrow child composer. */
+:is(.project-chat-composer-bar,.project-chat-child-actions) .ls-model-trigger:not([hidden]){
+  display:inline-flex;align-items:center;gap:5px;min-width:0;max-width:190px;
+  border:0;border-radius:18px;padding:5px 9px;min-height:32px;line-height:1.35;font-size:14px;
+  font-weight:500;background:transparent;color:#444b52;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+:is(.project-chat-composer-bar,.project-chat-child-actions) .ls-model-trigger:is(:hover,[aria-expanded=true]){background:#e9ecef;color:#1a1c20}
+.ls-model-trigger::after{content:"";width:6px;height:6px;flex:none;border-right:1.5px solid;border-bottom:1.5px solid;transform:translateY(-2px) rotate(45deg)}
+.ls-model-trigger:not([hidden])+:is(#project-chat-send,#project-chat-child-send){margin-inline-start:0}
+#ls-model-options{position:fixed;inset:auto;margin:0;width:min(244px,calc(100vw - 16px));max-height:min(340px,55vh);
+  padding:6px;background:white;border:1px solid #e1e4e8;border-radius:16px;box-shadow:0 8px 32px #161b241c;overflow:auto;color:#212327}
+#ls-model-options>div,#ls-model-options>p{font-size:14px;color:#646b74;padding:7px 10px;margin:0}
+#ls-model-options button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:10px;
+  border:0;border-radius:10px;font-size:14px;text-align:left;color:inherit;background:transparent;overflow-wrap:anywhere}
+#ls-model-options button:is(:hover,:focus-visible){background:#f1f3f5}
+#ls-model-options [aria-checked=true]::after{content:"✓";font-weight:600}

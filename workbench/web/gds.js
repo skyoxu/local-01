@@ -334,7 +334,7 @@ function bindOpenCodeChatGPTLogin(document, api, active, scope, report, chat) {
     const needsLogin = chat ? next.diagnostic === "opencode_chat_login_required" ||
       (next.status === "unavailable" && next.diagnostic === "provider_free_limit") :
       next.diagnostic === "opencode_research_login_required";
-    button.hidden = !needsLogin || !/^[a-f0-9]{32}$/.test(next.task_id);
+    button.hidden = (api.connectionMode && api.connectionMode !== "subscription") || !needsLogin || !/^[a-f0-9]{32}$/.test(next.task_id);
   } };
 }
 

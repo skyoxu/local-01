@@ -182,7 +182,7 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
       state.pauseQueue = rejected => {
         const q = state.outbox;
         if (rejected && rejected === state.clearedRequest && (state.mode !== "chat" || input.value)) {
-          remember(state,[{mode:"chat",text:rejected.text},...q.items]);
+          remember(state,[{mode:"chat",text:rejected.text,model:rejected._model},...q.items]);
         }
         if (q.items.length) { q.paused = true; draw(state); }
       };
@@ -217,7 +217,7 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
     if (extra(state)) return setNote("队列只收文字。附件和引用已保留，请等当前回复结束后单独发送。");
     if (new TextEncoder().encode(input.value).length > 8192) return setNote("消息不能超过 8 KiB。");
     const q = attach(state);
-    const item = {text:input.value, mode:state.mode};
+    const item = {text:input.value, mode:state.mode, model:api.modelChoice?.(state.project.id)};
     if (!q.items.length) {
       const task = composerAttempt(state);
       q.attempt = state.request ? null : task;
@@ -280,7 +280,8 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
     try {
       input.value = item.text;
       state.saveDraft(state);
-      form.requestSubmit();
+      state.queuedModel = item.model;
+      try { form.requestSubmit(); } finally { delete state.queuedModel; }
       const request = state.request;
       if (request) {
         q.after = request.operation_id;

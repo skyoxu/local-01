@@ -129,6 +129,11 @@ function bindWorkbenchRequest(session) {
   }
 
   async function api(route, input, options) {
+    if (input?.operation_id && input.project_id && !input._model && api.modelChoice &&
+        /^\/api\/projects\/(?:chat\/send|execution\/[^/]+|artifacts\/revise|delivery\/preflight)$/.test(route)) {
+      const choice = api.modelChoice(input.project_id);
+      if (choice) input = {...input,_model:choice};
+    }
     const label = operationName(route, input);
     if (!label || api.closed) return request(route, input, options);
     const project = input.project_id;

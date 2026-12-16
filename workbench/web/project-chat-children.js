@@ -218,7 +218,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       if (!input.value.trim() && !entry.attachment) return;
       entry.requestEdit = entry.edit;
       entry.request = {
-        ...scope(state), thread_id: turn.operation_id ? state.threadId : null, child_task_id: parent,
+        _model:api.modelChoice?.(state.project.id), ...scope(state), thread_id: turn.operation_id ? state.threadId : null, child_task_id: parent,
         operation_id: crypto.randomUUID(), base_revision: revision(), view_guard:childGuard(state, turn, entry),
         previous_operation: turn.discussion?.at(-1)?.operation_id ?? null,
         text: input.value.trim() ? input.value : "", ...(entry.attachment && { attachment: entry.attachment }),
@@ -298,6 +298,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       render(state);
       return;
     }
+    const selection = api.modelChoice?.(state.project.id);
     const draftEdit = isRetry ? entry.pending?.draftEdit : entry.edit;
     const view_guard = entry.pending?.view_guard || childGuard(state, turn, entry, target.id);
     if (direct && view_guard && Array.isArray(target.task.main_answers)) view_guard.main_reply = true;
@@ -322,7 +323,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       const task = target.task;
       const fields = ["workspace_id", "task_id", "role", "executor", "directory", "session_id"];
       const receipt = await api("/api/projects/execution/resume", {
-        ...scope(state), operation_id: operationId, checkpoint_id: target.id, prompt, view_guard,
+        ...scope(state), _model:selection, operation_id: operationId, checkpoint_id: target.id, prompt, view_guard,
         ...Object.fromEntries(fields.map(field => [field, task[field]])),
       });
       if (receipt.workspace_id !== state.workspace || receipt.project_id !== state.project.id ||

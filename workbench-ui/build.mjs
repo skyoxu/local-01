@@ -46,7 +46,7 @@ const sources=['workspace-request.js','workspace.css']
 const clean=path=>readFileSync('src/live/'+path,'utf8').replaceAll('\r\n','\n').trimEnd()+'\n'
 // Keep the read-only invitation check in the same authorized asset as its caller.
 const challenge=await transform(clean('invited-recheck.js'),{minify:true,target:'es2022'})
-const bundles=[clean(sources[0])+clean('agent-tabs.js')+challenge.code+banner+'if ('+studioPage+') {\n'+main+'\n}\n',clean(sources[1])+banner+css.trimEnd()+'\n\n'+clean('chat-overrides.css')]
+const bundles=[clean(sources[0])+clean('model-picker.js')+clean('agent-tabs.js')+challenge.code+banner+'if ('+studioPage+') {\n'+main+'\n}\n',clean(sources[1])+banner+css.trimEnd()+'\n\n'+clean('chat-overrides.css')]
 for(const [i,file] of sources.entries()){
   const path='../workbench/web/'+file
   const before=readFileSync(path,'utf8').replaceAll('\r\n','\n')
