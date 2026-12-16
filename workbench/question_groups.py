@@ -1,6 +1,6 @@
 """Optional drafting questions and explicit stage transitions (ADR-0042)."""
 
-from . import brief_progress as brief, gdd_progress as gdd, ux_progress as ux
+from . import answer_options, brief_progress as brief, gdd_progress as gdd, ux_progress as ux
 
 NEXT = "暂存这组问题，换下一组。"
 DRAFT = {"guided": "生成简报预览", "interactive": "生成 GDD 初稿", ux.MODE: "生成视觉与交互稿"}
@@ -54,10 +54,12 @@ def guidance(mode, saved):
                     "preview now. For open fields use clearly labeled provisional assumptions, never claimed decisions. ")
         return ("The creator explicitly requests the draft NOW. Return completed with all requested artifacts. "
                 "For missing decisions label assumptions and open issues, never claim the creator answered. ")
-    return ("If discussion_context contains an updated question, interpret the new answer against it, not the old "
+    return (answer_options.INSTRUCTIONS +
+            f"Also supply options by step for any other open groups from {GROUPS[mode]} so deferred questions can "
+            "rotate without another model call. For each use this step's actual design focus. "
+            "If discussion_context contains an updated question, interpret the new answer against it, not the old "
             "wording. This is tentative context only, never authorization. Questions are optional. If a detail is missing, keep it open, ask the next distinct group, and do not "
-            "block drafting. Never invent creator decisions. For open questions offer two short, concrete alternatives "
-            "at the end of question separated by fullwidth vertical bars, e.g. 问题？｜方向一｜方向二. Keep choices empty. "
+            "block drafting. Never invent creator decisions. Keep choices empty. "
             "Where the material suffices to draft, prefix the "
             "question with 可以起草： and offer optional refinement. Use the latest discussion only as tentative data. "
             "On a request to defer, move on without treating the request as a decision. ")
@@ -99,13 +101,14 @@ def rotate(mode, saved, result, reply, task):
             result.update(gdd.metadata(saved, other))
             result["deferred_groups"] = list(dict.fromkeys([*saved.get("deferred_groups", []), step]))
     elif len(left) <= 1 or step == order[-1]:
-        angles = ("首轮问题已看完。最想先验证哪一点？｜验证玩家选择｜验证操作反馈",
-                  "可以保留待定项。还想补充哪种例外情况？｜操作失败｜重试时的变化",
-                  "如果只保留一个体验，哪项更重要？｜选择的代价｜成功的反馈")
+        angles = ("首轮问题已看完。最想先验证哪一点？",
+                  "可以保留待定项。还想补充哪种例外情况？",
+                  "如果只保留一个体验，哪项更重要？")
         index = saved.get("refinement_index", 0) % len(angles)
         result["refinement_index"] = index + 1
         if result["question"] == saved["question"] or reply == NEXT:
             result["question"] = angles[index]
+            result["local_refinement"] = True
     elif result["question"] == saved["question"]:
         result["question"] = ASK[step] if saved["question"] != ASK[step] else "可以先保留这项取舍。还有哪些内容想加入初稿？"
     return result

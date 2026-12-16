@@ -32,6 +32,24 @@ class GroupTests(unittest.TestCase):
         self.assertTrue(preview["review_preview"])
         self.assertEqual((status, files), ("awaiting_answer", ()))
 
+    def test_options_belong_to_displayed_step_and_do_not_authorize_choices(self):
+        blank = dict.fromkeys(DATA, "")
+        saved = checkpoint("t", "first", "players", "Who?", metadata={"brief": blank, "pending_reply": groups.NEXT})
+        run = self.run_for("guided", saved)
+        self.assertIn("answer_options", run.schema(groups.NEXT)["required"])
+        options = [dict(step="players", answers=["Adults", "Teens"], recommended=1),
+                   dict(step="loop", answers=["Rotate", "Push", "Pull"], recommended=3)]
+        def parse(items):
+            return run.parse_result(dict(task_id="t", operation_id="move"), groups.NEXT,
+                envelope("players", blank, "Who?", answer_options=items))[1]
+        current = parse(options)
+        self.assertEqual(current["step"], "loop")
+        self.assertEqual(current["answer_options"], dict(answers=["Rotate","Push","Pull"], recommended=3))
+        self.assertFalse(current["choices"])
+        for invalid in ([options[0]], options * 2, [dict(options[1], recommended=0)],
+                        [dict(options[1], answers=["A", " a "], recommended=1)], None):
+            self.assertNotIn("answer_options", parse(invalid))
+
     def test_partial_material_can_be_sufficient_and_blocked_is_an_optional_question(self):
         run = self.run_for("guided", checkpoint("t", "start", "players"))
         state, point, _ = run.parse_result(dict(task_id="t",operation_id="first"), "draft",

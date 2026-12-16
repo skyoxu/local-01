@@ -223,7 +223,9 @@ def research_prompt(self, task, *, public_sources=None):
     evidence_mode = ("Use the supplied OpenCode HTTPS results and previously observed research sources. Use no tools. "
                      if public_sources is not None else "Use current and previously observed native cached HTTPS results only. ")
     return (
-        "Run only the current pinned game-domain research step. "
+        "Run only the current pinned game-domain research step. For an open topic question with no command menu "
+        "return answer_options with this step, 2 to 6 short, distinct answers grounded in the user's topic and "
+        "recommended equal to the best one's 1-based index. Otherwise use answer_options=[]. "
         "Default to Simplified Chinese for creator-facing questions, explanations, blockers and draft prose "
         "unless the creator explicitly requests another language. A menu selection, game title, earlier assistant "
         "reply or source language does not change this default. Preserve proper names, citations, URLs, exact "

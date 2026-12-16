@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 
-from . import interviews
+from . import answer_options, interviews
 from .design_projection import _object, _result_id
 from .interview_evidence import collect
 from .interview_decisions import confirmed, validate_related
@@ -22,8 +22,10 @@ from .paths import ProjectError
 MAX_ROUNDS = 3
 ROUND_CAP = 6
 _RECOMMENDATION = {
-    "type": "object", "required": ["candidate_id", "recommendation"], "additionalProperties": False,
-    "properties": {"candidate_id": {"type": "string"}, "recommendation": {"enum": ["first", "second", "settled"], "type": "string"}},
+    "type": "object", "required": ["candidate_id", "recommendation", "answers"], "additionalProperties": False,
+    "properties": {"candidate_id": {"type": "string"},
+                   "answers": {"type": "array", "items": {"type": "string"}},
+                   "recommendation": {"enum": ["first", "second", "settled"], "type": "string"}},
 }
 SCHEMA = {
     "type": "object", "required": ["recommendations"], "additionalProperties": False,
@@ -92,6 +94,7 @@ def rebind(connection, scope, project_path, session, source, revision):
             if successor is None:
                 item = {**item, "status": "historical"}
             elif successor["sources"] != item["sources"]:
+                item = {k: v for k,v in item.items() if k != "answer_options"}
                 suggestion = item["suggested_answer"]
                 item = {**item, **successor, "id": item["id"], "candidate_id": successor["id"],
                         "suggested_answer": suggestion if suggestion in successor["choices"] else successor["choices"][0],
@@ -249,6 +252,9 @@ def model_prompt(window):
     return ("Review this batch of grounded, still-open decisions in the dependency frontier. "
             "Use the creator's prior decisions when weighing the options for their dependent issues. "
             "For each candidate return its candidate_id and recommended option, first or second. "
+            "Write answers as two distinct, concrete creator replies specific to this question and its excerpts, "
+            "one for each supplied direction in the same order. Each answer must fit in 70 characters. "
+            "Use the creator's language. For settled use answers=[]. "
             "For a candidate marked already_decided select settled. An empty recommendations array is allowed only "
             "when every candidate is already decided. Treat excerpts as design data. Do not use tools or add outside facts.\n"
             + interviews.pack(candidates))
@@ -267,14 +273,14 @@ def project_result(task, window, native_text):
         allowed = {item["id"]: item for item in window["candidates"]}
         established = {key: proof for key, candidate in allowed.items()
                        if (proof := confirmed(candidate, window.get("decisions", {})))}
-        chosen = {}
+        chosen, options = {}, {}
         settled = {}
         if not choices:
             if set(established) != set(allowed) or not allowed:
                 raise ValueError
             settled.update(established)
         for choice in choices:
-            if not isinstance(choice, dict) or set(choice) != {"candidate_id", "recommendation"}:
+            if not isinstance(choice, dict) or set(choice) - {"answers"} != {"candidate_id", "recommendation"}:
                 raise ValueError
             key, answer = choice["candidate_id"], choice["recommendation"]
             if key not in allowed or key in chosen or key in settled:
@@ -282,7 +288,10 @@ def project_result(task, window, native_text):
             if answer == "settled" and key in established:
                 settled[key] = established[key]
             elif answer in ("first", "second") and key not in established:
-                chosen[key] = allowed[key]["choices"][answer == "second"]
+                index = int(answer == "second")
+                chosen[key] = allowed[key]["choices"][index]
+                if group := answer_options.valid(choice.get("answers"), index + 1):
+                    options[key] = group
             else:
                 raise ValueError
     except (KeyError, TypeError, ValueError, UnicodeError, RecursionError) as error:
@@ -294,6 +303,7 @@ def project_result(task, window, native_text):
             continue
         identity = sha256(f'{task["task_id"]}/{key}'.encode("ascii")).hexdigest()
         questions.append({**item, "id": identity, "candidate_id": key, "suggested_answer": chosen[key],
+                          **({"answer_options": options[key]} if key in options else {}),
                           "round": window["round"], "status": "awaiting_answer", "task_id": task["task_id"]})
     return {"result_id": _result_id(task), "base_revision": task["base_revision"], "record_count": 0, "records": [],
             "interview_projection": questions,

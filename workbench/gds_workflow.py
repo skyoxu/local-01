@@ -6,7 +6,7 @@ import json
 import re
 
 from .gds_candidates import _artifact_contents
-from . import question_groups, research_discovery, brief_progress, gdd_progress, ux_progress, gds_stage_sequence as staged
+from . import answer_options, question_groups, research_discovery, brief_progress, gdd_progress, ux_progress, gds_stage_sequence as staged
 from .design_projection import GDS_RECORDS_SCHEMA, _object, gds_evidence_result, gds_evidence_sources
 from .gds_research import (RESEARCH_ID, canonical_research_progress, citation_texts, observed_urls,
                            research_prompt, validate_stage_draft)
@@ -203,6 +203,8 @@ class WorkflowRun:
             }},
             "records": GDS_RECORDS_SCHEMA,
         }
+        if self.can_ask:
+            properties["answer_options"] = answer_options.schema(question_groups.GROUPS.get(self.mode, steps))
         if self.mode == "guided":
             brief_progress.schema(self.saved_checkpoint, creator_input, properties)
         if self.workflow.id == RESEARCH_ID:
@@ -277,7 +279,7 @@ class WorkflowRun:
             "and 160 characters per choice. "
             + (gdd_progress.instructions(self.saved_checkpoint) if self.mode == "interactive" and not question_groups.drafting(self.mode, self.saved_checkpoint) else "")
             + (ux_progress.instructions(self.saved_checkpoint) if self.mode == ux_progress.MODE and not question_groups.drafting(self.mode, self.saved_checkpoint) else "")
-            + (staged.prompt_instructions(self.workflow.id) if staged_workflow else "")
+            + (staged.prompt_instructions(self.workflow.id) + answer_options.INSTRUCTIONS if staged_workflow else "")
             + question_groups.guidance(self.mode, self.saved_checkpoint)
             + completion +
             "Artifact markdown must be nonempty. Completion uses an empty question and choices array. "
@@ -299,6 +301,8 @@ class WorkflowRun:
         try:
             output = json_object(native_text)
             schema = self.schema(creator_input)
+            if self.can_ask:
+                output.setdefault("answer_options", [])
             if self.workflow.id == RESEARCH_ID:
                 output.setdefault("citations", [])
             if set(output) != set(schema["required"]) or output["step"] not in schema["properties"]["step"]["enum"]:
@@ -312,6 +316,7 @@ class WorkflowRun:
                 state, result, artifacts = brief_progress.parse(task, self.saved_checkpoint, creator_input, output, checkpoint)
                 if state == "awaiting_answer":
                     result = question_groups.rotate(self.mode, self.saved_checkpoint, result, creator_input, task)
+                    answer_options.attach(result, output)
                 return state, result, artifacts
             state, step = output["state"], output["step"]
             question, choices = output["question"], output["choices"]
@@ -340,8 +345,9 @@ class WorkflowRun:
                     question, progress = ux_progress.progress(self.saved_checkpoint, step, state, question, choices)
                 discussion = research_discovery.aside(self.saved_checkpoint, output) if research else None
                 if discussion is not None:
-                    return state, checkpoint(task["task_id"], task["operation_id"], step, question,
-                                             self.saved_checkpoint["choices"], metadata=discussion), ()
+                    result = checkpoint(task["task_id"], task["operation_id"], step, question,
+                                        self.saved_checkpoint["choices"], metadata=discussion)
+                    return state, answer_options.attach(result, output), ()
                 if staged.native_steps(self.workflow.id):
                     progress = staged.checkpoint_metadata(
                         self.workflow.id, self.saved_checkpoint, state, choices, output["stage_output"],
@@ -357,6 +363,7 @@ class WorkflowRun:
                 result = checkpoint(task["task_id"], task["operation_id"], step, question, choices, metadata=progress)
                 if state == "awaiting_answer":
                     result = question_groups.rotate(self.mode, self.saved_checkpoint, result, creator_input, task)
+                    answer_options.attach(result, output)
                 return state, result, ()
             if state != "completed" or question != "" or choices != [] or step != self.completion_step(creator_input):
                 raise ValueError("Invalid GDS completion.")
