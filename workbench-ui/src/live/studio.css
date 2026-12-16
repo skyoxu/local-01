@@ -11,7 +11,7 @@ body.ls{--ink:#22252a;--paper:#fff;--muted:#676d76;--line:#e6e7ea;--accent:#244d
 .ls-slot{display:flex;flex-direction:column}
 .ls .quiet,.ls .project-row,.ls-summary button,.ls-nav>button,.ls-list button,.ls-row button,.ls-find button{
   color:var(--ink);background:none;border:0;border-radius:8px;padding:6px 9px;min-height:30px}
-.ls button:not(:disabled):is(.quiet,.project-row):hover,.ls :is(.ls-nav>button,.ls-list button,.ls-summary button,.ls-row button,.ls-find button):hover,
+.ls button:not(:disabled,.primary):is(.quiet,.project-row):hover,.ls :is(.ls-nav>button,.ls-list button,.ls-summary button,.ls-row button,.ls-find button):not(.primary):hover,
 .ls .project-row[aria-current=true],.ls-list button[aria-current=true],.ls-top>button[aria-pressed=true]{background:var(--hover)}
 .ls button.primary{background:#202225;border-color:#202225;color:white}
 .ls #app-error{margin:0;max-height:16vh;overflow:auto}

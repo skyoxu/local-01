@@ -3,6 +3,9 @@
 .ls-delivery .ls-row{justify-content:space-between}
 .ls .ls-delivery button{display:block;text-align:left;white-space:normal;font-size:14px;margin:2px 0}
 .ls .ls-delivery button.primary{background:var(--accent);color:white;padding:7px 10px}
+.ls .ls-delivery button.primary:enabled:is(:hover,:focus-visible){
+  background:#173a6f;color:#fff;border-color:#173a6f;box-shadow:0 0 0 3px rgb(36 77 140 / 18%)}
+.ls .ls-delivery button.primary:enabled:active{background:#102b55;border-color:#102b55}
 .ls .ls-delivery :is(.delivery-file,.delivery-options){border-top:1px solid var(--line);padding:6px 0}
 .ls-delivery input{display:block;box-sizing:border-box;width:100%;padding:6px;border:1px solid var(--line);border-radius:6px;font:inherit}
 .ls .ls-delivery button[aria-pressed]{width:100%;background:var(--pale)}
@@ -101,7 +104,7 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-r
 .ls-review-tools h3{flex:1 1 16em;min-width:0;margin:0;font-size:16px}
 .ls .ls-review-dialog .ls-inspection-body button:not(.primary):not([aria-pressed]){
   background:var(--pale);padding:7px 11px;border-radius:9px}
-.ls .ls-review-dialog .ls-inspection-body button:not(:disabled):hover{filter:brightness(.94)}
+.ls .ls-review-dialog .ls-inspection-body button:not(:disabled,.primary):hover{filter:brightness(.94)}
 .ls-review-dialog button svg{vertical-align:middle;margin-right:6px}
 .ls-review-dialog :is(.delivery-matched,[data-review-issues]){padding:10px 14px;border-radius:9px;margin:8px 0}
 .ls-review-dialog [data-review-issues]{background:#fff7eb}
