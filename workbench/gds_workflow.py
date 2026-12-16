@@ -6,7 +6,7 @@ import json
 import re
 
 from .gds_candidates import _artifact_contents
-from . import research_discovery, brief_progress, gdd_progress, ux_progress, gds_stage_sequence as staged
+from . import question_groups, research_discovery, brief_progress, gdd_progress, ux_progress, gds_stage_sequence as staged
 from .design_projection import GDS_RECORDS_SCHEMA, _object, gds_evidence_result, gds_evidence_sources
 from .gds_research import (RESEARCH_ID, canonical_research_progress, citation_texts, observed_urls,
                            research_prompt, validate_stage_draft)
@@ -170,6 +170,8 @@ class WorkflowRun:
         return gdd_progress.questions(self.saved_checkpoint)
 
     def completion_step(self, creator_input):
+        if question_groups.drafting(self.mode, self.saved_checkpoint):
+            return gdd_progress.FINALIZE if self.mode == "interactive" else self.steps[0]
         if self.mode == ux_progress.MODE:
             return self.steps[0] if ux_progress.can_finish(self.saved_checkpoint) else None
         if staged.native_steps(self.workflow.id):
@@ -235,7 +237,9 @@ class WorkflowRun:
             scope["selected_brief"] = self.selected_brief
         elif self.mode == "guided":
             scope["checkpoint"] = self.saved_checkpoint
-            return brief_progress.instructions(self.saved_checkpoint, creator_input) + "\n" + native_scope_json(scope)
+            return (brief_progress.instructions(self.saved_checkpoint, creator_input)
+                    + ("" if brief_progress.accepting(self.saved_checkpoint, creator_input) else
+                       question_groups.guidance(self.mode, self.saved_checkpoint)) + "\n" + native_scope_json(scope))
         if staged_workflow:
             scope["native_progress"] = staged.overview(self.workflow.id, self.saved_checkpoint)
             if "reviewed_document" in self.saved_checkpoint:
@@ -271,9 +275,10 @@ class WorkflowRun:
             f"For questions or blockers use step in {self.steps!r}. Resume the saved step using the current creator input. "
             "Use at most 600 characters for a question, six choices (eleven for the final narrative section menu), "
             "and 160 characters per choice. "
-            + (gdd_progress.instructions(self.saved_checkpoint) if self.mode == "interactive" else "")
-            + (ux_progress.instructions(self.saved_checkpoint) if self.mode == ux_progress.MODE else "")
+            + (gdd_progress.instructions(self.saved_checkpoint) if self.mode == "interactive" and not question_groups.drafting(self.mode, self.saved_checkpoint) else "")
+            + (ux_progress.instructions(self.saved_checkpoint) if self.mode == ux_progress.MODE and not question_groups.drafting(self.mode, self.saved_checkpoint) else "")
             + (staged.prompt_instructions(self.workflow.id) if staged_workflow else "")
+            + question_groups.guidance(self.mode, self.saved_checkpoint)
             + completion +
             "Artifact markdown must be nonempty. Completion uses an empty question and choices array. "
             "Interactive mode may ask the next single design question or menu at its current or next step using "
@@ -298,8 +303,16 @@ class WorkflowRun:
                 output.setdefault("citations", [])
             if set(output) != set(schema["required"]) or output["step"] not in schema["properties"]["step"]["enum"]:
                 raise ValueError("Invalid GDS envelope or step.")
+            # ADR-0042. Missing creative detail is an optional question, never an execution failure.
+            if (output["state"] == "blocked" and self.mode in question_groups.GROUPS
+                    and output["step"] in question_groups.GROUPS[self.mode]
+                    and not self.saved_checkpoint.get("review_preview")):
+                output["state"] = "awaiting_answer"
             if self.mode == "guided":
-                return brief_progress.parse(task, self.saved_checkpoint, creator_input, output, checkpoint)
+                state, result, artifacts = brief_progress.parse(task, self.saved_checkpoint, creator_input, output, checkpoint)
+                if state == "awaiting_answer":
+                    result = question_groups.rotate(self.mode, self.saved_checkpoint, result, creator_input, task)
+                return state, result, artifacts
             state, step = output["state"], output["step"]
             question, choices = output["question"], output["choices"]
             research = self.workflow.id == RESEARCH_ID
@@ -341,8 +354,10 @@ class WorkflowRun:
                         if choices or step != research_discovery.SCOPE:
                             validate_stage_draft(step, output["stage_output"])
                     progress["research_urls"] = observed
-                return state, checkpoint(task["task_id"], task["operation_id"], step, question, choices,
-                                         metadata=progress), ()
+                result = checkpoint(task["task_id"], task["operation_id"], step, question, choices, metadata=progress)
+                if state == "awaiting_answer":
+                    result = question_groups.rotate(self.mode, self.saved_checkpoint, result, creator_input, task)
+                return state, result, ()
             if state != "completed" or question != "" or choices != [] or step != self.completion_step(creator_input):
                 raise ValueError("Invalid GDS completion.")
             if staged.native_steps(self.workflow.id) and output["stage_output"] != "":
@@ -392,6 +407,7 @@ class WorkflowRun:
         if self.saved_checkpoint.get("working_mode") == "facilitative":
             return gds_evidence_sources(task, self.documents, self.initial_prompt,
                                         replies=gdd_progress.design_replies(self.saved_checkpoint))
-        answer = (creator_input if self.attempt_no > 1 and self.saved_checkpoint["question"]
+        answer = (creator_input if creator_input != question_groups.NEXT and not question_groups.drafting(self.mode, self.saved_checkpoint)
+                  and self.attempt_no > 1 and self.saved_checkpoint["question"]
                   and not self.saved_checkpoint["choices"] else None)
         return gds_evidence_sources(task, self.documents, self.initial_prompt, answer)

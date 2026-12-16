@@ -212,6 +212,9 @@ def _change(db, scope, path, project, session, body):
                    "revision": project["revision"], "status": "active", "started_utc": timestamp}
     elif action == "decline" and status == "offered":
         updates = {"status": "declined", "started_utc": timestamp, "source": None, "scope": []}
+    elif action == "defer" and status == "active" and session["offer"]["moment"] == "stage_end":
+        from .interview_rounds import reply
+        updates = reply(db, scope, path, session, body)
     elif action == "answer" and status == "active":
         from .interview_rounds import reply
 
@@ -243,6 +246,8 @@ def request(db, project, path, scope, body, worker_id):
             keys.add("version_id")
         if body.get("action") == "adopt":
             keys.update(("question_id", "version_id"))
+        if body.get("action") == "defer":
+            keys.add("question_id")
         if body.get("action") == "answer":
             keys.update(("question_id", "answer"))
             if "view_guard" in body:

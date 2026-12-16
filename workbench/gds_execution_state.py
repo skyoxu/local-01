@@ -86,6 +86,9 @@ def public(connection, scope, task_id, status):
         saved["completed_steps"] = [section["step"] for section in approved]
     card = {"workflow_id": row["workflow_id"], "mode": row["mode"], "source_id": row["source_id"],
             "checkpoint": saved, "attempt": row["attempt_no"]}
+    from .question_groups import plan
+    if status == "awaiting_answer" and (groups := plan(row["mode"], saved)):
+        card["question_plan"] = groups
     if draft_only and status == "invalid_result":
         card["unaccepted_draft"] = draft_only
     if pending is not None and status in ("invalid_result", "retryable", "unavailable"):
@@ -148,7 +151,9 @@ def resume(connection, scope, task, intent):
     wants_full_review = is_staged and staged.full_review_requested(workflow_id, saved, answer)
     revising = bool(choice_mismatch and not wants_full_review and is_staged
                     and (saved.get("ready_draft") or saved.get("review_preview")))
-    if choice_mismatch and not (wants_full_review or revising):
+    from . import question_groups as groups
+    optional = groups.plan(row["mode"], saved)
+    if choice_mismatch and not (wants_full_review or revising or optional):
         raise ProjectError("gds_choice_mismatch", "Select one of the saved workflow choices.")
     pending = saved.get("pending_reply")
     if pending is not None and intent.prompt != pending:
@@ -315,7 +320,7 @@ def completed_reply(connection, scope, task, point, attempt, *, staging):
 
 
 def close_checkpoint(connection, scope, task, result):
-    progress = {field: result[field] for field in ("working_mode", "reviewed_steps", "completed_steps") if field in result}
+    progress = {field: result[field] for field in ("working_mode", "reviewed_steps", "deferred_groups", "completed_steps") if field in result}
     current = read(connection, scope, task["task_id"])
     previous = json.loads(current["checkpoint"], object_pairs_hook=_object)
     if current["mode"] == "guided-ux":

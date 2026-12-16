@@ -53,7 +53,8 @@ def decisions(saved, next_step):
     if next_step != step:
         if not pending(saved):
             raise ValueError("A decision must be answered first.")
-        answers[step] = saved["pending_reply"]
+        from .question_groups import NEXT, drafting
+        answers[step] = None if saved["pending_reply"] == NEXT or drafting(MODE, saved) else saved["pending_reply"]
     return answers
 
 
@@ -67,6 +68,8 @@ def progress(saved, step, state, question, choices):
 
 def receipt(saved):
     answers = decisions(saved, None)
-    if set(answers) != set(STEPS):
+    from .question_groups import drafting
+    if set(answers) != set(STEPS) and not drafting(MODE, saved):
         raise ValueError("Complete all four UX decisions before saving.")
-    return {key: sha256(text.encode("utf-8")).hexdigest() for key, text in answers.items()}
+    # A null receipt explicitly denotes an open decision, never a creator answer.
+    return {key: sha256(answers[key].encode("utf-8")).hexdigest() if answers.get(key) else None for key in STEPS}

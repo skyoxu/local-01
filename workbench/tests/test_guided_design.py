@@ -267,6 +267,39 @@ class GuidedDesignTests(fixture.CatalogFixture):
         self.wait(self.api, turn["activity"], "awaiting_answer")
         self.assertEqual(options()["choices"]["narrative"], {"choice":"enabled", "generation":1})
 
+    def test_early_ux_draft_keeps_open_questions_distinct_from_answers(self):
+        from workbench.question_groups import command, NEXT
+        self.start()
+        self.release("brief")
+        self.release("seed", "gds-gdd")
+        root, = [i for i in self.items() if i["native_name"] == "gdd.md"]
+        draft = self.revise(root, DRAFT, "manual-a")
+
+        def respond(work, _):
+            work.transition("running", session_id="ses_" + work.task["task_id"])
+            if work.design_flow:
+                source, = work.design_flow.sources
+                return {"text": json.dumps(dict(project_id=self.harbor["id"], base_revision=0,
+                                                workflow_id="gds-ux", mode="create", source_id=source))}
+            step = work.workflow.steps[0]
+            if work.workflow.completion_step(work.prompt):
+                return fixture.gds.native_text("completed", step, artifacts=work.workflow.filenames)
+            return fixture.gds.native_text("awaiting_answer", step, question="Same question?")
+
+        self.api.adapters["opencode"] = respond
+        turn = self.request(project_chat.SEND_ROUTE, kind="design", operation_id="create", text="Create UX",
+                            base_revision=0, thread_id=None, design_selection={"draft":draft["version_id"]})["turn"]
+        self.wait(self.api, turn["task"], "completed")
+        child = self.request(project_chat.HISTORY_ROUTE, operation_id="create")["turn"]["activity"]
+        task = self.wait(self.api, child, "awaiting_answer")
+        resume = fixture.gds.GDSExecutionTests.resume
+        for i in range(2):
+            task = self.wait(self.api, resume(self, self.api, task, "move" + str(i), NEXT), "awaiting_answer")
+            self.assertEqual(task["gds"]["question_plan"]["remaining"], 3-i)
+        draft = self.wait(self.api, resume(self, self.api, task, "draft", command(ux_progress.MODE)), "completed")
+        self.assertEqual(draft["gds"]["checkpoint"]["ux_decisions"], dict.fromkeys(ux_progress.STEPS))
+        self.assertEqual(len([i for i in self.items() if i["workflow_id"] == "gds-ux"]), 2)
+
     def test_branch_router_constrains_exact_version_before_delegation(self):
         self.start()
         self.release("brief")

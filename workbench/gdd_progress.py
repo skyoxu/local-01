@@ -68,11 +68,22 @@ def metadata(saved, next_step):
         current = FACILITATION[len(done)]
         if saved["step"] == current and saved["question"] and next_step != current:
             done += (current,)
-    return {"working_mode": mode, "reviewed_steps": list(done)}
+    from .question_groups import NEXT, drafting
+    deferred = list(saved.get("deferred_groups", []))
+    if drafting("interactive", saved):
+        done = reviewed(saved)
+        deferred.extend(key for key in FACILITATION if key not in reviewed(saved))
+    elif saved.get("pending_reply") == NEXT and saved["step"] in FACILITATION:
+        deferred.append(saved["step"])
+    return {"working_mode": mode, "reviewed_steps": list(done),
+            **({"deferred_groups": list(dict.fromkeys(deferred))} if deferred else {})}
 
 
 def design_replies(saved):
+    from .question_groups import NEXT, drafting
     replies = list(saved.get("design_replies", ()))
+    if saved.get("pending_reply") == NEXT or drafting("interactive", saved):
+        return replies
     if (saved.get("working_mode") == "facilitative" and saved["step"] in FACILITATION
             and "pending_reply" in saved and all(item["checkpoint_id"] != saved["id"] for item in replies)):
         replies.append({"checkpoint_id": saved["id"], "step": saved["step"], "text": saved["pending_reply"]})

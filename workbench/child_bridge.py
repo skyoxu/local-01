@@ -100,14 +100,14 @@ def live(db, scope, choice, snapshot, message, discussion=None):
 
 
 # ADR-0041. Only display advice from the same main thread and question. It has no execution authority.
-_LABELS = {"更新问题": "update", "问题已过时": "stale", "建议回复": "answer", "恢复原问题": "restore"}
+_LABELS = {"可以起草": "ready", "换组提问": "next", "更新问题": "update", "问题已过时": "stale", "建议回复": "answer", "恢复原问题": "restore"}
 
 
 def feedback(reply):
     if not reply:
         return None
     line = reply.rstrip().rsplit("\n", 1)[-1].strip()
-    match = re.fullmatch(r"(更新问题|问题已过时|建议回复|恢复原问题)[：:]([^\r\n]{1,600})", line)
+    match = re.fullmatch(r"(可以起草|换组提问|更新问题|问题已过时|建议回复|恢复原问题)[：:]([^\r\n]{1,600})", line)
     if match and (text := match[2].strip()) and excerpt(text, 600) == text:
         return {"kind": _LABELS[match[1]], "text": text}
 
@@ -151,6 +151,8 @@ def include(db, scope, turn, reference):
             card = gds_execution_state.public(db, scope, task, status)
             point = card["checkpoint"]
             if reference.get("point") == point["id"] and status in ("awaiting_answer", "invalid_result", "retryable", "paused"):
+                if plan := card.get("question_plan"):
+                    result["question_groups"] = {k: plan[k] for k in ("remaining", "label")}
                 result["question"] = excerpt(point.get("question"), 600)
                 result["choices"] = [excerpt(c, 160) for c in point.get("choices", [])]
                 result["draft"] = excerpt(card.get("unaccepted_draft") or card.get("stage_review") or card.get("stage_draft"), 6000)

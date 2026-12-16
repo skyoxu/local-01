@@ -141,6 +141,17 @@ class GuidedGrill(CatalogFixture):
         self.wait(self.api, task, "completed")
         return self.view(state["offer"]["task_id"])
 
+    def test_optional_question_can_be_deferred_without_recording_an_answer(self):
+        stage = self.release("optional")["task_id"]
+        active = self.ask(self.begin(stage))
+        first, = active["asked"]
+        current = self.act(active, "defer", question_id=first["id"])
+        self.assertEqual(current["asked"][0]["status"], "deferred")
+        self.assertNotIn("answer", current["asked"][0])
+        if current["status"] == "active" and current["round"] <= len(current["counts"]):
+            following = self.ask(current)
+            self.assertNotEqual(following["asked"][-1]["id"], first["id"])
+
     def test_two_brief_instances_and_second_round_recovery(self):
         left, right = [self.release(name)["task_id"] for name in ("left", "right")]
         first, other = self.begin(left), self.begin(right)
