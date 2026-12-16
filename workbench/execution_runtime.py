@@ -15,7 +15,7 @@ from .design_portfolio import PORTFOLIO_ROUTE
 from .design_projection import project_result
 from .execution import EVENTS_ROUTE, PARENT_RESULT_ROUTE, RESUME_ROUTE, ExecutionIntent, ExecutionStore
 from .gds_registry import GDSRegistry
-from .gds_research import MAX_RESEARCH_FAILURES, RESEARCH_ID, RESEARCH_UNAVAILABLE, observed_urls
+from .gds_research import MAX_RESEARCH_FAILURES, RESEARCH_ID, RESEARCH_UNAVAILABLE
 from .gds_workflow import GDS_ADAPTER_ROUTE
 from .mechanics import MECHANICS_ROLE, MECHANICS_ROUTE
 from .mechanics_state import DISCARD_ROUTE
@@ -357,13 +357,10 @@ class ExecutionRuntime:
         try:
             state, result, materials = work.workflow.parse_result(work.task, work.prompt, text, urls)
         except NativeOutcome as error:
-            if (error.status != "invalid_result" or not work.workflow.research_search or not urls
-                    or native.get("native_invocation", {}).get("proof") not in
-                    ("codex_native_rollout", "opencode_native_message")):
+            from .gds_preview import rejected
+            saved = rejected(work, error, text, native, urls)
+            if saved is None:
                 raise
-            # Search evidence is carried by the native transcript even when its draft fails validation.
-            saved = dict(work.workflow.saved_checkpoint)
-            saved["research_urls"] = observed_urls(saved.get("research_urls", ()), urls)
             work.store.save_checkpoint(work.task, error.status, error.diagnostic, saved, **publication)
             return
         if state == "completed":

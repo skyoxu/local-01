@@ -183,6 +183,7 @@ function mainSkillInfo(document, state, turn, rows, openChild, childChat, report
   rows.push(turn.kind === "research" ? researchReceiptRow(document, row, state, turn, view) : row);
   if (turn.activity && task.status === "running" && task.gds?.mode === "guided" && task.question_preview)
     rows.push(message("", task.question_preview, "assistant", firstReply));
+  if (task.gds?.unaccepted_draft) rows.push(message("待整理 · 尚未采纳，原步骤已保留", task.gds.unaccepted_draft, "assistant", firstReply));
   if (turn.activity && point && !stageQuestion(state, turn)) {
     const gds = task.gds, cp = gds.checkpoint;
     const reviewing = gds.mode === "guided" && gds.stage_review;

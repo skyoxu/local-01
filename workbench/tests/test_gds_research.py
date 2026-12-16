@@ -92,9 +92,16 @@ class ResearchTests(unittest.TestCase):
         native = {"research_urls": urls, "native_invocation": {"proof": "codex_native_rollout"}}
         ExecutionRuntime._finish_workflow(work, "invalid draft", native)
         work.store.save_checkpoint.assert_called_once_with({}, "invalid_result", "invalid_gds_result",
-                                                           {**saved, "research_urls": [before, *urls]})
+                                                           {**saved, "research_urls": [before, *urls],
+                                                            "unaccepted_draft": "invalid draft"})
+        raw = json.dumps({"stage_output": "Unexpected heading", "private": "hidden"})
+        ExecutionRuntime._finish_workflow(work, raw, {"research_urls": urls})
+        self.assertEqual(work.store.save_checkpoint.call_args.args[-1], {**saved, "unaccepted_draft": "Unexpected heading"})
         with self.assertRaises(NativeOutcome):
-            ExecutionRuntime._finish_workflow(work, "invalid draft", {"research_urls": urls})
+            ExecutionRuntime._finish_workflow(work, '{"incomplete":', {"research_urls": urls})
+        from workbench.gds_preview import body
+        self.assertEqual(body('{"artifacts":[{"markdown":"raw body"}]}'), "raw body")
+        self.assertEqual(body("draft\x00"), "")
 
     def test_six_steps_keep_native_search_and_approval_at_the_correct_boundaries(self):
         steps = native_steps(RESEARCH_ID)

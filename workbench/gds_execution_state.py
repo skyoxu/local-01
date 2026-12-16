@@ -69,6 +69,7 @@ def public(connection, scope, task_id, status):
     pending = saved.pop("pending_reply", None)
     saved.pop("reply_sha256", None)
     saved.pop("validation_sha256", None)
+    draft_only = saved.pop("unaccepted_draft", None)
     blocker = saved.pop("blocker_message", None)
     saved.pop("design_replies", None)
     approved = saved.pop("approved_sections", None)
@@ -85,6 +86,8 @@ def public(connection, scope, task_id, status):
         saved["completed_steps"] = [section["step"] for section in approved]
     card = {"workflow_id": row["workflow_id"], "mode": row["mode"], "source_id": row["source_id"],
             "checkpoint": saved, "attempt": row["attempt_no"]}
+    if draft_only and status == "invalid_result":
+        card["unaccepted_draft"] = draft_only
     if pending is not None and status in ("invalid_result", "retryable", "unavailable"):
         card["pending_reply"] = pending
     # AD-4, ADR-0031. Closing a search must not hide its last verified blocker.
@@ -128,6 +131,7 @@ def resume(connection, scope, task, intent):
                            and run is not None and not run["uncertain"])
         if not install_blocked:
             raise ProjectError("session_unavailable", "The saved native session cannot be opened.")
+    saved.pop("unaccepted_draft", None)
     saved = previous_question.choose(connection, scope, task, row, saved, guard)
     if guard and guard.get("main_reply") and "pending_reply" not in saved:
         from .project_chat_activity import record_main_question
@@ -187,6 +191,7 @@ def load(connection, scope, task, registry):
     if saved is None:
         return None
     point = json.loads(saved["checkpoint"])
+    point.pop("unaccepted_draft", None)
     if "validation_sha256" in point:
         documents = checked_validation_input(connection, scope, task["base_revision"], saved["source_id"],
                                              point.pop("validation_sha256"))

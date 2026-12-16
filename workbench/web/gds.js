@@ -381,6 +381,10 @@ function gdsCheckpointInfo(document, task) {
     for (const [key, value] of Object.entries(gds.checkpoint.brief || {})) if (value) add("p", names[key] + " · " + value);
   }
   if (brief) add("p", "来源简报 · " + brief.filename + " · " + brief.version_id.slice(0, 12));
+  if (gds.unaccepted_draft) {
+    add("p", "待整理 · 格式未通过，本次内容未采纳，原步骤已保留。");
+    add("pre", gds.unaccepted_draft, "待整理的回复").className = "source-text";
+  }
   const draft = gds.stage_review ?? gds.stage_draft, preview = add("pre", draft, gds.stage_review ? "已保存的评审预览" : "本步骤草稿");
   if (preview) preview.className = "source-text";
   if (canAnswerGDSCheckpoint(task)) {
