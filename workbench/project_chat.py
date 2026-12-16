@@ -116,6 +116,9 @@ def _receipt(store, connection, turn, previews=None, *, history=False):
         if "pending_reply" not in card and project_chat_context._has_references(connection):
             advice = child_bridge.last_feedback(connection, store.scope, turn["thread_id"], turn["operation_id"],
                                                 card["checkpoint"]["id"])
+    elif kind == "design" and activity and activity.get("status") == "completed":
+        if point := child_bridge.interview_point(connection, store.scope, activity["task_id"]):
+            advice = child_bridge.last_feedback(connection, store.scope, turn["thread_id"], turn["operation_id"], point)
     elif kind == "chat" and reference and reference.get("live") and reference.get("point"):
         if item := child_bridge.feedback(turn["reply"]):
             advice = dict(item, point=reference["point"], sequence=turn["sequence"])

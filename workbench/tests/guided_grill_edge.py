@@ -36,6 +36,10 @@ def run_sample(stack, server, counts):
             if work.prompt == "采纳简报":
                 return {"text": envelope(brief_progress.REVIEW, data, "", state="completed", stage_output="")}
             return {"text": envelope(brief_progress.REVIEW, data)}
+        if role == "project-chat" and work.prompt == "Focus on returning players":
+            context = json.loads(work.model_prompt.rsplit("\n", 1)[1])["requested_child_context"]
+            assert context["can_propose"] and context["interview"] and "哪类玩家" in context["question"]
+            return {"text": "Let's narrow it down.\n更新问题：Which returning players?"}
         if role == "project-chat":
             return {"text": "A separate design discussion.", "messages": [
                 {"type": "idle", "id": "msg_" + work.task["operation_id"], "outcome": "succeeded"}]}
@@ -129,7 +133,7 @@ def run_sample(stack, server, counts):
     assert state["adoption"]["question_id"] == answered["id"]
     assert state["asked"][1]["answer"] == "Retry hint"
     assert all(counts[key] == len(calls) for key in ("dispatches", "publication_hooks", "result_writes"))
-    assert calls.count(interviews.COMMAND) == 2 and calls.count("project-chat") == 1 and len(calls) == 9
+    assert calls.count(interviews.COMMAND) == 2 and calls.count("project-chat") == 2 and len(calls) == 10
     return dict(browser=view, originals=originals, adoption=state["adoption"], counts=dict(counts),
                 controlled_requests=dict(Counter(calls)), same_workspace_new_service=True, reload={**measurements, "delta": delta})
 

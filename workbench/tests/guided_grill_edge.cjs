@@ -145,6 +145,9 @@ async function run() {
     await hint.filter({hasText:"访谈第 1 / 3 轮"}).waitFor();
     assert.equal(await measure("returned"),empty);
     assert.equal(calls.length,noSends);
+    // ADR-0041. Interview feedback belongs to one active question, even on a finished brief.
+    await send("Focus on returning players");
+    await chat("-checkpoint").getByText("Which returning players?").waitFor();
     await chat("-checkpoint").locator("textarea").fill("Puzzle veterans");
     await chat("-checkpoint").getByRole("button",{name:"提交答复"}).click();
     await question(/Puzzle veterans/);
@@ -154,6 +157,8 @@ async function run() {
     await actions.getByRole("button",{name:"下一轮追问"}).click();
     await question(/失败后/);
     await hint.filter({hasText:"访谈第 2 / 3 轮"}).waitFor();
+    await chat("-checkpoint").getByText(/失败后/).first().waitFor();
+    assert.equal(await chat("-checkpoint").getByText("Which returning players?").count(),0);
     await inputBox.fill("Retry hint");
     await saved();
     await chat("-discussion").click();

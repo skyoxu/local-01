@@ -64,8 +64,30 @@ def broader(question, rows, links):
     return {"artifacts": items, "citations": [u for u in links if any(u in i["excerpt"] for i in items)][:6]} if items else {"evidence_missing": True}
 
 
-def live(db, scope, choice, snapshot, message):
+def interview_point(db, scope, task):
+    from .guided_grill import pending
+    return pending(db, scope, task)
+
+
+def _interview_question(db, scope, task, point):
+    from .guided_grill import material
+    from .interview_memory import stage_history
+    for session in stage_history(db, scope):
+        if (session["offer"].get("moment") != "stage_end" or session["offer"]["task_id"] != task
+                or session["status"] != "active" or session.get("in_flight")):
+            continue
+        for question in session["asked"]:
+            if question["status"] == "awaiting_answer" and question["id"] == point:
+                material(db, scope, session)
+                return excerpt(question.get("decision") or question.get("text") or question.get("question"), 600)
+
+
+def live(db, scope, choice, snapshot, message, discussion=None):
     """Keep the binding stable while a child advances. Never substitute a new answer target."""
+    if snapshot["status"] == "completed" and choice["kind"] == "design" and discussion == choice["operation_id"]:
+        if point := interview_point(db, scope, choice["child_task_id"]):
+            return {**{k: snapshot[k] for k in ("operation_id", "kind", "base_revision")},
+                    "live": True, "interview": True, "point": point}
     if snapshot["status"] not in ("awaiting_answer", "retryable", "invalid_result", "paused", "running", "queued"):
         return snapshot
     result = {k: snapshot[k] for k in ("operation_id", "kind", "base_revision")}
@@ -120,7 +142,11 @@ def include(db, scope, turn, reference):
         current = context._reference_context(db, scope, choice, turn["text"])
         if current["status"] == "unavailable" or not context._owned_workflow(db, scope, choice, task):
             return result
-        if reference.get("live"):
+        if reference.get("interview"):
+            if current["status"] != "completed" or not (question := _interview_question(db, scope, task, reference["point"])):
+                return {}
+            result.update(status="awaiting_answer", question=question, can_propose=True, interview=True)
+        elif reference.get("live"):
             status = result["status"] = current["status"]
             card = gds_execution_state.public(db, scope, task, status)
             point = card["checkpoint"]
@@ -129,9 +155,9 @@ def include(db, scope, turn, reference):
                 result["choices"] = [excerpt(c, 160) for c in point.get("choices", [])]
                 result["draft"] = excerpt(card.get("unaccepted_draft") or card.get("stage_review") or card.get("stage_draft"), 6000)
                 result["can_propose"] = status == "awaiting_answer" and "pending_reply" not in card
-                if result["can_propose"] and (prior := last_feedback(
-                        db, scope, turn["thread_id"], reference["operation_id"], point["id"], turn["sequence"])):
-                    result["previous_advice"] = {key: prior[key] for key in ("kind", "text")}
+        if result.get("can_propose") and (prior := last_feedback(
+                db, scope, turn["thread_id"], reference["operation_id"], reference["point"], turn["sequence"])):
+            result["previous_advice"] = {key: prior[key] for key in ("kind", "text")}
         if READ.search(turn["text"]):
             discussions = db.execute(
                 """SELECT s.text, t.reply FROM project_chat_turn t JOIN intake_source s

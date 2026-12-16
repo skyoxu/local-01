@@ -256,7 +256,8 @@ def save_reference(connection, scope, thread_id, operation, requested, message, 
         return
     snapshot = _reference_context(connection, scope, selected, message, design=owner["kind"] == "design")
     if owner["kind"] == "chat":
-        snapshot = child_bridge.live(connection, scope, selected, snapshot, message)
+        discussion = (guard or {}).get("discussion_child") if not requested and not child_bridge.READ.search(message) else None
+        snapshot = child_bridge.live(connection, scope, selected, snapshot, message, discussion)
     connection.execute(
         "INSERT INTO project_chat_reference VALUES (?, ?, ?, ?, ?)",
         (*scope, operation, requested, _json(snapshot)),
