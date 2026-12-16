@@ -230,7 +230,8 @@ async function run() {
     await wait("Plot 1?");
     stage="parallel UX";
     await stageRow("direction").click();
-    await send("Create UX");
+    await page.waitForFunction(id=>document.getElementById("project-flow").readProgress(studioNavigation().active)?.version===id,draft);
+    await press("开始视觉与交互设计");
     const answers=["Rotate dial","Show time first","Disable while rotating","Flash when locked"];
     let before, after;
     for (const [i,[step,label]] of Object.entries(sample.labels).entries()) {

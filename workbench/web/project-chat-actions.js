@@ -83,6 +83,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       return true;
     });
     state.returnedUx = id==="draft" && uxStage(flow,state)?.saved ? state.guideSource : null;
+    if (id === "direction" && source) state.revealDraft = byId("guide-draft").value;
     state.stageScreen = id;
     state.stageOperation = match?.operation_id;
     if (match) (state.mainTarget ??= {}).design = match.operation_id;
@@ -387,7 +388,6 @@ function bindChatActions({document, api, current, active, form, input, timeline,
   }
   return draw;
 }
-
 function friendlyChoice(choice) {
   if (/^(?:c|continue|继续|continue to organization)$/i.test(choice)) return "继续";
   if (/^express\b/i.test(choice)) return "快速起草";
