@@ -26,7 +26,8 @@ def snapshot(store, task, result):
         return None
     records = [{key: row.get(key) for key in ("conclusion", "creator_action")}
                for row in last.get("records", []) if row.get("conclusion")]
-    citations = [url for url in last.get("citations", []) if isinstance(url, str) and url.startswith("https://")]
+    from .gds_research import citation_texts
+    citations = citation_texts(last.get("citations"))
     if not (artifacts or records or citations):
         return None
     keys = ("workspace_id", "project_id", "task_id", "name", "base_revision", "markdown")

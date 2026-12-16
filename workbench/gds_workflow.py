@@ -8,8 +8,8 @@ import re
 from .gds_candidates import _artifact_contents
 from . import research_discovery, brief_progress, gdd_progress, ux_progress, gds_stage_sequence as staged
 from .design_projection import GDS_RECORDS_SCHEMA, _object, gds_evidence_result, gds_evidence_sources
-from .gds_research import (RESEARCH_ID, RESEARCH_UNAVAILABLE, canonical_research_progress, observed_urls,
-                           research_prompt, validate_stage_draft, verify_research_citations)
+from .gds_research import (RESEARCH_ID, canonical_research_progress, citation_texts, observed_urls,
+                           research_prompt, validate_stage_draft)
 from .gds_registry import RELEASE, Workflow
 from .gds_sources import DesignInput
 from .gds_validation import CHECKLIST, EMPTY_VALIDATION, REPORT, VALIDATION_SCHEMA, validation_report
@@ -294,6 +294,8 @@ class WorkflowRun:
         try:
             output = json_object(native_text)
             schema = self.schema(creator_input)
+            if self.workflow.id == RESEARCH_ID:
+                output.setdefault("citations", [])
             if set(output) != set(schema["required"]) or output["step"] not in schema["properties"]["step"]["enum"]:
                 raise ValueError("Invalid GDS envelope or step.")
             if self.mode == "guided":
@@ -301,15 +303,11 @@ class WorkflowRun:
             state, step = output["state"], output["step"]
             question, choices = output["question"], output["choices"]
             research = self.workflow.id == RESEARCH_ID
-            if self.research_search and not research_urls and state != "blocked":
-                raise NativeOutcome("retryable", RESEARCH_UNAVAILABLE)
             if research:
                 if not self.research_search and research_urls:
                     raise ValueError("This phase does not allow web search.")
                 observed = observed_urls(self.saved_checkpoint.get("research_urls", []), research_urls or [])
             if state in ("awaiting_answer", "blocked"):
-                if research and output["citations"] != []:
-                    raise ValueError("A blocked research turn cannot publish citations.")
                 if self.mode == "validate" and output["validation"] != EMPTY_VALIDATION:
                     raise ValueError("A blocked GDD validation cannot publish findings.")
                 if (state == "awaiting_answer" and not self.can_ask) or (
@@ -340,11 +338,8 @@ class WorkflowRun:
                     if state == "awaiting_answer":
                         if step == research_discovery.SCOPE:
                             progress.update(research_discovery.scope_reply(self.saved_checkpoint, output))
-                        refining_findings = (bool(self.saved_checkpoint.get("revision_feedback"))
-                                             and step != staged.native_steps(RESEARCH_ID)[0])
-                        links_required = self.research_search or refining_findings
                         if choices or step != research_discovery.SCOPE:
-                            validate_stage_draft(step, output["stage_output"], observed, links_required=links_required)
+                            validate_stage_draft(step, output["stage_output"])
                     progress["research_urls"] = observed
                 return state, checkpoint(task["task_id"], task["operation_id"], step, question, choices,
                                          metadata=progress), ()
@@ -366,7 +361,10 @@ class WorkflowRun:
             if research:
                 if output["records"] != []:
                     raise ValueError("Research results are not verified project-design records.")
-                result["citations"] = verify_research_citations(output["citations"], artifacts, observed)
+                # ADR-0040. No URL or citation gate on a model response. Only explicit later
+                # public-source selection needs a record of what the search actually returned.
+                result["citations"] = citation_texts(output["citations"])
+                result["observed_citations"] = sorted(set(observed).intersection(result["citations"]))
                 completed = staged.overview(RESEARCH_ID, self.saved_checkpoint)["stepsCompleted"]
                 name, markdown = artifacts[0]
                 artifacts = ((name, canonical_research_progress(markdown, [*completed, len(completed) + 1])),)

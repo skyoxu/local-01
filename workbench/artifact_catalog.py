@@ -7,6 +7,7 @@ import re
 from . import artifact_lineage, artifact_names, execution_choice, project_options
 from .execution_intent import _check_request
 from .gds_publications import published_group_ids, timestamped, verified_groups
+from .gds_research import reusable_sources
 from .gds_sources import _present, _source_id
 from .paths import ProjectError
 
@@ -97,7 +98,7 @@ def originals(db, scope, project, requested=None, *, roots=None, reports=None):
         for item in _group(db, scope, task, state, threads.get(owner), requested, result, rows):
             items[item["version_id"]] = item
             if reports is not None and result.get("source_contract") == 1 and item["native_name"] == "domain-research.md":
-                reports[item["artifact_id"]] = result["citations"]
+                reports[item["artifact_id"]] = reusable_sources(result, rows[0]["markdown"])
             if roots is not None:
                 roots[item["version_id"]] = result["lineage"]["gdd_version_id"]
             if item["native_name"] == "gdd.md":

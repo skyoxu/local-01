@@ -1,4 +1,4 @@
-"""Verify bounded native research policy and citation membership (AD-4)."""
+"""Verify native search policy independently from research reply display (AD-4, ADR-0040)."""
 
 from contextlib import contextmanager
 import json
@@ -11,8 +11,7 @@ from workbench.codex_native import Transcript
 from workbench.codex_skill_scope import cached_search_allowed
 from workbench.execution_runtime import ExecutionRuntime
 from workbench.gds_registry import GDSRegistry
-from workbench.gds_research import (RESEARCH_ID, RESEARCH_UNAVAILABLE, cited_context_urls, validate_stage_draft,
-                                    verify_research_citations)
+from workbench.gds_research import RESEARCH_ID, cited_context_urls, reusable_sources, validate_stage_draft
 from workbench.gds_stage_sequence import approved_transition, native_steps
 from workbench.gds_workflow import WorkflowRequest, WorkflowRun, checkpoint
 from workbench.native import NativeOutcome
@@ -24,7 +23,7 @@ class ResearchTests(unittest.TestCase):
                  "### AI in Game Development", "### Platform-Specific Technology", "### Online and Multiplayer Technology",
                  "### Future Outlook", "### Implementation Opportunities", "### Challenges and Risks", "## Recommendations",
                  "### Technology Adoption Strategy", "### Innovation Roadmap", "### Risk Mitigation")
-    def test_only_actual_native_https_results_are_accepted(self):
+    def test_native_observations_stay_separate_from_model_links(self):
         allowed = "https://example.com/puzzle"
         record = {"type": "item.completed", "item": {"type": "web_search", "results": [
             {"type": "text_result", "ref_id": "turn0search0", "url": allowed, "snippet": "Private raw detail"},
@@ -35,19 +34,6 @@ class ResearchTests(unittest.TestCase):
         self.assertEqual(transcript.research_urls, {allowed})
         with self.assertRaises(NativeOutcome):
             Transcript().consume(SimpleNamespace(), json.dumps(record))
-        report = [("domain-research.md", "A source [about the puzzle](" + allowed + ").")]
-        self.assertEqual(verify_research_citations([allowed], report, transcript.research_urls), [allowed])
-        for mark in ".,;:":
-            with self.assertRaises(ValueError):
-                verify_research_citations([allowed], [(report[0][0], f"[different]({allowed}{mark})")], {allowed})
-        plain = [(report[0][0], f"Source {allowed}.")]
-        self.assertEqual(verify_research_citations([allowed], plain, {allowed}), [allowed])
-        with self.assertRaises(ValueError):
-            verify_research_citations(["https://example.com/fabricated"], report, transcript.research_urls)
-        with self.assertRaises(ValueError):
-            verify_research_citations([allowed], [(*report[0][:1], report[0][1] + " https://example.com/new")], {allowed})
-        with self.assertRaises(NativeOutcome):
-            verify_research_citations([allowed], report, set())
         with self.assertRaises(ProjectError):
             WorkflowRequest.parse("gds-domain-research", "create", "a" * 64)
 
@@ -55,13 +41,10 @@ class ResearchTests(unittest.TestCase):
         encoded = "https://example.com/decisions/%40123/"
         decoded = "https://example.com/decisions/@123/"
         self.assertEqual(cited_context_urls({"research_urls": [encoded]}), [encoded])
-        with self.assertRaises(ValueError):
-            verify_research_citations([decoded], [("domain-research.md", f"[Source]({decoded})")], {encoded})
-
-    def test_fuller_synthesis_can_retain_all_observed_citations(self):
-        links = [f"https://example.com/analysis/{index}" for index in range(44)]
-        report = [("domain-research.md", "\n".join(f"[Source]({link})" for link in links))]
-        self.assertEqual(verify_research_citations(links, report, set(links)), links)
+        body = f"[Source]({decoded}) and [external](http://example.org/other)"
+        data = {"citations": [decoded, encoded], "observed_citations": [encoded]}
+        self.assertEqual(reusable_sources(data, body), [])
+        self.assertEqual(reusable_sources(data, body + f" [Exact]({encoded})"), [encoded])
 
     def test_research_drafts_only_admit_the_pinned_section_shape(self):
         tech = "domain-steps/step-05-technical-trends.md"
@@ -72,13 +55,13 @@ class ResearchTests(unittest.TestCase):
                                  "## Storefronts and market evidence", "## Ratings and release considerations",
                                  "## Development priorities", f"[Source]({link})"))
         structured = "\n".join(self.TECHNICAL) + f"\n[Source]({link})"
-        validate_stage_draft(tech, structured, {link}, links_required=True)
+        validate_stage_draft(tech, structured)
         for draft in (historical, structured.replace("### Innovation Roadmap\n", ""),
                       structured + "\n## Regulatory Requirements\nInvalid top-level section"):
             with self.assertRaisesRegex(ValueError, "section headings"):
-                validate_stage_draft(tech, draft, {link}, links_required=True)
+                validate_stage_draft(tech, draft)
         with self.assertRaisesRegex(ValueError, "section headings"):
-            validate_stage_draft("domain-steps/step-02-domain-analysis.md", structured, {link}, links_required=True)
+            validate_stage_draft("domain-steps/step-02-domain-analysis.md", structured)
 
     def test_host_disabled_or_live_search_is_never_overridden(self):
         for mode, allowed, expected in ((None, None, True), ("cached", ["cached"], True),
@@ -147,10 +130,14 @@ class ResearchTests(unittest.TestCase):
                 with self.assertRaises(NativeOutcome):
                     work.parse_result(task, "", json.dumps(response), [link])
             else:
-                with self.assertRaisesRegex(NativeOutcome, RESEARCH_UNAVAILABLE):
-                    work.parse_result(task, "C", json.dumps(response), [])
-                with self.assertRaises(NativeOutcome):
-                    work.parse_result(task, "C", json.dumps(response), ["https://example.com/unobserved"])
+                preview_key = "review_preview" if index == 5 else "ready_draft"
+                for body in (draft, headings[index] + "\nNo links.",
+                             headings[index] + "\n[Other](http://example.org/a%40b?x=1#f)"):
+                    unlisted = dict(response, stage_output=body, citations=["other", "other"])
+                    _, received, _ = work.parse_result(task, "C", json.dumps(unlisted), [])
+                    self.assertEqual(received[preview_key], body)
+                _, received, _ = work.parse_result(task, "C", json.dumps(response), ["https://example.org/other"])
+                self.assertEqual(received[preview_key], draft)
             _, point, _ = work.parse_result(task, "C", json.dumps(response), [link] if index else [])
             self.assertEqual(len(point["research_urls"]), index)
             if index < 5:
@@ -176,6 +163,21 @@ class ResearchTests(unittest.TestCase):
             _, completed, materials = finishing.parse_result(task, "Complete Research", json.dumps(final))
             self.assertEqual(completed["completed_steps"], list(steps))
             self.assertEqual(materials, (("domain-research.md", prefix + "\n" + draft),))
+        for refs in ([], ["http://example.org/a", "http://example.org/a"], [link], None):
+            variant = {**final, "citations": refs}
+            if refs is None:
+                variant.pop("citations")
+            _, result, saved_files = finishing.parse_result(task, "Complete Research", json.dumps(variant))
+            self.assertEqual(result["citations"], refs or [])
+            self.assertEqual(saved_files, materials)
+        bare = "# Synthesis without any URL\nOnly the author's narrative."
+        accepted = {**answered, "reviewed_document": bare, "review_preview": bare, "research_urls": []}
+        plain = WorkflowRun(workflow, files, "create", topic, (), accepted, 7)
+        document = [{"name": "domain-research.md", "markdown": bare}]
+        _, result, saved_files = plain.parse_result(task, "Complete Research",
+                                                    json.dumps(dict(final, artifacts=document, citations=[])))
+        self.assertEqual(saved_files[0][1], prefix + "\n" + bare)
+        self.assertEqual(result["citations"], [])
         final["artifacts"][0]["markdown"] = prefix + "\n\n" + draft
         with self.assertRaises(NativeOutcome):
             finishing.parse_result(task, "Complete Research", json.dumps(final))

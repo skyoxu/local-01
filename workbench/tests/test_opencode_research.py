@@ -12,7 +12,7 @@ from unittest.mock import Mock, call, patch
 
 from workbench.design_flow import DESIGN_FLOW_ROLE
 from workbench.execution_intent import _ROLE
-from workbench.gds_research import RESEARCH_UNAVAILABLE, validate_stage_sources
+from workbench.gds_research import RESEARCH_UNAVAILABLE
 from workbench.native import NativeOutcome
 from workbench.opencode_native import NativeHTTPError, _SCOPE_CONFIG, _available, _await_result, _ready_scope, run_opencode
 from workbench.opencode_research_login import LoginWindow, require_login_task
@@ -100,9 +100,6 @@ class OpenCodeResearchTests(unittest.TestCase):
             call("POST", "/api/websearch", {"providerID": "tinyfish",
                                            "query": "Public tide puzzle game industry and market analysis"}, timeout=30),
         ])
-        validate_stage_sources(f"[Verified]({self.url})", [row["url"] for row in results])
-        with self.assertRaises(ValueError):
-            validate_stage_sources("[Invented](https://example.com/other)", [row["url"] for row in results])
 
     def test_search_rejects_wrong_provider_and_empty_evidence(self):
         for response in ({"providerID": "exa", "results": [{"url": self.url}]},

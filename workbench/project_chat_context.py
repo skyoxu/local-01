@@ -317,7 +317,10 @@ def _completed_context(connection, scope, task, question, title, design):
             continue
         if not result or not result["current_revision"] or result.get("source_contract") != 1:
             return None
-        links = result.get("citations", [])
+        # ADR-0040. The excerpt retains the raw report. This separate list can later
+        # feed a public lookup, so it must not confer network authority on model text.
+        links = (gds_research.reusable_sources(result, rows[0]["markdown"])
+                 if owner["workflow_id"] == gds_research.RESEARCH_ID else [])
         if question is not None:
             if design and owner["workflow_id"] in (gds_research.RESEARCH_ID, brief_progress.ID):
                 topic = re.sub(r"创建简报|制作简报|生成简报|简报|\bbrief\b", " ", question, flags=re.I).strip()

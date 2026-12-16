@@ -7,7 +7,8 @@ async function run() {
   const file = readFileSync(0, "utf8");
   const browser = await chromium.launch({channel:"msedge", headless:true, chromiumSandbox:true});
   const page = await browser.newPage({viewport:{width:1540,height:960}});
-  const errors = [];
+  const errors = [], external = [];
+  page.on("request",r=>{if(r.url().startsWith("http://example.org/"))external.push(r.url())});
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(10000);
   const chat = id => page.locator("#project-chat-"+id);
@@ -75,9 +76,11 @@ async function run() {
     page.once("dialog",d=>d.accept());
     await repeat.click();
     await wait("Final synthesis");
+    const raw="Unlisted [item](http://example.org/a%40b?x=1#topic).";
     const verifyReturn=async()=>{
       const text=await chat("timeline").innerText();
       assert.ok(text.includes("Synthetic discussion reply"));
+      assert.ok(text.includes(raw));
       assert.ok(text.lastIndexOf("Final synthesis")>text.indexOf("Synthetic discussion reply"));
     };
     await verifyReturn();
@@ -90,6 +93,9 @@ async function run() {
     await report.waitFor();
     await actions.getByText("公开研究已完成",{exact:true}).waitFor();
     await verifyReturn();
+    assert.ok((await report.innerText()).includes(raw));
+    assert.equal(await report.locator("a").count(),0);
+    assert.deepEqual(external,[]);
     assert.equal(await chat("text").inputValue(),"Keep this draft");
     assert.equal(messages.filter(m=>m[0]==="send").length,2);
     assert.deepEqual(errors,[]);

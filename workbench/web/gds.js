@@ -74,7 +74,7 @@ function executionResultRows(document, result, owner, chat = false) {
     label([record.conclusion, record.creator_action, locations.join("、")].filter(Boolean).join(" "));
   }
   if (chat && !unverified && Array.isArray(last?.citations)) {
-    for (const url of last.citations) if (typeof url === "string" && /^https:\/\//.test(url)) label(url);
+    for (const url of last.citations) if (typeof url === "string") label(url);
   }
   return rows;
 }

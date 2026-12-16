@@ -1,11 +1,10 @@
-"""Accept citations only from native cached search results (AD-4, ADR-0031)."""
+"""Research text is opaque. Only search and explicit public reuse need URL policy (ADR-0040)."""
 
 from ipaddress import ip_address
 import re
 from urllib.parse import urlsplit
 
 from . import research_discovery as discovery
-from .native import NativeOutcome
 from .request_policy import source_allowed
 
 
@@ -73,12 +72,6 @@ def observed_urls(saved, current):
     return list(dict.fromkeys(value for value in (*saved, *current) if is_public_https(value)))[:5 * _MAX_TURN_URLS]
 
 
-def validate_stage_sources(markdown, observed, *, links_required=True):
-    links = _markdown_urls((markdown,))
-    if (links_required and not links) or not links <= set(observed):
-        raise ValueError("Research draft links must come from this task's observed results.")
-
-
 def _stage_headings(step):
     name = step.rsplit("/", 1)[-1]
     sections = _SECTION_HEADINGS.get(name, ())
@@ -91,8 +84,7 @@ def _stage_headings(step):
     return headings
 
 
-def validate_stage_draft(step, markdown, observed, *, links_required):
-    validate_stage_sources(markdown, observed, links_required=links_required)
+def validate_stage_draft(step, markdown):
     expected = _stage_headings(step)
     if not expected:
         return
@@ -169,18 +161,17 @@ def research_instructions(step, first, last, *, searching, supplied_results=Fals
     if step == last and not searching:
         return ("The creator selected Complete Research. Save the exact synthesis preview as domain-research.md, "
                 "with stepsCompleted set to [1, 2, 3, 4, 5, 6] in frontmatter. Return completed with an empty "
-                "stage_output, question and choices. List every exact native HTTPS citation used in the artifact once. ")
+                "stage_output, question and choices. Keep citations as separate metadata if available. ")
     menu = "C or Complete Research" if step == last else "C or Continue"
     budget = 32768 if step == last else MAX_RESEARCH_SECTION_BYTES
     source = ("Use supplied OpenCode public search results for this specific step. " if supplied_results else
               "Use native cached web search for this specific step's work. ")
-    return (source + "Put actual findings with verified "
-            f"Markdown links in stage_output and return awaiting_answer with a {menu} menu. "
-            "Copy URL strings character for character from observed_urls or the native result URL field. Preserve percent "
-            "escapes such as %40, query strings and fragments. Omit a source and its claim if its exact URL is uncertain. "
+    return (source + "Put actual findings in stage_output, cite useful sources where available, "
+            f"and return awaiting_answer with a {menu} menu. Do not invent sources. "
+            "Describe evidence gaps without omitting the draft merely because a link is missing. "
             f"Keep stage_output within {budget} UTF-8 bytes. In the last step provide the complete synthesis draft. "
             "Keep interim citations arrays empty. "
-            "If no usable evidence is available, return blocked and explain the gap without a draft. " + shape)
+            "If no usable evidence is available, explain the gap. " + shape)
 
 
 def check_report_citations(links, markdown):
@@ -190,13 +181,17 @@ def check_report_citations(links, markdown):
         raise ValueError("Research report links and verified citations do not match.")
 
 
-def verify_research_citations(links, artifacts, observed):
-    if not observed:
-        raise NativeOutcome("retryable", RESEARCH_UNAVAILABLE)
-    check_report_citations(links, (body for _, body in artifacts))
-    if not set(links).issubset(observed):
-        raise ValueError("Research citations must come from observed native HTTPS results.")
-    return links
+def citation_texts(value):
+    """Optional display metadata has no authority over the report or its publication."""
+    return [text for text in value if isinstance(text, str)] if isinstance(value, list) else []
+
+
+def reusable_sources(result, markdown):
+    """Only for explicit later source selection. Never use this to hide or change report text."""
+    sources = citation_texts(result.get("citations"))
+    observed = set(citation_texts(result.get("observed_citations", sources)))
+    mentioned = _markdown_urls((markdown,))
+    return list(dict.fromkeys(s for s in sources if s in observed and s in mentioned and is_public_https(s)))
 
 
 def research_prompt(self, task, *, public_sources=None):
@@ -225,7 +220,7 @@ def research_prompt(self, task, *, public_sources=None):
         scope["creator_selected_public_urls"] = [i["public_url"] for i in self.references]
     if public_sources is not None:
         scope["public_search_results"] = public_sources
-    evidence_mode = ("Use the supplied OpenCode HTTPS results and previously verified research links. Use no tools. "
+    evidence_mode = ("Use the supplied OpenCode HTTPS results and previously observed research sources. Use no tools. "
                      if public_sources is not None else "Use current and previously observed native cached HTTPS results only. ")
     return (
         "Run only the current pinned game-domain research step. "

@@ -32,9 +32,15 @@ def main():
             work.before_send(running=True)
             final = dict(state="completed", step=run.steps[0], question="", choices=[], records=[], stage_output="",
                          artifacts=[dict(name="domain-research.md", markdown=run.saved_checkpoint["reviewed_document"])],
-                         citations=["https://example.com/game/6"])
+                         citations=["http://example.org/extra", "http://example.org/extra"])
             return {"text": json.dumps(final), "research_urls": []}
         result = scenario.adapter(work, directory)
+        if run.research_search and run.steps[0].split("/")[-1].startswith("step-06-"):
+            # ADR-0040. The preview and final text intentionally disagree with both URL lists.
+            payload = json.loads(result["text"])
+            payload["stage_output"] = "# Final synthesis\nUnlisted [item](http://example.org/a%40b?x=1#topic)."
+            payload["citations"] = ["different"]
+            result["text"] = json.dumps(payload)
         # ADR-0035. Hold the live second step until Edge has checked both motion preferences.
         if run.research_search and len(scenario.attempts) == 1:
             until((root / "motion-checked").exists)

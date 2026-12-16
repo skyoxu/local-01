@@ -69,7 +69,7 @@ class HistoryReferenceTests(GatewayFixture, unittest.TestCase):
 
 
 class ResearchReferenceTests(CatalogFixture):
-    def test_empty_design_records_still_require_the_exact_report_citations_for_every_consumer(self):
+    def test_report_remains_available_when_optional_citation_metadata_differs(self):
         self.start()
         self.change("UPDATE project SET options=json_set(options,'$.research','enabled')")
         self.release("brief")
@@ -102,23 +102,22 @@ class ResearchReferenceTests(CatalogFixture):
             with self.subTest(invalid=invalid):
                 self.change("UPDATE executor_parent_result SET payload=json_set(payload,'$.citations',json(?)) "
                             "WHERE task_id=?", (json.dumps(invalid), task_id))
-                self.assertNotIn(report, self.items())
-                self.assertNotIn(task_id, main())
+                self.assertIn(report, self.items())
+                self.assertIn(task_id, main())
                 lineage = self.original(target)["lineage"]
-                self.assertEqual((lineage["reuses"], lineage["unverified_count"]), ([], 1))
-                self.assertNotIn(report["version_id"], lineage["choices"])
-                with self.assertRaises(ProjectError):
-                    self.request(artifact_lineage.REUSE_ROUTE, **fields)
+                self.assertEqual(lineage["reuses"], [receipt])
+                self.assertEqual(lineage["unverified_count"], 0)
+                self.assertNotIn(report["version_id"], lineage["choices"])  # Already linked.
                 audit = store.parent_history({**owner, "task_id": task_id})
-                self.assertFalse(audit["history"][0]["current_revision"])
-                self.assertEqual(audit["artifacts"][0]["publication"], "unverified")
+                self.assertTrue(audit["history"][0]["current_revision"])
+                self.assertEqual(audit["artifacts"][0]["markdown"], f"See [harbor]({link}).")
         self.change("UPDATE executor_parent_result SET payload=json_set(payload,'$.citations',json(?)) WHERE task_id=?",
                     (json.dumps([link]), task_id))
         self.assertEqual(self.original(target)["lineage"]["reuses"], [receipt])
         self.assertEqual(self.request(artifact_lineage.REUSE_ROUTE, **fields)["receipt"], receipt)
 
 
-    def test_running_prompt_then_verified_report_only_until_choice_or_evidence_changes(self):
+    def test_raw_report_visible_but_unobserved_links_are_not_lookup_inputs(self):
         self.change("UPDATE project SET options=json_set(options,'$.research','enabled')")
         store = ExecutionStore(self.index, "Harbor", self.harbor["id"], self.workspace.id,
                                self.workspace.record.parent, "fixture-worker")
@@ -146,8 +145,12 @@ class ResearchReferenceTests(CatalogFixture):
         self.change("UPDATE project SET options=json_set(options,'$.research','enabled')")
         self.change("UPDATE executor_parent_result SET payload=json_set(payload,'$.citations[0]',?)",
                     ("https://example.com/other",))
-        self.assertEqual(current()["status"], "unavailable")
-        self.assertNotIn("citations", current())
+        self.assertEqual(current()["artifacts"][0]["excerpt"], f"See [study]({link}).")
+        self.assertEqual(current()["citations"], [])
+        self.change("UPDATE executor_parent_result SET payload=json_set(payload,'$.citations[0]',?,"
+                    "'$.observed_citations',json('[]'))", (link,))
+        self.assertEqual(current()["citations"], [])
+        self.assertIn(link, current()["artifacts"][0]["excerpt"])
 
 
 class ChildReferenceTests(unittest.TestCase):

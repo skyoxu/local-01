@@ -9,7 +9,7 @@ from . import design_drafts, artifact_lineage, artifact_names, brief_progress, b
 from .design_projection import _object, _result_id, gds_evidence_result, gds_evidence_sources
 from .execution_intent import _ROLE, _json
 from .gdd_progress import FACILITATION
-from .gds_research import check_report_citations
+from .gds_research import citation_texts
 from .gds_sources import DesignInput, _fixed_input, _present, _source_id, brief_reference
 from .gds_workflow import GDD_ID, GDS_ADAPTER, PRD_ID, RESEARCH_ID, REPORT, WorkflowRequest, _ARTIFACTS
 from .paths import ProjectError
@@ -158,7 +158,8 @@ def _creator_sources(db, scope, task, staging, needs_answer):
 
 def _check_locations(db, scope, task, result, evidence, rows, staging):
     if task["workflow_id"] == RESEARCH_ID:
-        check_report_citations(result.get("citations"), (row["markdown"] for row in rows))
+        # ADR-0040. The immutable artifact digest is verified separately from optional references.
+        result["citations"] = citation_texts(result.get("citations"))
         if result.get("records"):
             raise ValueError("Research cannot publish design records.")
     elif result.get("citations", []) != []:
