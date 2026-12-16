@@ -2,7 +2,15 @@
 
 ## Local 01 GDD 工作台
 
-在 Windows x64 上准备 64 位 Python 3.12，[下载 main 源码](https://github.com/skyoxu/local-01/archive/refs/heads/main.zip) 并完整解压，双击 **安装工作台.pyw**。首次运行会自动下载并校验约 105 MB 的工具包，打开工作台后按提示登录 ChatGPT。以后双击 **GDD 工作台.pyw** 即可。
+在 Windows x64 上准备 64 位 Python 3.12，[下载 main 源码](https://github.com/skyoxu/local-01/archive/refs/heads/main.zip) 并完整解压，双击 **安装工作台.pyw**。首次运行会自动下载并校验约 105 MB 的工具包，打开工作台后可登录 ChatGPT，也可以先配置 OpenAI API。以后双击 **GDD 工作台.pyw** 即可。
+
+### 可选的 OpenAI API
+
+1. 安装后把根目录的 `openai.example.json` 复制到 `runtime/openai.local.json`。已有这个文件时直接编辑。每台设备单独设置，勿提交或分享含密钥的文件。
+2. 用本机文本编辑器填写 `provider.openai.options.apiKey` 和对应的 `baseURL`。保留默认地址可用 OpenAI 官方 API。兼容服务请填写完整 API 前缀，只有域名时自动补 `/v1`。第三方地址会收到该密钥和送往模型的项目内容，请使用该服务专用密钥，并确认你信任它。
+3. 下次任务会先查询该地址的 `GET /models`，需列出 `gpt-6.2-sol` 并支持 `POST /responses`。无配置、目录不可用或缺少指定模型时，使用本机已有的 ChatGPT 订阅。两种方式都没准备好时按提示登录。密钥留空可恢复仅用订阅。模型已收到请求后不会改走另一条线路自动重发。
+
+仅 OpenAI 连接配置生效。工作台保留自己的权限和模型设置，不加载配置中的第三方插件或其他供应商。
 
 [安装指南与离线安装](docs/workflows/local01-windows-quickstart.md) · [专用构建与登录说明](docs/adr/ADR-0034-local01-shared-chatgpt.md)
 

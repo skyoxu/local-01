@@ -14,7 +14,7 @@ import secrets
 import subprocess
 from time import monotonic
 
-from . import opencode_receipts, opencode_research, opencode_shared_auth
+from . import opencode_api, opencode_receipts, opencode_research, opencode_shared_auth
 from .gds_native_scope import stage_skill
 from .gds_research import RESEARCH_ID
 from .native import NativeOutcome
@@ -130,15 +130,16 @@ def _installed_executable():
 
 
 @contextmanager
-def _server(work, directory, selected):
+def _server(work, directory, selected, endpoint=None):
     password = secrets.token_urlsafe(32)
     operation = work.artifact_key
     log = directory / f"opencode-{operation}.log"
-    credential_home = opencode_shared_auth.profile(work.store.private_root, work.task["workspace_id"])
+    credential_home = nullcontext(directory) if endpoint else opencode_shared_auth.profile(work.store.private_root, work.task["workspace_id"])
     with _installed_executable() as executable, credential_home as auth, log.open("xb") as output:
+        env = _environment(directory, password, selected, auth)
         process = subprocess.Popen(
             [str(executable), "serve", "--hostname", _HOST, "--port", "0"],
-            cwd=directory, env=_environment(directory, password, selected, auth), stdin=subprocess.DEVNULL,
+            cwd=directory, env=opencode_api.configure(env, endpoint) if endpoint else env, stdin=subprocess.DEVNULL,
             stdout=output, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW,
         )
         try:
@@ -332,14 +333,16 @@ def run_opencode(work, directory):
     try:
         selected = _selected_skill(work, directory)
         research = work.workflow is not None and work.workflow.workflow.id == RESEARCH_ID
-        with _server(work, directory, selected) as api:
+        endpoint = opencode_api.choose()
+        server = _server(work, directory, selected, endpoint) if endpoint else _server(work, directory, selected)
+        with server as api:
             phase = "native_session"
             existing = work.task["session_id"]
             if existing is not None:
                 _native_session(api, directory, existing)
             phase = "model_check"
             session_id = opencode_research.select_chatgpt(
-                api, existing, work.stop, _available, NativeHTTPError, research=research,
+                api, existing, work.stop, _available, NativeHTTPError, research=research, api_key=bool(endpoint),
                 existing=existing is not None, create_session=lambda: _native_session(api, directory, None),
             )
             work.transition("session_ready", session_id=session_id)

@@ -65,6 +65,9 @@ class LoginWindow:
             return {"workspace_id": self.workspace.id, "status": state}
 
     def _probe(self):
+        from . import opencode_api
+        if opencode_api.choose():
+            return "connected"
         if self.running is not None and self.running.poll() is None:
             return "pending"
         try:

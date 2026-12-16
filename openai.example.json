@@ -1,0 +1,10 @@
+{
+  "provider": {
+    "openai": {
+      "options": {
+        "baseURL": "https://api.openai.com/v1",
+        "apiKey": ""
+      }
+    }
+  }
+}

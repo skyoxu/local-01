@@ -53,7 +53,7 @@ def verify_binding(session, session_id):
         raise NativeOutcome("unavailable", "opencode_model_mismatch")
 
 
-def select_chatgpt(api, session_id, stop, is_available, native_http_error, *, research, existing=False, create_session=None):
+def select_chatgpt(api, session_id, stop, is_available, native_http_error, *, research, existing=False, create_session=None, api_key=False):
     def preflight(path):
         # Read-only probes before a possible create/model POST have no native side effect.
         try:
@@ -66,7 +66,7 @@ def select_chatgpt(api, session_id, stop, is_available, native_http_error, *, re
             raise
 
     preflight("/api/location")
-    has_oauth = False
+    has_connection = False
     deadline = monotonic() + 12
     while monotonic() < deadline and not stop.wait(0.4):
         try:
@@ -78,14 +78,18 @@ def select_chatgpt(api, session_id, stop, is_available, native_http_error, *, re
         if not isinstance(integration, dict) or integration.get("id") != "openai":
             raise NativeOutcome("unavailable", "executor_contract_unverified")
         connections = integration.get("connections")
-        # A task profile has one native ChatGPT login. Do not select an API key or fall back to free models.
+        # Exactly one selected credential type. Never silently accept a different account or model.
         if not isinstance(connections, list) or len(connections) != 1:
             continue
         connection = connections[0]
-        if (not isinstance(connection, dict) or connection.get("type") != "credential"
-                or connection.get("method") != "oauth" or connection.get("status")):
+        if not isinstance(connection, dict) or connection.get("status"):
             continue
-        has_oauth = True
+        if api_key:
+            if connection.get("type") != "env":
+                continue
+        elif connection.get("type") != "credential" or connection.get("method") != "oauth":
+            continue
+        has_connection = True
         models = preflight("/api/model")
         if not isinstance(models, list):
             raise NativeOutcome("unavailable", "executor_contract_unverified")
@@ -104,8 +108,8 @@ def select_chatgpt(api, session_id, stop, is_available, native_http_error, *, re
     if stop.is_set():
         raise NativeOutcome("paused", "outcome_unknown")
     if research:
-        raise NativeOutcome("retryable", MODEL_UNAVAILABLE if has_oauth else LOGIN_REQUIRED)
-    raise NativeOutcome("paused", CHAT_MODEL_UNAVAILABLE if has_oauth else CHAT_LOGIN_REQUIRED)
+        raise NativeOutcome("retryable", MODEL_UNAVAILABLE if has_connection or api_key else LOGIN_REQUIRED)
+    raise NativeOutcome("paused", CHAT_MODEL_UNAVAILABLE if has_connection or api_key else CHAT_LOGIN_REQUIRED)
 
 
 def model_prompt(workflow, task, schema, sources):
