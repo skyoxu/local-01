@@ -105,3 +105,6 @@ _bmad/*
 
 # Local 01 creator projects, conversations and workspace databases
 /gdd-projects/
+
+# Optional offline copy of the GitHub release asset
+/Local01-Windows-Tools.zip

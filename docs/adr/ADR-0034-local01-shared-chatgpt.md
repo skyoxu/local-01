@@ -14,6 +14,12 @@ OpenCode v2.5.0 源码中，`Credential` 和会话默认使用同一个 SQLite �
 
 用户决定将 Local 01 的 OpenCode 调用统一到 GPT‑6.2 Sol。普通聊天、公开领域研究、设计任务分派、GDS 技能及其他通过 OpenCode 执行的任务，每轮都使用所属工作区的 ChatGPT OAuth 登录。工作台在发送前核对原生会话绑定的模型，并验证该轮完成回包的模型身份。登录或指定模型不可用时保留原操作的未发送回执，供恢复后重试。Codex 执行器仍使用自己的模型配置。
 
+## Windows 工具包分发（2026-12-16）
+
+经仓库所有者授权，将专用 OpenCode 2.5.0、七项 GDS 0.7.2 工作流及其许可作为 `Local01-Windows-Tools.zip` 发布到 [local01-tools-20261216](https://github.com/skyoxu/local-01/releases/tag/local01-tools-20261216)。该标签指向构建说明所在的提交 `4de35d0`，安装器随 main 源码提供。附件不包含账号凭据、工作区项目或会话。
+
+仅本机入口 `安装工作台.pyw` 使用 `workbench/install_tools.py` 安装。优先检查已安装的工具，再使用仓库根目录的同名 ZIP 或从固定的 Release 下载。解压前检查大小和 SHA-256，安装前复核程序与工作流的摘要。校验失败保留已有目录，不覆盖原文件。更新时使用新标签并同步审核安装器固定的版本、大小和摘要。安装过程不改变登录方式或公网访问设置。
+
 ## 构建来源
 
 `workbench/tooling/opencode-v2.5.0-credential-store.patch` 是唯一的 OpenCode 原生改动。按照 v2.5.0 的 Bun 1.4.4 和锁文件安装依赖，用 `git apply --unidiff-zero` 将补丁应用到官方源代码，再以 `OPENCODE_VERSION=2.5.0` 运行 `bun run packages/cli/script/build.ts --single --skip-install --skip-web-ui --skip-ripgrep --outdir=<fresh-local-directory>`。构建产物位于本地忽略目录，运行入口使用 `logs/local01/tooling/opencode-v2.5.0-shared-auth/opencode.exe`，校验值在 `workbench/opencode_native.py`。更换构建产物时需要先通过原生隔离和模型范围验收。

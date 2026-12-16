@@ -1,44 +1,35 @@
-# Local 01 在第二台 Windows 电脑上试用
+# 在 Windows 安装 Local 01
 
-适用于 Windows 11 x64 的本机测试。请准备 Git、64 位 Python 3.12（含标准库和 SQLite）与 Microsoft Edge。以下命令在 PowerShell 中运行。只运行工作台时，可以直接使用仓库里已经构建好的网页，无需安装 Node、Godot、BMAD 或 Cloudflare。
+## 首次使用
 
-## 首次安装
+准备 Windows x64、64 位 Python 3.12 和浏览器，建议使用 Edge。本地工作台已包含网页资源，无需另外安装 Node、Godot、BMAD、全局 OpenCode 或 Cloudflare。
 
-1. 从可信的原电脑复制 `runtime\transfer\Local01-Windows-Tools.zip` 到新电脑的下载文件夹。只需这一个包。它含有工作台专用 OpenCode 2.5.0、七项 GDS 0.7.2 资源及许可证。这个文件由原设备单独提供，Git 不会下载它。
-2. 新电脑请用有仓库读取权限的 GitHub 账户。选择较短的本机目录，在空目录中克隆。已有检出可直接进入其根目录，使用 `git status -sb` 确认分支和本地修改，再按需运行 `git pull --ff-only origin main`。
-3. 下面的校验适用于 2026-12-16 在 chatgptPC 生成的这一份包。请在干净检出中执行，不覆盖已有工具。若文件摘要不匹配，请停止并核对来源。
+1. [下载 main 分支源码](https://github.com/skyoxu/local-01/archive/refs/heads/main.zip) 并完整解压到本机可写目录。也可以使用下方 Git 命令获取仓库。
+2. 在能看到 `workbench` 文件夹的根目录双击 **安装工作台.pyw**。首次运行会从 GitHub Releases 下载约 105 MB 的工具包，校验后自动打开工作台。请预留约 500 MB 可用空间。
+3. 在新打开的工作台里点「登录 Local 01 的 ChatGPT」，本人在授权窗口完成登录。新设备、新 Windows 用户或新的工作区路径需要各自授权。同一工作区内的 OpenCode 任务会复用这次登录。已登录时按钮隐藏。
+4. 新建测试项目，确认项目执行器为 OpenCode。发送一条短消息后在同一会话追问。实际对话需要访问 OpenAI 并使用账号额度，账号需支持工作台指定的 GPT-6.2 Sol。只检查安装和打开页面无需发送消息。
+
+以后双击 **GDD 工作台.pyw** 即可。再次打开 **安装工作台.pyw** 会检查现有工具，校验通过后直接启动，不会重复下载。无需管理员权限。
+
+## 使用 Git 或命令行
+
+如果你已经同步了仓库，直接在仓库根目录运行最后一行即可。未关联 `.pyw` 时，可用 PowerShell 运行以下命令。只有 Python 启动器的电脑可将 `python` 换为 `py -3.12`。
 
 ```powershell
 git clone --branch main https://github.com/skyoxu/local-01.git local01
 Set-Location .\local01
-python --version
-$tools = Join-Path $HOME 'Downloads\Local01-Windows-Tools.zip'
-$expected = 'a0496d32b89316de32953c8920d0fc4fec61f029fa34255e7e0c0b151f51e361'
-if ((Get-FileHash -LiteralPath $tools -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) { throw 'Check the tools archive' }
-if ((Test-Path .\logs\local01\tooling\opencode-v2.5.0-shared-auth) -or (Test-Path .\logs\local01\tooling\gds-0.7.2)) { throw 'Tools already present. Verify before updating.' }
-Expand-Archive -LiteralPath $tools -DestinationPath . -ErrorAction Stop
+python -B '.\安装工作台.pyw'
 ```
 
-若系统只提供 Python 启动器，使用 `py -3.12` 替换下文中的 `python`。工具包使用工作台当前固定的相对路径。保留解压生成的目录结构。
+## 连接受限时
 
-## 验证与启动
+从 [GitHub Releases 的工具包附件](https://github.com/skyoxu/local-01/releases/download/local01-tools-20261216/Local01-Windows-Tools.zip) 下载 `Local01-Windows-Tools.zip`，原样放在 `安装工作台.pyw` 旁边，再双击安装。无需手工解压工具包。也可以从另一台电脑复制同一文件。此方式只需在安装前准备好源码和工具包。
 
-在含有 `GDD 工作台.pyw` 的仓库根目录执行。第一条检查程序哈希、文件链接和七项工作流清单，不读取登录内容、不发模型请求。
-
-```powershell
-python -B -c "from workbench.opencode_native import _installed_executable; from workbench.gds_registry import GDSRegistry; r=GDSRegistry(); ready=sum(e['available'] for e in r.catalog()['entries']); print('GDS',ready,'/ 7'); from contextlib import ExitStack; c=ExitStack(); c.enter_context(_installed_executable()); c.close(); print('OpenCode verified'); raise SystemExit(0 if ready==7 else 1)"
-if ($LASTEXITCODE -ne 0) { throw 'Local tools not ready' }
-python -B '.\GDD 工作台.pyw'
-```
-
-- 用启动器打开的浏览器标签完成配对。默认浏览器设为 Edge 时会在 Edge 中打开。以后也可以双击已关联 Python 3.12 的启动器。
-- 点击「登录 Local 01 的 ChatGPT」，本人在授权窗口完成登录。新设备、新 Windows 用户或新工作区路径需要独立登录。同一工作区内的 OpenCode 任务可以复用这次授权。已有授权时登录按钮会隐藏。
-- 新建测试项目，确认项目执行器是 OpenCode。用一条短消息验证正文回复，再在同一会话追问。实际回复使用该账号的模型额度，账号需能使用工作台指定的 GPT-6.2 Sol。只做启动与离线校验时不需要发送消息。
-- 默认项目保存在 `gdd-projects`。新机不会继承原机项目、历史和登录。请勿复制原机的用户目录、凭据、会话数据库、虚拟环境或整个日志目录。这个流程不会启用公网访问。
+安装器固定使用 [local01-tools-20261216](https://github.com/skyoxu/local-01/releases/tag/local01-tools-20261216)，内含专用 OpenCode 2.5.0 和七项 GDS 0.7.2 工作流。ZIP 的 SHA-256 为 `a0496d32b89316de32953c8920d0fc4fec61f029fa34255e7e0c0b151f51e361`。安装器会自动核对压缩包、可执行程序和工作流清单。
 
 ## 常见问题
 
-- 显示“无法验证支持统一登录的 Local 01 OpenCode”时，检查 `logs/local01/tooling/opencode-v2.5.0-shared-auth/opencode.exe` 是否存在并通过上述校验。全局安装的普通 OpenCode 无法替代这个固定版本。不要修改哈希或关闭文件校验。
-- GDS 少于 7 项时，检查 `logs/local01/tooling/gds-0.7.2` 有没有多套一层目录。不要编辑原始资源或转换换行符。
-- 如需停止本工作区，在确认任务空闲后运行 `python -B -m workbench stop`。更新代码后重新打开启动器。请用 `git rev-parse --short HEAD` 比较两台电脑的代码版本。仅同步 GitHub 会得到已推送版本，工具包只补齐运行依赖。
-- 专用构建和认证隔离见 [ADR-0034](../adr/ADR-0034-local01-shared-chatgpt.md)。本机离线包已按 GitHub `ca27db2` 的校验值和七项清单核对。将来版本变更后请按对应版本重新校验。
+- 如提示下载失败，请检查能否访问 GitHub 及其 Release 附件下载域名，或使用上面的离线方式。
+- 如提示已有目录校验失败，先确认工作台没有运行中的任务并关闭服务。将提示中的异常工具目录移到仓库外，再运行安装器。请保留个人项目和凭据。不要关闭校验或替换成全局程序。
+- 工作台仍使用 `logs/local01/tooling/opencode-v2.5.0-shared-auth` 和 `logs/local01/tooling/gds-0.7.2` 两个原有工具目录。默认项目保存在 `gdd-projects`。新机安装不复制项目、授权和会话，亦不会开启公网访问。
+- 如需更新已克隆的仓库，先检查本地修改和当前分支。确认任务空闲后运行 `python -B -m workbench stop`，在 `main` 上执行 `git pull --ff-only origin main`，然后重新运行安装器。专用构建与认证隔离详见 [ADR-0034](../adr/ADR-0034-local01-shared-chatgpt.md)。

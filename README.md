@@ -2,7 +2,9 @@
 
 ## Local 01 GDD 工作台
 
-[在第二台 Windows 电脑上安装 OpenCode 与七项设计工作流](docs/workflows/local01-windows-quickstart.md) · [专用构建与登录说明](docs/adr/ADR-0034-local01-shared-chatgpt.md)
+在 Windows x64 上准备 64 位 Python 3.12，[下载 main 源码](https://github.com/skyoxu/local-01/archive/refs/heads/main.zip) 并完整解压，双击 **安装工作台.pyw**。首次运行会自动下载并校验约 105 MB 的工具包，打开工作台后按提示登录 ChatGPT。以后双击 **GDD 工作台.pyw** 即可。
+
+[安装指南与离线安装](docs/workflows/local01-windows-quickstart.md) · [专用构建与登录说明](docs/adr/ADR-0034-local01-shared-chatgpt.md)
 
 # Godot Windows-only Template (C#)
 
