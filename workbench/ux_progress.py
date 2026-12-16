@@ -26,7 +26,8 @@ def steps(saved):
 
 
 def can_finish(saved):
-    return saved["step"] == STEPS[-1] and pending(saved)
+    from .question_groups import NEXT
+    return saved["step"] == STEPS[-1] and pending(saved) and saved["pending_reply"] != NEXT
 
 
 def instructions(saved):
@@ -38,9 +39,8 @@ def instructions(saved):
         "Reuse saved decisions and ask for confirmation or a missing detail, never repeat established answers. "
         "First give a short example about an action that cannot be performed and its visible cause. "
         "Return choices=[] always. Use awaiting_answer with an empty artifacts array and records array. "
-        "Stay on the current step for questions, unclear answers, c, continue or 继续. "
-        "Only advance after a concrete answer to the displayed question. "
-        "After the final answer incorporate all four decisions into DESIGN.md and EXPERIENCE.md, as a single group. "
+        "On an unclear or deferred answer ask about the next open decision. Treat null entries as unresolved. "
+        "After the final answer put decisions and explicitly identified gaps into DESIGN.md and EXPERIENCE.md together. "
         f"Current decision: {phase}. Allowed questions: {steps(saved)}. "
     )
 

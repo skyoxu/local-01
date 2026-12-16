@@ -72,6 +72,7 @@ def public(connection, scope, task_id, status):
     draft_only = saved.pop("unaccepted_draft", None)
     blocker = saved.pop("blocker_message", None)
     saved.pop("design_replies", None)
+    saved.pop("discussion_context", None)
     approved = saved.pop("approved_sections", None)
     draft = saved.pop("ready_draft", None)
     review = saved.pop("review_preview", None)
@@ -156,6 +157,12 @@ def resume(connection, scope, task, intent):
     if choice_mismatch and not (wants_full_review or revising or optional):
         raise ProjectError("gds_choice_mismatch", "Select one of the saved workflow choices.")
     pending = saved.get("pending_reply")
+    if optional and pending is None and guard and guard.get("main_reply") and not guard.get("previous_question"):
+        from .child_bridge import last_feedback
+        advice = last_feedback(connection, scope, guard["thread_id"], guard["child"], saved["id"])
+        if advice and advice["kind"] not in ("restore", "stale"):
+            saved["discussion_context"] = {key: advice[key] for key in ("kind", "text")}
+            saved["discussed_count"] = min(3, saved.get("discussed_count", 0) + advice.get("groups_advanced", 0))
     if pending is not None and intent.prompt != pending:
         raise ProjectError("gds_saved_reply_mismatch", "Retry the exact reply saved for this checkpoint.")
     if pending is not None:

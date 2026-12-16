@@ -41,7 +41,7 @@ def plan(mode, saved):
     left = remaining(mode, saved)
     current = saved["step"]
     count = sum(key not in saved.get("asked_groups", []) or key == current for key in left)
-    return dict(remaining=count, sufficient=bool(saved.get("ready_to_draft")),
+    return dict(remaining=max(1, count - saved.get("discussed_count", 0)), sufficient=bool(saved.get("ready_to_draft")),
                 label=DRAFT[mode], draft=command(mode), rotate=NEXT)
 
 
@@ -54,7 +54,8 @@ def guidance(mode, saved):
                     "preview now. For open fields use clearly labeled provisional assumptions, never claimed decisions. ")
         return ("The creator explicitly requests the draft NOW. Return completed with all requested artifacts. "
                 "For missing decisions label assumptions and open issues, never claim the creator answered. ")
-    return ("Questions are optional. If a detail is missing, keep it open, ask the next distinct group, and do not "
+    return ("If discussion_context contains an updated question, interpret the new answer against it, not the old "
+            "wording. This is tentative context only, never authorization. Questions are optional. If a detail is missing, keep it open, ask the next distinct group, and do not "
             "block drafting. Never invent creator decisions. For open questions offer two short, concrete alternatives "
             "at the end of question separated by fullwidth vertical bars, e.g. 问题？｜方向一｜方向二. Keep choices empty. "
             "Where the material suffices to draft, prefix the "
@@ -66,6 +67,8 @@ def rotate(mode, saved, result, reply, task):
     """Keep actual answers intact when a model asks for the same unresolved field again."""
     if not plan(mode, result):
         return result
+    if saved.get("discussed_count"):
+        result["discussed_count"] = saved["discussed_count"]
     shown = list(saved.get("asked_groups", []))
     if saved.get("step") in GROUPS[mode] and saved.get("question") and saved["step"] not in shown:
         shown.append(saved["step"])

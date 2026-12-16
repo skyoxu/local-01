@@ -21,7 +21,7 @@ function checkpointOffer(gds, session, advice) {
   const ready = advice ? advice.kind === "ready" || advice.kind === "answer" && plan?.remaining === 1 :
     plan?.sufficient || Boolean(gds.stage_review || gds.stage_draft);
   const left = session ? session.counts?.length - session.round + 1 :
-    plan ? Math.max(1, plan.remaining - (advice?.kind === "next" ? 1 : 0)) : undefined;
+    plan ? Math.max(1, plan.remaining - (advice?.groups_advanced || 0)) : undefined;
   return {ready:Boolean(ready), offer:Boolean(ready || left <= 2)};
 }
 
@@ -145,6 +145,11 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
     const session = question && stageInterview(state,turn);
     const plan = gds.question_plan;
     const {ready,offer} = checkpointOffer(gds,session,advice);
+    const context = plan && advice && ["next","update","ready","answer"].includes(advice.kind) ?
+      state.turns.filter(t=>t.kind === "chat" && !t.inherited && t.thread_id === state.threadId &&
+        t.skill_reference?.operation_id === id && t.skill_reference.point === point &&
+        ["next","ready","answer","update"].includes(t.checkpoint_feedback?.kind))
+        .slice(-4).map(t=>t.text.trim().slice(0,240)).filter(Boolean).join(" / ") : "";
     const content = JSON.stringify([source,advice || null,Boolean(current),disabled,choices,plan,session?.version]);
     if (content !== lastContent) {
       lastContent = content;
@@ -186,8 +191,7 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
         await children.sendMain(state,mainSkillTurn(state),editor,message=>{note.textContent=message;},value);
       };
       if (plan && offer) {
-        const context = ["ready","answer"].includes(advice?.kind) ? "\n讨论摘要（仅供参考）：" + advice.text : "";
-        button(plan.label,()=>act(plan.draft + context),true);
+        button(plan.label,()=>act(plan.draft + (context ? "\n本组讨论（仅作为待核实素材）：" + context : "")),true);
       }
       if (session) {
         if (offer) button("结束访谈，返回创作",()=>!draftFirst() && children.mainGrill.finish(state,session),true);
@@ -199,7 +203,9 @@ function bindCheckpointCard(document, api, active, children, openChild, render) 
       if (choices.length) for (const choice of choices)
         button(label(choice,gds),()=>act(choice),choice===choices[0]);
       if (plan) button(advice?.kind==="stale" ? "换个问题" : "暂存并看下一组",()=>act(plan.rotate));
-      if (!choices.length || options.childElementCount < 2)
+      if (plan && !alternatives && !choices.length && !offer && !disabled)
+        button("用现有信息试拟方案",()=>act("请结合现有信息给出两个可比较的暂定方向，未定内容保留为假设。"));
+      if ((!choices.length && !plan) || options.childElementCount < 2)
         button(gds.stage_review ? "补充修改意见" : "补充想法",focus);
       if (options.childElementCount < 2 || disabled || advice?.kind==="stale")
         button("稍后再看",()=>document.getElementById("project-chat-guide-close").click(),false,true);

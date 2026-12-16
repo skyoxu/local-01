@@ -28,6 +28,8 @@ def main():
                                             workflow_id=brief_progress.ID, mode="create", source_id=""))}
         if work.workflow:
             if work.workflow.initial_prompt == "Create brief with optional questions":
+                if work.prompt == "Calm":
+                    assert work.workflow.saved_checkpoint["discussion_context"]["text"].startswith("Which feeling?")
                 if work.prompt.startswith(question_groups.command("guided")):
                     return {"text": envelope(brief_progress.REVIEW, DATA)}
                 return {"text": envelope("players", dict.fromkeys(DATA, ""), "Which audience?｜Solo players｜Friends")}
@@ -40,6 +42,8 @@ def main():
         text = contexts[-1]["creator_message"]
         replies = {"What time is it?": "Main channel response",
                    "Enough for a prototype": "OK.\n可以起草：Keep the core choice.",
+                   "Rotate the room": "OK.\n换组提问：How large?｜One room｜Two rooms",
+                   "One room": "OK.\n换组提问：Which feeling?｜Calm｜Tense",
                    "Still exploring": "OK.\n更新问题：Which style?｜Fast｜Relaxed",
                    "Target a family audience instead": "Understood.\n更新问题：Which family members play together?",
                    "Drop audience targeting entirely": "Understood.\n问题已过时：Audience targeting has been dropped.",
@@ -66,10 +70,11 @@ def main():
                                  input=file.as_uri(), capture_output=True, timeout=85, encoding="utf-8")
             if run.returncode:
                 raise AssertionError(str(calls) + run.stderr[-1800:])
-            assert len(contexts) == 10
+            assert len(contexts) == 12
             assert calls[-1][1].startswith(question_groups.command("guided"))
-            assert contexts[-2]["requested_child_context"]["question_groups"]["remaining"] == 4
-            contexts = contexts[:-2]
+            assert contexts[-1]["requested_child_context"]["question_groups"]["remaining"] == 3
+            assert contexts[-4]["requested_child_context"]["question_groups"]["remaining"] == 4
+            contexts = contexts[:-4]
             boundary = next(i for i, (_, prompt) in enumerate(calls) if prompt == "Create brief with optional questions")
             calls = calls[:boundary]
             assert len(contexts) == 8 and contexts[1]["requested_child_context"]["question"] == "Who plays this game?"

@@ -120,8 +120,9 @@ def _receipt(store, connection, turn, previews=None, *, history=False):
         if point := child_bridge.interview_point(connection, store.scope, activity["task_id"]):
             advice = child_bridge.last_feedback(connection, store.scope, turn["thread_id"], turn["operation_id"], point)
     elif kind == "chat" and reference and reference.get("live") and reference.get("point"):
-        if item := child_bridge.feedback(turn["reply"]):
-            advice = dict(item, point=reference["point"], sequence=turn["sequence"])
+        if child_bridge.feedback(turn["reply"]):
+            advice = child_bridge.last_feedback(connection, store.scope, turn["thread_id"], reference["operation_id"],
+                                                reference["point"], turn["sequence"] + 1)
     attachment = project_chat_attachment.receipt(connection, store.scope, turn["operation_id"])
     return {
         "sequence": turn["sequence"], "thread_id": turn["thread_id"], "operation_id": turn["operation_id"],

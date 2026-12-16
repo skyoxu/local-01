@@ -123,10 +123,21 @@ def last_feedback(db, scope, thread, operation, point, before=2**63-1):
            AND json_extract(r.snapshot,'$.live')=1 AND json_extract(r.snapshot,'$.operation_id')=?
            AND json_extract(r.snapshot,'$.point')=? ORDER BY t.sequence DESC""",
         (*scope, thread, before, operation, point))
+    latest, distinct = None, set()
     for row in rows:
-        if advice := feedback(row["reply"]):
-            return dict(advice, point=point, sequence=row["sequence"])
-    return None
+        if not (advice := feedback(row["reply"])):
+            continue
+        if latest is None:
+            latest = dict(advice, point=point, sequence=row["sequence"])
+        if advice["kind"] == "restore":
+            break
+        if advice["kind"] == "next":
+            distinct.add(advice["text"].split("｜")[0].strip())
+            if len(distinct) == 3:
+                break
+    if latest and distinct:
+        latest["groups_advanced"] = len(distinct)
+    return latest
 
 
 def include(db, scope, turn, reference):
@@ -160,6 +171,8 @@ def include(db, scope, turn, reference):
         if result.get("can_propose") and (prior := last_feedback(
                 db, scope, turn["thread_id"], reference["operation_id"], reference["point"], turn["sequence"])):
             result["previous_advice"] = {key: prior[key] for key in ("kind", "text")}
+            if groups := result.get("question_groups"):
+                groups["remaining"] = max(1, groups["remaining"] - prior.get("groups_advanced", 0))
         if READ.search(turn["text"]):
             discussions = db.execute(
                 """SELECT s.text, t.reply FROM project_chat_turn t JOIN intake_source s

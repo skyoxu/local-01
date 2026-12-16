@@ -51,6 +51,9 @@ def questions(saved):
 
 
 def completion(saved):
+    from .question_groups import NEXT
+    if saved.get("pending_reply") == NEXT:
+        return None
     if saved.get("working_mode") == "express":
         return FINALIZE
     if (saved.get("working_mode") == "facilitative" and saved["step"] == FACILITATION[-1]
@@ -106,7 +109,7 @@ def instructions(saved):
     if next_section:
         return (
             f"Facilitative is saved. Read the creator's answer to {section} and ask the next focused "
-            f"question at {next_section[0]} if sufficient. Ask at {section} again if clarification is needed. "
+            f"question at {next_section[0]}. Keep missing information open and move on. "
         )
     if completion(saved) is not None:
         return "Apply the saved genre discussion. Finalize only if its answer is sufficient. "

@@ -39,6 +39,13 @@ class GroupTests(unittest.TestCase):
         self.assertEqual((state, point["question"]), ("awaiting_answer", "Try a variation?"))
         self.assertTrue(groups.plan("guided", point)["sufficient"])
 
+    def test_deferring_last_group_never_auto_publishes(self):
+        for mode, stage in [("interactive", "genre"), ("guided-ux", "feedback")]:
+            point = checkpoint("t", "start", stage, "Question?")
+            point.update(working_mode="facilitative", reviewed_steps=list(groups.GROUPS["interactive"][:-1]),
+                         pending_reply=groups.NEXT)
+            self.assertIsNone(self.run_for(mode, point).completion_step(groups.NEXT))
+
     def test_explicit_drafting_does_not_invent_decisions(self):
         for mode, stage, final in [("interactive", "pillars", "finalize"), ("guided-ux", "actions", "actions")]:
             point = checkpoint("t", "start", stage, "Question?")
