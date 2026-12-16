@@ -99,10 +99,13 @@ def rotate(mode, saved, result, reply, task):
             result.update(gdd.metadata(saved, other))
             result["deferred_groups"] = list(dict.fromkeys([*saved.get("deferred_groups", []), step]))
     elif len(left) <= 1 or step == order[-1]:
-        result["refinement"] = True
+        angles = ("首轮问题已看完。最想先验证哪一点？｜验证玩家选择｜验证操作反馈",
+                  "可以保留待定项。还想补充哪种例外情况？｜操作失败｜重试时的变化",
+                  "如果只保留一个体验，哪项更重要？｜选择的代价｜成功的反馈")
+        index = saved.get("refinement_index", 0) % len(angles)
+        result["refinement_index"] = index + 1
         if result["question"] == saved["question"] or reply == NEXT:
-            result["question"] = ("首轮问题已看完。想先验证哪一点，或者直接生成草稿？"
-                                  if not saved.get("refinement") else "可以保留待定项。还想补充哪一处例外情况？")
+            result["question"] = angles[index]
     elif result["question"] == saved["question"]:
         result["question"] = ASK[step] if saved["question"] != ASK[step] else "可以先保留这项取舍。还有哪些内容想加入初稿？"
     return result

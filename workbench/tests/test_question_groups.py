@@ -39,6 +39,27 @@ class GroupTests(unittest.TestCase):
         self.assertEqual((state, point["question"]), ("awaiting_answer", "Try a variation?"))
         self.assertTrue(groups.plan("guided", point)["sufficient"])
 
+    def test_ux_sufficiency_survives_descriptive_label_and_late_groups_rotate(self):
+        task = dict(task_id="t", operation_id="first")
+        start = checkpoint("t", "start", "actions")
+        run = self.run_for("guided-ux", start)
+        _, ready, _ = run.parse_result(task, "start", native_text("awaiting_answer", "actions",
+            question="可以起草：What would you change?")["text"])
+        self.assertTrue(groups.plan("guided-ux", ready)["sufficient"])
+        self.assertNotIn("可以起草：", ready["question"])
+        self.assertIn("核心操作", ready["question"])
+        point = checkpoint("t", "last", "feedback", "Final question?",
+                           metadata={"ux_answers": dict.fromkeys(ux_progress.STEPS[:3]), "asked_groups": list(ux_progress.STEPS[:3])})
+        prompts = set()
+        for index in range(3):
+            point["pending_reply"] = groups.NEXT
+            run = self.run_for("guided-ux", point)
+            _, point, _ = run.parse_result(dict(task, operation_id=str(index)), groups.NEXT,
+                native_text("awaiting_answer", "feedback", question="Same?")["text"])
+            prompts.add(point["question"])
+            self.assertEqual(groups.plan("guided-ux", point)["remaining"], 1)
+        self.assertEqual(len(prompts), 3)
+
     def test_deferring_last_group_never_auto_publishes(self):
         for mode, stage in [("interactive", "genre"), ("guided-ux", "feedback")]:
             point = checkpoint("t", "start", stage, "Question?")

@@ -62,7 +62,9 @@ def progress(saved, step, state, question, choices):
     if choices or (state == "blocked" and step != saved["step"]):
         raise ValueError("UX decisions require one open question at the saved step.")
     if state == "awaiting_answer":
-        question = (LABELS[step] + " " + question)[:600]
+        from .question_groups import READY
+        marker = READY if question.startswith(READY) else ""
+        question = (marker + LABELS[step] + " " + question.removeprefix(READY))[:600]
     return question, {"ux_answers": decisions(saved, step)}
 
 
