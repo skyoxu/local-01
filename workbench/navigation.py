@@ -37,9 +37,22 @@ def _conversations(connection, scope, tables):
         ):
             if row["thread_id"] in threads:
                 threads[row["thread_id"]].update(row)
-    # A task may continue after a reply. Use its immutable completion event, not its current state.
-    # A fork's inherited turns belong to the original. They never advance the fork's clock.
-    if threads and "executor_event" in tables:
+    # ADR-0031/35. Only directly owned turns and delegated tasks count. Inherited
+    # branch history and unrelated project work never signal a new conversation reply.
+    from .artifact_catalog import _origins as conversation_origins
+    origins = conversation_origins(connection, scope) if threads else {}
+    for task, key in list(origins.items()):
+        if key.startswith("child:"):
+            origins[task] = origins.get(key.removeprefix("child:"))
+    if origins and "executor_task" in tables:
+        for (task_id,) in connection.execute(
+            """SELECT task_id FROM executor_task WHERE workspace_id=? AND project_id=?
+               AND status IN ('queued','starting','session_ready','running','stopping')""", scope
+        ):
+            owner = threads.get(origins.get(task_id))
+            if owner:
+                owner["running"] = True
+    if origins and "executor_event" in tables:
         replacements = {}
         if "executor_history_gap" in tables:
             replacements = dict(connection.execute(
@@ -49,26 +62,31 @@ def _conversations(connection, scope, tables):
             """SELECT operation_id,thread_id FROM project_chat_turn
                WHERE workspace_id=? AND project_id=? AND reply IS NOT NULL""", scope))
         events = connection.execute(
-            """SELECT json_extract(task,'$.operation_id'),json_extract(task,'$.updated_utc')
+            """SELECT cursor,task_id,json_extract(task,'$.operation_id'),json_extract(task,'$.updated_utc'),
+                      json_extract(task,'$.status')
                FROM executor_event WHERE workspace_id=? AND project_id=?
-               AND json_extract(task,'$.status')='completed' ORDER BY cursor DESC""", scope)
-        for operation, stamp in events:
-            thread = threads.get(owners.get(replacements.get(operation, operation)))
-            if thread and stamp:
-                thread.setdefault("last_reply", stamp)
+               AND json_extract(task,'$.status') IN ('completed','awaiting_answer') ORDER BY cursor""", scope)
+        # A repeated snapshot of a checkpoint (e.g. a stop or a metadata refresh)
+        # must not turn a previously read question back into an unread message.
+        seen = set()
+        for cursor, task, operation, stamp, status in events:
+            key = origins.get(task)
+            if key not in threads or not stamp:
+                continue
+            if (task, operation, status) in seen:
+                continue
+            seen.add((task, operation, status))
+            threads[key]["reply_cursor"] = cursor
+            if owners.get(replacements.get(operation, operation)) == key:
+                threads[key]["last_reply"] = stamp
+            threads[key]["activity_at"] = stamp
     return list(threads.values())
 
 
 def read(connection, scope):
     tables = _tables(connection)
     result = {"project_id": scope[1], "hidden": [], "threads": []}
-    if "executor_task" in tables and "project_chat_turn" in tables:
-        result["pending"] = bool(connection.execute(
-            """SELECT 1 FROM executor_task t JOIN project_chat_turn u
-               USING (workspace_id,project_id,task_id,operation_id)
-               WHERE t.workspace_id=? AND t.project_id=? AND u.reply IS NULL
-               AND t.status IN ('queued','starting','session_ready','running','stopping') LIMIT 1""", scope
-        ).fetchone())
+    result["pending"] = False
     prefs = {}
     if "navigation_item" in tables:
         prefs = {row["item"]: row for row in connection.execute(
@@ -86,6 +104,8 @@ def read(connection, scope):
         if "parent_thread_id" not in thread:
             result.setdefault("main_thread_id", key)
         result["threads"].append(thread)
+        if thread.get("running"):
+            result["pending"] = True
     return result
 
 

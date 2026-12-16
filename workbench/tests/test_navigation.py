@@ -20,6 +20,55 @@ class NavigationTests(TestCase):
     send = fixtures.ProjectChatTests.send
     finished = fixtures.ProjectChatTests.finished
 
+    def test_running_and_new_message_belong_to_one_thread_only(self):
+        from threading import Event
+        start, release = Event(), Event()
+        index = ProjectIndex(project_root_for(self.root), self.workspace.id)
+
+        def snapshot():
+            projects = index.scan(visible_only=True)
+            navigation.attach(index, projects)
+            return projects[0]["navigation"]
+
+        def controlled(work, directory):
+            if work.task["operation_id"] == "busy":
+                start.set()
+                self.assertTrue(release.wait(10))
+            return branches.BranchTests.adapter(work, directory)
+
+        with self.service(controlled) as instance:
+            scope = self.project(instance, "Alpha")
+            self.post(instance, "/api/projects/options", **scope, scope="research", action="start",
+                      operation_id="enable", generation=0)
+            self.send(instance, scope, "old", "Original", main=True)
+            first = self.finished(instance, scope, "old")["thread_id"]
+            saved = snapshot()["threads"][0]["reply_cursor"]
+            try:
+                self.send(instance, scope, "busy", "Other")
+                self.assertTrue(start.wait(5))
+                nav = snapshot()
+                self.assertTrue(nav["pending"])
+                old, other = nav["threads"]
+                self.assertFalse(old.get("running"))
+                self.assertTrue(other["running"])
+                self.assertNotIn("reply_cursor", other)
+            finally:
+                release.set()
+            self.finished(instance, scope, "busy")
+            done = snapshot()
+            self.assertFalse(done["pending"])
+            old, other = done["threads"]
+            self.assertEqual(old["reply_cursor"], saved)
+            self.assertGreater(other["reply_cursor"], saved)
+            self.assertFalse(other.get("running"))
+            self.send(instance, scope, "question", "Public scope", first, previous_operation="old",
+                      main=True, kind="research")
+            self.assertEqual(self.finished(instance, scope, "question")["task"]["status"], "awaiting_answer")
+            answered = snapshot()
+            self.assertFalse(answered["pending"])
+            self.assertGreater(answered["threads"][0]["reply_cursor"], other["reply_cursor"])
+            self.assertEqual(answered["threads"][1], other)
+
     def test_scoped_names_pins_recency_and_non_destructive_removal(self):
         index = ProjectIndex(project_root_for(self.root), self.workspace.id)
         with self.service(branches.BranchTests.adapter) as instance:
