@@ -156,6 +156,7 @@ export function ArtifactLineage({item,items,api,journal,linked,prepared}:Props){
   }
 
   return <section className="ls-lineage" aria-label="核对来源">
+    {item.citation_notice&&<p className="ls-lineage-warning">引用与原检索记录不同，请自行辨别。仍可用作设计参考。</p>}
     {item.origin_status==='unverified'&&<p className="ls-lineage-warning">
       历史来源待核对。请保留原件，并为设计稿补充可查验的简报或研究依据。</p>}
     {item.publication==='original'&&item.design_id&&

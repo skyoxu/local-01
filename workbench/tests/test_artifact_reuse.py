@@ -192,11 +192,11 @@ class ReuseTests(CatalogFixture):
         repaired = edit(changed, "restored", "Corrected. " + body)
         brief = edit(self.brief, "unaffected", "Brief without citations.")
         choices = self.original(self.left)["lineage"]["choices"]
-        self.assertCountEqual(choices, [i["version_id"] for i in (report, valid, repaired, self.brief, brief)])
+        self.assertCountEqual(choices, [i["version_id"] for i in (report, valid, missing, changed, extra, repaired, self.brief, brief)])
         for draft in (missing, changed, extra):
-            with self.assertRaises(ProjectError) as error:
-                self.reuse(request(self.left, draft, "link-" + draft["operation_id"]))
-            self.assertEqual(error.exception.code, "artifact_link_denied")
+            self.assertTrue(draft["citation_notice"])
+            self.assertTrue(self.original(draft)["citation_notice"])
+        self.assertNotIn("citation_notice", repaired)
 
         # Recreate an exact pre-fix receipt for the draft that replaced the verified URL.
         old = lineage._receipt(store.scope, lineage.reference(self.left), lineage.reference(changed),
@@ -209,11 +209,10 @@ class ReuseTests(CatalogFixture):
         self.api.close()
         self.start()
         observed = self.original(self.left)["lineage"]
-        self.assertEqual((observed["reuses"], observed["unverified_count"]), (allowed, 1))
+        self.assertEqual((observed["reuses"], observed["unverified_count"]), ([old, *allowed], 0))
         self.assertEqual(self.original(report)["markdown"], body)
         self.assertEqual(self.links(self.right), [])
-        with self.assertRaises(ProjectError):
-            self.reuse(request(self.left, changed, "old"))
+        self.assertEqual(self.reuse(request(self.left, changed, "old")), old)
         with self.index.project_observation("Harbor", self.harbor["id"]) as (db, *_):
             self.assertEqual(db.execute("SELECT receipt FROM artifact_reuse WHERE operation_id='old'").fetchone()[0], saved)
             self.assertEqual([tuple(row) for row in db.execute("SELECT version_id,digest FROM artifact_publication")], before)

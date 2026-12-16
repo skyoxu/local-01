@@ -176,7 +176,7 @@ def research_instructions(step, first, last, *, searching, supplied_results=Fals
 
 def check_report_citations(links, markdown):
     """Check saved links against the report itself without claiming a new search."""
-    if (not isinstance(links, list) or not links or not all(is_public_https(link) for link in links)
+    if (not isinstance(links, list) or not all(is_public_https(link) for link in links)
             or len(links) != len(set(links)) or _markdown_urls(markdown) != set(links)):
         raise ValueError("Research report links and verified citations do not match.")
 

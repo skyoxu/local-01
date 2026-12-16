@@ -9,7 +9,7 @@ export type Lineage = {validation_sha256?:string;group_id:string|null;gdd_versio
 export type Artifact = Reference & {
   native_name:string;workflow_id:string;task_id:string|null;thread_id:string|null
   executor:string|null;saved_utc:string|null;parent:Target|null;operation_id:string|null
-  project_id?:string;design_id?:string|null;base_revision:number;origin_status?:'unverified';encoding?:string
+  project_id?:string;design_id?:string|null;base_revision:number;origin_status?:'unverified';citation_notice?:boolean;encoding?:string
   status:'candidate'|'draft'|'adopted'|'review'|'signed'; publication:'current'|'late'|'manual'|'original'
 }
 export type Original = Artifact & {markdown:string;lineage:Lineage;original_base64?:string;text_sha256?:string}

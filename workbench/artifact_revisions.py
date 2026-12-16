@@ -73,14 +73,14 @@ def _metadata(parent, row):
 
 
 def _project(draft, parent, reports, text):
-    # Check this exact draft against the verified publication, never a sibling or an intervening edit.
+    # ADR-0041. An edited URL is advisory. A missing original receipt remains a provenance failure.
+    if parent.get("origin_status") == "unverified":
+        return {**draft, "origin_status": "unverified"}
     if draft["native_name"] == "domain-research.md":
         try:
             check_report_citations(reports.get(draft["artifact_id"]), (text,))
         except ValueError:
-            return {**draft, "origin_status": "unverified"}
-    elif parent.get("origin_status") == "unverified":
-        return {**draft, "origin_status": "unverified"}
+            return {**draft, "citation_notice": True}
     return draft
 
 

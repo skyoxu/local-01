@@ -35,6 +35,7 @@ function Description({item}:{item:Artifact}){
     <div><span data-state={item.status}>{statuses[item.status]}</span>{workflows[item.workflow_id]||item.workflow_id}
       {item.publication==='late'&&' · 迟到结果'}</div>
     <div>{item.saved_utc?new Date(item.saved_utc).toLocaleString('zh-CN',{hour12:false}):'保存时间未记录'} · {item.parent?'手工修订':item.executor||item.encoding}</div>
+    {item.citation_notice&&<div className="ls-lineage-warning">引用与原检索记录不同，仍可用作参考。</div>}
     {item.origin_status==='unverified'&&<div className="ls-lineage-warning">历史来源待核对</div>}
     <div data-origin={item.thread_id||item.task_id}>{item.parent?'原件来自 ':''}{origin}</div>
     {item.parent&&<div>修订自 {item.parent.filename}</div>}
