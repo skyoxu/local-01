@@ -192,7 +192,7 @@ def consume_child(db, scope, guard, task, text, *, answer=None, operation=None):
     if guard is None:
         return {}
     access = operation_access.participation()
-    if not access or not isinstance(guard, dict) or set(guard) - {"mentions", "delivery_generation", "main_reply"} != {"thread_id", "revision", "child", "checkpoint"}:
+    if not access or not isinstance(guard, dict) or set(guard) - {"mentions", "delivery_generation", "main_reply", "button_answer"} != {"thread_id", "revision", "child", "checkpoint"}:
         _invalid()
     thread, child, point = guard["thread_id"], guard["child"], guard["checkpoint"]
     if not isinstance(child, str) or not _TOKEN.fullmatch(child) or type(guard["revision"]) is not int:
@@ -214,6 +214,16 @@ def consume_child(db, scope, guard, task, text, *, answer=None, operation=None):
     revision, view = _saved(db, identity)
     if revision != guard["revision"] or not view:
         raise ProjectError("operation_conflict", "The original child view changed.")
+    # ADR-0043. A button answers this exact question without consuming the editor or its references.
+    if "button_answer" in guard:
+        if (guard["button_answer"] is not True or not answer or not operation or not text.strip()
+                or "mentions" in guard or "delivery_generation" in guard or item.get("external")):
+            _invalid()
+        if item.get("step") != "local01-grill":
+            point_data = json.loads(gds_execution_state.read(db, scope, task)["checkpoint"])
+            if point_data.get("choices") or point_data.get("review_preview") or not point_data.get("question"):
+                _invalid()
+        return {"view_revision": revision}
     if answer is not None and item.get("step") != "local01-grill":
         workflow = gds_execution_state.read(db, scope, task)
         if json.loads(workflow["checkpoint"]).get("pending_reply") == text:

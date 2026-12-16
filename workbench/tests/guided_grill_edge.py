@@ -76,6 +76,10 @@ def run_sample(stack, server, counts, defer=None):
         assert not run.returncode, (run.stderr[-1100:], calls)
         state = api.request("POST", interviews.ROUTE, dict(**scope, stage_task=next(iter(briefs))))
         first = state["asked"][0]
+        if defer == "button":
+            assert first["status"] == "answered" and first["answer"] == "Learn by exploring"
+            assert calls.count("project-chat") == 0
+            return {"answer": first["answer"]}
         assert first["status"] == "deferred" and "answer" not in first, (state["status"], first["status"])
         assert calls.count("project-chat") == 1
         assert state["status"] == "completed" or len(state["asked"]) > 1 and state["asked"][1]["id"] != first["id"]
@@ -168,7 +172,7 @@ def main(defer=None):
             server = stack.enter_context(service(Workspace(root, run, private / "service.json"), counts))
             evidence = run_sample(stack, server, counts, defer)
     if defer:
-        print("PASS Edge: interview defer", defer, evidence)
+        print("PASS Edge: interview", defer, evidence)
         return
     output = ROOT / "logs/local01/workflow-build/checks" / f"8.3-edge-{run}.json"
     output.parent.mkdir(parents=True, exist_ok=True)

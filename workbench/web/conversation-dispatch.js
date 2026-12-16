@@ -54,7 +54,7 @@ function conversationDispatch(api, root, pointer, keyFor, capture, canonical, su
   // A child operation consumes only one slot. Keep all other edits separate
   // until history confirms that operation, even across multiple page loads.
   function withoutChild(view, guard) {
-    if (!view) return view;
+    if (!view || guard.button_answer) return view;
     return {...view, drafts:view.drafts.filter(d => d.slot !== "child" ||
       d.child !== guard.child || d.checkpoint !== guard.checkpoint)};
   }
@@ -78,6 +78,7 @@ function conversationDispatch(api, root, pointer, keyFor, capture, canonical, su
     const guard = copy.guard;
     const entry = state.childReplies.get(guard.child);
     const operation = entry?.request || entry?.pending;
+    if (guard.button_answer) return receipt.revision === guard.revision && canonical(copy.base) === canonical(receipt.view);
     if (copy.interview) {
       // An interview never restores an executable request. Match the consumed answer
       // to its exact source before moving a later edit into the discussion slot.
@@ -125,11 +126,11 @@ function applyChildReceipt(state, turn, task, receipt, prompt) {
   }
 }
 
-function childGuard(state, turn, entry, checkpoint = boundDraftPoint(entry)) {
+function childGuard(state, turn, entry, checkpoint = boundDraftPoint(entry), button = false) {
   if (!state.record) return;
   const {address, revision} = state.record;
   return {thread_id:address.thread_id, revision, child:projectChildId(turn), checkpoint,
-    ...mentionFields(state,entry.versions)};
+    ...(button ? {button_answer:true} : mentionFields(state,entry.versions))};
 }
 
 // A later tab may have saved the same slot after the original dispatch, even with identical text.
@@ -158,7 +159,7 @@ function finishChildDispatch(state, entry, revision) {
   const operation = entry.request || entry.pending;
   const guard = operation?.view_guard;
   delete record.dispatch;
-  if (!guard || record.revision !== guard.revision) return;
+  if (!guard || guard.button_answer || record.revision !== guard.revision) return;
   const view = JSON.parse(record.last);
   const draft = view?.drafts.find(d => d.slot === "child" && d.child === guard.child &&
     d.checkpoint === guard.checkpoint && d.text === (operation.text ?? operation.prompt));

@@ -25,6 +25,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     const flight = {request:{...request, text:request.answer}, interviewEntry:entry, edit};
     function accepted(revision) {
       if (state.record) finishChildDispatch(state, flight, revision);
+      if (request.view_guard?.button_answer) return;
       if (entry.edit === edit && entry.text === request.answer) {
         entry.text = "";
         entry.versions = [];
@@ -84,7 +85,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
             const answer = current?.asked?.find(q => q.id === request.question_id);
             if (current?.id !== session.id || current.offer.task_id !== task || answer?.status !== "answered" ||
                 answer.answer_operation_id !== request.operation_id || answer.answer !== request.answer) return;
-            accepted(request.view_guard.revision + 1);
+            accepted(request.view_guard.revision + Number(!request.view_guard.button_answer));
             entry.inFlight = false;
             state.grillNote = null;
           };
@@ -105,10 +106,10 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     }
   }
 
-  function answer(state, turn, entry, input) {
+  function answer(state, turn, entry, input, button = false) {
     const session = stageInterview(state, turn);
     const question = stageQuestion(state, turn);
-    if (!question || entry.checkpoint !== question.id || entry.attachment || entry.text !== input.value ||
+    if (!question || entry.checkpoint !== question.id || entry.attachment || (!button && entry.text !== input.value) ||
         entry.pending || entry.request || !input.value.trim()) return;
     if (/^(c|continue|继续)$/i.test(input.value.trim())) {
       entry.note = "请写下具体决定，或暂停访谈。";
@@ -117,7 +118,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     }
     entry.note = "";
     return change(state, session, "answer", {question_id:question.id, answer:input.value,
-      view_guard:childGuard(state, turn, entry, question.id)}, entry, input);
+      view_guard:childGuard(state, turn, entry, question.id, button)}, entry, input);
   }
 
   // AD-6/9. Prepare an explicit new branch input. Never select a delivery member or dispatch here.

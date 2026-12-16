@@ -261,7 +261,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     }
   }
 
-  async function sendReply(isRetry, direct) {
+  async function sendReply(isRetry, direct, answer) {
     const state = current();
     const turn = direct || state && projectChatSkillTurn(state);
     if (!turn || !active(state) || state.record?.dispatch?.checking || !direct && (isRetry ? retry.disabled : send.disabled)) return;
@@ -271,7 +271,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     const unchanged = watchChildDraft(state, entry, active, direct);
     if (state.record && !await childDraftReady(state, entry, active, direct ? () => {} : render, unchanged)) return;
     if (!isRetry && (direct || !state.discussion) && stageQuestion(state, turn)) {
-      return (direct ? mainGrill : grill).answer(state, turn, entry, direct ? {value:entry.text} : input);
+      return (direct ? mainGrill : grill).answer(state, turn, entry, direct ? {value:answer ?? entry.text} : input, answer !== undefined);
     }
     const target = !direct && state.discussion ? null : projectChildCheckpoint(turn);
     const saved = savedReply(entry, target);
@@ -281,7 +281,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     }
     if (blocked(entry, target)) return;
     if (isRetry !== (saved !== undefined)) return;
-    const prompt = isRetry ? saved : direct ? entry.text : input.value;
+    const prompt = isRetry ? saved : direct ? answer ?? entry.text : input.value;
     if (!isRetry && (entry.key && entry.key !== target.key || entry.checkpoint && entry.checkpoint !== target.id)) {
       entry.note = "步骤已更新，请核对问题并编辑草稿后再发送。";
       render(state);
@@ -299,8 +299,8 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
       return;
     }
     const selection = api.modelChoice?.(state.project.id);
-    const draftEdit = isRetry ? entry.pending?.draftEdit : entry.edit;
-    const view_guard = entry.pending?.view_guard || childGuard(state, turn, entry, target.id);
+    const draftEdit = isRetry ? entry.pending?.draftEdit : answer === undefined ? entry.edit : -1;
+    const view_guard = entry.pending?.view_guard || childGuard(state, turn, entry, target.id, answer !== undefined);
     if (direct && view_guard && Array.isArray(target.task.main_answers)) view_guard.main_reply = true;
     if (direct && state.previousEdit) {
       if (!view_guard?.main_reply || target.task.previous_question?.id !== state.previousEdit) return;
@@ -356,7 +356,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
   });
   retry.addEventListener("click", () => sendReply(true));
 
-  return { render, confirm, mainGrill, submitPoint:turn=>sendReply(false,turn), sendMain:(state, turn, field, note, choice) =>
+  return { render, confirm, mainGrill, submitPoint:(turn,answer)=>sendReply(false,turn,answer), sendMain:(state, turn, field, note, choice) =>
     sendMainPoint(state, turn, field, sendReply, active, redraw, note, choice), focus() {
     if (input.disabled) title.focus();
     else input.focus();

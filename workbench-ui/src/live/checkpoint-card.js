@@ -58,7 +58,7 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
   panel.hidden = true;
   document.getElementById("project-chat-guide").after(panel);
   let owner, key, editor, submit, options, feedback, suggest, note, suggestion, assessing;
-  let header, text, original, originalText, lastContent, tip, write, answersBox, picked;
+  let header, text, original, originalText, lastContent, tip, write, answersBox, sending;
   const label = (choice,gds) => checkpointChoiceLabel(gds,choice);
   const valid = (state, turn) => active(state) && owner === state && !panel.hidden &&
     key === identity(state, mainSkillTurn(state)) && projectChildId(turn) === projectChildId(mainSkillTurn(state));
@@ -76,7 +76,7 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
     const aside = chosen && state.discussion;
     const entry = aside ? state.childReplies.get(id) : childDraftEntry({...state,discussion:false}, turn);
     const pending = gds.pending_reply !== undefined || entry?.pending || entry?.request || entry?.submitted === target?.key && target;
-    const disabled = Boolean(aside || pending || entry?.inFlight || entry?.attachment || state.request ||
+    const disabled = Boolean(sending === point || aside || pending || entry?.inFlight || entry?.attachment || state.request ||
       state.record?.dispatch || state.grillBusy || state.mainSending || state.record?.halted);
     const choices = question ? [] : gds.mode === "guided" && gds.stage_review ? ["采纳简报"] : gds.checkpoint.choices || [];
     const nextKey = identity(state,turn);
@@ -94,7 +94,6 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
       original.append(title,originalText);
       lastContent = null;
       const line = document.createElement("div");
-      picked = "";
       answersBox = document.createElement("div");
       answersBox.className = "checkpoint-answers";
       answersBox.setAttribute("role","group");
@@ -127,11 +126,9 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
         state.saveDraft(state);
         render(state,{keepPosition:true});
       };
-      editor.oninput = () => { picked = ""; write(editor.value); };
+      editor.oninput = () => write(editor.value);
       suggest.onclick = () => {
-        if (!valid(state,turn) || !suggestion || editor.value) return;
-        write(suggestion);
-        editor.focus();
+        if (suggestion && !suggest.hidden) choose(suggestion);
       };
       submit.onclick = async () => {
         if (!valid(state,turn) || submit.disabled) return;
@@ -147,14 +144,14 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
         const currentQuestion = stageQuestion(state,live);
         // Interview answers are otherwise persisted verbatim without a model turn.
         try {
-          if (currentQuestion && interview && !picked) {
+          if (currentQuestion && interview) {
             const prior = currentCheckpointFeedback(state,live,point);
             const questionText = ["next","update"].includes(prior?.kind) ? prior.text.split("｜")[0] :
               currentQuestion.decision || currentQuestion.text || currentQuestion.question;
             const answer = editor.value;
             const edit = draft.edit;
             const stillCurrent = () => valid(state,live) && draft.edit === edit && draft.text === answer &&
-              state.childReplies.get(id) === draft && !picked && !state.discussion &&
+              state.childReplies.get(id) === draft && !state.discussion &&
               stageInterview(state,mainSkillTurn(state))?.version === interview.version &&
               currentCheckpointFeedback(state,mainSkillTurn(state),point)?.sequence === prior?.sequence;
             assessing = nextKey;
@@ -192,14 +189,26 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
     const current = aside ? "" : entry?.text || "";
     if (editor.value !== current) editor.value = current;
     editor.disabled = disabled;
-    submit.disabled = disabled || !current.trim() || assessing === nextKey;
+    submit.hidden = !current.trim();
+    submit.disabled = disabled || submit.hidden || assessing === nextKey;
+    async function choose(answer) {
+      if (!valid(state,turn) || editor.disabled || sending === point || assessing === nextKey) return;
+      sending = point;
+      try {
+        render(state,{keepPosition:true});
+        await children.submitPoint(mainSkillTurn(state),answer);
+      } finally {
+        if (sending === point) sending = null;
+        if (active(state)) render(state,{keepPosition:true});
+      }
+    }
     // Only the question display changes. Never rewrite the editor, choices or submission target.
     const advice = !pending && !aside && currentCheckpointFeedback(state,turn,point);
     const source = question?.decision || question?.text || question?.question || gds.checkpoint.question || "核对本步骤后再提交。";
     const session = question && stageInterview(state,turn);
     const plan = gds.question_plan;
     // Only a newly sent main reply may defer this exact interview. Never replay on restore.
-    if (session && advice?.kind === "next" && !disabled && !picked && !current && state.lastMainQuestion &&
+    if (session && advice?.kind === "next" && !disabled && !current && state.lastMainQuestion &&
         state.lastMainQuestion.point === point && state.turns.some(t=>t.operation_id === state.lastMainQuestion.operation &&
           t.sequence === advice.sequence && t.skill_reference?.operation_id === id)) {
       state.lastMainQuestion = null;
@@ -222,7 +231,7 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
     const fill = open && !supplied.preferred && assistant.supply(state,turn,point,supplied.title,
       !disabled && panel.open && Boolean(gds.checkpoint.question || question),sameQuestion);
     const response = fill?.result || supplied;
-    const content = JSON.stringify([source,advice || null,Boolean(current),disabled,choices,plan,session?.version,group,picked,fill]);
+    const content = JSON.stringify([source,advice || null,Boolean(current),disabled,choices,plan,session?.version,group,assessing === nextKey,fill]);
     if (content !== lastContent) {
       lastContent = content;
       const status = {update:"问题已更新",next:"已暂存，进入下一组",ready:"可以起草",stale:"原问题可能已过时",answer:"已有建议答复",restore:"已恢复原问题"};
@@ -237,9 +246,9 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
       if (open) response.answers.forEach((answer,index)=>{
         const b = document.createElement("button");
         b.type = "button";
-        b.disabled = disabled;
+        b.disabled = disabled || assessing === nextKey;
         b.setAttribute("aria-label",answer);
-        b.setAttribute("aria-pressed",String(current === answer && picked === answer));
+        b.title = "点击直接提交这条回答";
         const recommended = response.preferred === index + 1;
         if (recommended) {
           const badge = document.createElement("strong");
@@ -254,14 +263,7 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
         b.append(caption);
         b.onclick = () => {
           if (!valid(state,turn) || lastContent !== content || !answersBox.contains(b) || b.disabled) return;
-          if (editor.value.trim() && editor.value !== picked) {
-            note.textContent = "已保留你的补充内容。清空答复框后可选择其他回答。";
-            editor.focus();
-            return;
-          }
-          picked = answer;
-          write(answer);
-          editor.focus();
+          return choose(answer);
         };
         answersBox.append(b);
       });
@@ -306,9 +308,9 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
         button("稍后再看",()=>document.getElementById("project-chat-guide-close").click(),false,true);
       if (disabled) button("继续主会话",()=>document.getElementById("project-chat-text").focus(),false,true);
     }
-    suggestion = advice?.kind === "answer" ? advice.text : "";
-    suggest.hidden = Boolean(!suggestion || disabled || current);
-    suggest.textContent = suggestion ? "填入建议 · " + (choices.includes(suggestion) ? label(suggestion,gds) : suggestion) : "";
+    suggestion = open && advice?.kind === "answer" && !response.answers.includes(advice.text) ? advice.text : "";
+    suggest.hidden = Boolean(!suggestion || disabled || current || assessing === nextKey);
+    suggest.textContent = suggestion ? "提交建议 · " + suggestion : "";
     note.textContent = aside ? "正在子会话中暂时讨论，可在右侧切回答复。" :
       pending ? "原答复待核对，可在子会话查看。主聊天不受影响。" : entry?.note || (suggestion && current ? "建议回复：" + suggestion :
         fill?.pending ? "正在生成回答与建议…" : fill && !fill.result ? "暂未取得建议，可直接输入答复或继续聊天。" : "");

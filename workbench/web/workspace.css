@@ -291,5 +291,5 @@ details[open] > .ls-section::before { transform: translateY(-2px) rotate(45deg);
 #project-chat-checkpoint .checkpoint-answers .recommended-answer{background:#ecf9f2;border-color:#64ae8c;color:#114b38}
 #project-chat-checkpoint .checkpoint-recommended{flex:none;background:#08764c;color:white;border-radius:6px;
  padding:1px 7px;font-size:14px;line-height:1.4;font-weight:700;letter-spacing:.04em}
-#project-chat-checkpoint .checkpoint-answers button[aria-pressed=true]{box-shadow:inset 0 0 0 1px currentColor}
+#project-chat-checkpoint .checkpoint-compose button[hidden]{display:none}
 #project-chat-checkpoint .checkpoint-answers button:focus-visible{outline:2px solid #337da3;outline-offset:1px}

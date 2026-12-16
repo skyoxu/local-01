@@ -110,6 +110,12 @@ async function run() {
     await page.setViewportSize({width:1540,height:980});
     if (sample.defer) {
       stage="automatic interview deferral";
+      if (sample.defer==="button") {
+        await answers.getByRole("button",{name:"Learn by exploring"}).click();
+        await actions.getByRole("button",{name:"下一轮追问"}).waitFor();
+        assert.deepEqual(errors,[]);
+        return;
+      }
       if (sample.defer==="main") await send("Still unsure");
       else {
         await chat("-checkpoint").locator("textarea").fill("Still unsure");
