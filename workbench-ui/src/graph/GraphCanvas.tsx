@@ -51,18 +51,39 @@ function Navigation({center}:{center?:string}){
 }
 
 type Geometry=Awaited<ReturnType<typeof layoutGraph>>
+// Fitting a wide graph can turn labels into dots. Keep the focal item in view at reading scale.
+function readingCamera(layout:Geometry,center:string|undefined,area:HTMLDivElement|null):Camera|undefined{
+  const p=center&&layout.positions.get(center)
+  if(!p||!area?.clientWidth||!area.clientHeight)return
+  const points=[...layout.positions.values()]
+  const left=Math.min(...points.map(n=>n.x)),right=Math.max(...points.map(n=>n.x))+width
+  const top=Math.min(...points.map(n=>n.y)),bottom=Math.max(...points.map(n=>n.y))+height
+  const w=area.clientWidth,h=area.clientHeight
+  const fitScale=Math.min(w/(right-left),h/(bottom-top))/1.2
+  if(fitScale>=0.82)return
+  const zoom=Math.min(1,(w-18)/width,(h-24)/height)
+  const horizontal=p.x===left?0.23:p.x+width===right?0.77:0.5
+  const margin=width*zoom/2+9
+  const x=Math.max(margin,Math.min(w-margin,w*horizontal))
+  return {x:x-(p.x+width/2)*zoom,y:h/2-(p.y+height/2)*zoom,zoom}
+}
 export function GraphCanvas<T extends Item>({graph,card,selected,center,inspect,focus,camera,remember}:Props<T>){
   const [hover,point]=useState<string>()
   const [result,set]=useState<{graph:typeof graph;layout?:Geometry}>()
   const [attempt,retry]=useState(0)
   const initial=useRef(camera)
+  const surface=useRef<HTMLDivElement>(null)
   useEffect(()=>{
     let active=true
     const timer=setTimeout(()=>{
-      layoutGraph(graph).then(layout=>{if(active)set({graph,layout})},()=>{if(active)set({graph})})
+      layoutGraph(graph).then(layout=>{
+        if(!active)return
+        initial.current??=readingCamera(layout,center,surface.current)
+        set({graph,layout})
+      },()=>{if(active)set({graph})})
     },30)
     return ()=>{active=false;clearTimeout(timer)}
-  },[graph,attempt])
+  },[graph,attempt,center])
   const scene=useMemo(()=>{
     if(result?.graph!==graph||!result.layout)return
     const {positions,paths}=result.layout
@@ -88,7 +109,7 @@ export function GraphCanvas<T extends Item>({graph,card,selected,center,inspect,
   },[graph,result,hover,selected,center,card])
   if(!scene)return result?.graph===graph?
     <div role="alert">布局生成失败。<button type="button" onClick={()=>{set(undefined);retry(n=>n+1)}}>重试布局</button></div>:
-    <div className="rg-loading" role="status">正在排列关系图…</div>
+    <div ref={surface} className="rg-loading" role="status">正在排列关系图…</div>
   return <div className="rg-canvas">
     <ReactFlow<DrawNode,DrawEdge> {...scene} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       fitView={!initial.current} fitViewOptions={fit} defaultViewport={initial.current}

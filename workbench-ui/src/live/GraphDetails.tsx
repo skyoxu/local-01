@@ -11,7 +11,7 @@ export function DetailPicker({index,value,choose,label}:{index:Source;value:stri
   const selected=index.items.get(value)
   const options=[...index.items.values()].filter(r=>matchesRule(r,text)||('#'+r.seq)===text)
   function pick(id:string){choose(id);set('');point(0);show(false)}
-  return <div className="mg-picker" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))show(false)}}>
+  return <div className="mg-picker" onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget)){show(false);set('');point(0)}}}>
     <Search aria-hidden="true"/>
     <input aria-label={label} role="combobox" autoComplete="off" aria-expanded={open} aria-controls={list}
       aria-activedescendant={open&&options[cursor]?list+'-'+cursor:undefined}
