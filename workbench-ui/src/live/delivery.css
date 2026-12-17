@@ -49,10 +49,13 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-r
   body :is(#flow-summary,.ls-delivery) button.delivery-action { transition: none; transform: none !important; }
 }
 
-.ls-summary-tip {
+.ls-summary-tips {
   position: fixed; z-index: 10000; top: max(16px, env(safe-area-inset-top)); left: 50%;
   transform: translateX(-50%); max-width: min(520px, calc(100vw - 32px)); width: max-content;
-  box-sizing: border-box; pointer-events: none; animation: ls-tip-away 260ms ease-in 5s forwards;
+  display: grid; justify-items: center; gap: 8px; pointer-events: none;
+}
+.ls-summary-tip { min-width: 0; max-width: 100%; }
+.ls-summary-tip:not([data-tone=running]) { animation: ls-tip-away 260ms ease-in 5s forwards;
 }
 .ls-tip-content {
   display: flex; align-items: center; gap: 9px; overflow-wrap: anywhere;
@@ -62,8 +65,13 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-r
 .ls-tip-content > svg { width: 19px; height: 19px; flex: none; stroke: white; stroke-width: 2.4; }
 .ls-tip-content > svg circle { fill: #e33439; stroke: #e33439; }
 @media (prefers-reduced-motion: no-preference) {
-  .ls-tip-content { animation: ls-tip-shake 280ms ease-in-out; }
+  [data-tone=error] > .ls-tip-content { animation: ls-tip-shake 280ms ease-in-out; }
 }
+[data-tone=success] > .ls-tip-content > svg circle { fill: #15965b; stroke: #15965b; }
+[data-tone=running] > .ls-tip-content > svg, .ls .ls-summary .ls-refresh[aria-busy=true] svg {
+  animation: ls-refresh-spin 950ms linear infinite;
+}
+@keyframes ls-refresh-spin { to { transform: rotate(360deg); } }
 @keyframes ls-tip-shake {
   0%, 100% { transform: translateX(0); }
   20% { transform: translateX(-3px); }
@@ -71,7 +79,7 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-r
   60% { transform: translateX(-2px); }
   80% { transform: translateX(1px); }
 }
-@keyframes ls-tip-away { to { opacity: 0; transform: translate(-50%, calc(-100% - 32px)); } }
+@keyframes ls-tip-away { to { opacity: 0; transform: translateY(calc(-100% - 32px)); } }
 @media (prefers-reduced-motion: reduce) { .ls-summary-tip { animation-duration: 1ms; } }
 
 .ls .ls-delivery[hidden]{display:none}

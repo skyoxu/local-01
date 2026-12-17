@@ -1,8 +1,8 @@
 import {Identifier} from './Identifier.tsx'
 // AD-6, ADR-0031, ADR-0035. The paired controller owns project selection and transport.
-import {useEffect,useEffectEvent,useRef,useState} from 'react'
-import {ArrowLeft,ChevronRight,FileText} from 'lucide-react'
-import {ConfirmRefresh} from './ConfirmRefresh.tsx'
+import {useContext,useEffect,useEffectEvent,useRef,useState} from 'react'
+import {ArrowLeft,ChevronRight,FileText,RefreshCw} from 'lucide-react'
+import {SummaryTips} from './SummaryTips.tsx'
 import {current,title} from './navigation.ts'
 import {downloadOriginal,revisionJournal,reuseJournal,verifyOriginal,verifyRevision,withOriginalStatus,
   type Artifact,type Catalog,type Original,type PendingRevision} from './artifacts.ts'
@@ -135,6 +135,8 @@ export function ArtifactCatalog({thread,prepared}:{thread?:string|null;prepared?
   const listSeq=useRef(0),readSeq=useRef(0)
   const fresh=useRef<{list:number;item:Artifact}|null>(null)
   const listed=useRef<{list:number;items:Artifact[]}|null>(null)
+  const signal=useContext(SummaryTips)
+  const [refreshing,setRefreshing]=useState(false)
   async function refreshList(){
     const seq=++listSeq.current
     try{
@@ -147,13 +149,23 @@ export function ArtifactCatalog({thread,prepared}:{thread?:string|null;prepared?
       update(rows)
       warn(result.unverified_count)
       fail('')
-    }catch(error){if(seq===listSeq.current)fail(message(error))}
+      return ''
+    }catch(error){if(seq===listSeq.current){fail(message(error));return message(error)}}
   }
-  function refresh(){
-    void refreshList()
-    if(detail&&!editing)void open(detail)
+  async function refresh(manual=false){
+    if(manual){setRefreshing(true);signal('catalog')}
+    const requests=[refreshList()]
+    const seq=listSeq.current
+    if(detail&&!editing)requests.push(open(detail))
+    const results=await Promise.all(requests)
+    if(!manual)return
+    setRefreshing(false)
+    if(seq!==listSeq.current)return
+    const problem=results.find(Boolean)
+    if(problem){fail(problem);signal('catalog',problem)}
+    else if(results.every(value=>value===''))signal('catalog','项目成果已刷新','success')
   }
-  const autoRefresh=useEffectEvent(refresh)
+  const autoRefresh=useEffectEvent(()=>void refresh())
   useEffect(()=>{
     autoRefresh()
     document.addEventListener('local01-artifacts',autoRefresh)
@@ -182,7 +194,8 @@ export function ArtifactCatalog({thread,prepared}:{thread?:string|null;prepared?
       }
       edit(recover)
       if(saved)announce('已保存并核对新版本。')
-    }catch(error){if(seq===readSeq.current)fail(message(error))}
+      return ''
+    }catch(error){if(seq===readSeq.current){fail(message(error));return message(error)}}
     finally{if(seq===readSeq.current)wait(false)}
   }
   async function download(item:Original){
@@ -211,7 +224,8 @@ export function ArtifactCatalog({thread,prepared}:{thread?:string|null;prepared?
     item.filename===pending.request.filename&&item.sha256===pending.request.sha256&&item.artifact_id===pending.artifact_id)
   return <section className="ls-artifacts" aria-label="项目成果">
     <div className="ls-row"><h3>项目成果{items&&(items.length>0||!rejected)&&' · '+items.length}</h3>
-      <ConfirmRefresh label="刷新成果目录" description="重新读取项目成果和当前查看的版本，不消耗模型额度。" onConfirm={refresh}/>
+      <button type="button" className="ls-refresh" aria-label="刷新成果目录" data-hint={refreshing?'正在刷新项目成果':'刷新成果目录'}
+        disabled={refreshing} aria-busy={refreshing} onClick={()=>void refresh(true)}><RefreshCw aria-hidden="true"/></button>
     </div>
     {problem&&<p role="alert">{problem}</p>}
     {issue&&<p role="alert">{issue}</p>}

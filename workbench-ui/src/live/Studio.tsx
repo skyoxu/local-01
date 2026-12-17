@@ -1,9 +1,10 @@
 // ADR-0031. Re-parent the real controls, retaining their listeners, drafts and recovery state.
-import { useEffect,useLayoutEffect,useRef,useState } from 'react'
+import { SummaryTips,useSummaryTips } from './SummaryTips.tsx'
+import { useContext,useEffect,useLayoutEffect,useRef,useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPortal } from 'react-dom'
 import { Group,Panel,Separator,usePanelRef,type LayoutChangedMeta } from 'react-resizable-panels'
-import { Bot,ChevronDown,CircleX,ClipboardCheck,PackageOpen,Signature,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
+import { Bot,ChevronDown,ClipboardCheck,PackageOpen,Signature,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
 import { id,chat,childTabs,ready,childrenOpen,keyboard,observe } from './native.ts'
 import { PillarShortcut,PrototypeQuestions,ScopedEvidence,useEvidence,VersionInspection } from './Evidence.tsx'
 import { Observer } from './Observer.tsx'
@@ -89,23 +90,16 @@ function ChildSessions(){
 }
 function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useActivity>;close:()=>void;delivery:ReturnType<typeof useDelivery>;view:ReturnType<typeof useEvidence>["view"]}){
   const nav=current()
-  const [tip,setTip]=useState<{seq:number;text:string;project?:string}>()
+  const signal=useContext(SummaryTips)
   return <section className="ls-summary" onClickCapture={event=>{
     const button=(event.target as Element).closest<HTMLButtonElement>('button.delivery-action')
     if(!button)return
     const reason=button.dataset.reason
-    if(!reason){ setTip(undefined);return }
+    if(!reason){ signal('action');return }
     event.preventDefault()
     event.stopPropagation()
-    setTip(last=>({seq:(last?.seq??0)+1,text:reason,project:nav.active}))
+    signal('action',reason)
   }}>
-    {tip&&tip.project===nav.active&&createPortal(
-      <div key={tip.seq} className="ls-summary-tip" role="status"
-        onAnimationEnd={event=>{
-          if(event.target===event.currentTarget)setTip(current=>current===tip?undefined:current)
-        }}>
-        <span className="ls-tip-content"><CircleX aria-hidden="true"/><span>{tip.text}</span></span>
-      </div>,document.body)}
     <div className="ls-row"><NotebookText/>对话摘要
     <button aria-label="关闭摘要" onClick={close}><X/></button></div>
     <h2>{id('active-title').textContent}</h2>
@@ -173,6 +167,7 @@ function Studio(){
     if(small){left.current?.expand();requestAnimationFrame(()=>id('new-project').click())}
     else id('new-project').click()
   }
+  const tips=useSummaryTips(current().active+':'+current().generation)
   const activity=useActivity(summary)
   const delivery=useDelivery(summary&&!child)
   const evidence=useEvidence(delivery.view)
@@ -236,7 +231,8 @@ function Studio(){
     </div>
   </div>
   const detail=child?<Slot node={chat('-children')}/>:<Summary activity={activity} close={hideRight} view={evidence.view} delivery={delivery}/>
-  return <>
+  return <SummaryTips.Provider value={tips.signal}>
+    {tips.layer}
     <Group orientation="horizontal" className="ls-frame" onLayoutChanged={menu.save}>
       {!narrow&&<Panel id="nav" panelRef={left} collapsible defaultSize={menu.width} collapsedSize={54} minSize={menu.min}
         maxSize={menu.max} groupResizeBehavior="preserve-pixel-size" onResize={s=>collapse(s.inPixels<125)}>{nav}</Panel>}
@@ -273,7 +269,7 @@ function Studio(){
     <VersionInspection view={evidence.view} delivery={delivery}/>
     {navigation.dialog}
     {search&&<Finder close={()=>find(false)}/>}
-  </>
+  </SummaryTips.Provider>
 }
 function activate(on:boolean){
   document.body.classList.toggle('ls',on)

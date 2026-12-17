@@ -127,7 +127,7 @@ async function run(){
     await cancelRefresh(focusRefresh,"取消",/刷新原型三问.*[\s\S]*模型额度/);
     await cancelRefresh(focusRefresh,"关闭",/原稿不会被修改/);
     await cancelRefresh(refresh,"Escape",/文档结构与引用/);
-    await cancelRefresh(button("刷新成果目录"),"取消",/不消耗模型额度/);
+    await require("./summary_refresh.cjs").catalog(page,button("刷新成果目录"));
     assert.equal(focusPosts,0);
     assert.deepEqual(calls,[]);
     stage="check stages";

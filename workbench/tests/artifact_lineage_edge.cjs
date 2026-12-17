@@ -110,7 +110,6 @@ async function run(){
             await open(target)
           }else {
             await button('刷新成果目录').click()
-            await button('确认刷新').click()
           }
           await list.getByText(/已核对原操作，复用记录已保存/).waitFor()
           assert.equal(await journal(),null)
@@ -195,7 +194,6 @@ async function run(){
     const body='# Revised\nTurn the dial twice.'
     const editor=page.getByLabel('修订正文'),filename=page.getByLabel('新文件名（可选）')
     await button('刷新成果目录').click()
-    await button('确认刷新').click()
     await list.getByText('正在核对原文…').waitFor()
     try{
       await button('修订此版本').click()

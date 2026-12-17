@@ -49,7 +49,6 @@ async function selectRevision(page, project, original) {
   if (!await list.isVisible()) await button("对话摘要").click();
   if (await list.locator("article").isVisible()) await button("全部版本").click();
   await button("刷新成果目录").click();
-  await button("确认刷新").click();
   const entry = list.locator('button.ls-artifact[data-sha256="' + digest(text) + '"]');
   await entry.waitFor();
   const version = await entry.getAttribute("data-version");
@@ -114,6 +113,8 @@ async function run() {
       const control = (verb,generation) => cli(verb,name,task,operation,"--generation",String(generation),
         ...(verb === "recover-task" ? ["--check-only"] : []));
       const log = page.locator(research ? "#project-chat-child-timeline" : "#project-chat-timeline");
+      if (research && !await log.isVisible())
+        await page.locator("#project-chat-timeline").getByRole("button",{name:"打开子会话",exact:true}).click();
       const card = log.locator('[data-task-id="' + task + '"]');
       const button = label => card.getByRole("button",{name:label,exact:true});
       stage = name + " stop";

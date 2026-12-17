@@ -15,6 +15,7 @@ from uuid import uuid4
 from workbench import artifact_catalog, execution_runs
 from workbench.browser import TICKET_ROUTE, bootstrap_form
 from workbench.mechanics import MECHANICS_ROLE
+from workbench.gdd_focus import ROLE as FOCUS_ROLE
 from workbench.native import NativeOutcome
 from workbench.instance import PROJECTS_ROUTE, Workspace
 from workbench.tests.resume_edge import ROOT, service
@@ -23,8 +24,8 @@ from workbench.tests.artifact_catalog_edge import until
 
 def controlled(sends, entered, lock):
     def run(work, directory):
-        # Two GDD saves also schedule background extraction. It is not a chat attempt.
-        if work.task["role"] == MECHANICS_ROLE:
+        # ADR-0036. Saved GDDs can schedule both extraction and independent focus work.
+        if work.task["role"] in (MECHANICS_ROLE, FOCUS_ROLE):
             raise NativeOutcome("unavailable", "executor_not_installed")
         key = work.store.name
         generation = work.task["run"]["generation"]
@@ -81,7 +82,7 @@ def verify(server, result, sends, entered, samples):
     with server.project_index().project_observation(key, result["project"]) as (db, project, *_):
         target = (result["task"],)
         siblings = db.execute("SELECT role FROM executor_task WHERE task_id<>?", target).fetchall()
-        assert all(key == "ChatAfter" and item["role"] == MECHANICS_ROLE for item in siblings)
+        assert all(key == "ChatAfter" and item["role"] in (MECHANICS_ROLE, FOCUS_ROLE) for item in siblings), [i["role"] for i in siblings]
         row, = db.execute("SELECT * FROM executor_task WHERE task_id=?", target).fetchall()
         run, = db.execute("SELECT * FROM executor_run WHERE task_id=?", target).fetchall()
         write, = db.execute("SELECT * FROM executor_result_write WHERE task_id=?", target).fetchall()
