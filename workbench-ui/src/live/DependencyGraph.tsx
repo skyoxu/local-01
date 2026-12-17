@@ -1,10 +1,11 @@
 // AD-8/10, ADR-0031/32/35. Only the current pinned report is projected, never queried or mutated.
 import {useMemo,useRef,useState} from 'react'
-import {ArrowLeft,ArrowRight,Expand,Minimize,Network,Route,ScanSearch} from 'lucide-react'
+import {ArrowLeft,ArrowRight,BookOpen,Expand,Minimize,Network,Route,ScanSearch} from 'lucide-react'
 import {GraphCanvas,type Camera} from '../graph/GraphCanvas.tsx'
 import {indexGraph,projectGraph,type Vertex,type View} from '../graph/model.ts'
 import {ruleRows,type MechanicReport,type RuleRow} from './mechanicRows.ts'
 import {DetailPicker,GraphDetails} from './GraphDetails.tsx'
+import {GraphGuide} from './GraphGuide.tsx'
 import './dependencyGraph.css'
 
 type Entry={view:View;camera?:Camera;pick?:string;key:number}
@@ -23,11 +24,17 @@ export function DependencyGraph({report,active}:{report:MechanicReport;active:bo
   const history=useRef<Entry[]>([{key:0,view:{mode:'focus',focus:initial?.id||'',end:'',grouped:false,up:2,down:2}}])
   const serial=useRef(0)
   const [cursor,setCursor]=useState(0),[full,maximize]=useState(false)
+  const [guide,showGuide]=useState(false)
+  const guideButton=useRef<HTMLButtonElement>(null)
   const entry=history.current[cursor],view=entry.view
   const [picked,select]=useState<string>()
   const graph=useMemo(()=>projectGraph(index,view),[index,view])
   const focusRow=index.items.get(view.focus)
   const focusId=view.mode==='overview'||!focusRow?undefined:view.grouped?'g:'+focusRow.group:'n:'+focusRow.id
+  function resume(){
+    showGuide(false)
+    guideButton.current?.focus()
+  }
   function inspect(id?:string){entry.pick=id;select(id)}
   function move(n:number){setCursor(n);select(history.current[n].pick)}
   function change(patch:Partial<View>){
@@ -66,57 +73,71 @@ export function DependencyGraph({report,active}:{report:MechanicReport;active:bo
     '请选取不同的起点和终点。':'从起点到终点没有有向依赖路径。可交换起点和终点。'
   const node=graph.vertices.find(n=>n.id===picked),link=graph.relations.find(e=>e.id===picked)
   return <div className="mg" data-full={full} onKeyDown={e=>{
+    if(e.key==='Escape'&&guide&&!e.defaultPrevented){e.preventDefault();resume();return}
     if(e.key==='Escape'&&full&&!e.defaultPrevented){e.preventDefault();maximize(false)}
   }}>
     <div className="mg-tools">
       <div className="mg-modes">{modes.map(([id,label,Icon])=>
-        <button type="button" key={id} aria-pressed={view.mode===id}
-          onClick={()=>change({mode:id,grouped:id==='overview',group:undefined})}><Icon/>{label}</button>)}</div>
+        <button type="button" key={id} aria-pressed={!guide&&view.mode===id}
+          onClick={()=>{
+            showGuide(false)
+            if(!guide||id!==view.mode)change({mode:id,grouped:id==='overview',group:undefined})
+          }}><Icon/>{label}</button>)}
+        <button type="button" ref={guideButton} aria-pressed={guide} onClick={()=>showGuide(!guide)}>
+          <BookOpen/>使用说明和实例</button>
+      </div>
       <div className="mg-actions">
-        <button type="button" aria-label="后退" data-hint="后退" disabled={!cursor} onClick={()=>move(cursor-1)}><ArrowLeft/></button>
-        <button type="button" aria-label="前进" data-hint="前进" disabled={cursor===history.current.length-1} onClick={()=>move(cursor+1)}><ArrowRight/></button>
+        {guide?<button type="button" onClick={resume}><ArrowLeft/>返回{modes.find(([id])=>id===view.mode)?.[1]}</button>:<>
+          <button type="button" aria-label="后退" data-hint="后退" disabled={!cursor} onClick={()=>move(cursor-1)}><ArrowLeft/></button>
+          <button type="button" aria-label="前进" data-hint="前进" disabled={cursor===history.current.length-1} onClick={()=>move(cursor+1)}><ArrowRight/></button>
+        </>}
         <button type="button" aria-label={full?'退出全屏':'全屏查看'} data-hint={full?'退出全屏':'全屏查看'}
           onClick={()=>maximize(!full)}>{full?<Minimize/>:<Expand/>}</button>
       </div>
     </div>
-    <div className="mg-tools mg-filters">
-      {!overview&&!path&&index.roots.length>0&&<label>源头明细
-        <select aria-label="源头明细" value={index.roots.some(n=>n.id===view.focus)?view.focus:''}
-          onChange={e=>focus(e.target.value)}>
-          {!index.roots.some(n=>n.id===view.focus)&&<option value="" disabled>选择源头</option>}
-          {index.roots.map(r=><option key={r.id} value={r.id}>#{r.seq} · {r.title} · {r.id}</option>)}
-        </select>
-      </label>}
-      <DetailPicker index={index} value={overview?'':view.focus} label={path?'起点':'搜索明细'}
-        choose={id=>path?change({focus:id}):focus(id)}/>
-      {path&&<>
-        <button type="button" disabled={!view.end} aria-label="交换起点和终点" data-hint="交换起点和终点"
-          onClick={()=>change({focus:view.end,end:view.focus})}>⇄</button>
-        <DetailPicker index={index} value={view.end} label="终点" choose={id=>change({end:id})}/>
-        {index.links.some(e=>e.cycle)&&<label><input type="checkbox" checked={!!view.feedback}
-          onChange={e=>change({feedback:e.target.checked})}/>包含反馈循环</label>}
-      </>}
-      {!path&&!overview&&<>
-        <Depth label="上游" value={view.up} change={up=>change({up})}/>
-        <Depth label="下游" value={view.down} change={down=>change({down})}/>
-      </>}
-      {groupTitle?<button type="button" onClick={()=>change({group:undefined,grouped:true})}>{groupTitle} · 返回全部机制</button>:
-        !path&&<label className="mg-group"><input type="checkbox" checked={view.grouped}
-          onChange={e=>change({grouped:e.target.checked})}/>按机制分组</label>}
-    </div>
-    {graph.limited&&<div role="status" className="mg-cycle">循环分支过多，当前只展示最短路径。勾选「包含反馈循环」可查看完整关联。</div>}
-    <div className="mg-stage">
-      {active&&(graph.count?<GraphCanvas key={entry.key} graph={graph} center={focusId} selected={picked}
-        card={card} camera={entry.camera} remember={v=>{entry.camera=v}} inspect={inspect} focus={drill}/>:
-        <div className="mg-empty">{path?msg:'当前范围没有明细。'}</div>)}
-      {(node||link)&&<GraphDetails key={picked} {...{node,link,index,focus,openGroup,trace}} grouped={view.grouped}
-        gaps={node?missing(node.members[0].group):[]} close={()=>inspect()}/>}
-    </div>
-    <div className="mg-caption">
-      <span>{view.grouped&&graph.vertices.length+' 个机制 · '}{graph.count} 条明细 · {graph.relations.length} 条连线</span>
-      <span>上游 → 下游 · 滚轮缩放 · 双击节点{view.grouped?'查看机制':'聚焦'} · 点击连线查看依据</span>
-      {graph.relations.some(e=>!e.cycle&&e.pairs.every(p=>p.implicit))&&<span>青色点线表示参数依赖</span>}
-      {graph.relations.some(e=>e.cycle)&&<span className="mg-cycle">橙色虚线表示循环依赖</span>}
+    <div className="mg-pages">
+      <div className="mg-visual" inert={guide} aria-hidden={guide}>
+        <div className="mg-tools mg-filters">
+          {!overview&&!path&&index.roots.length>0&&<label>源头明细
+            <select aria-label="源头明细" value={index.roots.some(n=>n.id===view.focus)?view.focus:''}
+              onChange={e=>focus(e.target.value)}>
+              {!index.roots.some(n=>n.id===view.focus)&&<option value="" disabled>选择源头</option>}
+              {index.roots.map(r=><option key={r.id} value={r.id}>#{r.seq} · {r.title} · {r.id}</option>)}
+            </select>
+          </label>}
+          <DetailPicker index={index} value={overview?'':view.focus} label={path?'起点':'搜索明细'}
+            choose={id=>path?change({focus:id}):focus(id)}/>
+          {path&&<>
+            <button type="button" disabled={!view.end} aria-label="交换起点和终点" data-hint="交换起点和终点"
+              onClick={()=>change({focus:view.end,end:view.focus})}>⇄</button>
+            <DetailPicker index={index} value={view.end} label="终点" choose={id=>change({end:id})}/>
+            {index.links.some(e=>e.cycle)&&<label><input type="checkbox" checked={!!view.feedback}
+              onChange={e=>change({feedback:e.target.checked})}/>包含反馈循环</label>}
+          </>}
+          {!path&&!overview&&<>
+            <Depth label="上游" value={view.up} change={up=>change({up})}/>
+            <Depth label="下游" value={view.down} change={down=>change({down})}/>
+          </>}
+          {groupTitle?<button type="button" onClick={()=>change({group:undefined,grouped:true})}>{groupTitle} · 返回全部机制</button>:
+            !path&&<label className="mg-group"><input type="checkbox" checked={view.grouped}
+              onChange={e=>change({grouped:e.target.checked})}/>按机制分组</label>}
+        </div>
+        {graph.limited&&<div role="status" className="mg-cycle">循环分支过多，当前只展示最短路径。勾选「包含反馈循环」可查看完整关联。</div>}
+        <div className="mg-stage">
+          {active&&(graph.count?<GraphCanvas key={entry.key} graph={graph} center={focusId} selected={picked}
+            card={card} camera={entry.camera} remember={v=>{entry.camera=v}} inspect={inspect} focus={drill}/>:
+            <div className="mg-empty">{path?msg:'当前范围没有明细。'}</div>)}
+          {(node||link)&&<GraphDetails key={picked} {...{node,link,index,focus,openGroup,trace}} grouped={view.grouped}
+            gaps={node?missing(node.members[0].group):[]} close={()=>inspect()}/>}
+        </div>
+        <div className="mg-caption">
+          <span>{view.grouped&&graph.vertices.length+' 个机制 · '}{graph.count} 条明细 · {graph.relations.length} 条连线</span>
+          <span>上游 → 下游 · 滚轮缩放 · 双击节点{view.grouped?'查看机制':'聚焦'} · 点击连线查看依据</span>
+          {graph.relations.some(e=>!e.cycle&&e.pairs.every(p=>p.implicit))&&<span>青色点线表示参数依赖</span>}
+          {graph.relations.some(e=>e.cycle)&&<span className="mg-cycle">橙色虚线表示循环依赖</span>}
+        </div>
+      </div>
+      {guide&&<GraphGuide/>}
     </div>
   </div>
 }
