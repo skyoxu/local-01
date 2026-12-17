@@ -64,8 +64,11 @@
 
 .ls .ls-inspect{display:block;padding:7px 12px;border-radius:9px;margin:6px 0;color:var(--ink);background:var(--pale);border:1px solid var(--line)}
 /* ADR-0031. Keep the primary action legible across summary hover and keyboard states. */
-.ls .ls-summary>button.ls-pillar-open{width:100%;margin:8px 0;font-size:14px;font-weight:600;
+.ls .ls-summary>button.ls-pillar-open{display:flex;align-items:center;justify-content:flex-start;gap:11px;
+  width:100%;min-height:44px;margin:8px 0;padding:10px 13px;border:0;border-radius:12px;
+  font-size:14px;font-weight:600;line-height:1.45;text-align:left;
   background:var(--accent);border-color:var(--accent);color:#fff}
+.ls .ls-summary>button.ls-pillar-open>svg{flex:none;width:20px;height:20px;margin:0;stroke-width:1.8;pointer-events:none}
 .ls .ls-summary>button.ls-pillar-open:enabled:is(:hover,:focus-visible){
   background:#173a6f;border-color:#173a6f;color:#fff;box-shadow:0 0 0 3px rgb(36 77 140 / 18%)}
 .ls .ls-summary>button.ls-pillar-open:enabled:active{background:#102b55;border-color:#102b55}

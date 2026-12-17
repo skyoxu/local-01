@@ -1,3 +1,4 @@
+import {Landmark} from 'lucide-react'
 import {Identifier} from './Identifier.tsx'
 // AD-8/10, ADR-0031/35. Only scoped readback and explicit retries reach the paired controller.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -6,7 +7,6 @@ import { current } from './navigation.ts'
 import { chat, id } from './native.ts'
 import type { DeliveryView } from './Delivery.tsx'
 import './evidence.css'
-
 type Job = {kind:'layers'|'mechanics'|'pillars'; mechanics_result_id?:string
   review?:{result_id:string;dispositions:unknown[]}; state:string; dispatches:number; retry?:boolean; can_recheck?:boolean
   event_id:string; diagnostic?:string; task_id?:string; rule_hash:string; input_hash:string}
@@ -169,7 +169,7 @@ export function PillarShortcut({tree,view}:{tree?:DeliveryView;view?:Snapshot}){
     if(dialog instanceof HTMLDialogElement&&!dialog.open&&!dialog.closest('[hidden]'))dialog.showModal()
   }
   return <button type="button" className="ls-inspect ls-pillar-open" aria-controls={target}
-    aria-haspopup="dialog" data-hint={view.source.filename} onClick={open}>查看六类支柱建议</button>
+    aria-haspopup="dialog" data-hint={view.source.filename} onClick={open}><Landmark aria-hidden="true"/>查看六类支柱建议</button>
 }
 
 function Advice({job}:{job:Job}){

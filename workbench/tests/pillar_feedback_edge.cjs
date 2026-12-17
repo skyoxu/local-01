@@ -35,6 +35,12 @@ async function run(){
     const shortcut=at(".ls-summary").getByRole("button",{name:"查看六类支柱建议",exact:true});
     await shortcut.waitFor();
     assert.equal(await shortcut.count(),1);
+    assert.deepEqual(await shortcut.evaluate(el=>{
+      const icon=el.querySelector(':scope > svg[aria-hidden="true"]');
+      const box=icon.getBoundingClientRect(),range=document.createRange();
+      range.selectNodeContents(el.lastChild);
+      return [box.width,box.height,Math.round(range.getBoundingClientRect().left-box.right)];
+    }),[20,20,11]);
     assert.ok(await shortcut.evaluate(el=>el.previousElementSibling.matches("[data-prototype-focus],h2") &&
       el.nextElementSibling.contains(document.getElementById("flow-summary"))));
     const colors=()=>shortcut.evaluate(el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el).color]);
