@@ -39,6 +39,11 @@
 .ls-evidence [data-advice] [hidden]{display:none}
 .ls-evidence [data-pillar-disposition]{color:var(--accent)}
 .ls-summary [data-bound-evidence] #rule-check-form{display:none}
+.ls-check-heading{display:flex;align-items:center;justify-content:space-between;gap:4px 8px;flex-wrap:wrap}
+.ls .ls-check-heading button.ls-inspect{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;
+  font:inherit;padding:5px 9px;margin:0;border:1px solid var(--line);border-radius:8px}
+.ls .ls-check-heading button.ls-inspect:enabled:hover{color:var(--accent);border-color:var(--accent)}
+.ls-check-message{font-size:14px;color:var(--muted);margin:4px 0}
 
 .ls .ls-summary .ls-check-meta,.ls-check-meta{display:block;margin:12px 0 0;overflow-wrap:anywhere}
 .ls-check-meta>div:first-child{display:flex;gap:8px;flex-wrap:wrap}

@@ -87,10 +87,17 @@ async function run(){
     const receipts=()=>at("#rule-checks").evaluate(el=>el.evidence.history.map(r=>r.result_id));
     const original=await receipts();
     assert.equal(original.length,1);
+    const recheck=at(".ls-summary").getByRole("button",{name:"重新核验",exact:true});
     for(let i=0;i<2;i++){
       const loaded=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith("/gdd-checks") && r.ok());
-      await button("刷新核验回执").click();
+      if(!i){
+        await at("#rule-checks > summary").click();
+        assert.ok(!await at("#rule-check-form").isVisible());
+        await recheck.click();
+      }else await button("刷新核验回执").click();
       await loaded;
+      await at(".ls-check-message").filter({hasText:"核验回执已刷新"}).waitFor();
+      if(!i) await at("#rule-checks > summary").click();
       await at("#rule-check-note").filter({hasText:"核验回执已刷新"}).waitFor();
       await answer(i+1);
       if(i===0)await decision.locator("summary").click();
@@ -129,6 +136,7 @@ async function run(){
     await at('.ls-delivery[data-root="'+revisionId+'"]').waitFor();
     assert.ok(await retry.isVisible(),"Retry must remain visible under the selected GDD");
     assert.equal(await at("#rule-check-form:visible,.ls-artifacts:visible").count(),0);
+    assert.ok(await recheck.isVisible() && await recheck.isEnabled(),"Recheck must remain available for the selected GDD");
     await retry.click();
     const edited=await next("edited");
     await displayed(edited);
@@ -177,6 +185,10 @@ async function run(){
     stage="exact history";
     await at("#rule-check-source").selectOption(first.source_id);
     await displayed(first);
+    // Separate revision files can both be current. Keep the command bound to the displayed source.
+    assert.equal(await at("#rule-checks").evaluate(el=>el.evidence.source_status),"current");
+    assert.deepEqual(await receipts(),original);
+    assert.ok(await recheck.isEnabled());
     await at("#rule-check-source").selectOption(last.source_id);
     await displayed(last);
     const before=calls.length;

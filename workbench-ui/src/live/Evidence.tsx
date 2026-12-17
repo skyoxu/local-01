@@ -20,7 +20,7 @@ type Evidence = {version_id:string; jobs:Job[]
 type Answers = Record<'experience'|'decision'|'minimum',string>
 type Focus = {receipt_id:string;task_id?:string;state:'idle'|'running'|'completed'|'failed'
   questions:Answers;answers?:Answers;diagnostic?:string}
-type Snapshot = {prototype_focus?:Focus;project_id:string; source?:{id:string;filename:string;sha256:string}; counts:{passed:number;applicable:number;unknown:number}
+type Snapshot = {source_status?:'current'|'historical';prototype_focus?:Focus;project_id:string; source?:{id:string;filename:string;sha256:string}; counts:{passed:number;applicable:number;unknown:number}
   layers?:Record<string,{status:string}>;save_evidence?:Evidence}
 type Panel = HTMLDetailsElement & {selectSource:(id:string)=>boolean; evidence?:Snapshot; pillarReview:(job:Job, list:HTMLOListElement)=>void
    renderLayers?:(container:HTMLElement,reports:Snapshot['layers'])=>void
@@ -290,14 +290,56 @@ function EvidenceMeta({version,hash}:{version:string;hash:string}){
 }
 
 const verdicts:Record<string,string>={pass:'通过',issue:'有问题',pending:'待判定',stale:'待复查',not_applicable:'不适用'}
+// ADR-0032/36. Keep the current receipt action available even when delivery locks the picker.
+function CheckHeading({view}:{view:Snapshot}){
+  const form=id('rule-check-form') as HTMLFormElement
+  const submit=form.querySelector('button')!
+  const picker=id('rule-check-source') as HTMLSelectElement
+  const note=id('rule-check-note')
+  const [disabled,disable]=useState(submit.disabled)
+  const [message,show]=useState('')
+  useLayoutEffect(()=>{
+    const sync=()=>{
+      disable(submit.disabled)
+      show(note.hidden?'':note.textContent??'')
+    }
+    const changes=new MutationObserver(sync)
+    changes.observe(submit,{attributes:true,attributeFilter:['disabled']})
+    changes.observe(note,{attributes:true,attributeFilter:['hidden'],childList:true})
+    sync()
+    return ()=>changes.disconnect()
+  },[submit,note,view.source?.id])
+  const running=view.prototype_focus?.state==='running'||view.save_evidence?.jobs.some(job=>
+    job.kind==='layers'&&['pending','running'].includes(job.state))
+  const available=view.source_status==='current'&&!disabled&&!running
+  function recheck(){
+    if(!available||submit.disabled||panel().hidden||read()!==view||
+        view.project_id!==current().active||picker.value!==view.source?.id)return
+    form.requestSubmit()
+  }
+  return <>
+    <div className="ls-check-heading">
+      <h3>本版核验与机制</h3>
+      <button type="button" className="ls-inspect" disabled={!available} onClick={recheck}
+        title={view.source_status==='historical'?'历史版本仅供查看':running?'正在核验或分析原型三问':
+          '刷新这版 GDD 的核验回执。文档结构与引用通过后会使用模型额度更新原型三问。'}>
+        <RefreshCw size={15} aria-hidden="true"/>重新核验
+      </button>
+    </div>
+    {message&&<div role="status" className="ls-check-message">{message}</div>}
+  </>
+}
 function EvidenceSummary({view}:{view?:Snapshot}){
   const data=view?.save_evidence
-  if(!view?.source||!data?.version_id)return null
+  if(!view?.source)return null
+  if(!data?.version_id)return <section className="ls-evidence">
+    <CheckHeading view={view}/><strong>{view.source.filename}</strong>
+  </section>
   const comparison=data.comparison
   const inspect=(layer?:string)=>document.dispatchEvent(new CustomEvent('local01-inspect-version',{cancelable:true,
     detail:{project:view.project_id,source:view.source?.id,version:data.version_id,layer}}))
   return <section className="ls-evidence" data-version={data.version_id} aria-label="本版核验与机制">
-    <h3>本版核验与机制</h3>
+    <CheckHeading view={view}/>
     <strong>{view.source.filename}</strong>
     {data.jobs.map(job=><JobCard job={job} key={job.event_id}>
       {job.kind==='layers'&&<div className="ls-stages">{Object.entries(stages).map(([id,title])=>{
