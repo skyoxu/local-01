@@ -47,7 +47,7 @@ def adapter(counts, response):
         work.transition("session_ready", session_id=work.task["session_id"] or "ses_" + work.task["task_id"])
         work.before_send(running=True)
         if role == delivery_repair.ROLE:
-            assert "overflow" in work.model_prompt and "G2" in work.model_prompt
+            assert "overflow" not in work.model_prompt and "G2" in work.model_prompt
             assert work.output_schema == delivery_repair.SCHEMA
             return {"text": json.dumps(response)}
         if role == delivery_preflight.ROLE:

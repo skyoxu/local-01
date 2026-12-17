@@ -64,14 +64,14 @@ def _check_identity(receipt, evidence):
              and all(f["finding"] != "conflict" or f.get("exclusion") for f in clearance["findings"])
              and evidence["rule"], DECISION, "invalid H1, scope, preflight or combination")
     combo, pins = report["combination"], binding["pins"]
+    from .prototype_gate import allow_layer
     layers = binding["layers"]
     _require(not combo["blockers"] and combo["ready_for_review"] is True
              and report["decisions"] == binding["decisions"]
              and report["rule_evidence"]["layers"] == layers
              and report["rule_evidence"]["receipt"] == binding["receipt"]
              and set(layers) == {"G1","G2","G3","G4"} and layers["G1"]["status"] == "pass"
-             and all(row["status"] == "pass" or (row["status"] == "not_applicable" and row["reason"].strip())
-                     for row in layers.values()), PORTFOLIO, "incomplete rules or decisions")
+             and all(allow_layer(key, row, binding) for key, row in layers.items()), PORTFOLIO, "incomplete rules or decisions")
     for item in binding["decisions"]:
         if item["decision"] == "defer":
             _require(item["owner"].strip() and item["next_verification"].strip() and item["reason"].strip(),

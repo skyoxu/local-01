@@ -214,7 +214,11 @@ def view(index, scope, body, *, worker=None, interrupted=()):
         document_inputs, source, current, history, prior, evidence = observation
         if gdd_focus.eligible(source, current, history, evidence):
             evidence["prototype_focus"] = gdd_focus.summary(connection, scope, history[0]["result_id"], worker)
+        from .prototype_gate import describe
+        saved = saved_report(connection, scope, source, document_inputs, current, prior, worker, interrupted)
+        if saved and current:
+            saved["prototype"] = describe(evidence["layers"], prior, saved.pop("analysis", None))
         return {"workspace_id": scope[0], "project_id": scope[1], "project_revision": project["revision"],
                 "source": source, "source_status": "current" if current else "historical",
-                "save_evidence": saved_report(connection, scope, source, document_inputs, current, prior, worker, interrupted),
+                "save_evidence": saved,
                 "phase": "layer_checks", "last_h1": None, "history": history, **evidence}

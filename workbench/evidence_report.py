@@ -109,10 +109,10 @@ def project(db, scope, source, docs, current, prior, worker, interrupted):
             if not report["current_revision"]:
                 card.update(state="historical", retry=False)
                 continue
-            from .handoff_evidence import _selected_mechanics
-            _, gaps = _selected_mechanics({**report, "task_id": job["task_id"]},
-                                          [m["id"] for m in report["mechanisms"]], source, docs[0])
-            result["mechanics_ready"] = not gaps
+            from .prototype_gate import classify
+            _, analysis = classify({**report, "task_id": job["task_id"]}, source, docs[0])
+            result["analysis"] = analysis
+            result["mechanics_ready"] = not analysis["issues"]
             result["mechanics"] = {key:report[key] for key in
                 ("result_id", "source", "mechanisms", "quantities", "verified_fact_count")}
             result["mechanics"]["comparison"] = payload.get("comparison", {})

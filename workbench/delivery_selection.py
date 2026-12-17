@@ -198,8 +198,11 @@ def request(store, route, body):
         else:
             view = delivery_receipts.project_view(db, scope, project, *current(db, scope, project, path), store.worker_id)
         if not view.get("root_id") and view.get("roots"):
-            pending = delivery_match.stage_map(db, scope, project)
+            diagnostics = {}
+            pending = delivery_match.stage_map(db, scope, project, diagnostics=diagnostics, path=path)
             for root in view["roots"]:
+                if root["version_id"] in diagnostics:
+                    root["prototype"] = diagnostics[root["version_id"]]
                 root["pending_stage"] = pending.get(root["version_id"], "unverified")
         from . import delivery_repair
         delivery_repair.attach(db, scope, project, view, store.worker_id)

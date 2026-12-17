@@ -29,11 +29,12 @@ def _eligible(project, view):
             or json.loads(project["options"]).get("executor", DEFAULT_EXECUTOR) != "opencode"):
         return False
     gaps = view["gaps"]
-    facts = any(g["actual"] == "mechanic_fact_pending" for g in gaps)
+    repairable = ("mechanic_fact_pending", "prototype_blocked", "core_action_missing")
+    facts = any(g["actual"] in repairable for g in gaps)
     for g in gaps:
         if g["location"] in ("G2","G3","G4") and g["actual"] in ("pending","issue"):
             continue
-        if g["location"] == "mechanics" and facts and g["actual"] in ("unavailable","mechanic_fact_pending"):
+        if g["location"] == "mechanics" and facts and g["actual"] in ("unavailable", *repairable):
             continue
         return False
     return bool(gaps or any(f["finding"] in ("conflict","uncertain") and not f.get("exclusion")

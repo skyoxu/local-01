@@ -332,9 +332,9 @@ def inspect(db, scope, project, view, composition):
             issues.append(_issue(root, doc["name"], "no_design_excerpt"))
         refs[key] = dict(version_id=key, filename=doc["name"], native_name="referenced_text",
                          revision=root["revision"], sha256=doc["sha256"], root_id=root["version_id"])
+    from .prototype_gate import allow_layer
     for layer, data in binding["layers"].items():
-        if not (data["status"] == "pass" or (layer != "G1" and data["status"] == "not_applicable"
-                                            and data.get("reason", "").strip())):
+        if not allow_layer(layer, data, binding):
             issues.append(_issue(root, layer, "rules_incomplete"))
     for kind, pin in binding["pins"].items():
         if kind in ("mechanics", "pillars"):

@@ -3,6 +3,7 @@
 from . import artifact_mentions, artifact_revisions, delivery_tree, design_drafts, design_portfolio
 from . import gds_sources, handoff_actions, handoff_evidence as evidence, handoff_review, project_options
 from . import rule_check_lineage, rule_checks, save_evidence
+from . import prototype_gate
 from .paths import ProjectError
 
 
@@ -42,10 +43,12 @@ def _rules(db, scope, source, docs, path, material_pins):
 
 
 def _mechanics(db, scope, source, document, pins, options, gaps, match):
-    extractions, details = {}, {}
+    extractions, details, analyses = {}, {}, {}
     for key, result in evidence._mechanics(db, scope, source).items():
         ids = sorted(i["id"] for i in result["mechanisms"])
-        projection, issues = evidence._selected_mechanics(result, ids, source, document)
+        projection, analysis = prototype_gate.classify(result, source, document)
+        analyses[key] = analysis
+        issues = list(analysis["issues"])
         if result.get("input_scope", {}).get("kind") not in ("complete_gdd", "revision_sections") or result.get("focused_rule"):
             issues.append({"code": "full_extraction_required"})
         if issues:
@@ -62,7 +65,10 @@ def _mechanics(db, scope, source, document, pins, options, gaps, match):
                     gaps.append(gap("mechanics", key, issue["code"], "review_evidence", detail=issue))
         if "pillars" in pins:
             gaps.append(gap("pillars", pins["pillars"]["id"], "mechanics_required", "replace_or_clear"))
-        return None, None
+        diagnostic = pins.get("mechanics", {}).get("id")
+        if not diagnostic and not options["mechanics"] and analyses:
+            diagnostic = next(reversed(analyses))
+        return None, None, analyses.get(diagnostic)
     extraction, projection = extractions[selected["id"]]
     reports = {}
     # ADR-0045. Refreshes share a mechanics revision. Retain a pinned review;
@@ -83,7 +89,7 @@ def _mechanics(db, scope, source, document, pins, options, gaps, match):
         options["pillars"][key] = dict(id=key, task_id=report["task_id"], mechanics=selected["id"],
                                        digest=save_evidence.digest(report["evaluation"]))
     reviewed = _resolve("pillars", options["pillars"], pins, gaps, True, match)
-    return projection, reports.get(reviewed["id"]) if reviewed else None
+    return projection, reports.get(reviewed["id"]) if reviewed else None, analyses[selected["id"]]
 
 
 def _materials(db, scope, items, root, source, docs, narrative, pins, gaps, match):
@@ -138,7 +144,7 @@ def _decisions(db, scope, source, rules, originals, pending, direction, mechanic
     return report
 
 
-def pending_stage(db, scope, items, root, narrative, current):
+def pending_stage(db, scope, items, root, narrative, current, diagnostics=None, path=None):
     """Read progress for one exact branch, without running checks or issuing a preflight receipt."""
     identity = artifact_mentions._design(scope, root)
     if (identity, root["base_revision"]) not in current:
@@ -148,9 +154,19 @@ def pending_stage(db, scope, items, root, narrative, current):
         return "brief"
     if len(design_drafts.evidence(docs[0].text)) != 3:
         return "draft"
-    if not any(not r.get("focused_rule") and r.get("input_scope", {}).get("kind") in ("complete_gdd", "revision_sections")
-               for r in evidence._mechanics(db, scope, source).values()):
+    results = [r for r in evidence._mechanics(db, scope, source).values() if not r.get("focused_rule")
+               and r.get("input_scope", {}).get("kind") in ("complete_gdd", "revision_sections")]
+    if not results:
         return "mechanics"
+    if diagnostics is not None:
+        rules, _, _ = _rules(db, scope, source, docs, path, None)
+        for extraction in reversed(results):
+            _, analysis = prototype_gate.classify(extraction, source, docs[0])
+            if not analysis["issues"]:
+                break
+        gate = prototype_gate.describe(rules["layers"], rules["receipt"], analysis)
+        diagnostics[root["version_id"]] = {**gate, "source_id": identity}
+        diagnostics[root["version_id"]].pop("analysis")
     portfolio = design_portfolio.bound_evidence(db, scope, evidence._pillar_source(source), docs)
     _, choices, _, _ = delivery_tree.graph(db, scope, items, root, portfolio, narrative)
     briefs = set(choices["brief"])
@@ -168,7 +184,7 @@ def pending_stage(db, scope, items, root, narrative, current):
     return None
 
 
-def stage_map(db, scope, project, only=None):
+def stage_map(db, scope, project, only=None, *, diagnostics=None, path=None):
     items, _ = artifact_revisions.history(db, scope, project)
     roots = delivery_tree.roots(scope, items)
     current = {(i["id"], i["revision"]) for i in gds_sources.current_design_inputs(db, scope[1], scope[0])}
@@ -178,7 +194,7 @@ def stage_map(db, scope, project, only=None):
         if only is not None and key != only:
             continue
         try:
-            result[key] = pending_stage(db, scope, items, root, narrative, current)
+            result[key] = pending_stage(db, scope, items, root, narrative, current, diagnostics, path)
         except ProjectError:
             result[key] = "unverified"
     return result
@@ -219,9 +235,12 @@ def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_
         view["options"] = {k: list(v.values()) for k, v in options.items()}
         return view, None
     rules, originals, pending = _rules(db, scope, source, docs, path, material_pins)
-    mechanics, pillars = _mechanics(db, scope, source, docs[0], pins, options, gaps, match)
+    mechanics, pillars, analysis = _mechanics(db, scope, source, docs[0], pins, options, gaps, match)
     report = _decisions(db, scope, source, rules, originals, pending, direction, mechanics, pillars)
+    view["prototype"] = prototype_gate.describe(rules["layers"], rules["receipt"], analysis)
     for issue in evidence._rule_blockers(rules):
+        if rules["receipt"] and prototype_gate.caution(issue["layer"], rules["layers"][issue["layer"]]):
+            continue
         findings = [f for f in rules["layers"][issue["layer"]]["findings"]
                     if f["status"] not in ("pass", "not_applicable")]
         gaps.append(gap(issue["layer"], "applicable_pass_or_exclusion", issue["status"], "review_evidence",
@@ -241,6 +260,7 @@ def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_
                    members=sorted(view["members"], key=lambda ref: ref["version_id"]),
                    layers=rules["layers"], receipt=rules["receipt"], decisions=report["decisions"],
                    contracts={k: save_evidence.rules(k) for k in ("layers", "mechanics", "pillars")})
+    binding["prototype"] = view["prototype"]
     view["combination_id"] = save_evidence.digest(binding)
     return view, dict(binding=binding, report=report, originals=originals)
 
