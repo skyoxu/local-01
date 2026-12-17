@@ -28,7 +28,7 @@ export function reviewEntry(tree:DeliveryView,checks?:Snapshot):Action|undefined
     if(!choices.length){
       if(usable.some(r=>r.prototype?.state==='blocked'))
         return {text:'查看各版阻塞问题',hint:'选择要核对的版本，不启动预审。',gate:'blocked'}
-      return {text:'等待核验完成',hint:'请先完成本版核验和机制提取。',gate:'waiting',disabled:true}
+      return {text:'需要重新核验',hint:'请先完成本版核验和机制提取。',gate:'waiting',disabled:true}
     }
     if(!choices.some(r=>r.prototype?.state!=='choice'))
       return {text:'核对机制提取依据',hint:'请选择版本并确认机制依据。',gate:'choice'}
@@ -39,7 +39,7 @@ export function reviewEntry(tree:DeliveryView,checks?:Snapshot):Action|undefined
     hint:'在「查看核验」中定位并修改原文，不启动预审。'}
   if(gate?.state==='choice')return {text:'核对机制提取依据',gate:'choice',hint:'同版提取结论不同，请先确认依据。'}
   if(gate?.state==='waiting'&&!tree.options?.mechanics?.length)
-    return {text:'等待核验完成',gate:'waiting',disabled:true,hint:'请先完成本版核验和机制提取。'}
+    return {text:'需要重新核验',gate:'waiting',disabled:true,hint:'请先完成本版核验和机制提取。'}
   if(gate?.state==='warning')return {text:'交付预审 · '+gate.warnings+' 项待验证',gate:'warning',
     hint:'可进行预审，待验证事项会随交付包保留。'}
   return {text:'交付预审',gate:gate?.state,hint:pinned?'查看交付预审与下一步':'匹配这份 GDD 的预审材料'}

@@ -4,14 +4,15 @@ import {useContext,useRef,useState} from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import {RefreshCw,X} from 'lucide-react'
 
-type Props={kind?:'focus'|'check';label:string;hint?:string;disabled?:boolean;file?:string;description:string;onConfirm:()=>void|Promise<unknown>}
+type Props={inline?:boolean;kind?:'focus'|'check';label:string;hint?:string;disabled?:boolean;file?:string;description:string;onConfirm:()=>void|Promise<unknown>}
 
-export function ConfirmRefresh({kind,label,hint,disabled,file,description,onConfirm}:Props){
+export function ConfirmRefresh({inline,kind,label,hint,disabled,file,description,onConfirm}:Props){
   const refresh=useContext(EvidenceRefresh).kind
   const [loading,wait]=useState(false)
   const busy=kind?refresh===kind:loading
   const locked=disabled||(kind?!!refresh:loading)
   const [open,setOpen]=useState(false)
+  const trigger=useRef<HTMLButtonElement>(null)
   const pending=useRef(false)
   const cancel=useRef<HTMLButtonElement>(null)
   function change(next:boolean){
@@ -26,10 +27,11 @@ export function ConfirmRefresh({kind,label,hint,disabled,file,description,onConf
     try{await onConfirm()}finally{wait(false)}
   }
   return <Dialog.Root open={open} onOpenChange={change}>
-    <Dialog.Trigger type="button" className="ls-refresh" aria-label={label} disabled={locked} aria-busy={busy} data-hint={hint||label}>
-      <RefreshCw aria-hidden="true"/>
+    <Dialog.Trigger ref={trigger} type="button" className={inline?"ls-recheck":"ls-refresh"} aria-label={label} disabled={locked} aria-busy={busy} data-hint={hint||label}>
+      <RefreshCw aria-hidden="true"/>{inline&&(busy?"核验刷新中…":label)}
     </Dialog.Trigger>
-    <Dialog.Portal>
+    {/* Keep confirmation in the native dialog's top layer. */}
+    <Dialog.Portal container={inline?trigger.current?.closest('dialog'):undefined}>
       <Dialog.Overlay className="ls-shade"/>
       <Dialog.Content className="ls-prompt ls-refresh-prompt" onOpenAutoFocus={event=>{
         event.preventDefault()

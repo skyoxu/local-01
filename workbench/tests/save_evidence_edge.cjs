@@ -183,7 +183,23 @@ async function run(){
     for(let i=0;i<2;i++){
       const loaded=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith("/gdd-checks") && r.ok());
       assert.equal(await recheck.count(),1);
-      await (i===0?focusRefresh:recheck).click();
+      const inspector=at("dialog.ls-inspection[open]");
+      const inline=inspector.locator(".ls-inspection-heading button.ls-recheck");
+      if(i===1){
+        await verify.click();
+        await inline.waitFor();
+        assert.match(await inspector.locator(".ls-inspection-heading h3 small").innerText(),/待验证/);
+        assert.equal(await inline.innerText(),"重新核验");
+        await page.mouse.move(2,2);
+        assert.equal(await inline.evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(36, 77, 140)");
+        await inline.hover();
+        await inline.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+        assert.equal(await inline.evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(23, 58, 111)");
+        await cancelRefresh(inline,"取消",/G1–G4/);
+        assert.ok(await inspector.isVisible());
+        assert.equal(focusPosts,1);
+      }
+      await (i===0?focusRefresh:inline).click();
       await prompt.waitFor();
       assert.match(await prompt.innerText(),i===0?/刷新原型三问/:/重新核验/);
       assert.match(await prompt.innerText(),/支柱评审/);
@@ -192,7 +208,14 @@ async function run(){
       await confirm.click();
       await prompt.waitFor({state:"hidden"});
       await loaded;
-      await at(".ls-check-message").filter({hasText:"核验回执已刷新"}).waitFor();
+      if(i===1){
+        await inspector.locator("[data-local-recheck]").waitFor();
+        assert.match(await inspector.locator("[data-local-recheck]").innerText(),/G1–G4 已复算/);
+        assert.equal(await inline.getAttribute("aria-busy"),"true");
+        assert.ok(await inline.isDisabled());
+        await inspector.getByRole("button",{name:"关闭",exact:true}).click();
+      }
+      await summary.locator(".ls-check-message").filter({hasText:"核验回执已刷新"}).waitFor();
       const local=summary.locator("[data-local-recheck]");
       if(i===0)assert.equal(await local.count(),0);
       else {

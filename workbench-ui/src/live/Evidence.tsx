@@ -278,6 +278,7 @@ export function VersionInspection({view:live,delivery}:{view?:Snapshot;delivery:
     onClose={e=>{if(e.target===e.currentTarget&&!e.currentTarget.open)close()}}>
     <PrototypeCheck {...{project,version,sha,revision,message}} report={data?.mechanics} gate={data?.prototype}
       filename={view?.source?.filename??selected.filename??''} current={view?.source_status==='current'} layers={view?.layers}
+      heading={title=>view?<CheckHeading view={view} inspection={title}/>:title}
       recovery={data&&<InspectionReselect key={version} delivery={delivery} version={version} dismiss={()=>dialog.current?.close()}/>}
       checks={view&&<div key={version}><InspectionRepair delivery={delivery} version={version}/><StageDetails view={view} stage={stage}/><RuleHelp/></div>}
       empty={data&&<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
@@ -299,16 +300,16 @@ function EvidenceMeta({version,hash}:{version:string;hash:string}){
   </div>
 }
 
-const verdicts:Record<string,string>={waiting:'等待核验',warning:'待验证',pass:'通过',issue:'有问题',pending:'待判定',stale:'待复查',not_applicable:'不适用'}
+const verdicts:Record<string,string>={waiting:'需重新核验',warning:'待验证',pass:'通过',issue:'有问题',pending:'待判定',stale:'待复查',not_applicable:'不适用'}
 // ADR-0032/36. Keep the current receipt action available even when delivery locks the picker.
 function inspectVersion(view:Snapshot,layer?:string){
   document.dispatchEvent(new CustomEvent('local01-inspect-version',{cancelable:true,
     detail:{project:view.project_id,source:view.source?.id,version:view.save_evidence?.version_id,layer}}))
 }
-function CheckHeading({view}:{view:Snapshot}){
+function CheckHeading({view,inspection}:{view:Snapshot;inspection?:React.ReactNode}){
   const form=id('rule-check-form') as HTMLFormElement, submit=form.querySelector('button')!
   const picker=id('rule-check-source') as HTMLSelectElement, note=id('rule-check-note')
-  const {last}=useContext(EvidenceRefresh)
+  const {last,kind}=useContext(EvidenceRefresh)
   const [disabled,disable]=useState(submit.disabled)
   const [message,show]=useState('')
   useLayoutEffect(()=>{
@@ -331,16 +332,21 @@ function CheckHeading({view}:{view:Snapshot}){
   }
   const hint=view.source_status==='historical'?'历史版本仅供查看':running?'正在核验或更新三问与支柱评审':
     !available?'暂时无法重新核验':'重新核验\n文档结构与引用通过后，将使用模型额度更新原型三问及支柱评审。'
+  const action=<ConfirmRefresh key={view.source?.id} inline={!!inspection} kind="check" label="重新核验" hint={hint}
+    disabled={!available} file={view.source?.filename} onConfirm={recheck}
+    description="将按原文重新计算 G1–G4。核验依据未变时保留原回执。文档结构与引用通过后，AI 会使用模型额度更新原型三问，再用本版已有机制更新支柱评审。不会重新提取机制。"/>
+  const saved=inspection&&view.source_status==='current'&&view.save_evidence?.jobs.find(j=>j.kind==='mechanics'&&j.can_recheck)
   return <>
-    <div className="ls-check-heading">
-      <h3>GDD 核验与机制</h3>
-      <div className="ls-check-actions">
-        {view.save_evidence?.version_id&&<button type="button" className="ls-inspect" aria-haspopup="dialog"
-          onClick={()=>inspectVersion(view)}>查看核验</button>}
-        <ConfirmRefresh key={view.source?.id} kind="check" label="重新核验" hint={hint} disabled={!available} file={view.source?.filename}
-          description="将按原文重新计算 G1–G4。核验依据未变时保留原回执。文档结构与引用通过后，AI 会使用模型额度更新原型三问，再用本版已有机制更新支柱评审。不会重新提取机制。" onConfirm={recheck}/>
-      </div>
-    </div>
+    {inspection?<div className="ls-inspection-heading">{inspection}{view.source_status==='current'&&action}</div>:
+      <div className="ls-check-heading">
+        <h3>GDD 核验与机制</h3>
+        <div className="ls-check-actions">
+          {view.save_evidence?.version_id&&<button type="button" className="ls-inspect" aria-haspopup="dialog"
+            onClick={()=>inspectVersion(view)}>查看核验</button>}
+          {action}
+        </div>
+      </div>}
+    {saved&&!kind&&!running&&<JobCard job={saved} key={saved.event_id}/>}
     {last&&<div className="ls-check-message" role="status" data-local-recheck="">
       <strong>{last.time} · G1–G4 已复算{last.unchanged?' · 结果未变':''}</strong>
       <div>{['G1','G2','G3','G4'].map(k=>{

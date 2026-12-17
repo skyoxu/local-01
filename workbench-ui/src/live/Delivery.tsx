@@ -309,7 +309,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
         disabled={locked||f.pending_stage!==null||f.prototype?.state==='waiting'} onClick={()=>prepareRoot(f)}>
         {describe(f)} · 修订 {f.revision}
         {!f.pending_stage&&f.prototype?.state==='blocked'&&<small>查看阻塞问题 · {f.prototype.blockers}</small>}
-        {!f.pending_stage&&f.prototype?.state==='waiting'&&<small>等待核验完成</small>}
+        {!f.pending_stage&&f.prototype?.state==='waiting'&&<small>需要重新核验</small>}
         {!f.pending_stage&&f.prototype?.state==='choice'&&<small>提取结论不同 · 核对依据</small>}
         {!f.pending_stage&&f.prototype?.state==='warning'&&<small>待验证 · {f.prototype.warnings}</small>}
         {f.pending_stage&&<small>待核对 · {label(f.pending_stage)}</small>}

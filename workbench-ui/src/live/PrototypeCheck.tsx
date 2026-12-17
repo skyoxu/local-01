@@ -35,10 +35,10 @@ const fixes:Record<string,{label:string;hint:string}>={
     hint:'直接写数值和单位时，「输入」留空。引用已定义的输入时填写它的编号，数值留空。请同时核对操作和单位。'},
 }
 type Props={revision:RevisionEvents;message:string;project:string;version:string;filename:string;sha:string;gate?:Gate;layers?:Layers;report?:MechanicReport
-  recovery?:ReactNode;checks:ReactNode;footer:ReactNode;empty:ReactNode;current:boolean}
+  heading:(title:ReactNode)=>ReactNode;recovery?:ReactNode;checks:ReactNode;footer:ReactNode;empty:ReactNode;current:boolean}
 const uniqueHints=(rows:{code:string}[])=>[...new Set(rows.map(row=>fixes[row.code]?.hint).filter(Boolean))]
 const unique=(values:number[])=>[...new Set(values)]
-export function PrototypeCheck({revision,message,project,version,filename,sha,gate,layers,report,recovery,checks,footer,empty,current}:Props){
+export function PrototypeCheck({revision,message,project,version,filename,sha,gate,layers,report,heading,recovery,checks,footer,empty,current}:Props){
   const [target,open]=useState<Target>()
   const [focus,point]=useState<{id:string;seq:number}>()
   const rows=report?ruleRows(report):[]
@@ -62,8 +62,8 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
     </div>
   }
   const issues=gate&&<section className="ls-prototype" data-gate={gate.state}>
-    <h3>{gate.state==='waiting'?'等待本版核验完成':gate.blockers?'阻塞问题 · '+gate.blockers:'未发现阻塞问题'}
-      {gate.warnings>0&&<small>　待验证 · {gate.warnings}</small>}</h3>
+    {heading(<h3>{gate.state==='waiting'?(current?'需要重新核验':'历史版本 · 核验资料不完整'):gate.blockers?'阻塞问题 · '+gate.blockers:'未发现阻塞问题'}
+      {gate.warnings>0&&<small>　待验证 · {gate.warnings}</small>}</h3>)}
     {Object.entries(gate.layers).map(([key,status])=>{
       if(['pass','not_applicable','waiting'].includes(status))return null
       const problems=layers?.[key]?.findings?.filter(f=>!['pass','not_applicable'].includes(f.status))||[]
