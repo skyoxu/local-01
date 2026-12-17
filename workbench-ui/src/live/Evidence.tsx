@@ -1,7 +1,7 @@
 import {Identifier} from './Identifier.tsx'
 // AD-8/10, ADR-0031/35. Only scoped readback and explicit retries reach the paired controller.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { RefreshCw } from 'lucide-react'
+import {ConfirmRefresh} from './ConfirmRefresh.tsx'
 import { current } from './navigation.ts'
 import { chat, id } from './native.ts'
 import type { DeliveryView } from './Delivery.tsx'
@@ -60,9 +60,9 @@ export function PrototypeQuestions({tree,view}:{tree?:DeliveryView;view?:Snapsho
     state==='failed'?(reasons[focus.diagnostic??'']??'本次分析未完成')+(answers?'，保留上次回答。':'。'):''
   return <section className="ls-prototype" aria-label="原型三问" data-prototype-focus="" data-state={state}>
     <div><h3>原型三问</h3><span data-hint={view.source?.filename}>{view.source?.filename}</span>
-      {refresh&&<button type="button" aria-label="刷新原型三问" disabled={state==='running'}
-        className="ls-refresh" data-hint={state==='running'?'正在分析原型三问':'刷新原型三问\n重新分析会使用模型额度。'} onClick={()=>refresh(receipt_id)}>
-        <RefreshCw size={16} aria-hidden="true"/></button>}
+      {refresh&&<ConfirmRefresh key={receipt_id} label="刷新原型三问" file={view.source?.filename} disabled={state==='running'}
+        hint={state==='running'?'正在分析原型三问':'刷新原型三问\n重新分析会使用模型额度。'}
+        description="AI 将根据这版 GDD 重新回答原型三问，会使用模型额度。原稿不会被修改。" onConfirm={()=>refresh(receipt_id)}/>}
     </div>
     {note&&<p role="status">{note}</p>}
     {(['experience','decision','minimum'] as const).map(key=>
@@ -368,8 +368,8 @@ function CheckHeading({view}:{view:Snapshot}){
       <div className="ls-check-actions">
         {view.save_evidence?.version_id&&<button type="button" className="ls-inspect" aria-haspopup="dialog"
           onClick={()=>inspectVersion(view)}>查看核验</button>}
-        <button type="button" className="ls-refresh" aria-label="重新核验" data-hint={hint}
-          disabled={!available} onClick={recheck}><RefreshCw aria-hidden="true"/></button>
+        <ConfirmRefresh key={view.source?.id} label="重新核验" hint={hint} disabled={!available} file={view.source?.filename}
+          description="将刷新这版 GDD 的核验结果。文档结构与引用通过后，AI 会使用模型额度更新原型三问。" onConfirm={recheck}/>
       </div>
     </div>
     {message&&<div role="status" className="ls-check-message">{message}</div>}

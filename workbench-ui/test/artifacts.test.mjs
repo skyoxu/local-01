@@ -134,7 +134,7 @@ test('only unverified groups show a recovery step instead of an empty project',a
     './navigation.ts':{current:()=>({active:'one',workspace:'workspace',artifacts:api})},
     './artifacts.ts':{...artifacts,revisionJournal:()=>({read:()=>null})},
   })
-  const refresh=()=>view('button',p=>p['aria-label']==='刷新成果目录').onClick()
+  const refresh=()=>view('ConfirmRefresh',p=>p.label==='刷新成果目录').onConfirm()
   refresh()
   await new Promise(setImmediate)
   assert.match(view('p',p=>p.role==='status').children.join(''),/2 组记录待核对.*刷新目录/)
@@ -209,7 +209,7 @@ test('a pre-save list arriving after exact readback cannot hide the acknowledged
         verified.resolve()
       }},
   })
-  const refresh=()=>view('button',p=>p['aria-label']==='刷新成果目录').onClick()
+  const refresh=()=>view('ConfirmRefresh',p=>p.label==='刷新成果目录').onConfirm()
   const tick=()=>new Promise(setImmediate)
   async function read(call){
     verified=Promise.withResolvers()
@@ -245,7 +245,7 @@ test('starting a revision retires an in-flight detail refresh without unmounting
     './artifacts.ts':{...artifacts,revisionJournal:()=>({read:()=>null}),
       async verifyOriginal(item,detail){await verifyOriginal(item,detail);(reads===1?ready:verified).resolve()}},
   })
-  const refresh=()=>view('button',p=>p['aria-label']==='刷新成果目录').onClick()
+  const refresh=()=>view('ConfirmRefresh',p=>p.label==='刷新成果目录').onConfirm()
   const tick=()=>new Promise(setImmediate)
   refresh()
   await tick()

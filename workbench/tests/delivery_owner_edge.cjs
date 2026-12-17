@@ -23,7 +23,7 @@ async function run(){
     await page.waitForFunction(id=>studioNavigation()?.thread===id,sample.anchor);
     await at("#project-chat-threads:enabled").waitFor({state:"attached"});
   };
-  const refresh=()=>click("刷新选材");
+  const refresh=async()=>{await click("刷新选材");await click("确认刷新");};
   const agree=owner.getByRole("checkbox");
   const decision=async()=>{
     const text=await owner.locator('[data-decision="defer"]').innerText();
@@ -53,7 +53,7 @@ async function run(){
     await decision();
     const changed=await next("viewed");
     await send.click();
-    await at(".ls-delivery").getByText(/未核实签认回执/).waitFor();
+    await at(".ls-delivery > [role=alert]").filter({hasText:/未核实签认回执/}).waitFor();
     await refresh();
     await owner.getByText(/自上次预审变更/).waitFor();
     assert.ok(await send.isDisabled());
@@ -71,7 +71,7 @@ async function run(){
     assert.equal(await agree.isChecked(),false);
     await agree.check();
     await send.click();
-    await at(".ls-delivery").getByText(/未核实签认回执/).waitFor();
+    await at(".ls-delivery > [role=alert]").filter({hasText:/未核实签认回执/}).waitFor();
     const saved=await next("interrupted");
     await page.reload();
     await ready();

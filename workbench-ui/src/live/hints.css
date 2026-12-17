@@ -12,4 +12,8 @@
 .ls .ls-summary button.ls-refresh:disabled{color:#8c9097;cursor:default}
 .ls .ls-summary button.ls-refresh svg{width:17px;height:17px}
 .ls .ls-summary .ls-row>button.ls-refresh:last-child{margin-left:auto}
+.ls .ls-refresh-prompt strong{display:block;margin-bottom:6px;color:var(--ink)}
+.ls .ls-refresh-prompt>.ls-row:last-child{justify-content:flex-end;margin-top:18px}
+.ls .ls-refresh-prompt>.ls-row:last-child button{margin:0;padding:8px 16px}
+.ls .ls-refresh-prompt .primary:enabled:is(:hover,:focus-visible){background:#36383d;color:#fff}
 .ls .ls-check-heading .ls-check-actions{display:flex;align-items:center;gap:4px;margin-left:auto;flex:none}

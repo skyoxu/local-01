@@ -102,6 +102,24 @@ async function run(){
     assert.ok(await summary.isVisible());
     assert.equal(focusPosts,0);
     assert.deepEqual(calls,[]);
+    stage="refresh confirmation";
+    const prompt=at(".ls-refresh-prompt");
+    const confirm=prompt.getByRole("button",{name:"确认刷新",exact:true});
+    async function cancelRefresh(trigger,action,reason){
+      await trigger.click();
+      await prompt.waitFor();
+      assert.match(await prompt.innerText(),reason);
+      if(action==="Escape")await page.keyboard.press("Escape");
+      else await prompt.getByRole("button",{name:action,exact:true}).click();
+      await prompt.waitFor({state:"hidden"});
+    }
+    const focusRefresh=button("刷新原型三问");
+    await cancelRefresh(focusRefresh,"取消",/刷新原型三问.*[\s\S]*模型额度/);
+    await cancelRefresh(focusRefresh,"关闭",/原稿不会被修改/);
+    await cancelRefresh(refresh,"Escape",/文档结构与引用/);
+    await cancelRefresh(button("刷新成果目录"),"取消",/不消耗模型额度/);
+    assert.equal(focusPosts,0);
+    assert.deepEqual(calls,[]);
     stage="check stages";
     const stageList=at('.ls-summary [data-job="layers"] [data-check-stage]');
     assert.equal(await stageList.count(),4);
@@ -153,7 +171,13 @@ async function run(){
     for(let i=0;i<2;i++){
       const loaded=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith("/gdd-checks") && r.ok());
       assert.equal(await recheck.count(),1);
-      await recheck.click();
+      await (i===0?focusRefresh:recheck).click();
+      await prompt.waitFor();
+      assert.match(await prompt.innerText(),i===0?/刷新原型三问/:/重新核验/);
+      assert.equal(focusPosts,i);
+      assert.ok(await prompt.getByRole("button",{name:"取消",exact:true}).evaluate(n=>n===document.activeElement));
+      await confirm.click();
+      await prompt.waitFor({state:"hidden"});
       await loaded;
       await at(".ls-check-message").filter({hasText:"核验回执已刷新"}).waitFor();
       await answer(i+1);
@@ -192,7 +216,9 @@ async function run(){
     await at("#studio-summary-toggle").click();
     await at('.ls-delivery[data-root="'+revisionId+'"]').waitFor();
     assert.ok(await retry.isVisible(),"Retry must remain visible under the selected GDD");
-    await hoverHint(summary.locator(".ls-delivery .ls-row").first().getByRole("button",{name:"刷新选材",exact:true}),/刷新选材/);
+    const deliveryRefresh=summary.locator(".ls-delivery .ls-row").first().getByRole("button",{name:"刷新选材",exact:true});
+    await hoverHint(deliveryRefresh,/刷新选材/);
+    await cancelRefresh(deliveryRefresh,"取消",/不消耗模型额度/);
     assert.equal(await at("#rule-check-form:visible,.ls-artifacts:visible").count(),0);
     assert.ok(await recheck.isVisible() && await recheck.isEnabled(),"Recheck must remain available for the selected GDD");
     await retry.click();
@@ -286,7 +312,7 @@ async function run(){
     assert.deepEqual(calls,["revise","retry-evidence"]);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({edge:browser.version(),calls,versions:[first,edited,typing,last].map(j=>j.version_id),
-      frameworkHints:true,inspectBeforeRefresh:true,pillarDraftPrepared:true,pillarDraftOverwrite:false,receiptRefreshes:2,focusPosts,prototypeAutoRefresh:true,independentCollapse:true,layerCount:4,stageBreakdown:true,stageEvidence:true,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
+      refreshConfirmations:true,frameworkHints:true,inspectBeforeRefresh:true,pillarDraftPrepared:true,pillarDraftOverwrite:false,receiptRefreshes:2,focusPosts,prototypeAutoRefresh:true,independentCollapse:true,layerCount:4,stageBreakdown:true,stageEvidence:true,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
   }catch(error){
     throw new Error(stage+" "+JSON.stringify({errors,calls,focusPosts,summary:(await at(".ls-summary").allTextContents()).join("").slice(0,480)})+" "+error.stack);
   }finally{await browser.close();input.close();}

@@ -1,7 +1,8 @@
 import {Identifier} from './Identifier.tsx'
 // AD-6, ADR-0031, ADR-0035. The paired controller owns project selection and transport.
 import {useEffect,useEffectEvent,useRef,useState} from 'react'
-import {ArrowLeft,ChevronRight,FileText,RefreshCw} from 'lucide-react'
+import {ArrowLeft,ChevronRight,FileText} from 'lucide-react'
+import {ConfirmRefresh} from './ConfirmRefresh.tsx'
 import {current,title} from './navigation.ts'
 import {downloadOriginal,revisionJournal,reuseJournal,verifyOriginal,verifyRevision,withOriginalStatus,
   type Artifact,type Catalog,type Original,type PendingRevision} from './artifacts.ts'
@@ -209,7 +210,7 @@ export function ArtifactCatalog({thread,prepared}:{thread?:string|null;prepared?
     item.filename===pending.request.filename&&item.sha256===pending.request.sha256&&item.artifact_id===pending.artifact_id)
   return <section className="ls-artifacts" aria-label="项目成果">
     <div className="ls-row"><h3>项目成果{items&&(items.length>0||!rejected)&&' · '+items.length}</h3>
-      <button type="button" className="ls-refresh" data-hint="刷新成果目录" aria-label="刷新成果目录" onClick={refresh}><RefreshCw/></button>
+      <ConfirmRefresh label="刷新成果目录" description="重新读取项目成果和当前查看的版本，不消耗模型额度。" onConfirm={refresh}/>
     </div>
     {problem&&<p role="alert">{problem}</p>}
     {issue&&<p role="alert">{issue}</p>}

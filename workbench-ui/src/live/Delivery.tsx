@@ -2,6 +2,7 @@ import {Identifier} from './Identifier.tsx'
 // AD-6/8/11, ADR-0031/32/35. The paired service owns selection and eligibility.
 import {useEffect,useLayoutEffect,useMemo,useState,useRef} from 'react'
 import {ArrowLeft,RefreshCw} from 'lucide-react'
+import {ConfirmRefresh} from './ConfirmRefresh.tsx'
 import {current} from './navigation.ts'
 import {Preflight,nextStep,reviewGuide,type Change,type Report,type Interview} from './Preflight.tsx'
 import {DeliveryOwner,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
@@ -288,8 +289,8 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
     <section className="ls-delivery" aria-label="交付记录"
       hidden={!requested&&!view?.root_id&&!view?.owner?.history.length&&!error&&!recovery&&!controller.feedback.summary} data-generation={view?.generation} data-root={view?.root_id||''}>
       <div className="ls-row"><b>交付记录</b>
-        <button type="button" className="ls-refresh" aria-label="刷新选材" data-hint={busy?'正在刷新选材':'刷新选材'}
-          disabled={busy} onClick={()=>void update()}><RefreshCw aria-hidden="true"/></button></div>
+        <ConfirmRefresh key={view?.root_id} label="刷新选材" hint={busy?'正在刷新选材':'刷新选材'} disabled={busy}
+          description="重新读取交付选材和核验状态，不消耗模型额度。" onConfirm={()=>void update()}/></div>
       {view?.root_id&&!view.snapshot_id&&<button type="button" disabled={locked}
         onClick={()=>void update({action:'directory'})}><ArrowLeft/>返回项目目录</button>}
       {message&&<small role="status">{message}</small>}

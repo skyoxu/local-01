@@ -49,6 +49,7 @@ async function selectRevision(page, project, original) {
   if (!await list.isVisible()) await button("对话摘要").click();
   if (await list.locator("article").isVisible()) await button("全部版本").click();
   await button("刷新成果目录").click();
+  await button("确认刷新").click();
   const entry = list.locator('button.ls-artifact[data-sha256="' + digest(text) + '"]');
   await entry.waitFor();
   const version = await entry.getAttribute("data-version");

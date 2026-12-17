@@ -42,7 +42,8 @@ def adapter_for(calls):
                 "workflow_id": "gds-create-game-brief" if brief else "gds-gdd", "mode": "create" if brief else "draft",
             })}
         if not work.workflow:
-            calls.append("evidence" if work.task["operation_id"].startswith("evidence-") else "chat")
+            operation = work.task["operation_id"]
+            calls.append("focus" if operation.startswith("focus-") else "evidence" if operation.startswith("evidence-") else "chat")
             return {"text": "Answer " + work.prompt[-1], "messages": [
                 {"type": "idle", "id": "msg_" + work.task["operation_id"], "outcome": "succeeded"}]}
         run = work.workflow
@@ -147,7 +148,10 @@ def verify(server, project, names, observed):
         original, = db.execute("SELECT original FROM intake_source").fetchall()
         assert original[0] == RAW
         tasks = [row[0] for row in db.execute("SELECT operation_id FROM executor_task")]
-        assert sum(op.startswith("evidence-") for op in tasks) == 1 and len(tasks) == 2, tasks
+        # ADR-0036. The imported GDD's first successful G1 also starts exactly one receipt-bound focus task.
+        focus, = db.execute("SELECT operation_id, receipt_id FROM prototype_focus").fetchall()
+        assert focus[0] == "focus-" + focus[1] and tasks.count(focus[0]) == 1, tasks
+        assert sum(op.startswith("evidence-") for op in tasks) == 1 and len(tasks) == 3, tasks
     assert old["revision"] == 1
     items = instance.request("POST", catalog.LIST_ROUTE, scope)["artifacts"]
     assert len(items) == 2 and {i["native_name"] for i in items} == {"Clock.txt", "validation-report.md"}
@@ -199,7 +203,7 @@ def main():
                 server.shutdown()
                 worker.join(5)
                 assert not worker.is_alive()
-    assert sorted(calls) == sorted(["chat"] * 2 + ["evidence"] * 3 + ["design"] * 3 + ["gds-create-game-brief/create",
+    assert sorted(calls) == sorted(["focus"] + ["chat"] * 2 + ["evidence"] * 3 + ["design"] * 3 + ["gds-create-game-brief/create",
                                    "gds-gdd/draft", "gds-gdd/draft", "gds-ux/create", "gds-gdd/validate"]), calls
     report = {"story": "E06.2", "run_id": run_id, "finished_utc": datetime.now(timezone.utc).isoformat(),
               "real": "Edge, paired loopback service, Studio, pinned GDS registry and SQLite",
