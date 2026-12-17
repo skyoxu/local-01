@@ -24,11 +24,35 @@ async function run(){
     await page.locator('dialog[data-mechanisms][open]').getByRole('button',{name:'关闭',exact:true}).click();
     await verify.click();
     const inspector=page.locator('dialog[data-mechanisms][open]');
-    const issue=inspector.locator('.ls-rule-issue button').first();
-    await issue.click();
     const editor=inspector.getByRole('dialog',{name:'核对与修订原文'});
-    await editor.locator('textarea').waitFor();
-    await editor.getByRole('button',{name:'返回核验'}).click();
+    const assist=editor.getByRole('button',{name:'AI 辅助优化',exact:true});
+    const form=editor.locator("textarea");
+    const cases=[["数值与单位一致性","DBT"],["规则分支与场景","RT"],["数值叠加与复算","LED"]];
+    let source;
+    for(const [title,section] of cases){
+      await inspector.locator(".ls-rule-issue").filter({hasText:title}).getByRole("button").click();
+      await form.waitFor();
+      const body=await form.inputValue();
+      source??=body;
+      assert.equal(body,source);
+      assert.equal(await editor.locator("select").inputValue(),"0");
+      assert.ok(await assist.isEnabled(),title+" should not require selecting an unrelated line");
+      await assist.click();
+      const adopt=editor.getByRole("button",{name:"采用到编辑框"});
+      await adopt.waitFor();
+      assert.equal(await form.inputValue(),source);
+      await form.fill(source+"\nManual note");
+      assert.ok(await adopt.isDisabled());
+      await form.fill(source);
+      await adopt.click();
+      const revised=await form.inputValue();
+      assert.ok(revised.startsWith(source+"\n\n## "+section+"\n"),section);
+      assert.ok(await assist.isDisabled());
+      await editor.getByRole("button",{name:"返回核验"}).click();
+      await editor.waitFor({state:"hidden"});
+    }
+    assert.equal(writes.filter(a=>a==="suggest").length,3);
+    const beforeLine=writes.slice();
     await inspector.getByRole('button',{name:/同一状态与事件对应互斥结果/}).click();
     const selected=()=>editor.locator('textarea').evaluate(t=>t.value.slice(t.selectionStart,t.selectionEnd));
     await editor.locator('textarea').waitFor();
@@ -37,7 +61,7 @@ async function run(){
     assert.match(await selected(),/玩家会收到一条下次可用的线索/);
     await editor.getByRole('button',{name:'第 12 行',exact:true}).click();
     assert.match(await selected(),/先支付盐币/);
-    assert.deepEqual(writes,[]);
+    assert.deepEqual(writes,beforeLine);
     await editor.getByRole('button',{name:'返回核验'}).click();
     await inspector.getByRole('tab',{name:/玩家操作与规则/}).click();
     const row=inspector.locator('[data-fact=pay]');
@@ -55,10 +79,10 @@ async function run(){
     await field.fill(await field.inputValue()+'\n手动补充。');
     await editor.getByRole('button',{name:'保存新版本'}).click();
     await editor.getByText(/已保存新版本/).waitFor();
-    assert.equal(writes.filter(a=>a==='suggest').length,1);
+    assert.equal(writes.filter(a=>a==='suggest').length,4);
     assert.ok(writes.every(a=>['suggest','suggest_status'].includes(a)));
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),writes,source:true,conflictLines:[12,14],review:true,manual:true,saved:true,liveModels:0}));
+    console.log(JSON.stringify({edge:browser.version(),writes,source:true,stagePreviews:cases.map(c=>c[1]),conflictLines:[12,14],review:true,manual:true,saved:true,liveModels:0}));
   }catch(e){
     console.error(errors,writes,(await page.locator('dialog[open]').allTextContents()).join("").slice(-600));
     throw e;

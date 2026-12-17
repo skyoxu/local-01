@@ -12,7 +12,7 @@ type Problem={code:string;reason?:string;lines?:number[];facts?:string[];fact_id
 export type Gate={state:string;layers:Record<string,string>;blockers:number;warnings:number;source_id?:string
   analysis?:{checks:Record<string,string>;scope:string;pending:string[];issues:Problem[];findings:Problem[]}}
 type Ref={name:string;sha256:string;line:number;excerpt:string}
-type Layers=Record<string,{status:string;findings?:{status:string;code:string;sources?:Ref[]}[]}>
+type Layers=Record<string,{status:string;applicability?:string;findings?:{status:string;code:string;sources?:Ref[]}[]}>
 const titles:Record<string,string>={G1:'文档结构与引用',G2:'数值与单位一致性',G3:'规则分支与场景',G4:'数值叠加与复算',
   B1:'初始化',B2:'循环与恢复',B3:'规则冲突',B4:'必要目标可达性',B5:'运行中软锁',B6:'必要资源'}
 const labels:Record<string,string>={pass:'通过',not_applicable:'不适用',block:'阻塞',warning:'待验证'}
@@ -56,14 +56,16 @@ export function PrototypeCheck({project,version,filename,sha,gate,layers,report,
     {Object.entries(gate.layers).map(([key,status])=>{
       if(['pass','not_applicable','waiting'].includes(status))return null
       const problems=layers?.[key]?.findings?.filter(f=>!['pass','not_applicable'].includes(f.status))||[]
+      const missing=status==='pending'&&layers?.[key]?.applicability==='unknown'&&!problems.length&&
+        (key==='G2'||key==='G3'||key==='G4')?key:undefined
       return <div key={key} className="ls-rule-issue" data-tone={status}>
         <b>{titles[key]} · {status==='warning'?'待验证':'需补齐'}</b>
         {(problems.length?problems:[{code:'',sources:[]}]).map((p,i)=>{
           const refs=p.sources||[],lines=unique(refs.filter(r=>r.sha256===sha&&r.name===filename).map(r=>r.line))
           const external=refs.find(r=>r.sha256!==sha)
           const issue=titles[key]+' · '+(reasons[p.code]||refs[0]?.excerpt?.slice(0,100)||'请补充规则或说明不适用的依据')
-          return <button key={i} type="button" disabled={!current} onClick={()=>open({issue,lines,external:external?.name})}>
-            {issue}　{lines.length?'第 '+lines.join('、')+' 行':'查看原文'}</button>
+          return <button key={i} type="button" disabled={!current} onClick={()=>open({issue,lines,external:external?.name,stage:missing})}>
+            {missing?'补充规则或说明不适用 · 可用 AI 辅助':issue+'　'+(lines.length?'第 '+lines.join('、')+' 行':'查看原文')}</button>
         })}
       </div>
     })}

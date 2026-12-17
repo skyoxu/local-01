@@ -4,9 +4,9 @@ import {Editor} from './ArtifactCatalog.tsx'
 import {revisionJournal,verifyOriginal,type Artifact,type Original} from './artifacts.ts'
 import {current} from './navigation.ts'
 
-export type Target={issue:string;lines:number[];related?:boolean;external?:string}
+export type Target={stage?:'G2'|'G3'|'G4';issue:string;lines:number[];related?:boolean;external?:string}
 type Props={target:Target;project:string;version:string;sha:string;dismiss:()=>void}
-type Preview={phase:string;replacement?:string;note?:string}
+type Preview={phase:string;append?:string;replacement?:string;note?:string}
 const split=(s:string)=>s.split(/\r\n?|\n/)
 
 function Assist({item,target,body,change,locked}:{item:Original;target:Target;body:string;change:(v:string)=>void;locked:boolean}){
@@ -14,7 +14,9 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
   const [line,choose]=useState(target.lines[0]||0)
   const [busy,wait]=useState(false),[result,show]=useState<Preview>()
   const head=useRef<HTMLDivElement>(null),active=useRef(true)
-  const exact=line>0&&!!rows[line-1]?.trim()&&parts[line-1]===rows[line-1]&&parts.length===rows.length
+  const stage=line===0?target.stage:undefined
+  const candidate=stage?result?.append:result?.replacement
+  const exact=stage?rows.join('\n')===parts.join('\n'):line>0&&!!rows[line-1]?.trim()&&parts[line-1]===rows[line-1]&&parts.length===rows.length
   useEffect(()=>{active.current=true;return ()=>{active.current=false}},[])
   useLayoutEffect(()=>{
     if(!line)return
@@ -36,7 +38,7 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
     if(busy||locked||!exact)return
     const api=current().artifacts
     const req={operation_id:crypto.randomUUID(),version_id:item.version_id,sha256:item.sha256,
-      line,issue:target.issue.slice(0,590),budget:true}
+      line,issue:stage??target.issue.slice(0,590),budget:true}
     wait(true);show(undefined)
     try{
       for(let n=0;n<150&&active.current;n++){
@@ -57,10 +59,11 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
     <strong>{target.issue}</strong>
     {target.external&&<p>引用来自 {target.external}。外部原件只读，请定位本版 GDD 中的引用。</p>}
     {target.related&&<p>没有直接引文，已定位到同一机制的相关段落。</p>}
-    {!line&&<p>没有直接行号。可在正文手动修改，或先选择要优化的原文行。</p>}
+    {stage&&<p>本项缺少规则表。AI 会参考本版 GDD 提出补充建议，依据不足时会先提问。采纳后追加到正文末尾，保存新版后再核验。</p>}
+    {!stage&&!line&&<p>没有直接行号。可在正文手动修改，或先选择要优化的原文行。</p>}
     <div className="ls-row">
-      <label>定位原文行 <select disabled={busy||locked} value={line} onChange={e=>{choose(+e.target.value);show(undefined)}}>
-        <option value={0}>选择行</option>
+      <label>{target.stage?'优化范围':'定位原文行'} <select disabled={busy||locked} value={line} onChange={e=>{choose(+e.target.value);show(undefined)}}>
+        <option value={0}>{target.stage?'补充本项（无需选行）':'选择行'}</option>
         {rows.map((text,i)=>text.trim()&&<option key={i} value={i+1}>{i+1} · {text.slice(0,32)}</option>)}
       </select></label>
       {target.lines.length>1&&target.lines.map(n=><button type="button" disabled={busy||locked} key={n}
@@ -68,13 +71,26 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
     </div>
     {line>0&&<blockquote>{rows[line-1]}</blockquote>}
     <button type="button" disabled={busy||locked||!exact} onClick={()=>void suggest()}>{busy?'正在优化…':'AI 辅助优化'}</button>
-    <small>使用模型额度，仅预览建议。已手动改写的行请先保存。</small>
-    {result&&<section role="status">{result.note}{result.replacement&&<>
-      <blockquote>{result.replacement}</blockquote>
+    <small>使用模型额度，仅预览建议。{stage?(!exact&&'正文已修改，请先保存新版或还原正文。'):'已手动改写的行请先保存。'}</small>
+    {result&&<section role="status">{result.note}{candidate&&<>
+      <blockquote>{candidate}</blockquote>
       <button type="button" disabled={busy||locked||!exact} onClick={()=>{
         if(!exact)return
-        parts[line-1]=result.replacement!
-        change(parts.join(body.includes('\r\n')?'\r\n':'\n'));show(undefined)
+        const eol=body.includes('\r\n')?'\r\n':'\n'
+        if(stage){
+          change(body+eol+eol+split(candidate).join(eol))
+          const field=head.current?.closest('form')?.querySelector('textarea')
+          if(field)requestAnimationFrame(()=>{
+            if(!field.isConnected)return
+            field.focus({preventScroll:true})
+            field.setSelectionRange(parts.join('\n').length+2,field.value.length)
+            field.scrollTop=field.scrollHeight
+          })
+        }else{
+          parts[line-1]=candidate
+          change(parts.join(eol))
+        }
+        show(undefined)
       }}>采用到编辑框</button></>}</section>}
   </div>
 }

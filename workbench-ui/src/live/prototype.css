@@ -20,10 +20,10 @@ body.ls .ls-line-editor .ls-artifact-edit{display:grid;grid-template-columns:min
 .ls-line-editor .ls-artifact-edit>*{grid-column:2;min-width:0}
 .ls-line-editor .ls-artifact-edit>.ls-assist{grid-row:1/7;grid-column:1;overflow-wrap:anywhere}
 body.ls .ls-line-editor .ls-artifact-edit label{margin:0}
-.ls-assist blockquote{margin:10px 0;padding:12px 16px;background:#f2f6fa;border-radius:10px}
+.ls-assist blockquote{white-space:pre-wrap;max-height:30vh;overflow:auto;margin:10px 0;padding:12px 16px;background:#f2f6fa;border-radius:10px}
 .ls-assist .ls-row{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
 .ls-assist label{min-width:0}
-.ls-assist select{padding:7px;border-radius:8px;border:1px solid var(--line)}
+.ls-assist select{max-width:100%;padding:7px;border-radius:8px;border:1px solid var(--line)}
 .ls-assist small{display:block;color:var(--muted);margin:8px 0}
 body.ls .ls-line-editor .ls-artifact-edit textarea{height:42vh;line-height:1.6}
 body.ls .ls-line-editor .ls-artifact-edit button{padding:8px 14px}
