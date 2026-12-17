@@ -12,7 +12,7 @@ type Comparison={unknown:string[];differences:{section:string;before:string;afte
 type Receipt={status:string;snapshot_id:string;reason?:string;creator:string;confirmed_utc:string;decision:string
   root_id:string;revision:number;combination_id:string;review_id:string;members:Member[];members_sha256:string
   confirmation_id:string;operation_id:string;evidence_sha256:string}
-type Generated={snapshot_id:string;root_id:string;sha256:string;operation_id:string;generated_utc:string}
+type Generated={status:string;confirmation_id:string;snapshot_id:string;root_id:string;sha256:string;operation_id:string;generated_utc:string}
 export type Owner={exports:Generated[];can_export:boolean;export_reason?:string;history:Receipt[];current?:Receipt;can_confirm:boolean;reason?:string;signer_id?:string;seen?:string
   members?:Member[];decisions?:Decision[];preflight_comparison?:Comparison;signature_comparison?:Comparison
   changes?:string[];since_preflight?:string[];sections?:Record<string,string>}

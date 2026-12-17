@@ -81,10 +81,23 @@ async function run(){
     await save(owner.getByRole("button",{name:/导出此历史快照/}),input.old);
     assert.equal(count("export"),2);
     assert.equal(count("export-receipt"),2);
+    let lost,extraDownloads=0;
+    page.on("download",()=>extraDownloads++);
+    await page.route(new URL("/api/projects/delivery/export",input.url).href,async route=>{
+      lost=route.request().postDataJSON().operation_id;
+      const response=await route.fetch({maxRedirects:0});
+      assert.ok(response.ok());
+      await route.abort();
+    },{times:1});
+    await owner.getByRole("button",{name:/导出此历史快照/}).click();
+    await at(".ls-observe").getByText(/交付包已生成，未确认下载/).waitFor();
+    await owner.locator('[data-snapshot="'+input.old+'"] [data-generated="'+lost+'"]').waitFor();
+    assert.equal(count("export"),3);
+    assert.equal(extraDownloads,0);
     for(const route of ["preflight","select"])assert.equal(count(route),0);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({browser:browser.version(),snapshot,downloads,consent:true,
-      confirmation_posts:count("confirm"),export_posts:count("export"),replayed_on_reopen:false}));
+      confirmation_posts:count("confirm"),export_posts:count("export"),interrupted_export:lost,replayed_on_reopen:false}));
   }catch(error){
     console.error(error,errors,(await at(".ls-observe aside").innerText({timeout:600}).catch(()=>"Missing panel")).slice(0,450));
     process.exitCode=1;

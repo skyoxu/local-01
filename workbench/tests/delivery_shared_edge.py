@@ -45,7 +45,9 @@ class GuestBrowser(OwnerFixture, unittest.TestCase):
         self.assertEqual(decision["review_id"], data["review"])
         self.assertEqual(decision["snapshot_id"], result["snapshot"])
         exports = current["owner"]["exports"]
-        self.assertEqual(len(exports), 2)
+        self.assertEqual(len(exports), 3)
+        self.assertEqual(exports[0]["operation_id"], result["interrupted_export"])
+        self.assertEqual(exports[0]["sha256"], result["downloads"][old["snapshot_id"]])
         self.assertEqual({row["snapshot_id"]: row["sha256"] for row in exports}, result["downloads"])
         self.assertEqual(set(result["downloads"]), {old["snapshot_id"], decision["snapshot_id"]})
         report = dict(finished_utc=datetime.now(timezone.utc).isoformat(), real="Edge, local gateway, SQLite, ZIP bytes",

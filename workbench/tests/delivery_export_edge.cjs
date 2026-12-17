@@ -69,11 +69,29 @@ async function run(){
     assert.equal(count(),1);
     await next("reopened");
     await save(1);
+    await next("verified");
+    let lost,extraDownloads=0;
+    page.on("download",()=>extraDownloads++);
+    await page.route("**/delivery/export",async route=>{
+      lost=route.request().postDataJSON().operation_id;
+      const response=await route.fetch({maxRedirects:0});
+      assert.ok(response.ok());
+      await route.abort();
+    },{times:1});
+    await download.click();
+    await at("#delivery-export").getByText(/交付包已生成，未确认下载/).waitFor();
+    assert.ok((await at("#delivery-export").innerText()).includes(lost));
+    await record.locator('[data-generated="'+lost+'"]').waitFor();
+    await page.reload();
+    await ready();
+    await record.locator('[data-generated="'+lost+'"]').waitFor();
+    assert.equal(count(),3);
+    assert.equal(extraDownloads,0);
     assert.equal(await page.evaluate(()=>studioNavigation()?.thread),sample.anchor);
     assert.equal(calls.filter(path=>path.endsWith("/export-receipt")).length,2);
     assert.equal(calls.filter(path=>path.endsWith("/confirm")).length,0);
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({browser:context.browser().version(),original_thread:sample.anchor,downloads:count(),
+    console.log(JSON.stringify({browser:context.browser().version(),original_thread:sample.anchor,downloads:2,export_requests:count(),interrupted_export:lost,
       signed_version_guidance:true,continued_without_export:true,manual_discussions:1,read_only_snapshot:true}));
   }catch(error){
     console.error(error,errors,calls.slice(-10),(await at(".ls-delivery").innerText({timeout:800}).catch(()=>"Missing panel")).slice(0,680));

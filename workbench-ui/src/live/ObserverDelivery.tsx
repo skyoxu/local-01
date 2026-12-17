@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react'
 import {useDeliveryReadback} from './useDeliveryReadback.ts'
 import {DeliveryOwner,pendingConfirmation,submitConfirmation,recoverConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
 import {FindingCard} from './Preflight.tsx'
-import {exportFailure} from './exportFeedback.ts'
+import {exportFailure,interruptedExport} from './exportFeedback.ts'
 import type {Catalog} from './artifacts.ts'
 import type {DeliveryView} from './Delivery.tsx'
 
@@ -22,19 +22,21 @@ export function ObserverDelivery({name,initial}:{name:string;initial:DeliveryVie
   function catalog(){
     return bindArtifactCatalog(api,()=>alive.current?project:undefined,()=>0,()=>initial.workspace_id)
   }
+  const lostExport=useRef<{snapshot:string;operation:string}|undefined>(undefined)
   const unresolved=()=>pendingConfirmation(initial.workspace_id,initial.project_id)
   const readback=useDeliveryReadback(initial,()=>void checkReceipt())
   async function checkReceipt(){
-    if(!alive.current||pending.current||!unresolved())return
+    const lost=lostExport.current
+    if(!alive.current||pending.current||(!unresolved()&&!lost))return
     pending.current=true
     wait(true)
-    note('正在核对签认结果…')
+    note(lost?'正在核对导出记录…':'正在核对签认结果…')
     try{
       const client=catalog(),latest=await client('tree')
-      const text=await recoverConfirmation(client,latest)
-      if(alive.current){show(latest);note(text);readback.clear()}
+      const text=lost?interruptedExport(latest.owner,lost.snapshot,lost.operation):await recoverConfirmation(client,latest)
+      if(alive.current){show(latest);note(text);readback.clear();lostExport.current=undefined}
     }catch{
-      if(alive.current){readback.failed(false);note('签认回执仍待核实，请刷新进度。未自动重发。')}
+      if(alive.current){readback.failed(false);note(lost?exportFailure(null):'签认回执仍待核实，请刷新进度。未自动重发。')}
     }finally{pending.current=false;if(alive.current)wait(false)}
   }
   useEffect(()=>{
@@ -47,6 +49,8 @@ export function ObserverDelivery({name,initial}:{name:string;initial:DeliveryVie
     pending.current=true
     wait(true)
     note('')
+    lostExport.current=undefined
+    readback.clear()
     const client=catalog(),operation_id=crypto.randomUUID()
     try{
       if('route' in request){
@@ -67,6 +71,10 @@ export function ObserverDelivery({name,initial}:{name:string;initial:DeliveryVie
       }
     }catch(error){
       if(alive.current&&'route' in request&&unresolved())readback.failed(true)
+      if(alive.current&&!('route' in request)&&!(error as {exportDenial?:string}|null)?.exportDenial){
+        lostExport.current={snapshot:request.snapshot_id,operation:operation_id}
+        readback.failed(true)
+      }
       if(alive.current)note('route' in request?'未核实签认回执。请刷新进度，核对版本与签认历史。未自动重发。':exportFailure(error))
     }finally{
       pending.current=false

@@ -188,7 +188,7 @@ export function useDelivery(visible:boolean){
     const timer=setInterval(()=>void update(),900)
     return ()=>clearInterval(timer)
   },[view,owner])
-  const feedback=exportNotice(notice,nav,error?undefined:view?.owner?.current?.snapshot_id)
+  const feedback=exportNotice(notice,nav,error?undefined:view?.owner?.current?.snapshot_id,error?undefined:view?.owner)
   return {view,busy,error,update,recovery,entry,enter,download,feedback,catalog:()=>nav.artifacts}
 }
 

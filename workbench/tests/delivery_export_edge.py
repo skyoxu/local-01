@@ -100,10 +100,17 @@ class PairedExport(OwnerFixture, unittest.TestCase):
             expect("reopened")
             self.assertEqual(len(self.get()["owner"]["exports"]), 1)
             send({})
+            expect("verified")
+            check(2)
+            send({})
         measurements = harness(self.server, "export", self.root / "profile", sync,
                                script=Path(__file__).with_suffix(".cjs"), anchor=anchor, snapshot=key,
                                paths=list(map(str, packets)), confirmation=signed["confirmation_id"])
-        check(2)
+        rows = self.get()["owner"]["exports"]
+        counts.append(len(rows))
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows[0]["operation_id"], measurements["interrupted_export"])
+        self.assertEqual((rows[0]["snapshot_id"], rows[0]["sha256"]), (key, digests[-1]))
         self.assertEqual(packets[0].read_bytes(), packets[1].read_bytes())
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(len(calls), 1 + measurements["manual_discussions"])
