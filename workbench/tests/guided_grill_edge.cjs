@@ -126,6 +126,14 @@ async function run() {
       for(const width of [1540,960]){
         await page.setViewportSize({width,height:980});
         assert.ok(await actions.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        const decision=actions.locator(".interview-decision");
+        const [box,picker,answer]=await decision.evaluate(el=>
+          [el,el.querySelector("select"),el.querySelector("span")].map(node=>{
+            const {x,y,width,height}=node.getBoundingClientRect();
+            return {x,y,width,height};
+          }));
+        assert.ok(Math.abs(box.width-picker.width)<1 && Math.abs(box.width-answer.width)<1,JSON.stringify({box,picker,answer}));
+        assert.ok(answer.y>=picker.y+picker.height && Math.abs(answer.x-picker.x)<1);
         assert.ok(await actions.locator(".action-go").evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
       }
       await actions.getByRole("button",{name:"不采纳",exact:true}).click();
