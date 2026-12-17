@@ -54,20 +54,29 @@ export function dependencyGraph(report:MechanicReport){
   return {nodes,children,roots}
 }
 
-export type Branch={row:RuleRow;shared:boolean;children:Branch[]}
-export function expandTree(graph:ReturnType<typeof dependencyGraph>,root:string){
-  const result:Branch[]=[],seen=new Set<string>()
-  const queue=[{id:root,list:result}]
-  for(let i=0;i<queue.length;i++){
-    const {id,list}=queue[i], row=graph.nodes.get(id)
+export type Branch={row:RuleRow;path:string;shared:boolean;cycle:boolean;children:Branch[]}
+
+// Visit in display order. A repeated ID is cyclic only if it is an ancestor on this path.
+export function expandTree(graph:ReturnType<typeof dependencyGraph>,root:string,expanded=new Set<string>()){
+  const tree:Branch[]=[],paths=new Map<string,string[]>()
+  const pending=[{id:root,list:tree,ancestors:[] as number[]}]
+  while(pending.length){
+    const {id,list,ancestors}=pending.pop()!,row=graph.nodes.get(id)
     if(!row)continue
-    const branch:Branch={row,shared:seen.has(id),children:[]}
+    const cycle=ancestors.includes(row.seq)
+    const lineage=[...ancestors,row.seq],path=lineage.join('/')
+    const previous=paths.get(id)||[]
+    const shared=!cycle&&previous.length>0
+    const branch:Branch={row,path,shared,cycle,children:[]}
     list.push(branch)
-    if(branch.shared)continue
-    seen.add(id)
-    for(const child of graph.children.get(id)||[])queue.push({id:child,list:branch.children})
+    if(cycle)continue
+    previous.push(path)
+    paths.set(id,previous)
+    if(shared&&!expanded.has(path))continue
+    const next=graph.children.get(id)||[]
+    for(let i=next.length-1;i>=0;i--)pending.push({id:next[i],list:branch.children,ancestors:lineage})
   }
-  return {tree:result,total:seen.size}
+  return {tree,total:paths.size,paths}
 }
 
 export const rowName=(r:RuleRow)=>r.id||'未提取到信息'

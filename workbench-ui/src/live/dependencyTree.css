@@ -17,4 +17,15 @@
 .branch-node strong{display:block;margin-top:3px}
 .branch-node summary{cursor:pointer;color:#225ca1}
 .branch-node details{white-space:pre-wrap}
-body.ls .branch-scroll .branch-link{display:flex;align-items:center;gap:6px;color:#12579e;max-width:320px;white-space:normal}
+.branch-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:6px}
+.branch-heading span{min-width:0}
+.branch-node .branch-paths{font-variant-numeric:tabular-nums;color:#425773}
+.branch-node .branch-paths summary,.branch-cycle,body.ls .branch-scroll button:is(.branch-toggle,.branch-jump){
+  display:inline-flex;align-items:center;gap:5px;width:fit-content;font:inherit;font-size:14px;
+  border:0;color:#195798;background:#edf4ff;border-radius:7px;margin:5px 0 0;padding:4px 8px}
+body.ls .branch-scroll button.branch-jump{flex:none;min-height:28px;margin:0;padding:6px}
+.branch-node .branch-paths summary{list-style:none}
+.branch-node .branch-paths summary:hover,body.ls .branch-scroll button:is(.branch-toggle,.branch-jump):hover{
+  background:#d6e7ff;color:#123f84}
+.branch-node .branch-cycle{background:#fff1de;color:#8b410a}
+.branch-node:has(.branch-cycle){border-color:#eab56f}

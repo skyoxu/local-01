@@ -36,6 +36,14 @@ test('roots exclude isolated facts, intermediate nodes, leaves, cycles and dangl
   assert.equal(total,5)
   const [b,c]=tree[0].children
   assert.ok(c.children[0].shared)
-  assert.ok(b.children[0].children[0].children[0].shared)
+  assert.ok(b.children[0].children[0].children[0].cycle)
+  const repeat=c.children[0]
+  assert.equal(repeat.children.length,0)
+  const opened=expandTree(graph,'A',new Set([repeat.path]))
+  assert.deepEqual(opened.paths.get('D'),['1/2/4','1/3/4'])
+  assert.equal(opened.total,total)
+  assert.equal(opened.tree[0].children[1].children[0].children[0].row.id,'E')
+  assert.ok(opened.tree[0].children[0].children[0].children[0].children[0].cycle)
+  assert.deepEqual(opened.tree[0].children[0].children[0].children[0].children[0].children,[])
   assert.equal(expandTree(graph,'J').total,2)
 })
