@@ -79,8 +79,19 @@ async function run(){
     await guide.filter({hasText:"预算"}).waitFor();
     await next("ready");
     await review.getByRole("checkbox").check();
+    let starts=0;
+    page.on("request",r=>{
+      if(r.url().endsWith("/delivery/preflight")&&r.postDataJSON().action==="review")starts++;
+    });
+    await page.route("**/delivery/preflight",async route=>{
+      const response=await route.fetch({maxRedirects:0});
+      assert.ok(response.ok());
+      await route.abort();
+    },{times:1});
     await click("启动交付预审");
+    await dialog.getByRole("alert").filter({hasText:"正在核对交付进度"}).waitFor();
     await state("conflict");
+    assert.equal(starts,1);
     const lights=()=>at("#project-flow li").evaluateAll(rows=>rows.slice(-3).map(row=>
       getComputedStyle(row.querySelector(".flow-icon")).backgroundColor));
     const gray="rgb(168, 175, 185)";
@@ -148,7 +159,7 @@ async function run(){
     assert.equal(await at('#project-flow [data-step="review"]').getAttribute("data-status"),"done");
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({browser:context.browser().version(),skipped:true,conflict:original,returned:true,
-      retry_unsent:true,reconciled_unknown:true,closed:true,anchor:sample.anchor,restored:true,explicit_recheck:true,manual_consent_required:true,unsigned_export_blocked:true}));
+      lost_start_response:true,retry_unsent:true,reconciled_unknown:true,closed:true,anchor:sample.anchor,restored:true,explicit_recheck:true,manual_consent_required:true,unsigned_export_blocked:true}));
   }catch(error){
     console.error(error,errors,(await review.innerText({timeout:800}).catch(()=>"Missing preflight")).slice(0,930));
     process.exitCode=1;

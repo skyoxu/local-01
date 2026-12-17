@@ -30,7 +30,13 @@ async function run(){
       return state;
     });
     assert.deepEqual(writes,[]);
+    await page.route("**/delivery/preflight",async route=>{
+      const response=await route.fetch({maxRedirects:0});
+      assert.ok(response.ok());
+      await route.abort();
+    },{times:1});
     await action.click();
+    await dialog.getByRole("alert").filter({hasText:"正在核对交付进度"}).waitFor();
     await dialog.locator('[data-review=passed]').waitFor({state:"attached"});
     await dialog.locator('[data-repair=reviewed]').waitFor();
     assert.match(await dialog.innerText(),/已另存/);
@@ -42,7 +48,7 @@ async function run(){
     await dialog.locator('[data-review=passed]').waitFor({state:"attached"});
     assert.deepEqual(writes,["revise"]);
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),writes,reviewed:true,reopened:true,liveModels:0}));
+    console.log(JSON.stringify({edge:browser.version(),writes,lostResponse:true,reviewed:true,reopened:true,liveModels:0}));
   }catch(e){
     console.error(errors,writes,(await dialog.allTextContents()).join("").slice(0,500));
     throw e;

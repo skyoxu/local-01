@@ -5,7 +5,7 @@ import {ArrowLeft,RefreshCw} from 'lucide-react'
 import {ConfirmRefresh} from './ConfirmRefresh.tsx'
 import {current} from './navigation.ts'
 import {Preflight,nextStep,reviewGuide,type Change,type Report,type Interview} from './Preflight.tsx'
-import {useDeliveryReadback} from './useDeliveryReadback.ts'
+import {refused,useDeliveryReadback} from './useDeliveryReadback.ts'
 import {DeliveryOwner,pendingConfirmation,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
 import {exportFailure,exportNotice,type ExportNotice} from './exportFeedback.ts'
 import {ReviewRepair,repairing,type Repair} from './ReviewRepair.tsx'
@@ -151,12 +151,17 @@ export function useDelivery(visible:boolean){
       flow.observe({delivery:data})
       flow.changedDelivery?.()
       return data
-    }catch{
+    }catch(error){
       if(active()){
         const pending=unresolved()
-        if(pending)readback.failed(command?.route==='confirm')
+        const review=command?.route==='preflight'&&['review','revise'].includes(String(command.body.action))
+        const interrupted=(review||command?.route==='confirm')&&!refused(error)
+        if(pending||interrupted||(!command&&!fields))readback.failed(interrupted)
         report('')
-        fail(pending?'未核实签认回执。网络恢复后会自动核对，也可刷新选材。不会重复签认。':command?.route==='confirm'?'未核实签认回执。请刷新选材核对登录状态、版本差异和签认历史。未自动重发。':'交付选择可能已变更。请刷新选材后核对，未自动重试。')
+        fail(pending?'未核实签认回执。网络恢复后会自动核对，也可刷新选材。不会重复签认。':
+          command?.route==='confirm'?'未核实签认回执。请刷新选材核对登录状态、版本差异和签认历史。未自动重发。':
+          interrupted?'连接中断，正在核对交付进度。不会自动重发预审或修订请求。':
+          '交付选择可能已变更。请刷新选材后核对，未自动重试。')
         flow.delivery=undefined
         flow.observe({delivery:undefined})
         flow.changedDelivery?.()

@@ -1,6 +1,7 @@
 import {Identifier} from './Identifier.tsx'
 // AD-7/11/12, ADR-0031/32/35. An explicit action is the only writer.
 import {useState} from 'react'
+import {refused} from './useDeliveryReadback.ts'
 import type {DeliveryView} from './Delivery.tsx'
 import type {Catalog} from './artifacts.ts'
 
@@ -38,10 +39,7 @@ export async function submitConfirmation(api:Catalog, view:DeliveryView, command
     sessionStorage.removeItem(key)
   }catch(error){
     // Only an explicit refusal proves that this operation did not commit.
-    const {status,code}=(error||{}) as {status?:number;code?:string}
-    if(status&&[400,403,404,409,422].includes(status)&&code&&
-        !['outcome_unknown','project_io','connection_interrupted','gateway_unavailable'].includes(code)&&
-        sessionStorage.getItem(key)===operation)sessionStorage.removeItem(key)
+    if(refused(error)&&sessionStorage.getItem(key)===operation)sessionStorage.removeItem(key)
     throw error
   }
 }
