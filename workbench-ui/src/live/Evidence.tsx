@@ -11,13 +11,11 @@ import './evidence.css'
 type Job = {kind:'layers'|'mechanics'|'pillars'; mechanics_result_id?:string
   review?:{result_id:string;dispositions:unknown[]}; state:string; dispatches:number; retry?:boolean; can_recheck?:boolean
   event_id:string; diagnostic?:string; task_id?:string; rule_hash:string; input_hash:string}
-type Ref = {name:string; line:number; excerpt:string}
-type Fact = {id:string; kind:string; status:'explicit'|'inferred'|'open'; detail:string|null
-  sources:Ref[]; evidence_status:string; depends_on:string[]}
+import {MechanicsTable} from './MechanicsTable.tsx'
+import type {MechanicReport} from './mechanicRows.ts'
 type Evidence = {version_id:string; jobs:Job[]
   comparison?:{changed?:string[];reused?:Record<string,{inputs:string;rule:string}>;parent_version?:string}
-  mechanics?:{result_id:string;mechanisms:{id:string;title:string;facts:Fact[]}[]
-    comparison?:{affected?:{id:string;reason:string;dependency?:string}[]}}}
+  mechanics?:MechanicReport}
 type Answers = Record<'experience'|'decision'|'minimum',string>
 type Focus = {receipt_id:string;task_id?:string;state:'idle'|'running'|'completed'|'failed'
   questions:Answers;answers?:Answers;diagnostic?:string}
@@ -37,9 +35,7 @@ const reasons:Record<string,string>={invalid_prototype_focus:'回答内容或原
   executor_unavailable:'执行器不可用',assessment_failed:'核验未完成',invalid_mechanics_result:'提取结果无法按原文核实',
   provider_free_limit:'免费额度已达上限',model_call_failed:'模型调用失败',outcome_unknown:'请先核对原任务回执',
   rules_changed:'核验规则已更新',save_interrupted:'保存后检查中断',access_expired:'原操作授权已失效'}
-const kinds:Record<string,string>={trigger:'触发',condition:'条件',result:'结果',constraint:'限制',exception:'例外',
-  feedback:'反馈',scope:'范围',pillar:'支柱',core_loop:'核心循环'}
-const labels={explicit:'原文',inferred:'推断',open:'未决'}
+
 
 // AD-10/11. Pin visible details to the same project, source and version as the delivery tree.
 function matches(tree:DeliveryView|undefined, view?:Snapshot){
@@ -218,27 +214,6 @@ function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
   </div>
 }
 
-const inactive:Record<string,string>={needs_review:'待复核',discarded:'已弃用',withdrawn:'已撤回',historical:'历史记录'}
-function Mechanics({data}:{data:Evidence}){
-  const impact=data.mechanics?.comparison?.affected
-  if(!data.mechanics)return null
-  return <>
-    <p className="ls-mechanism-count">共 {data.mechanics.mechanisms.length} 项机制，包含 {data.mechanics.mechanisms.reduce((n,m)=>n+m.facts.length,0)} 条明细。</p>
-    {!!impact?.length&&<p>上一稿受影响的条目 · {impact.map(row=>row.id+(row.dependency?' ← '+row.dependency:'')).join('、')}</p>}
-    {data.mechanics.mechanisms.map(entry=><section key={entry.id} data-mechanism={entry.id}>
-      <h4>{entry.title} · {entry.id}</h4>
-      {entry.facts.map(f=><div key={f.id} data-fact={f.id}>
-        <b>{kinds[f.kind]??f.kind} · {inactive[f.evidence_status]??labels[f.status]}</b> · {f.id}
-        {!inactive[f.evidence_status]&&f.detail&&<div>{f.detail}</div>}
-        {!!f.depends_on.length&&<div>依赖 {f.depends_on.join('、')}</div>}
-        {!inactive[f.evidence_status]&&f.sources.map((ref,i)=><blockquote key={i}>{ref.name&&ref.name.toLowerCase()!=='gdd.md'?ref.name+' · ':''}第 {ref.line} 行 · {ref.excerpt}</blockquote>)}
-      </div>)}
-      {['trigger','condition','result','constraint','exception'].filter(kind=>!entry.facts.some(f=>f.kind===kind&&!inactive[f.evidence_status]))
-        .map(kind=><div key={kind}>{kinds[kind]} · 未决，未提取到依据</div>)}
-    </section>)}
-  </>
-}
-
 // ADR-0032. Render the current receipt with the same source guards as the original check panel.
 function StageDetails({view,stage,layers=view.layers}:{view:Snapshot;stage?:string;layers?:Snapshot['layers']}){
   const root=useRef<HTMLDivElement>(null)
@@ -307,7 +282,7 @@ export function VersionInspection({view}:{view?:Snapshot}){
     onClose={()=>select(undefined)}>
     <InspectionTabs count={data.mechanics?.mechanisms.length}
       checks={<><StageDetails view={view} stage={stage}/><RuleHelp/></>}
-      mechanics={data.mechanics?<Mechanics data={data}/>:<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
+      mechanics={data.mechanics?<MechanicsTable key={data.mechanics.result_id} report={data.mechanics}/>:<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
       footer={<EvidenceMeta version={data.version_id} hash={view.source.sha256}/>}/>
   </dialog>
 }

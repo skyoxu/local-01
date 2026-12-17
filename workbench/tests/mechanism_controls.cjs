@@ -1,0 +1,37 @@
+// AD-8/10. Exercise the real modal with the isolated saved-evidence fixture.
+const assert=require("node:assert/strict");
+module.exports=async function controls(page,inspection,entries){
+  const table=inspection.getByRole("table");
+  assert.deepEqual(await table.locator("th").allTextContents(),["序号","机制名称","明细名称","明细类型","行号","具体内容","依赖","备注"]);
+  const status=inspection.getByLabel("筛选明细状态");
+  for(const [name,color] of [["未决","rgb(255, 237, 237)"],["推断","rgb(255, 249, 217)"]]){
+    await status.selectOption(name);
+    assert.equal(await table.locator("tbody tr").first().evaluate(e=>getComputedStyle(e).backgroundColor),color);
+    assert.equal(await table.locator('tbody tr:not([data-status="'+name+'"])').count(),0);
+  }
+  const reset=inspection.getByText("重置筛选");
+  await reset.click();
+  await inspection.locator(".rule-groups summary").click();
+  await inspection.getByText("清空",{exact:true}).click();
+  assert.equal(await table.locator("tbody tr").count(),0);
+  await inspection.getByRole("checkbox").first().check();
+  assert.equal(await table.locator("[data-mechanism]").count(),1);
+  await inspection.getByText("完成",{exact:true}).click();
+  await reset.click();
+  const link=table.locator("td:nth-child(7) button").first();
+  const source=link.locator("xpath=ancestor::tr");
+  const id=await source.getAttribute("data-fact");
+  const seq=await source.locator("td").first().innerText();
+  const search=inspection.getByLabel("搜索明细");
+  await search.fill(id);
+  assert.equal(await source.locator("td").first().innerText(),seq);
+  const target=await link.innerText();
+  await link.click();
+  assert.ok((await inspection.locator(".rule-peek h3").innerText()).includes(target));
+  await inspection.getByText("返回明细").click();
+  assert.equal(await search.inputValue(),id);
+  await reset.click();
+  await table.locator("td:nth-child(5) button").first().click();
+  await page.keyboard.press("Escape");
+  assert.equal(await table.locator("[data-fact]").count(),entries);
+};

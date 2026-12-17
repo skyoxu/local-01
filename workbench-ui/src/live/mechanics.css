@@ -1,0 +1,54 @@
+/* AD-8/10, ADR-0032. Keep filters outside the scrolling grid. */
+body.ls .ls-inspection>.ls-inspection-body:has(.mechanics-browser):not([hidden]){
+  display:flex;flex-direction:column;padding:12px 16px;scrollbar-gutter:auto}
+.mechanics-browser{display:flex;flex-direction:column;gap:8px;flex:1;min-height:min(265px,46vh)}
+.rule-tools,.rule-count{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+body.ls .rule-tools :is(input[type=search],select),body.ls .rule-tools details>summary{
+  border:1px solid #ccd5da;border-radius:9px;padding:7px 10px;background:white;color:#263744;font:inherit;min-width:0;width:auto}
+body.ls .rule-tools>input[type=search]{flex:1 1 210px}
+body.ls .rule-tools details>summary{cursor:pointer;display:flex;align-items:center;gap:8px;list-style:none}
+.rule-count{color:var(--muted)}
+body.ls .rule-count .ls-mechanism-count{margin:0}
+.rule-groups{position:relative}
+.rule-groups>div{position:absolute;inset:calc(100% + 4px) auto auto 0;z-index:5;background:white;
+  border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px #192f4824;padding:10px;
+  width:min(320px,60vw);max-height:40vh;overflow:auto;overscroll-behavior:contain}
+body.ls .rule-groups>div>input[type=search]{width:100%}
+.rule-groups label{display:flex;align-items:center;gap:10px;padding:6px;border-radius:6px;cursor:pointer}
+.rule-groups label:hover{background:#edf4ff}
+body.ls .rule-groups input[type=checkbox]{width:16px;height:16px;flex:none;margin:0}
+.rule-groups small,.rule-title small{display:block;color:#556674;font-size:14px}
+.rule-impact{max-height:12vh;overflow:auto}
+.rules-scroll{flex:1;min-height:100px;overflow:auto;border:1px solid var(--line);border-radius:10px;overscroll-behavior:contain}
+body.ls .rules-scroll table{width:100%;min-width:1040px;table-layout:fixed;text-align:left;
+  border-collapse:separate;border-spacing:0;color:#213144;font-size:14px;line-height:1.5}
+.rules-scroll :is(td,th){padding:9px 8px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere;
+  border:0;border-bottom:1px solid #182c4017;box-sizing:border-box;background:transparent}
+.rules-scroll th{position:sticky;top:0;z-index:2;background:#f2f5f9;text-align:left}
+.rules-scroll th:first-child{width:54px}
+.rules-scroll th:nth-child(2){width:12%}
+.rules-scroll th:nth-child(3){width:15%}
+.rules-scroll th:nth-child(4){width:116px}
+.rules-scroll th:nth-child(5){width:78px}
+.rules-scroll th:nth-child(6){width:23%}
+.rules-scroll td>div+div{margin-top:5px}
+.rules-scroll td b{color:#137448}
+.rules-scroll tr[data-status=推断]{background:#fff9d9}
+.rules-scroll tr[data-status=推断] b{color:#1d55a5}
+.rules-scroll tr[data-status=未决]{background:#ffeded}
+.rules-scroll tr[data-status=未决] b{color:#974300}
+.rules-scroll tr[data-status=待复核]{background:#ffedd6}
+.rules-scroll tr[data-status=待复核] b{color:#9a4000}
+.rules-scroll tr:is([data-status=缺失],[data-status=已弃用],[data-status=已撤回],[data-status=历史记录]){background:#f2f4f6}
+.rules-scroll tr[data-status=缺失] :is(strong,b){color:#b4232b}
+.rules-scroll tr:is([data-status=已弃用],[data-status=已撤回],[data-status=历史记录]) b{color:#566371}
+.rules-scroll tr:hover td{box-shadow:inset 0 1px #8599bc,inset 0 -1px #8599bc}
+body.ls .rules-scroll td button{padding:0;min-width:0;min-height:0;border:0;color:#165ba7;background:transparent;
+  font:inherit;text-align:left;white-space:normal;overflow-wrap:anywhere;max-width:100%}
+body.ls .rules-scroll td button:hover{text-decoration:underline;background:#dce9fc}
+.rule-title small{display:none}
+.rule-title:is(:hover,:focus) small{display:block}
+body.ls dialog.rule-peek{margin:auto;border:1px solid var(--line);border-radius:14px;padding:22px;
+  width:min(520px,70vw);max-height:65vh;overflow:auto;color:var(--ink);background:white;overflow-wrap:anywhere}
+.rule-peek::backdrop{background:#14213350}
+.rule-peek p{white-space:pre-wrap}

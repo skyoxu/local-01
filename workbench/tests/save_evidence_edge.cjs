@@ -217,6 +217,7 @@ async function run(){
     await modal.locator("[data-layer=G1][open]").waitFor();
     await page.keyboard.press("ArrowRight");
     assert.equal(await rules.getAttribute("aria-selected"),"true");
+    await require("./mechanism_controls.cjs")(page,inspection,entries);
     const facts=await inspection.innerText();
     for(const text of ["原文","推断","未决","触发","条件","结果","限制","例外","10 件"]) assert.ok(facts.includes(text),text);
     await at("dialog[open]").getByRole("button",{name:"关闭",exact:true}).click();
@@ -286,8 +287,10 @@ async function run(){
     const dependent=at("[data-fact=feedback]");
     await dependent.getByText("反馈 · 待复核",{exact:true}).waitFor();
     assert.doesNotMatch(await dependent.innerText(),/原文/);
-    assert.equal(await dependent.locator("blockquote").count(),0);
-    assert.match(await at("[data-mechanisms]").innerText(),/限制 · 未决/);
+    assert.equal(await dependent.locator("td:nth-child(6)").innerText(),"");
+    assert.equal(await dependent.evaluate(e=>getComputedStyle(e).backgroundColor),"rgb(255, 237, 214)");
+    assert.equal(await inspection.locator("tr[data-status=缺失] strong").first().innerText(),"未提取到信息");
+    assert.match(await at("[data-mechanisms]").innerText(),/限制 · 缺失/);
     await page.keyboard.press("Escape");
     stage="exact history";
     await at("#rule-check-source").selectOption(first.source_id);
