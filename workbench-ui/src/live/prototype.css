@@ -30,6 +30,8 @@ body.ls .ls-line-editor .ls-artifact-edit label{margin:0}
 .ls-assist blockquote{white-space:pre-wrap;max-height:30vh;overflow:auto;margin:10px 0;padding:12px 16px;background:#f2f6fa;border-radius:10px}
 .ls-assist .ls-row{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
 .ls-assist label{min-width:0}
+.ls-preview-check{margin:10px 0;padding:10px 12px;background:#eef4ff;border-radius:10px;line-height:1.65}
+.ls-preview-check[data-invalid=true]{background:#fff1e6;color:#813810}
 .ls-assist select{max-width:100%;padding:7px;border-radius:8px;border:1px solid var(--line)}
 .ls-assist small{display:block;color:var(--muted);margin:8px 0}
 body.ls .ls-line-editor .ls-artifact-edit textarea{height:42vh;line-height:1.6}

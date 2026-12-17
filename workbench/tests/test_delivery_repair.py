@@ -103,15 +103,12 @@ def prepare(server, counts, response):
 
 class SupplementTests(unittest.TestCase):
     def test_only_requested_section_or_a_question(self):
-        from unittest.mock import Mock
-        from workbench.inspection_suggestion import publish
-        db = Mock()
+        from workbench.inspection_suggestion import _parse
 
         def preview(**changes):
             payload = dict(edits=[], append="", summary="", question="")
             payload.update(changes)
-            publish(db, ("w", "p"), {"task_id":"t"}, {"text":json.dumps(payload)}, {"stage":"G2"})
-            return json.loads(db.execute.call_args[0][1][0])
+            return _parse({"text":json.dumps(payload)}, {"stage":"G2"})
 
         dbt, rt, _ = TABLES.split("\n\n")
         for invalid in (rt, TABLES, dbt.replace("---", "??"), dbt+"\n## Extra", "G4：不适用：无结算"):
@@ -119,7 +116,6 @@ class SupplementTests(unittest.TestCase):
                 preview(append=invalid, summary="Wrong section")
         with self.assertRaises(NativeOutcome):
             preview(edits=[dict(original="A", replacement="B")], append=dbt, summary="Overwrite")
-        db.execute.assert_not_called()
         self.assertEqual(preview(question="Which limit?")["append"], "")
         reason = "G2：不适用：没有跨系统复用的数值参数"
         self.assertEqual(preview(append=reason, summary="Scope")["append"], reason)
@@ -167,6 +163,8 @@ class RepairTests(unittest.TestCase):
             result = send(**request, action="suggest_status")
             self.assertEqual(result["phase"], "ready", result)
             self.assertTrue(result["append"].startswith(heading))
+            self.assertEqual(result["check"]["layers"][stage], "pass")
+            self.assertEqual(result["check"]["issues"], [])
             self.assertEqual(result, send(**request))
         with self.assertRaises(ProjectError):
             send(operation_id="add-G2", issue="G3")
@@ -191,6 +189,7 @@ class RepairTests(unittest.TestCase):
         result = send(action="suggest_status")
         self.assertEqual(result["phase"],"ready",result)
         self.assertIn("示例修订",result["replacement"])
+        self.assertEqual(set(result["check"]["layers"]), {"G1","G2","G3","G4"})
         self.assertEqual(result,send())
         with self.assertRaises(ProjectError):
             send(line=15)

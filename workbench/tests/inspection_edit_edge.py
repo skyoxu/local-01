@@ -32,7 +32,7 @@ def run():
                 post, initial = prepare(server,counts,PATCH)
             post(delivery_selection.CHANGE, action="directory", generation=1, operation_id="directory")
             proof = harness(server,"repair",root/"profile",lambda *_: None,script=Path(__file__).with_suffix(".cjs"))
-            assert counts[delivery_repair.ROLE]==4 and not counts[delivery_preflight.ROLE]
+            assert counts[delivery_repair.ROLE]==5 and not counts[delivery_preflight.ROLE]
             from workbench import artifact_catalog
             records = post(artifact_catalog.LIST_ROUTE)["artifacts"]
             assert any(i["version_id"]==initial["version_id"] for i in records)

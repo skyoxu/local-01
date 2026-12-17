@@ -25,3 +25,11 @@ explicit, separately cited results. Preserve trigger identities and dependencies
 duplicate result evidence, competing quantities and invalid prerequisite cycles as before.
 Retain compatible completed bindings and offer an explicit local recheck of rejected
 receipts against the original document. Subsequent pillar review still requires confirmation.
+
+## Inspection suggestion preview
+
+Run the same G1–G4 evaluation on the pinned document and the proposed text in memory before
+offering adoption. Return layer status and affected lines with the suggestion, without creating
+a check receipt, dispatching another task or publishing a revision. Unrelated outstanding
+checks remain visible. A failed target or regression disables adoption of that suggestion only.
+Manual editing and saving remain available. The saved version is checked independently.

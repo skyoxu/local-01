@@ -87,7 +87,7 @@ def _source(db, scope, project, path, data):
     lines = re.split(r"\r\n?|\n", item["markdown"])
     line = data["line"]
     if type(line) is int and line == 0 and data["issue"] in _SECTIONS:
-        return _supplement(db, scope, path, item, data["issue"])
+        return (*_supplement(db, scope, path, item, data["issue"]), item)
     if type(line) is not int or not 1 <= line <= len(lines) or not lines[line-1].strip():
         raise ProjectError("invalid_request", "Select an original line.")
     target = lines[line-1]
@@ -95,7 +95,7 @@ def _source(db, scope, project, path, data):
                                                context=lines[max(0,line-5):line+4]))
     if len(prompt.encode())>24000 or request_policy.restricted(prompt):
         request_policy.refuse()
-    return prompt, target
+    return prompt, target, item
 
 
 def _find(db, scope, operation):
@@ -132,7 +132,7 @@ def request(runtime, store, body):
         if db.execute("SELECT 1 FROM executor_attempt WHERE workspace_id=? AND project_id=? AND operation_id=?",
                       (*scope,op)).fetchone():
             raise ProjectError("operation_conflict","Use a separate suggestion operation.")
-        prompt, _ = _source(db, scope, project, path, body)
+        prompt, _, _ = _source(db, scope, project, path, body)
         pin = digest(prompt)
         intent = ExecutionIntent(op, pin, project["revision"], None, role=ROLE)
         executor = json.loads(project["options"]).get("executor",DEFAULT_EXECUTOR)
@@ -150,14 +150,14 @@ def validate(store, db, project, path, row, run):
     item = _find(db,store.scope,row["operation_id"])
     if not item:
         return None
-    prompt, target = _source(db,store.scope,project,path,item)
+    prompt, target, original = _source(db,store.scope,project,path,item)
     if (item["actor"]!=delivery_receipts._actor() or item["worker_id"]!=store.worker_id or item["preview"]
             or row["base_revision"]!=project["revision"] or run["generation"] or digest(prompt)!=run["prompt"]):
         raise NativeOutcome("paused","evidence_changed")
-    return prompt, target, None
+    return prompt, (target, original, item["line"], path), None
 
 
-def publish(db,scope,row,result,target):
+def _parse(result, target):
     try:
         obj = json.loads(result["text"],object_pairs_hook=_object)
         edits, question = obj["edits"], obj["question"].strip()
@@ -185,6 +185,17 @@ def publish(db,scope,row,result,target):
     except (AttributeError, ValueError, TypeError, KeyError, RecursionError) as exc:
         raise NativeOutcome("invalid_result","repair_invalid") from exc
     field = "append" if supplement else "replacement"
-    value = json.dumps({"phase": "ready", "note": note, field: candidate}, ensure_ascii=False)
+    return {"phase": "ready", "note": note, field: candidate}
+
+
+def publish(db, scope, row, result, context):
+    from .inspection_preview import verify
+    target, original, line, path = context
+    preview = _parse(result, target)
+    candidate = preview.get("append") or preview.get("replacement")
+    if candidate:
+        stage = target["stage"] if isinstance(target, dict) else None
+        preview["check"] = verify(db, scope, path, original, line, candidate, stage)
+    value = json.dumps(preview, ensure_ascii=False)
     db.execute("""UPDATE inspection_suggestion SET preview=? WHERE workspace_id=? AND project_id=? AND task_id=?""",
                (value,*scope,row["task_id"]))

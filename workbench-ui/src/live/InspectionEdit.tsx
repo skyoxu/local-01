@@ -7,7 +7,25 @@ import {current} from './navigation.ts'
 
 export type Target={stage?:'G2'|'G3'|'G4';issue:string;lines:number[];related?:boolean;external?:string}
 type Props={revision:RevisionEvents;target:Target;project:string;version:string;sha:string;dismiss:()=>void}
-type Preview={phase:string;append?:string;replacement?:string;note?:string}
+type Check={layers:Record<string,string>;issues:{stage:string;code:string;lines:number[]}[]}
+type Preview={phase:string;append?:string;replacement?:string;note?:string;check?:Check}
+const labels:Record<string,string>={pass:'通过',not_applicable:'不适用',pending:'需补齐',issue:'有冲突'}
+const advice:Record<string,string>={
+  missing_dbt_authority:'消费行找不到对应的权威定义，请对齐参数 ID 和作用域。',
+  multiple_dbt_authorities:'同一参数和作用域只能有一条权威定义。',
+  dbt_unit_ambiguous:'请统一权威与消费行的单位。',dbt_value_conflict:'权威与消费行的数值不同。',
+  unverified_pair:'未核实权威行与消费行的对应关系。',unresolved_rt_entry:'请检查分支条件与动作。',
+  unresolved_led_input_or_operation:'请检查输入、操作与单位。'}
+function CheckResult({check}:{check?:Check}){
+  if(!check)return <p>未取得预核验结果，请重新获取建议。</p>
+  return <div className="ls-preview-check" data-invalid={!!check.issues.length}>
+    <b>保存前预核验</b>
+    <div>{Object.entries(check.layers).map(([k,v])=>k+' '+(labels[v]??'待核对')).join(' · ')}</div>
+    {check.issues.map(i=><div key={i.stage}>{i.stage} {i.lines.length?'第 '+i.lines.join('、')+' 行 · ':''}
+      {advice[i.code]??'建议仍有待核对的问题，请修改原文或重新获取建议。'}</div>)}
+    <small>{check.issues.length?'这份建议未通过预核验，未改动正文。':'仅检查文档规则，不代表机制或交付预审通过。'}</small>
+  </div>
+}
 const split=(s:string)=>s.split(/\r\n?|\n/)
 
 function Assist({item,target,body,change,locked}:{item:Original;target:Target;body:string;change:(v:string)=>void;locked:boolean}){
@@ -17,7 +35,8 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
   const head=useRef<HTMLDivElement>(null),active=useRef(true)
   const stage=line===0?target.stage:undefined
   const candidate=stage?result?.append:result?.replacement
-  const exact=stage?rows.join('\n')===parts.join('\n'):line>0&&!!rows[line-1]?.trim()&&parts[line-1]===rows[line-1]&&parts.length===rows.length
+  const exact=rows.join('\n')===parts.join('\n')&&(!!stage||line>0&&!!rows[line-1]?.trim())
+  const usable=exact&&result?.check?.issues.length===0
   useEffect(()=>{active.current=true;return ()=>{active.current=false}},[])
   useLayoutEffect(()=>{
     if(!line)return
@@ -60,7 +79,7 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
     <strong>{target.issue}</strong>
     {target.external&&<p>引用来自 {target.external}。外部原件只读，请定位本版 GDD 中的引用。</p>}
     {target.related&&<p>没有直接引文，已定位到同一机制的相关段落。</p>}
-    {stage&&<p>本项缺少规则表。AI 会参考本版 GDD 提出补充建议，依据不足时会先提问。采纳后追加到正文末尾，保存新版后再核验。</p>}
+    {stage&&<p>本项缺少规则表。AI 会参考本版 GDD 提出补充建议，依据不足时会先提问。会先预核验，采纳后追加到正文末尾。</p>}
     {!stage&&!line&&<p>没有直接行号。可在正文手动修改，或先选择要优化的原文行。</p>}
     <div className="ls-row">
       <label>{target.stage?'优化范围':'定位原文行'} <select disabled={busy||locked} value={line} onChange={e=>{choose(+e.target.value);show(undefined)}}>
@@ -72,11 +91,12 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
     </div>
     {line>0&&<blockquote>{rows[line-1]}</blockquote>}
     <button type="button" disabled={busy||locked||!exact} onClick={()=>void suggest()}>{busy?'正在优化…':'AI 辅助优化'}</button>
-    <small>使用模型额度，仅预览建议。{stage?(!exact&&'正文已修改，请先保存新版或还原正文。'):'已手动改写的行请先保存。'}</small>
+    <small>使用模型额度，仅预览建议。{!exact&&(stage||line>0)&&'正文已修改，请先保存新版或还原正文。'}</small>
     {result&&<section role="status">{result.note}{candidate&&<>
+      {exact?<CheckResult check={result.check}/>:<p>正文已变化，原预核验结果不再适用。</p>}
       <blockquote>{candidate}</blockquote>
-      <button type="button" disabled={busy||locked||!exact} onClick={()=>{
-        if(!exact)return
+      <button type="button" disabled={busy||locked||!usable} onClick={()=>{
+        if(!usable)return
         const eol=body.includes('\r\n')?'\r\n':'\n'
         if(stage){
           change(body+eol+eol+split(candidate).join(eol))

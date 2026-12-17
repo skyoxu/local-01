@@ -40,6 +40,10 @@ async function run(){
       await assist.click();
       const adopt=editor.getByRole("button",{name:"采用到编辑框"});
       await adopt.waitFor();
+      const report=editor.locator(".ls-preview-check");
+      assert.match(await report.innerText(),/保存前预核验/);
+      assert.equal(await report.getAttribute("data-invalid"),"false");
+      assert.ok(await adopt.isEnabled());
       assert.equal(await form.inputValue(),source);
       await form.fill(source+"\nManual note");
       assert.ok(await adopt.isDisabled());
@@ -148,11 +152,20 @@ Second revision from G2.
       await field.waitFor();
       assert.match(await editor.innerText(),hint);
       assert.equal(await assist.isEnabled(),true);
+      if(reason.test("消费行找不到")){
+        const unedited=await field.inputValue();
+        await assist.click();
+        const invalid=editor.locator(".ls-preview-check[data-invalid=true]");
+        await invalid.waitFor();
+        assert.match(await invalid.innerText(),/G2 需补齐/);
+        assert.ok(await apply.isDisabled());
+        assert.equal(await field.inputValue(),unedited);
+      }
       await editor.getByRole("button",{name:"返回核验"}).click();
       await editor.waitFor({state:"hidden"});
     }
     await inspector.getByRole("button",{name:"关闭",exact:true}).click();
-    assert.equal(writes.filter(a=>a==='suggest').length,4);
+    assert.equal(writes.filter(a=>a==='suggest').length,5);
     assert.ok(writes.every(a=>['suggest','suggest_status'].includes(a)));
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({edge:browser.version(),writes,source:true,stagePreviews:cases.map(c=>c[1]),conflictLines:[12,14],review:true,manual:true,saved:true,returnedToRevision:['mechanics','G2'],ruleHints:3,blockedLatest:true,rejectedEditRetained:true,liveModels:0}));
