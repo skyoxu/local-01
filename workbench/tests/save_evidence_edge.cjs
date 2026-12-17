@@ -198,7 +198,7 @@ async function run(){
     assert.equal(await modal.locator("[data-layer]").count(),4);
     const inspection=at("dialog[data-mechanisms][open]");
     const checks=inspection.getByRole("tab",{name:"GDD各阶段核验"});
-    const rules=inspection.getByRole("tab",{name:/^玩家操作与规则 · [0-9]+$/});
+    const rules=inspection.getByRole("tab",{name:/^玩家操作与规则 · [0-9]+ 个机制$/});
     assert.equal(await inspection.getByRole("tab").count(),2);
     assert.equal(await inspection.locator("header button").count(),3);
     assert.equal(await checks.getAttribute("aria-selected"),"true");
@@ -211,7 +211,7 @@ async function run(){
     const groups=await inspection.locator("[data-mechanism]:visible").count();
     const entries=await inspection.locator("[data-fact]:visible").count();
     assert.ok(groups>0&&entries>groups);
-    assert.equal(await rules.innerText(),"玩家操作与规则 · "+groups);
+    assert.equal(await rules.innerText(),"玩家操作与规则 · "+groups+" 个机制");
     assert.equal(await inspection.locator(".ls-mechanism-count").innerText(),"共 "+groups+" 项机制，包含 "+entries+" 条明细。");
     await page.keyboard.press("ArrowLeft");
     await modal.locator("[data-layer=G1][open]").waitFor();

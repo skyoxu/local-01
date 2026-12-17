@@ -6,7 +6,7 @@ type Props={count?:number;checks:ReactNode;mechanics:ReactNode;footer:ReactNode}
 export function InspectionTabs({count,checks,mechanics,footer}:Props){
   const id=useId()
   const [active,select]=useState(0)
-  const labels=['GDD各阶段核验',count==null?'玩家操作与规则':'玩家操作与规则 · '+count]
+  const labels=['GDD各阶段核验',count==null?'玩家操作与规则':'玩家操作与规则 · '+count+' 个机制']
   const buttons=useRef<(HTMLButtonElement|null)[]>([])
   return <>
     <header className="ls-inspection-tabs">
