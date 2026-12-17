@@ -99,7 +99,26 @@ async function run(){
     await inspector.locator(".ls-rule-issue").filter({hasText:cases[0][0]}).getByRole("button").click();
     await field.waitFor();
     assert.match(await field.inputValue(),/手动补充/);
-    await field.fill(await field.inputValue()+'\nSecond revision from G2.');
+    await field.fill(await field.inputValue()+`
+Second revision from G2.
+
+## DBT
+| 参数 | 作用域 | 类型 | 数值 | 单位 |
+|---|---|---|---|---|
+| A capacity | harbor | 权威 | 3 | 件 |
+| B capacity | harbor | 消费 | 3 | 件 |
+
+## RT
+| 流程 | 编号 | 类型 | 条件 | 动作 | 初始状态 | 预期分支 |
+|---|---|---|---|---|---|---|
+| port | B1 | 分支 | slot=1 或 2 | open | | |
+
+## LED
+| 案例 | 编号 | 类型 | 操作 | 输入 | 数值 | 单位 |
+|---|---|---|---|---|---|---|
+| cargo | a | 初始 | | cargo | 2 | 件 |
+| cargo | b | 步骤 | 加 | | 1 | 件 |
+| cargo | c | 原稿 | | | 3 | 件 |`);
     const second=page.waitForResponse(r=>r.url().endsWith('/artifacts/revise')&&r.ok());
     await save.click();
     const {artifact:child}=await (await second).json();
@@ -122,11 +141,21 @@ async function run(){
     assert.equal(await page.locator(".ls-root-dialog[open],.ls-review-dialog[open]").count(),0);
     await inspector.getByRole("tabpanel").getByRole("button",{name:"版本",exact:true}).click();
     await inspector.getByText(child.version_id,{exact:true}).filter({visible:true}).waitFor();
+    for(const [reason,hint] of [[/消费行找不到/,/相同的参数名和作用域/],[/无法解析这条分支/,/独立分支/],[/无法复算这一步/,/「输入」留空/]]){
+      const issue=inspector.locator('.ls-rule-issue').filter({hasText:reason});
+      assert.match(await issue.innerText(),hint);
+      await issue.getByRole("button",{name:reason}).click();
+      await field.waitFor();
+      assert.match(await editor.innerText(),hint);
+      assert.equal(await assist.isEnabled(),true);
+      await editor.getByRole("button",{name:"返回核验"}).click();
+      await editor.waitFor({state:"hidden"});
+    }
     await inspector.getByRole("button",{name:"关闭",exact:true}).click();
     assert.equal(writes.filter(a=>a==='suggest').length,4);
     assert.ok(writes.every(a=>['suggest','suggest_status'].includes(a)));
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),writes,source:true,stagePreviews:cases.map(c=>c[1]),conflictLines:[12,14],review:true,manual:true,saved:true,returnedToRevision:['mechanics','G2'],blockedLatest:true,rejectedEditRetained:true,liveModels:0}));
+    console.log(JSON.stringify({edge:browser.version(),writes,source:true,stagePreviews:cases.map(c=>c[1]),conflictLines:[12,14],review:true,manual:true,saved:true,returnedToRevision:['mechanics','G2'],ruleHints:3,blockedLatest:true,rejectedEditRetained:true,liveModels:0}));
   }catch(e){
     console.error(errors,writes,(await page.locator('dialog[open]').allTextContents()).join("").slice(-600));
     throw e;

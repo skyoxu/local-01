@@ -25,8 +25,18 @@ const reasons:Record<string,string>={no_start:'初始状态无法执行操作',n
   mechanic_prerequisite_pending:'必要依赖尚未核实',dbt_value_conflict:'同一数值的定义与使用不一致',
   missing_rule_rows:'缺少对应规则表',led_result_mismatch:'复算结果与原稿不一致',rt_no_matching_branch:'场景没有可用分支',
   conflicting_applicability:'排除说明与规则冲突',unproven_exclusion:'缺少不适用的依据'}
+// ADR-0032/46. Explain the returned rule code without changing its severity or source lines.
+const fixes:Record<string,{label:string;hint:string}>={
+  missing_dbt_authority:{label:'消费行找不到对应的权威定义',
+    hint:'同一参数的「权威」与「消费」两行须使用相同的参数名和作用域。不要给参数名加不同的行号或出处。'},
+  unresolved_rt_entry:{label:'无法解析这条分支规则',
+    hint:'核对流程、编号、类型和动作。每个条件写成数值比较，多项用「且」连接，初始状态用分号分隔。将「或」拆成独立分支。'},
+  unresolved_led_input_or_operation:{label:'无法复算这一步',
+    hint:'直接写数值和单位时，「输入」留空。引用已定义的输入时填写它的编号，数值留空。请同时核对操作和单位。'},
+}
 type Props={revision:RevisionEvents;message:string;project:string;version:string;filename:string;sha:string;gate?:Gate;layers?:Layers;report?:MechanicReport
   recovery?:ReactNode;checks:ReactNode;footer:ReactNode;empty:ReactNode;current:boolean}
+const uniqueHints=(rows:{code:string}[])=>[...new Set(rows.map(row=>fixes[row.code]?.hint).filter(Boolean))]
 const unique=(values:number[])=>[...new Set(values)]
 export function PrototypeCheck({revision,message,project,version,filename,sha,gate,layers,report,recovery,checks,footer,empty,current}:Props){
   const [target,open]=useState<Target>()
@@ -64,10 +74,13 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
         {(problems.length?problems:[{code:'',sources:[]}]).map((p,i)=>{
           const refs=p.sources||[],lines=unique(refs.filter(r=>r.sha256===sha&&r.name===filename).map(r=>r.line))
           const external=refs.find(r=>r.sha256!==sha)
-          const issue=titles[key]+' · '+(reasons[p.code]||refs[0]?.excerpt?.slice(0,100)||'请补充规则或说明不适用的依据')
-          return <button key={i} type="button" disabled={!current} onClick={()=>open({issue,lines,external:external?.name,stage:missing})}>
+          const fix=fixes[p.code]
+          const issue=titles[key]+' · '+(fix?.label||reasons[p.code]||refs[0]?.excerpt?.slice(0,100)||'请补充规则或说明不适用的依据')
+          return <button key={i} type="button" disabled={!current} onClick={()=>open({
+            issue:fix?issue+'。'+fix.hint:issue,lines,external:external?.name,stage:missing})}>
             {missing?'补充规则或说明不适用 · 可用 AI 辅助':issue+'　'+(lines.length?'第 '+lines.join('、')+' 行':'查看原文')}</button>
         })}
+        {uniqueHints(problems).map(hint=><div key={hint}>{hint}</div>)}
       </div>
     })}
     {graph&&<>
