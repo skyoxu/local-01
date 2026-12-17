@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
-from threading import Timer
+from threading import Event, Timer
 from uuid import uuid4
 
 from workbench import artifact_catalog, artifact_revisions, save_evidence
@@ -30,6 +30,8 @@ TEXT = GDD + "\n" + _TEXT
 def sample(server, counts):
     sends = Counter()
     focus_sends = []
+    # ADR-0045. Keep the linked review open until Edge acknowledges the in-progress UI.
+    release = [Event(), Event()]
 
     def adapter(work, _):
         work.transition("session_ready", session_id="ses_" + work.task["task_id"])
@@ -38,6 +40,8 @@ def sample(server, counts):
             focus_sends.append(work.task["task_id"])
             return focus_reply("背包最多放", len(focus_sends))
         if work.pillars:
+            if len(focus_sends) in (1, 2):
+                assert release[len(focus_sends) - 1].wait(30)
             return {"text": json.dumps(insufficient())}
         if work.mechanics:
             source = work.mechanics.source_id
@@ -109,7 +113,11 @@ def sample(server, counts):
             api.request("POST", RUN_ROUTE, original)
             snapshot("replay")
             assert history["first"] == history["replay"]
-            exchange(initial, "restore")
+            exchange(initial, "review0")
+            release[0].set()
+            exchange({}, "review1")
+            release[1].set()
+            exchange({}, "restore")
             from workbench import delivery_selection
             current = next(r for r in jobs() if r["kind"] == "mechanics" and r["version_id"] != initial["version_id"])
             api.request("POST", delivery_selection.CHANGE, dict(scope, generation=0, operation_id="restore-choice",
@@ -134,6 +142,8 @@ def sample(server, counts):
                 raise AssertionError(error[-2400:])
             view = json.loads(output)
         finally:
+            for gate in release:
+                gate.set()
             timer.cancel()
             timer.join()
             if proc.poll() is None:

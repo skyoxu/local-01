@@ -1,11 +1,16 @@
 // ADR-0031/32/36. Only explicit user refreshes need consent. Background reads stay independent.
-import {useRef,useState} from 'react'
+import {EvidenceRefresh} from './EvidenceRefresh.tsx'
+import {useContext,useRef,useState} from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import {RefreshCw,X} from 'lucide-react'
 
-type Props={label:string;hint?:string;disabled?:boolean;file?:string;description:string;onConfirm:()=>void}
+type Props={kind?:'focus'|'check';label:string;hint?:string;disabled?:boolean;file?:string;description:string;onConfirm:()=>void|Promise<unknown>}
 
-export function ConfirmRefresh({label,hint,disabled,file,description,onConfirm}:Props){
+export function ConfirmRefresh({kind,label,hint,disabled,file,description,onConfirm}:Props){
+  const refresh=useContext(EvidenceRefresh)
+  const [loading,wait]=useState(false)
+  const busy=kind?refresh===kind:loading
+  const locked=disabled||(kind?!!refresh:loading)
   const [open,setOpen]=useState(false)
   const pending=useRef(false)
   const cancel=useRef<HTMLButtonElement>(null)
@@ -13,13 +18,15 @@ export function ConfirmRefresh({label,hint,disabled,file,description,onConfirm}:
     pending.current=next
     setOpen(next)
   }
-  function confirm(){
-    if(!pending.current||disabled)return
+  async function confirm(){
+    if(!pending.current||locked)return
     change(false)
-    onConfirm()
+    if(kind){onConfirm();return}
+    wait(true)
+    try{await onConfirm()}finally{wait(false)}
   }
   return <Dialog.Root open={open} onOpenChange={change}>
-    <Dialog.Trigger type="button" className="ls-refresh" aria-label={label} disabled={disabled} data-hint={hint||label}>
+    <Dialog.Trigger type="button" className="ls-refresh" aria-label={label} disabled={locked} aria-busy={busy} data-hint={hint||label}>
       <RefreshCw aria-hidden="true"/>
     </Dialog.Trigger>
     <Dialog.Portal>
@@ -35,7 +42,7 @@ export function ConfirmRefresh({label,hint,disabled,file,description,onConfirm}:
         <Dialog.Description>{file&&<strong>{file}</strong>}{description}</Dialog.Description>
         <div className="ls-row">
           <Dialog.Close type="button" ref={cancel}>取消</Dialog.Close>
-          <button type="button" className="primary" onClick={confirm} disabled={disabled}>确认刷新</button>
+          <button type="button" className="primary" onClick={confirm} disabled={locked}>确认刷新</button>
         </div>
       </Dialog.Content>
     </Dialog.Portal>

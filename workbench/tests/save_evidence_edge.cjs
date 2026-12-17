@@ -127,7 +127,9 @@ async function run(){
     await cancelRefresh(focusRefresh,"取消",/刷新原型三问.*[\s\S]*模型额度/);
     await cancelRefresh(focusRefresh,"关闭",/原稿不会被修改/);
     await cancelRefresh(refresh,"Escape",/文档结构与引用/);
-    await require("./summary_refresh.cjs").catalog(page,button("刷新成果目录"));
+    const feedback=require("./summary_refresh.cjs");
+    assert.equal(await at('.ls-summary-tip[data-channel=evidence]').count(),0);
+    await feedback.catalog(page,button("刷新成果目录"));
     assert.equal(focusPosts,0);
     assert.deepEqual(calls,[]);
     stage="check stages";
@@ -192,7 +194,10 @@ async function run(){
       await loaded;
       await at(".ls-check-message").filter({hasText:"核验回执已刷新"}).waitFor();
       await answer(i+1);
+      await feedback.review(page,i===0?focusRefresh:recheck,i);
+      await next("review"+i);
       await focus.getByText("原型三问和支柱评审已同步更新。",{exact:true}).waitFor();
+      await feedback.finished(page,i===0?focusRefresh:recheck);
       assert.equal(await at(".ls-summary [data-job=pillars][data-state=completed]").count(),i+2);
       if(i===0)await decision.locator("summary").click();
       assert.ok(await decision.locator("summary").isVisible());
@@ -361,7 +366,7 @@ async function run(){
     assert.deepEqual(calls,["revise","retry-evidence"]);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({edge:browser.version(),calls,versions:[first,edited,typing,last].map(j=>j.version_id),
-      refreshConfirmations:true,frameworkHints:true,inspectBeforeRefresh:true,pillarDraftPrepared:true,pillarDraftOverwrite:false,receiptRefreshes:2,focusPosts,prototypeAutoRefresh:true,independentCollapse:true,layerCount:4,stageBreakdown:true,stageEvidence:true,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
+      refreshProgress:true,catalogDirect:true,refreshConfirmations:true,frameworkHints:true,inspectBeforeRefresh:true,pillarDraftPrepared:true,pillarDraftOverwrite:false,receiptRefreshes:2,focusPosts,prototypeAutoRefresh:true,independentCollapse:true,layerCount:4,stageBreakdown:true,stageEvidence:true,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
   }catch(error){
     throw new Error(stage+" "+JSON.stringify({errors,calls,focusPosts,summary:(await at(".ls-summary").allTextContents()).join("").slice(0,480)})+" "+error.stack);
   }finally{await browser.close();input.close();}

@@ -94,14 +94,13 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     return Object.values(view.layers).some(layer => layer.status === "stale" && !layer.observed_status)
       ? "changed" : "refresh";
   }
-
   function summary(view, pendingSource, failure = "") {
     submit.textContent = {refresh:"刷新核验回执", initial:"首次核验 GDD", changed:"重新核验变更"}[action(view)];
     const focus = view?.prototype_focus;
     const refreshable = focus && action(view) === "refresh" && api.operation?.role !== "observer";
     panel.refreshPrototype = refreshable ? receipt => {
       if (receipt === panel.evidence?.prototype_focus?.receipt_id && !submit.disabled &&
-          panel.evidence.prototype_focus.state !== "running") form.requestSubmit();
+          panel.evidence.prototype_focus.state !== "running") form.requestSubmit(submit);
     } : undefined;
     submit.title = refreshable || action(view) !== "refresh" ?
       "文档结构与引用通过后会使用模型额度更新原型三问和支柱评审" : "";
@@ -120,18 +119,15 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     document.getElementById("summary-check-counts").textContent =
       (source ? source.filename + " · 原稿 v" + source.revision : "未选原稿") + " · " + counts;
   }
-
   function status(message = "") {
     note.textContent = message;
     note.hidden = !message;
   }
-
   function payload(request) {
     const selected = options.get(picker.value);
     return { name: request.name, project_id: request.projectId,
       source_id: selected?.id ?? null, source_revision: selected?.revision ?? null };
   }
-
   function matches(request, parameters, result) {
     return result.project_id === request.projectId &&
       (!request.workspaceId || request.workspaceId === result.workspace_id) &&
@@ -275,8 +271,9 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     const key = ["local01.prototype", api.cacheScope, parameters.project_id, receipt_id].join(".");
     const operation_id = sessionStorage.getItem(key) || crypto.randomUUID();
     sessionStorage.setItem(key, operation_id);
+    let result;
     try {
-      const result = await api("/api/projects/execution/gdd-focus", {...parameters, receipt_id, operation_id});
+      result = await api("/api/projects/execution/gdd-focus", {...parameters, receipt_id, operation_id});
       if (result.receipt_id !== receipt_id) throw new Error("原型三问与所选回执不匹配。");
       sessionStorage.removeItem(key);
     } catch (error) {
@@ -284,6 +281,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       throw error;
     }
     if (selected() && await load({force:true}) && selected()) status("核验回执已刷新，未新增记录。三问与支柱评审进度见摘要顶部。");
+    return result;
   }
   form.addEventListener("submit", async event => {
     event.preventDefault();
@@ -296,6 +294,9 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     const scope = controller;
     const selected = () => isCurrent(request) && scope === controller && picker.value === parameters.source_id;
     const key = "local01.ruleCheck." + request.projectId + "." + base + "." + parameters.source_id;
+    // ADR-0045. Only the questions shortcut supplies a submitter. Track the accepted task, not a timer.
+    const finish = panel.beginRefresh?.(event.submitter === submit ? "focus" : "check", parameters);
+    let outcome;
     request.checkingGdd = true;
     update();
     try {
@@ -318,8 +319,11 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
             !live.save_evidence?.jobs?.some(j => j.kind === "pillars" && ["pending","running"].includes(j.state)) &&
             displayedView.prototype_focus.task_id === live.prototype_focus.task_id &&
             ![displayedView.prototype_focus.state, live.prototype_focus.state].includes("running")) {
-          await refreshPrototype(parameters, live.prototype_focus.receipt_id, selected);
-        } else status("核验回执已刷新，未新增记录。");
+          outcome = await refreshPrototype(parameters, live.prototype_focus.receipt_id, selected);
+        } else {
+          status("核验回执已刷新，未新增记录。");
+          outcome = {readOnly:true};
+        }
         return;
       }
       status("正在核验 GDD…");
@@ -331,12 +335,15 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       if (!matches(request, parameters, receipt) || receipt.operation_id !== operation ||
           receipt.project_revision !== base) throw new Error("核验回执与所选 GDD 或操作不匹配。");
       sessionStorage.removeItem(key);
+      outcome = {receipt_id:receipt.result_id, error:receipt.focus_error && "核验已保存，三问与支柱评审暂未开始。"};
       if (selected()) await load({ force: true });
       if (receipt.focus_error && selected()) status("核验已保存，三问与支柱评审暂未开始。请稍后刷新核验回执。");
     } catch (error) {
       if (error.status >= 400 && error.status < 500) sessionStorage.removeItem(key);
       if (selected()) status(error.message);
+      outcome = {error:error.message};
     } finally {
+      finish?.(outcome || {error:note.textContent || "暂时无法确认刷新结果。"});
       request.checkingGdd = false;
       if (isCurrent(request)) update();
     }

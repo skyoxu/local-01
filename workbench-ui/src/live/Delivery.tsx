@@ -316,7 +316,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
       hidden={!message&&!requested&&!view?.root_id&&!view?.owner?.history.length&&!error&&!recovery&&!controller.feedback.summary} data-generation={view?.generation} data-root={view?.root_id||''}>
       <div className="ls-row"><b>交付记录</b>
         <ConfirmRefresh key={view?.root_id} label="刷新选材" hint={busy?'正在刷新选材':'刷新选材'} disabled={busy}
-          description="重新读取交付选材和核验状态，不消耗模型额度。" onConfirm={()=>void update()}/></div>
+          description="重新读取交付选材和核验状态，不消耗模型额度。" onConfirm={()=>update()}/></div>
       {view?.root_id&&!view.snapshot_id&&<button type="button" disabled={locked}
         onClick={()=>void update({action:'directory'})}><ArrowLeft/>返回项目目录</button>}
       {message&&<small role="status">{message}</small>}

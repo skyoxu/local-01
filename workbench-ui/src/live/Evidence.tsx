@@ -19,7 +19,7 @@ type Evidence = {version_id:string; prototype?:Gate; jobs:Job[]
 type Answers = Record<'experience'|'decision'|'minimum',string>
 type Focus = {receipt_id:string;task_id?:string;state:'idle'|'running'|'completed'|'failed'
   questions:Answers;answers?:Answers;diagnostic?:string}
-type Snapshot = {source_status?:'current'|'historical';prototype_focus?:Focus;project_id:string; source?:{id:string;filename:string;sha256:string}; counts:{passed:number;applicable:number;unknown:number}
+export type Snapshot = {source_status?:'current'|'historical';prototype_focus?:Focus;project_id:string; source?:{id:string;filename:string;sha256:string}; counts:{passed:number;applicable:number;unknown:number}
   history?:{result_id:string;operation_id:string;project_revision:number;layers:Snapshot['layers']}[]
   layers?:Record<string,{status:string}>;save_evidence?:Evidence}
 type Panel = HTMLDetailsElement & {selectSource:(id:string)=>boolean; evidence?:Snapshot; pillarReview:(job:Job, list:HTMLOListElement)=>void
@@ -73,7 +73,7 @@ export function PrototypeQuestions({tree,view}:{tree?:DeliveryView;view?:Snapsho
     state==='failed'?(reasons[focus.diagnostic??'']??'本次分析未完成')+(answers?'，保留上次回答。':'。')+'本次未同步更新支柱评审。':linkedReview(view,focus)
   return <section className="ls-prototype" aria-label="原型三问" data-prototype-focus="" data-state={state}>
     <div><h3>原型三问</h3><span data-hint={view.source?.filename}>{view.source?.filename}</span>
-      {refresh&&<ConfirmRefresh key={receipt_id} label="刷新原型三问" file={view.source?.filename} disabled={refreshing(view)}
+      {refresh&&<ConfirmRefresh key={receipt_id} kind="focus" label="刷新原型三问" file={view.source?.filename} disabled={refreshing(view)}
         hint={refreshing(view)?'正在核验或更新三问与支柱评审':'刷新原型三问\n同步更新支柱评审，会使用模型额度。'}
         description="AI 将重新回答原型三问，并用本版已有机制更新支柱评审。两项都会使用模型额度。不会重新提取机制，原稿不会被修改。" onConfirm={()=>refresh(receipt_id)}/>}
     </div>
@@ -355,7 +355,7 @@ function CheckHeading({view}:{view:Snapshot}){
       <div className="ls-check-actions">
         {view.save_evidence?.version_id&&<button type="button" className="ls-inspect" aria-haspopup="dialog"
           onClick={()=>inspectVersion(view)}>查看核验</button>}
-        <ConfirmRefresh key={view.source?.id} label="重新核验" hint={hint} disabled={!available} file={view.source?.filename}
+        <ConfirmRefresh key={view.source?.id} kind="check" label="重新核验" hint={hint} disabled={!available} file={view.source?.filename}
           description="将刷新这版 GDD 的核验结果。文档结构与引用通过后，AI 会使用模型额度更新原型三问，再用本版已有机制更新支柱评审。不会重新提取机制。" onConfirm={recheck}/>
       </div>
     </div>

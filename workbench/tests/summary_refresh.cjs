@@ -38,3 +38,24 @@ exports.catalog=async(page,button)=>{
   await notice.getByText("项目成果已刷新").waitFor();
   await restored(button);
 };
+
+exports.review=async(page,button,i)=>{
+  const notice=page.locator('.ls-summary-tip[data-channel=evidence][data-tone=running]');
+  await notice.waitFor();
+  assert.match(await notice.innerText(),i===0?/正在刷新原型三问/:/正在刷新 GDD 核验/);
+  await spinning(button);
+  assert.equal(await animation(notice),"none");
+  assert.equal(await animation(notice.locator("svg")),"ls-refresh-spin");
+  if(i===0){
+    // Hold the actual review past the ordinary five-second notice lifetime.
+    await page.waitForFunction(start=>performance.now()-start>5500,await page.evaluate(()=>performance.now()));
+    await spinning(button);
+    assert.ok(await notice.isVisible());
+  }
+};
+exports.finished=async(page,button)=>{
+  const notice=page.locator('.ls-summary-tip[data-channel=evidence][data-tone=success]');
+  await notice.waitFor();
+  assert.match(await notice.innerText(),/支柱评审已刷新/);
+  await restored(button);
+};

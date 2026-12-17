@@ -1,4 +1,5 @@
 // ADR-0031. Re-parent the real controls, retaining their listeners, drafts and recovery state.
+import { EvidenceRefresh,useEvidenceRefresh } from './EvidenceRefresh.tsx'
 import { SummaryTips,useSummaryTips } from './SummaryTips.tsx'
 import { useContext,useEffect,useLayoutEffect,useRef,useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -171,6 +172,7 @@ function Studio(){
   const activity=useActivity(summary)
   const delivery=useDelivery(summary&&!child)
   const evidence=useEvidence(delivery.view)
+  const refreshing=useEvidenceRefresh(evidence.view,tips.signal)
   const navigation=useNavigation(()=>slide(false),createProject)
   function hideRight(){
     current().setRight(false)
@@ -231,7 +233,7 @@ function Studio(){
     </div>
   </div>
   const detail=child?<Slot node={chat('-children')}/>:<Summary activity={activity} close={hideRight} view={evidence.view} delivery={delivery}/>
-  return <SummaryTips.Provider value={tips.signal}>
+  return <SummaryTips.Provider value={tips.signal}><EvidenceRefresh.Provider value={refreshing}>
     {tips.layer}
     <Group orientation="horizontal" className="ls-frame" onLayoutChanged={menu.save}>
       {!narrow&&<Panel id="nav" panelRef={left} collapsible defaultSize={menu.width} collapsedSize={54} minSize={menu.min}
@@ -269,7 +271,7 @@ function Studio(){
     <VersionInspection view={evidence.view} delivery={delivery}/>
     {navigation.dialog}
     {search&&<Finder close={()=>find(false)}/>}
-  </SummaryTips.Provider>
+  </EvidenceRefresh.Provider></SummaryTips.Provider>
 }
 function activate(on:boolean){
   document.body.classList.toggle('ls',on)
