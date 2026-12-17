@@ -41,11 +41,20 @@ async function run(){
   try{
     await page.goto(sample.bootstrap,{waitUntil:"commit"});
     await open();
+    await page.waitForFunction(()=>document.getElementById("rule-checks").evidence?.source===null);
+    assert.equal(await at(".ls-summary #rule-checks:visible").count(),0);
     stage="automatic result";
     const first=await next("ready");
     await displayed(first);
     await at(".ls-summary #rule-checks[open]").waitFor();
-    assert.equal(await at("#rule-check-output > [data-layer]").count(),4);
+    const summary=at(".ls-summary");
+    assert.equal(await summary.getByRole("heading",{name:"GDD 核验与机制",exact:true}).count(),1);
+    assert.equal(await at("#rule-checks > summary:visible,#rule-check-output:visible,#rule-check-form button:visible").count(),0);
+    assert.ok(await at("#rule-check-source").isVisible());
+    assert.equal(await summary.getByText("规则表写法",{exact:true}).first().isVisible(),false);
+    const history=summary.locator("[data-receipt-history]");
+    assert.equal(await history.getAttribute("open"),null);
+    assert.equal(await summary.getByRole("button",{name:"重新核验",exact:true}).count(),1);
     const stageList=at('.ls-summary [data-job="layers"] [data-check-stage]');
     assert.equal(await stageList.count(),4);
     for(const [i,name] of ["文档结构与引用","数值与单位一致性","规则分支与场景","数值叠加与复算"].entries()){
@@ -63,20 +72,25 @@ async function run(){
     await modal.getByText("DBT · 规则表原文").first().click();
     await modal.locator("[data-check-original] > summary").first().click();
     await modal.locator("[data-original-line]").first().waitFor();
-    await page.keyboard.press("Escape");
-    await modal.waitFor({state:"hidden"});
-    assert.equal(focusPosts,0);
-    assert.deepEqual(calls,[]);
-    const structure=at("#rule-check-output > [data-layer=G1]");
+    const help=at("dialog[open] [data-rule-help]");
+    await help.getByText("规则表写法",{exact:true}).click();
+    await help.getByText(/DBT 表填写参数/).waitFor();
+    const structure=modal.locator("[data-layer=G1]");
     assert.match(await structure.textContent(),/核验范围 .*原稿 v0 .*下一步|下一步.*核验范围 .*原稿 v0/s);
     assert.equal(await structure.locator("blockquote").count(),0);
     assert.ok(!await at("#rule-checks").evaluate(el=>"passage" in el.evidence.save_evidence));
-    await at("#rule-check-output > [data-layer=G2] > summary").click();
-    const layer=at("#rule-check-output > [data-layer=G2]");
+    await page.keyboard.press("Escape");
+    await modal.waitFor({state:"hidden"});
+    await history.locator(":scope > summary").click();
+    await history.locator("[data-check-receipt] > summary").first().click();
+    await history.locator("[data-layer=G2] > summary").first().click();
+    const layer=history.locator("[data-layer=G2]").first();
     assert.match(await layer.innerText(),/下一步/);
     await layer.getByText("DBT · 规则表原文").first().click();
     await layer.locator("[data-check-original] > summary").first().click();
     await layer.locator("[data-original-line]").first().waitFor();
+    assert.equal(focusPosts,0);
+    assert.deepEqual(calls,[]);
     stage="receipt refresh";
     await focus.waitFor();
     assert.equal(await focus.getAttribute("data-state"),"idle");
@@ -90,15 +104,10 @@ async function run(){
     const recheck=at(".ls-summary").getByRole("button",{name:"重新核验",exact:true});
     for(let i=0;i<2;i++){
       const loaded=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith("/gdd-checks") && r.ok());
-      if(!i){
-        await at("#rule-checks > summary").click();
-        assert.ok(!await at("#rule-check-form").isVisible());
-        await recheck.click();
-      }else await button("刷新核验回执").click();
+      assert.equal(await recheck.count(),1);
+      await recheck.click();
       await loaded;
       await at(".ls-check-message").filter({hasText:"核验回执已刷新"}).waitFor();
-      if(!i) await at("#rule-checks > summary").click();
-      await at("#rule-check-note").filter({hasText:"核验回执已刷新"}).waitFor();
       await answer(i+1);
       if(i===0)await decision.locator("summary").click();
       assert.ok(await decision.locator("summary").isVisible());

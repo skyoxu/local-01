@@ -21,6 +21,7 @@ type Answers = Record<'experience'|'decision'|'minimum',string>
 type Focus = {receipt_id:string;task_id?:string;state:'idle'|'running'|'completed'|'failed'
   questions:Answers;answers?:Answers;diagnostic?:string}
 type Snapshot = {source_status?:'current'|'historical';prototype_focus?:Focus;project_id:string; source?:{id:string;filename:string;sha256:string}; counts:{passed:number;applicable:number;unknown:number}
+  history?:{result_id:string;operation_id:string;project_revision:number;layers:Snapshot['layers']}[]
   layers?:Record<string,{status:string}>;save_evidence?:Evidence}
 type Panel = HTMLDetailsElement & {selectSource:(id:string)=>boolean; evidence?:Snapshot; pillarReview:(job:Job, list:HTMLOListElement)=>void
    renderLayers?:(container:HTMLElement,reports:Snapshot['layers'])=>void
@@ -76,6 +77,9 @@ export function ScopedEvidence({tree,view,children}:{tree?:DeliveryView;view?:Sn
   const [failure,report]=useState('')
   useEffect(()=>report(''),[tree?.root_id,view?.source?.id])
   const visible=matches(tree,view)
+  const selected=visible&&view?.source?view:undefined
+  // ADR-0032. Keep the original picker, receipt controller and source checks mounted.
+  useLayoutEffect(()=>{if(selected)panel().open=true},[selected?.project_id,selected?.source?.id])
   function inspect(){
     if(!tree?.source||!panel()?.selectSource(tree.source.id))report('当前稿的核验记录暂不可用，请刷新选材或返回项目目录查看。')
   }
@@ -85,8 +89,13 @@ export function ScopedEvidence({tree,view,children}:{tree?:DeliveryView;view?:Sn
       {failure&&<p role="status">{failure}</p>}
     </>}
     <div hidden={!visible} data-bound-evidence={tree?.root_id||undefined}>
-      {visible&&<EvidenceSummary view={view}/>}
-      {children}
+      <section hidden={!!view&&!view.source} className={selected?'ls-evidence':undefined} data-version={selected?.save_evidence?.version_id}
+        aria-label={selected?'GDD 核验与机制':undefined}>
+        {selected&&<CheckHeading view={selected}/>}
+        {children}
+        {selected&&tree?.root_id&&<strong>{selected.source?.filename}</strong>}
+        {selected&&<EvidenceSummary view={selected}/>}
+      </section>
     </div>
   </>
 }
@@ -179,7 +188,7 @@ function Advice({job}:{job:Job}){
 
 function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
   const [busy,wait]=useState(false),[error,fail]=useState('')
-  const title={layers:'GDD各阶段核验',mechanics:'机制提取',pillars:'支柱评审'}[job.kind]
+  const title={layers:'阶段核验',mechanics:'机制提取',pillars:'支柱评审'}[job.kind]
   async function retry(){
     if(job.can_recheck&&!window.confirm('用新版规则核验已保存的回包？不会重新提取，核验成功后会使用模型额度评审支柱。'))return
     wait(true);fail('')
@@ -230,19 +239,41 @@ function Mechanics({data}:{data:Evidence}){
 }
 
 // ADR-0032. Render the current receipt with the same source guards as the original check panel.
-function StageDetails({view,stage}:{view:Snapshot;stage?:string}){
+function StageDetails({view,stage,layers=view.layers}:{view:Snapshot;stage?:string;layers?:Snapshot['layers']}){
   const root=useRef<HTMLDivElement>(null)
   const render=panel()?.renderLayers
   useLayoutEffect(()=>{
     const el=root.current
-    if(!el||!render||!view.layers||read()!==view)return
+    if(!el||!render||!layers||read()!==view)return
     const expanded=new Set(Array.from(el.querySelectorAll<HTMLDetailsElement>('details[data-layer][open]'),n=>n.dataset.layer))
     if(!el.childElementCount&&stage)expanded.add(stage)
     el.replaceChildren()
-    render(el,view.layers)
+    render(el,layers)
     for(const item of el.querySelectorAll<HTMLDetailsElement>('details[data-layer]'))item.open=expanded.has(item.dataset.layer)
   },[render,stage])
   return <div ref={root} data-stage-details=""/>
+}
+
+function RuleHelp(){
+  const ref=useRef<HTMLDivElement>(null)
+  useLayoutEffect(()=>{
+    const guide=panel().querySelector<HTMLDetailsElement>(':scope > details')
+    if(guide)ref.current?.replaceChildren(Object.assign(guide.cloneNode(true),{open:false}))
+  },[])
+  return <div ref={ref} data-rule-help=""/>
+}
+
+function ReceiptHistory({view}:{view:Snapshot}){
+  const [expanded,setExpanded]=useState(false)
+  if(!view.history?.length)return null
+  return <details data-receipt-history="" onToggle={e=>setExpanded(e.currentTarget.open)}>
+    <summary>历史核验回执 · {view.history.length}</summary>
+    {expanded&&view.history.map((receipt,i)=><details key={receipt.result_id} data-check-receipt={receipt.result_id}>
+      <summary>核验回执 {i+1} · 编辑 v{receipt.project_revision}</summary>
+      <Identifier label="操作编号" value={receipt.operation_id}/>
+      <StageDetails view={view} layers={receipt.layers}/>
+    </details>)}
+  </details>
 }
 
 export function VersionInspection({view}:{view?:Snapshot}){
@@ -278,6 +309,7 @@ export function VersionInspection({view}:{view?:Snapshot}){
       <strong>{view.source.filename}</strong>
       <h3>GDD各阶段核验</h3>
       <StageDetails view={view} stage={stage}/>
+      <RuleHelp/>
       {data.mechanics?<Mechanics data={data}/>:<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
       <EvidenceMeta version={data.version_id} hash={view.source.sha256}/>
     </div>
@@ -328,7 +360,7 @@ function CheckHeading({view}:{view:Snapshot}){
   }
   return <>
     <div className="ls-check-heading">
-      <h3>本版核验与机制</h3>
+      <h3>GDD 核验与机制</h3>
       <button type="button" className="ls-inspect" disabled={!available} onClick={recheck}
         title={view.source_status==='historical'?'历史版本仅供查看':running?'正在核验或分析原型三问':
           '刷新这版 GDD 的核验回执。文档结构与引用通过后会使用模型额度更新原型三问。'}>
@@ -340,16 +372,13 @@ function CheckHeading({view}:{view:Snapshot}){
 }
 function EvidenceSummary({view}:{view?:Snapshot}){
   const data=view?.save_evidence
-  if(!view?.source)return null
-  if(!data?.version_id)return <section className="ls-evidence">
-    <CheckHeading view={view}/><strong>{view.source.filename}</strong>
-  </section>
+  if(!view?.source||!data?.version_id)return null
   const comparison=data.comparison
   const inspect=(layer?:string)=>document.dispatchEvent(new CustomEvent('local01-inspect-version',{cancelable:true,
     detail:{project:view.project_id,source:view.source?.id,version:data.version_id,layer}}))
-  return <section className="ls-evidence" data-version={data.version_id} aria-label="本版核验与机制">
-    <CheckHeading view={view}/>
-    <strong>{view.source.filename}</strong>
+  return <>
+    <div className="ls-check-message">通过 {view.counts.passed} / 适用 {view.counts.applicable}
+      {!!view.counts.unknown&&' · 待确定 '+view.counts.unknown}</div>
     {data.jobs.map(job=><JobCard job={job} key={job.event_id}>
       {job.kind==='layers'&&<div className="ls-stages">{Object.entries(stages).map(([id,title])=>{
         const status=view.layers?.[id]?.status
@@ -363,6 +392,7 @@ function EvidenceSummary({view}:{view?:Snapshot}){
         {stages[name]??name} 沿用依据 · 规约 {row.rule} · 未变输入 {row.inputs}</p>)}
     </details>}
     <button type="button" className="ls-inspect" aria-haspopup="dialog" onClick={()=>inspect()}>查看本版核验</button>
+    <ReceiptHistory key={"history-"+data.version_id} view={view}/>
     <EvidenceMeta key={data.version_id} version={data.version_id} hash={view.source.sha256}/>
-  </section>
+  </>
 }

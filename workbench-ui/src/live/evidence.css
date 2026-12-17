@@ -38,7 +38,17 @@
 .ls-evidence [data-advice] :is(textarea,select){display:block;width:100%;max-width:100%;box-sizing:border-box;font:inherit}
 .ls-evidence [data-advice] [hidden]{display:none}
 .ls-evidence [data-pillar-disposition]{color:var(--accent)}
+.ls-summary .ls-evidence>.ls-slot{height:auto}
+.ls-summary .ls-evidence #rule-checks{padding:0;border:0;margin:4px 0}
+.ls-summary .ls-evidence #rule-checks>summary,
+.ls-summary .ls-evidence #rule-check-note,
+.ls-summary .ls-evidence #rule-check-form button,
+.ls-summary .ls-evidence[data-version] #rule-checks>details,
+.ls-summary .ls-evidence[data-version] #rule-check-output,
 .ls-summary [data-bound-evidence] #rule-check-form{display:none}
+.ls-summary .ls-evidence #rule-check-form{min-width:0;flex-wrap:wrap}
+.ls-evidence [data-receipt-history]>details{margin:6px 0 6px 10px}
+.ls-evidence [data-rule-help]{margin:12px 0}
 .ls-check-heading{display:flex;align-items:center;justify-content:space-between;gap:4px 8px;flex-wrap:wrap}
 .ls .ls-check-heading button.ls-inspect{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;
   font:inherit;padding:5px 9px;margin:0;border:1px solid var(--line);border-radius:8px}
