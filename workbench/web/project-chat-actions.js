@@ -170,7 +170,9 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       route === "compose" && next.dataset.mode === "research" ||
       state.mode === "chat" && (route === "research" || quiet && (route !== "compose" || next.dataset.mode)));
     skip.hidden = skip.hidden || !shortcuts;
-    if (raw || source) next.hidden = skip.hidden = true;
+    const progress = state.mode === "design" && point && !busy(turn) &&
+      globalThis.checkpointRecommendation?.(state,turn,point,interview && session);
+    if (raw || source || progress) next.hidden = skip.hidden = true;
     if (unavailable || quiet && next.hidden && skip.hidden) {
       card.hidden = true;
       signature = null;
@@ -178,7 +180,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     }
     card.hidden = false;
     const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
-      quiet, raw && state.attachment.filename, source, interviewGuide, next.hidden, skip.hidden,
+      quiet, progress, raw && state.attachment.filename, source, interviewGuide, next.hidden, skip.hidden,
       choiceKey, help, session?.status, session?.in_flight?.status, merged, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, resume, waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
       briefs.map(x=>x.version_id), drafts.map(x=>[x.version_id,draftStage(x)]), state.hasDesign, state.guideSource, state.designNext, ux?.saved, ux?.busy, signed]);
@@ -193,11 +195,8 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       feedback.textContent = detail;
       buttons.append(next,skip);
       card.replaceChildren(title,buttons,feedback);
-      if (quiet) {
-        title.hidden = true;
-        return;
-      }
-      if (help && !interviewGuide && !raw && !source) {
+      if (quiet) { title.hidden = true; return; }
+      if (!progress && help && !interviewGuide && !raw && !source) {
         const hint = document.createElement("span");
         hint.className = "chat-step-help";
         hint.textContent = help;
@@ -216,7 +215,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         buttons.append(button);
         return button;
       }
-      if (raw) {
+      if (!progress && raw) {
         title.textContent = "仅支持 TXT，分析时会一并发送输入框里的补充说明";
         action("原始GDD整理分析",()=>{
           const send = byId("project-chat-send");
@@ -231,7 +230,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         },true,true);
         return;
       }
-      if (source) {
+      if (!progress && source) {
         title.textContent = "游戏简报可优先参考「" + analysis.attachment.filename + "」的整理结果";
         action("用这份分析创建简报",()=>{
           state.useOriginal = {original_gdd:source};
@@ -285,7 +284,8 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         state.dismissedActions = state.mode === "chat" ? state.turns.at(-1)?.operation_id : null;
         focusMode("chat");
       };
-      if (state.mode === "chat") {
+      if (progress) showCheckpointRecommendation(progress,title,action,send,leave,{state,turn,tell,childChat,session});
+      else if (state.mode === "chat") {
         title.textContent = stageQuestion(state,waiting) ? "深入访谈" : waiting ? publicDesignLabel(waiting.activity.gds.workflow_id) : resume ? "GDD 创作" : "把讨论带入游戏设计";
         action(resume ? "继续上次工作" : "开始GDD创作",()=>resumeCreation(state,focusMode),true);
         action("继续讨论",leave);

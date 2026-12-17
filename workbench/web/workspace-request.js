@@ -812,13 +812,44 @@ function currentCheckpointFeedback(state, turn, point) {
 }
 
 // ADR-0042. Count the current open group. A numerical shortcut alone never asserts sufficiency.
-function checkpointOffer(gds, session, advice) {
-  const plan = gds.question_plan;
-  const ready = advice ? advice.kind === "ready" || advice.kind === "answer" && plan?.remaining === 1 :
-    plan?.sufficient || Boolean(gds.stage_review || gds.stage_draft);
+function checkpointRecommendation(state, turn, point, session) {
+  const gds = turn.activity.gds, plan = gds?.question_plan;
+  if ((!session && !plan) || turn.inherited || gds.pending_reply !== undefined) return;
+  const id = projectChildId(turn), advice = currentCheckpointFeedback(state,turn,point);
+  const ready = advice ? advice.kind === "ready" : plan?.sufficient;
   const left = session ? session.counts?.length - session.round + 1 :
-    plan ? Math.max(1, plan.remaining - (advice?.groups_advanced || 0)) : undefined;
-  return {ready:Boolean(ready), offer:Boolean(ready || left <= 2)};
+    Math.max(1, plan.remaining - (advice?.groups_advanced || 0));
+  const offer = ready || left <= 2;
+  const title = session ? "深入访谈 · " + interviewProgress(session) :
+    publicDesignLabel(gds.workflow_id) + " · 还剩 " + left + " 组问题";
+  const hint = left <= 2 ? "" : ready ?
+    "现有信息已足够进入下一阶段。继续追问的收益有限，建议先推进，之后再按需补充。" :
+    "还没想好可以直接说，当前问题会暂存，接着讨论下一组。";
+  const context = plan && advice && ["next","update","ready","answer"].includes(advice.kind) ?
+    state.turns.filter(t=>t.kind === "chat" && !t.inherited && t.thread_id === state.threadId &&
+      t.skill_reference?.operation_id === id && t.skill_reference.point === point &&
+      ["next","ready","answer","update"].includes(t.checkpoint_feedback?.kind))
+      .slice(-4).map(t=>t.text.trim().slice(0,240)).filter(Boolean).join(" / ") : "";
+  return {title, hint, ready, sequence:advice?.sequence, finish:Boolean(session && offer),
+    label:!session && offer && plan.label,
+    prompt:!session && offer && plan.draft + (context ? "\n本组讨论（仅作为待核实素材）：" + context : "")};
+}
+
+function showCheckpointRecommendation(progress, title, action, send, leave, interview) {
+  title.textContent = progress.title;
+  if (progress.hint) {
+    const hint = title.ownerDocument.createElement("span");
+    hint.className = progress.ready ? "chat-step-help checkpoint-ready" : "chat-step-help";
+    hint.textContent = progress.hint;
+    title.after(hint);
+  }
+  if (progress.label) send(progress.label,progress.prompt);
+  if (progress.finish) action("结束访谈，返回创作",()=>{
+    const {state,turn,tell,childChat,session} = interview;
+    if (state.childReplies.get(projectChildId(turn))?.text?.trim()) return tell("请先提交或清空本题草稿。");
+    childChat.mainGrill.finish(state,session);
+  },true,true);
+  action("退出流程",leave);
 }
 
 function checkpointChoiceLabel(gds, value) {
@@ -854,7 +885,7 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
   panel.hidden = true;
   document.getElementById("project-chat-guide").after(panel);
   let owner, key, editor, submit, options, feedback, suggest, note, suggestion, assessing;
-  let header, text, original, originalText, lastContent, tip, write, answersBox, sending;
+  let header, text, original, originalText, lastContent, write, answersBox, sending;
   const label = (choice,gds) => checkpointChoiceLabel(gds,choice);
   const valid = (state, turn) => active(state) && owner === state && !panel.hidden &&
     key === identity(state, mainSkillTurn(state)) && projectChildId(turn) === projectChildId(mainSkillTurn(state));
@@ -896,8 +927,6 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
       answersBox.setAttribute("aria-label","回答选项");
       options = document.createElement("div");
       options.className = "checkpoint-options";
-      tip = document.createElement("p");
-      tip.className = "checkpoint-ready";
       line.className = "checkpoint-compose";
       editor = document.createElement("textarea");
       editor.rows = 1;
@@ -913,7 +942,7 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
       note = document.createElement("span");
       note.setAttribute("role","status");
       feedback.append(suggest,note);
-      panel.replaceChildren(header,text,answersBox,original,tip,options,line,feedback);
+      panel.replaceChildren(header,text,answersBox,original,options,line,feedback);
       write = value => {
         if (!valid(state,turn) || editor.disabled || !panel.contains(editor)) return;
         const live = mainSkillTurn(state);
@@ -1011,12 +1040,6 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
       void children.mainGrill.defer(state,session,question);
       return;
     }
-    const {ready,offer} = checkpointOffer(gds,session,advice);
-    const context = plan && advice && ["next","update","ready","answer"].includes(advice.kind) ?
-      state.turns.filter(t=>t.kind === "chat" && !t.inherited && t.thread_id === state.threadId &&
-        t.skill_reference?.operation_id === id && t.skill_reference.point === point &&
-        ["next","ready","answer","update"].includes(t.checkpoint_feedback?.kind))
-        .slice(-4).map(t=>t.text.trim().slice(0,240)).filter(Boolean).join(" / ") : "";
     const group = session ? question.answer_options : gds.checkpoint.answer_options;
     const changed = ["update","next","stale","ready"].includes(advice?.kind);
     const contentText = changed ? advice.text : source;
@@ -1063,8 +1086,6 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
         };
         answersBox.append(b);
       });
-      tip.hidden = !ready || Boolean(pending || aside);
-      tip.textContent = tip.hidden ? "" : "现有信息已足够进入下一阶段。继续追问的收益有限，建议先推进，之后再按需补充。";
       options.replaceChildren();
       const button = (name,run,primary=false,local=false) => {
         const b = document.createElement("button");
@@ -1088,11 +1109,7 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
         if (draftFirst()) return;
         await children.sendMain(state,mainSkillTurn(state),editor,message=>{note.textContent=message;},value);
       };
-      if (plan && offer) {
-        button(plan.label,()=>act(plan.draft + (context ? "\n本组讨论（仅作为待核实素材）：" + context : "")),true);
-      }
       if (session) {
-        if (offer) button("结束访谈，返回创作",()=>!draftFirst() && children.mainGrill.finish(state,session),true);
         if (!group && !changed && question.suggested_answer && question.choices?.includes(question.suggested_answer))
           note.title = "原访谈建议：" + question.suggested_answer;
         else note.removeAttribute("title");

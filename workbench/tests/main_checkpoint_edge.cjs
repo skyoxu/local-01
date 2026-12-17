@@ -6,7 +6,8 @@ async function run() {
   const browser = await chromium.launch({channel:"msedge",headless:true,chromiumSandbox:true});
   const page = await browser.newPage({viewport:{width:1450,height:970}});
   const at = s=>page.locator(s), main=at("#project-chat-text"), card=at("#project-chat-checkpoint");
-  const reply=card.locator("textarea");
+  const reply=card.locator("textarea"), actions=at("#project-chat-actions");
+  const labels=()=>actions.getByRole("button").allTextContents();
   const sent=[],errors=[];
   page.on("pageerror",e=>errors.push(e.message));
   page.on("request",r=>{if(/\/(send|resume)$/.test(r.url())) sent.push(r.postDataJSON());});
@@ -41,8 +42,8 @@ async function run() {
     await answers.getByRole("button",{name:"Parents"}).waitFor();
     assert.equal(await reply.inputValue(),"Unsent child draft");
     assert.equal(await card.getByText("查看子会话").count(),0);
-    await card.getByRole("button",{name:"生成简报预览"}).waitFor();
-    assert.equal(await card.locator(".checkpoint-ready").isVisible(),false);
+    await actions.getByRole("button",{name:"生成简报预览"}).waitFor();
+    assert.equal(await actions.locator(".checkpoint-ready").isVisible(),false);
     assert.equal(await reply.inputValue(),"Unsent child draft");
     assert.equal(sent.length,2);
     assert.equal(sent[1].checkpoint_id,undefined);
@@ -120,8 +121,8 @@ async function run() {
     await at("#project-chat-mode-toggle").click();
     await at("#project-chat-mode-design").click();
     await send("Create brief with optional questions");
-    const preview=card.getByRole("button",{name:"生成简报预览"});
-    const tip=card.locator(".checkpoint-ready");
+    const preview=actions.getByRole("button",{name:"生成简报预览"});
+    const tip=actions.locator(".checkpoint-ready");
     const verifyOptions = async (count, expected) => {
       await answers.getByRole("button",{name:expected,exact:true}).locator(".checkpoint-recommended").waitFor();
       assert.equal(await answers.getByRole("button").count(),count);
@@ -130,14 +131,20 @@ async function run() {
       assert.equal(await recommended.evaluate(b=>getComputedStyle(b).backgroundColor),"rgb(8, 118, 76)");
     };
     await verifyOptions(3,"Families");
+    assert.deepEqual(await labels(),["退出流程"]);
+    assert.match(await actions.innerText(),/暂存/);
     assert.equal(await card.getByRole("button",{name:"提交答复"}).isVisible(),false);
     await answers.getByRole("button",{name:"Solo players"}).waitFor();
     assert.equal(await preview.count(),0);
     await send("Enough for a prototype");
     await preview.waitFor();
     await tip.filter({hasText:"收益有限"}).waitFor();
+    assert.deepEqual(await labels(),["生成简报预览","退出流程"]);
+    assert.equal(await card.getByRole("button",{name:"生成简报预览"}).count(),0);
+    assert.doesNotMatch(await card.innerText(),/收益有限/);
     await send("Still exploring");
     await verifyOptions(2,"Relaxed");
+    assert.deepEqual(await labels(),["退出流程"]);
     await send("I am unsure which style");
     await verifyOptions(2,"Two rooms");
     await card.getByText(/已暂存，进入下一组/).waitFor();
@@ -150,6 +157,8 @@ async function run() {
     await page.reload();
     await preview.waitFor();
     await verifyOptions(2,"Calm");
+    assert.deepEqual(await labels(),["生成简报预览","退出流程"]);
+    assert.doesNotMatch(await actions.innerText(),/收益有限/);
     await main.fill("Main text stays here");
     await reply.fill("Keep this handwritten note");
     const beforeChoice=sent.length;

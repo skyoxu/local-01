@@ -99,12 +99,9 @@ async function run() {
     assert.equal(await actions.locator("details,summary").count(),0);
     for (const width of [1540,960]) {
       await page.setViewportSize({width,height:980});
-      for (const name of ["暂停并返回原步骤","不采纳，结束访谈","退出流程"]) {
-        const button = actions.getByRole("button",{name,exact:true});
-        await button.waitFor();
-        const box = await button.boundingBox();
-        assert.ok(box.x>=0 && box.x+box.width<=width && box.y+box.height<=980);
-      }
+      assert.deepEqual(await actions.getByRole("button").allTextContents(),["退出流程"]);
+      const box = await actions.getByRole("button",{name:"退出流程",exact:true}).boundingBox();
+      assert.ok(box.x>=0 && box.x+box.width<=width && box.y+box.height<=980);
       assert.ok(await actions.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     }
     await page.setViewportSize({width:1540,height:980});
@@ -192,7 +189,9 @@ async function run() {
     await saved();
     await chat("-discussion").click();
     await draft("Retry hint");
-    await actions.getByRole("button",{name:"暂停并返回原步骤"}).click();
+    assert.deepEqual(await actions.getByRole("button").allTextContents(),["结束访谈，返回创作","退出流程"]);
+    assert.doesNotMatch(await actions.innerText(),/收益有限/);
+    await action("暂停并返回原步骤").click();
     await actions.getByRole("button",{name:"继续访谈"}).waitFor();
     assert.match(await hint.innerText(),/问题和回答已保留/);
     assert.match(await hint.innerText(),/访谈第 2 \/ 3 轮/);
