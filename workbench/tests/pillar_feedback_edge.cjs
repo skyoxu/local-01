@@ -37,6 +37,17 @@ async function run(){
     assert.equal(await shortcut.count(),1);
     assert.ok(await shortcut.evaluate(el=>el.previousElementSibling.matches("[data-prototype-focus],h2") &&
       el.nextElementSibling.contains(document.getElementById("flow-summary"))));
+    const colors=()=>shortcut.evaluate(el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el).color]);
+    await page.mouse.move(1,1);
+    await shortcut.evaluate(el=>el.blur());
+    assert.deepEqual(await colors(),["rgb(36, 77, 140)","rgb(255, 255, 255)"]);
+    await shortcut.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    assert.ok(await shortcut.evaluate(el=>el.matches(":focus-visible")));
+    assert.deepEqual(await colors(),["rgb(23, 58, 111)","rgb(255, 255, 255)"]);
+    await shortcut.hover();
+    assert.deepEqual(await colors(),["rgb(23, 58, 111)","rgb(255, 255, 255)"]);
     await shortcut.click();
     await completed.locator("dialog[data-advice][open]").waitFor();
     const aspects=completed.locator("[data-pillar-aspect]");

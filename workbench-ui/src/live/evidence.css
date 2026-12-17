@@ -53,7 +53,12 @@
 .ls-check-meta>[hidden]{display:none}
 
 .ls .ls-inspect{display:block;padding:7px 12px;border-radius:9px;margin:6px 0;color:var(--ink);background:var(--pale);border:1px solid var(--line)}
-.ls .ls-summary>.ls-pillar-open{width:100%;margin:8px 0;font-size:14px}
+/* ADR-0031. Keep the primary action legible across summary hover and keyboard states. */
+.ls .ls-summary>button.ls-pillar-open{width:100%;margin:8px 0;font-size:14px;font-weight:600;
+  background:var(--accent);border-color:var(--accent);color:#fff}
+.ls .ls-summary>button.ls-pillar-open:enabled:is(:hover,:focus-visible){
+  background:#173a6f;border-color:#173a6f;color:#fff;box-shadow:0 0 0 3px rgb(36 77 140 / 18%)}
+.ls .ls-summary>button.ls-pillar-open:enabled:active{background:#102b55;border-color:#102b55}
 .ls .ls-inspect:hover{border-color:var(--accent);color:var(--accent)}
 body.ls dialog.ls-inspection{box-sizing:border-box;position:fixed;inset:0;margin:auto;padding:0;width:80vw;height:80vh;
   max-width:none;max-height:none;overflow:hidden;border:1px solid var(--line,#ddd);border-radius:16px;
