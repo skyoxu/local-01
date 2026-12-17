@@ -1,0 +1,216 @@
+"""ADR-0046. Finite state checks on source-bound observations. No code evaluation."""
+from collections import defaultdict, deque
+import re
+
+
+_SCHEMA_STRING = {"type": "string"}
+
+
+def _array(item=_SCHEMA_STRING):
+    return {"type": "array", "items": item}
+
+
+def _obj(**fields):
+    return {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
+
+
+SCHEMA = {"anyOf": [{"type": "null"}, _obj(
+    initial=_SCHEMA_STRING, initial_fact=_SCHEMA_STRING, complete={"type": "boolean"},
+    values=_array(), resources=_array(), targets=_array(_obj(state=_SCHEMA_STRING, fact=_SCHEMA_STRING)),
+    exits=_array(_obj(state=_SCHEMA_STRING, fact=_SCHEMA_STRING)),
+    steps=_array(_obj(origin=_SCHEMA_STRING, event=_SCHEMA_STRING, destination=_SCHEMA_STRING,
+                      facts=_array(), guards=_array(), updates=_array(), alternative={"type": "boolean"}))
+)]}
+PROMPT = (
+    " Also include playability, null for focused/partial revisions or if no supported state model is documented. "
+    "For a full GDD use {initial,initial_fact,complete,values,resources,targets,exits,steps}. "
+    "Use short symbolic names. initial is the entry state and initial_fact its explicit fact ID. "
+    "targets and exits are arrays of {state,fact} for required milestones and allowed terminal/recovery states "
+    "with explicit fact IDs. Include a required restart as a separate milestone after the restart event. "
+    "Never require a win, exit or restart unless specified. values lists initial variable assignments like "
+    "coins=1,mode=day,ready=true. resources lists consumable variable names. Each step is "
+    "{origin,event,destination,facts,guards,updates,alternative}. facts lists supporting explicit fact IDs. "
+    "guards are AND strings like coins>=1 or mode=day. updates like coins-=1 or ready=false. "
+    "Use empty arrays when unused. Same event in one state is deterministic unless alternative=true for "
+    "ordered or random alternatives. Set complete true ONLY for exhaustive closed rules including all routes, "
+    "starting values and recovery options for the modeled scope. Never invent a default or goal."
+)
+_TOKEN = re.compile(r"([A-Za-z]\w{0,39})(==|!=|>=|<=|=|\+=|-=|>|<)(-?\d{1,8}|[A-Za-z]\w{0,39})")
+_CODES = ("B1", "B2", "B3", "B4", "B5", "B6")
+
+
+def _need(valid):
+    if not valid:
+        raise ValueError("Incomplete finite model")
+
+
+def _name(x):
+    _need(isinstance(x, str) and 0 < len(x) <= 70 and x.isprintable())
+    return x
+
+
+def _list(value, limit=64):
+    _need(isinstance(value, list) and len(value) <= limit)
+    return value
+
+
+def _terms(values, allowed):
+    for text in _list(values, 24):
+        match = _TOKEN.fullmatch(_name(text))
+        _need(match and match[2] in allowed)
+        name, op, value = match.groups()
+        yield name, op, int(value) if value.lstrip("-").isdigit() else value
+
+
+def _parse(model, verified):
+    def fact(key):
+        _need(_name(key) in verified)
+        return key
+
+    start = _name(model["initial"]), fact(model["initial_fact"])
+    _need(type(model["complete"]) is bool and model["steps"])
+    targets, exits = ({_name(row["state"]): fact(row["fact"]) for row in _list(model[k])}
+                      for k in ("targets", "exits"))
+    values = {k: v for k, _, v in _terms(model["values"], {"="})}
+    _need(len(values) == len(model["values"]))
+    resources = {_name(k) for k in _list(model["resources"])}
+    _need(all(type(values[k]) is int for k in resources))
+    steps = defaultdict(list)
+    for row in _list(model["steps"], 128):
+        refs = [fact(key) for key in _list(row["facts"], 16)]
+        _need(refs and type(row["alternative"]) is bool)
+        guards = list(_terms(row["guards"], {"=", "==", "!=", "<", ">", "<=", ">="}))
+        updates = list(_terms(row["updates"], {"=", "+=", "-="}))
+        _need(len({k for k, _, _ in updates}) == len(updates))
+        for key, op, value in guards + updates:
+            _need(type(values[key]) is type(value) and (op in {"=", "==", "!="} or type(value) is int))
+        steps[_name(row["origin"])].append((_name(row["event"]), _name(row["destination"]),
+                                            refs, guards, updates, row["alternative"]))
+    return start, targets, exits, values, resources, steps
+
+
+def _enabled(values, term):
+    key, op, x = term
+    v = values[key]
+    return {"=": v == x, "==": v == x, "!=": v != x, "<": v < x, ">": v > x,
+            "<=": v <= x, ">=": v >= x}[op]
+
+
+def _reverse(reached, incoming):
+    queue = deque(reached)
+    while queue:
+        for other in incoming[queue.popleft()]:
+            if other not in reached:
+                queue.append(other)
+                reached.add(other)
+    return reached
+
+
+def inspect(model, verified):
+    """Bound the joint state space. Never treat an unexplored edge as impossible."""
+    try:
+        parsed = _parse(model, verified)
+        return _check(*parsed, closed=model["complete"])
+    except (TypeError, KeyError, ValueError):
+        return dict(scope="unavailable", checks={k: "warning" for k in _CODES}, findings=[])
+
+
+def _check(start, targets, exits, initial, resources, steps, closed):
+    root = (start[0], tuple(sorted(initial.items())))
+    prior = {root: None}
+    queue = deque([root])
+    edges, incoming = defaultdict(list), defaultdict(set)
+    missing, conflicts = {}, []
+    budget = 16384
+    while queue:
+        node = queue.popleft()
+        values, events = dict(node[1]), {}
+        for event, dest, refs, guards, updates, alternative in steps[node[0]]:
+            budget -= 1
+            if budget < 0 or len(prior) >= 2048:
+                return dict(scope="limit", checks={k: "warning" for k in _CODES}, findings=[])
+            failed = [term for term in guards if not _enabled(values, term)]
+            if failed:
+                if all(k in resources and op in {">", ">=", "=", "=="} and values[k] < val
+                       for k, op, val in failed):
+                    missing[node] = refs
+                continue
+            new = values.copy()
+            for key, op, x in updates:
+                new[key] = x if op == "=" else values[key] + (x if op == "+=" else -x)
+            other = dest, tuple(sorted(new.items()))
+            if not alternative:
+                if event in events and events[event][0] != other and not conflicts:
+                    conflicts.append((node, event, events[event][1] + refs))
+                events[event] = other, refs
+            edges[node].append((other, refs))
+            incoming[other].add(node)
+            if other not in prior:
+                prior[other] = (node, event, refs)
+                queue.append(other)
+    findings = []
+    checks = {k: "pass" if closed else "warning" for k in _CODES}
+    def add(code, node, reason, extra=(), suffix=()):
+        trail, facts = [node[0]], list(extra)
+        cursor = node
+        while prior[cursor]:
+            cursor, event, refs = prior[cursor]
+            trail.extend([event, cursor[0]])
+            facts.extend(refs)
+        trail.reverse()
+        facts.append(start[1])
+        status = "block" if closed else "warning"
+        checks[code] = status
+        findings.append(dict(code=code, status=status, reason=reason, path=trail[:33] + list(suffix),
+                             truncated=len(trail)>33, facts=list(dict.fromkeys(facts))[:32],
+                             values=dict(node[1])))
+    if not edges[root] and (root[0] not in exits or steps[root[0]]):
+        add("B1", root, "no_start", [r for step in steps[root[0]] for r in step[2]])
+    for node, event, refs in conflicts:
+        add("B3", node, "conflict", refs, [event])
+    visited = {n[0] for n in prior}
+    for target, ref in targets.items():
+        if target not in visited:
+            add("B4", root, "unreachable", [ref], [target])
+    if not targets:
+        checks["B4"] = "not_applicable" if closed else "warning"
+    if not resources:
+        checks["B6"] = "not_applicable" if closed else "warning"
+    endpoints = {n for n in prior if n[0] in exits}
+    for node in prior:
+        if edges[node] or node in endpoints:
+            continue
+        if node in missing and not any(f["code"]=="B6" for f in findings):
+            add("B6", node, "starved", missing[node])
+        if node != root and not any(f["code"]=="B5" for f in findings):
+            add("B5", node, "stuck", [r for step in steps[node[0]] for r in step[2]])
+    if not exits:
+        checks["B2"] = "not_applicable" if closed else "warning"
+    else:
+        # Repeatedly prune sinks in the region without any legal recovery path.
+        trapped = set(prior) - _reverse(endpoints, incoming)
+        degrees = {n: len({v for v,_ in edges[n] if v in trapped}) for n in trapped}
+        leaves = deque(n for n in trapped if not degrees[n])
+        while leaves:
+            node = leaves.popleft()
+            trapped.remove(node)
+            for parent in incoming[node] & trapped:
+                degrees[parent] -= 1
+                if degrees[parent] == 0:
+                    leaves.append(parent)
+        if trapped:
+            node = next(n for n in prior if n in trapped)
+            seen = set()
+            while node not in seen:
+                seen.add(node)
+                node, refs = next((v, r) for v, r in edges[node] if v in trapped)
+            entry, trail, refs = node, [], []
+            while True:
+                node, more = next((v, r) for v, r in edges[node] if v in trapped)
+                trail.append(node[0])
+                refs.extend(more)
+                if node == entry:
+                    break
+            add("B2", node, "no_recovery", refs, trail[:16])
+            findings[-1]["truncated"] |= len(trail) > 16
+    return dict(scope="complete" if closed else "partial", checks=checks, findings=findings)

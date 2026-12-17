@@ -16,6 +16,8 @@ from .native import NativeOutcome
 from .paths import ProjectError
 
 
+from . import playable_model  # ADR-0046
+
 MECHANICS_COMMAND = "local01-extract-mechanics"
 MECHANICS_ROUTE = "/api/projects/execution/extract-mechanics"
 MECHANICS_ROLE = MECHANICS_COMMAND
@@ -57,7 +59,8 @@ _FACT_SCHEMA = _schema({
 })
 _MECHANISM_SCHEMA = _schema({"id": _STRING, "title": _STRING, "facts": _array(_FACT_SCHEMA)})
 _QUANTITY_SCHEMA = _schema({"id": _STRING, "label": _STRING})
-MECHANICS_SCHEMA = _schema({"mechanisms": _array(_MECHANISM_SCHEMA), "quantities": _array(_QUANTITY_SCHEMA)})
+MECHANICS_SCHEMA = _schema({"mechanisms": _array(_MECHANISM_SCHEMA), "quantities": _array(_QUANTITY_SCHEMA),
+                            "playability": playable_model.SCHEMA})
 
 
 def _example():
@@ -75,6 +78,7 @@ def _example():
         "source_id": source,
         "lines": [[1, "按 E 收集徽章。"], [3, cap + "。"], [5, feedback + "。"], [7, alias + "。"]],
         "result": {
+            "playability": None,
             "mechanisms": [{"id": "collect", "title": "收集徽章", "facts": [
                 fact("press", "trigger", 1, "按 E"), fact("pickup", "result", 1, "收集徽章"),
                 fact("cap", "constraint", 3, cap, quantity="queue_capacity"),
@@ -157,7 +161,7 @@ class MechanicSource:
                 "lines": [[n, lines[n - 1][1]] for n in included if lines[n - 1][1].strip()]}
         if self.review:
             data["prior"] = self.review.prompt_data()
-        prompt = _INSTRUCTIONS + "\n" + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        prompt = _INSTRUCTIONS + playable_model.PROMPT + "\n" + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         if len(prompt.encode("utf-8")) > _MAX_PROMPT_BYTES:
             raise ProjectError("mechanics_input_too_large", "The complete extraction request exceeds 128 KiB.")
         return prompt
@@ -181,6 +185,8 @@ class MechanicSource:
         if not isinstance(native_text, str) or len(native_text.encode("utf-8")) > _MAX_RESULT_BYTES:
             raise ValueError("Invalid mechanics result size.")
         raw = json.loads(native_text, object_pairs_hook=_object)
+        if isinstance(raw, dict):
+            raw.setdefault("playability", None)  # Preserve existing extraction receipts.
         _fields(raw, MECHANICS_SCHEMA)
         quantities = {}
         for item in _items(raw["quantities"], 128):
@@ -236,6 +242,9 @@ class MechanicSource:
         )
         return {"result_id": _result_id(task), "base_revision": task["base_revision"], "record_count": len(facts),
                 "records": [], "source_contract": 1, "source": self.metadata, "input_scope": scope, "focused_rule": bound_row,
+                **({"playability": raw["playability"]} if raw["playability"] and scope["kind"]=="complete_gdd"
+                   and playable_model.inspect(raw["playability"], {k for k,v in facts.items() if v["status"]=="explicit"})
+                   ["scope"] != "unavailable" else {}),
                 "mechanisms": list(mechanisms.values()),
                 "line_context": share_line_context(mechanisms.values(), lines=lines,
                                                    pending=review_metadata.get("pending_spans", ())),
