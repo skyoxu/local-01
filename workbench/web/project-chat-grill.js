@@ -166,12 +166,10 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       } finally { button.disabled = false; }
     });
   }
-
-
   // Main conversation has one action row. Keep question text, citations and decisions in the transcript.
   function compact(state, session) {
     return main && globalThis.bindChatActions && api.operation?.role !== "observer" && !session?.stale_reason &&
-      ["offered","active","paused"].includes(session?.status) && (session.status !== "offered" || !state.stageScreen);
+      ["offered","active","paused","completed"].includes(session?.status) && (session.status !== "offered" || !state.stageScreen);
   }
   function purpose(offer, short = false) {
     const focus = {
@@ -192,6 +190,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       if (mainPoint(state,waiting)) return "选「继续上次工作」回到原问题。普通聊天不会提交回答。";
     }
     if (session?.status === "offered") return purpose(session.offer);
+    if (session?.status === "completed") return session.asked.some(q=>q.status==="answered") ? "采纳会将所选回答另存为新修订。不采纳会保留原稿和访谈记录。" : "没有已回答的问题，可结束访谈返回创作。";
     if (session?.status === "paused") return "问题和回答已保留。选「继续访谈」接着上次的进度，或退出流程去聊天。";
     if (session?.status === "active") {
       if (session.asked?.some(q => q.status === "awaiting_answer"))
@@ -199,26 +198,20 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       if (session.in_flight?.status === "paused") return "请先核对原追问的结果，避免重复提交。";
       if (session.in_flight && !["failed","invalid_result","unavailable"].includes(session.in_flight.status))
         return "可以先退出流程去聊天，稍后用「继续上次工作」查看进度。";
-      return "可采纳上方的回答来修订稿件，也可以继续追问。暂停会保留问题和回答。";
+      return "可采纳一条回答并另存为新修订，也可以继续追问。暂停会保留问题和回答。";
     }
     if (answering) return "在步骤卡中回答或提出修改。退出流程后，可用「继续上次工作」回到这里。";
     return "";
   }
 
-  function invitation(file, fresh=true) {
-    const topic = file.native_name === "DESIGN.md" ? "视觉设计访谈" :
-      file.native_name === "EXPERIENCE.md" ? "交互体验访谈" : "";
-    if (topic) return fresh ? topic : "重新打开" + topic;
-    return fresh ? "进入访谈" : "重新打开访谈";
-  }
   function controls(state, session, title, action, leave) {
     const {status, offer, asked=[], in_flight:flight} = session;
     function command(label, name, fields, primary=false) {
-      return action(label,()=>change(state,session,name,fields),primary,true);
+      return action(label,()=>change(state,session,name,typeof fields==="function"?fields():fields),primary,true);
     }
     if (status === "offered") {
       for (const file of offer.materials) {
-        const button = command(invitation(file), "accept", {version_id:file.version_id});
+        const button = command(interviewInvitation(file), "accept", {version_id:file.version_id});
         button.title = "围绕「" + file.filename + "」继续追问";
       }
       command("跳过访谈","decline");
@@ -226,15 +219,20 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     }
     const paused = status === "paused";
     title.textContent = paused ? "访谈已暂停" : "深入访谈";
-    if (paused) command("继续访谈","resume",{},true);
+    const choosing = (!flight || ["failed","invalid_result","unavailable"].includes(flight.status)) &&
+      interviewDecision(state,session,title,command);
+    if (status === "completed") {
+      title.textContent = choosing ? "访谈已结束 · 是否采纳回答？" : "访谈已结束";
+      if (!choosing) command("返回创作","end",{},true);
+    } else if (paused) command("继续访谈","resume",{},!choosing);
     else if (!asked.some(q=>q.status === "awaiting_answer")) {
       if (!flight || ["failed","invalid_result","unavailable"].includes(flight.status))
-        command("下一轮追问","next",{},true);
+        command("下一轮追问","next",{},!choosing);
       else if (flight.status === "paused") title.textContent = "追问已暂停，请在子会话核对";
       else { title.textContent = "正在准备追问"; title.dataset.working = "true"; }
     }
-    if (!paused) command("暂停并返回原步骤","pause");
-    command("不采纳，结束访谈","end");
+    if (status === "active") command("暂停并返回原步骤","pause");
+    if (!choosing && status !== "completed") command("不采纳","end");
     action("退出流程",leave);
   }
 
@@ -248,7 +246,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       button.className = "quiet";
       button.textContent = label;
       button.disabled = Boolean(state.grillBusy || api.operation?.role === "observer");
-      button.addEventListener("click", () => change(state, session, command, fields));
+      button.addEventListener("click", typeof command==="function" ? command : () => change(state, session, command, fields));
       row.append(button);
       return button;
     };
@@ -266,7 +264,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       }
       const prompt = row("深入访谈", fresh ? purpose(offer) : "已跳过访谈。");
       for (const file of offer.materials) {
-        const button = action(prompt, invitation(file,fresh), "accept", {version_id:file.version_id});
+        const button = action(prompt, interviewInvitation(file,fresh), "accept", {version_id:file.version_id});
         if (button) button.title = "围绕「" + file.filename + "」继续追问";
       }
       if (fresh) action(prompt, "跳过访谈", "decline");
@@ -282,10 +280,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
         const citation = q.sources[0];
         row("第 " + q.round + " 轮 · " + name(source) + " · 第 " + citation.line + " 行",
           q.decision + "\n影响 · " + q.impact + "\n建议 · " + q.suggested_answer, "assistant");
-        if (q.status === "answered") {
-          const answer = row("你的回答", q.answer, "creator");
-          action(answer, "采纳此回答并修订 " + name(source), "adopt", {question_id:q.id, version_id:source.version_id});
-        }
+        if (q.status === "answered") row("你的回答", q.answer, "creator");
       }
       if (session.stale_reason) {
         const reason = session.stale_reason === "project_revision_changed" ? "项目修订已变化" : "原材料已失效";
@@ -323,13 +318,16 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
             ["failed", "invalid_result", "unavailable"].includes(flight.status))) action(card, "下一轮追问", "next");
         action(card, "暂停并返回原步骤", "pause");
       }
-      action(card, "不采纳，结束访谈", "end");
+      const turn = projectChatSkillTurn(state);
+      if (asked.some(q=>q.status==="answered") && stageInterview(state,mainSkillTurn(state))?.id!==session.id &&
+          stageInterview(state,turn)?.id===session.id && state.reviewInterview)
+        action(card,"在建议栏选择",()=>state.reviewInterview(turn));
     }
     if (state.grillNote?.id === session.id) row("请核对访谈", main ? "请在子会话核对原操作，未自动重发。" : state.grillNote.text);
   }
   return {append, answer, compact, controls, guidance,
     defer:(state,session,q)=>change(state,session,"defer",{question_id:q.id}),
-    finish:(state,session)=>change(state,session,"end")};
+    finish:(state,session)=>change(state,session,session.asked.some(q=>q.status==="answered")?"pause":"end")};
 }
 
 // ADR-0035. Reopen a previous question only against its current, verified checkpoint.

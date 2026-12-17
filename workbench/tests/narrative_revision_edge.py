@@ -44,7 +44,8 @@ def exercise(server):
                     source_id=guide.get("draft", {}).get("source_id", "")))}
         if task["role"] == interviews.COMMAND:
             q, = work.interview["candidates"]
-            return {"text": json.dumps({"recommendations": [{"candidate_id": q["id"], "recommendation": "first"}]})}
+            return {"text": json.dumps({"recommendations": [{"candidate_id": q["id"], "recommendation": "first",
+                                        "answers": ["Keep the gates locked.", "Open the gates."]}]})}
         role = run.workflow.id
         if role == brief_progress.ID:
             if work.prompt == "采纳简报":

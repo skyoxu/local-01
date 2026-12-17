@@ -835,6 +835,43 @@ function checkpointRecommendation(state, turn, point, session) {
     prompt:!session && offer && plan.draft + (context ? "\n本组讨论（仅作为待核实素材）：" + context : "")};
 }
 
+// AD-9, ADR-0035. The service adopts one recorded answer against its exact source version.
+function interviewDecision(state,session,title,command) {
+  const answers = session.asked.filter(q=>q.status==="answered");
+  if (!answers.length) return false;
+  const document = title.ownerDocument, box = document.createElement("div");
+  box.className = "interview-decision";
+  const summary = document.createElement("span");
+  const picker = document.createElement("select");
+  picker.setAttribute("aria-label","选择要采纳的访谈回答");
+  const previous = state.interviewChoice;
+  let selected = previous?.session===session.id && previous.version===session.version &&
+    answers.find(q=>q.id===previous.id) || answers.at(-1);
+  for (const [i,q] of answers.entries()) {
+    const option = document.createElement("option");
+    option.value = q.id;
+    option.textContent = "回答 " + (i+1) + " · " + q.decision.slice(0,36);
+    picker.append(option);
+  }
+  function preview(q) {
+    selected = q;
+    state.interviewChoice = {session:session.id,version:session.version,id:q.id};
+    picker.value = q.id;
+    summary.textContent = q.answer;
+    summary.scrollTop = 0;
+  }
+  preview(selected);
+  picker.addEventListener("change",()=>preview(answers.find(q=>q.id===picker.value) || selected));
+  if (answers.length>1) box.append(picker);
+  box.append(summary);
+  title.after(box);
+  const adopt = command("采纳","adopt",()=>({question_id:selected.id,version_id:session.source.version_id}),true);
+  picker.disabled = adopt.disabled;
+  adopt.dataset.hint = "将所选回答另存为新修订，保留原稿";
+  command("不采纳","end").dataset.hint = "结束访谈，保留原稿和访谈记录";
+  return true;
+}
+
 function showCheckpointRecommendation(progress, title, action, send, leave, interview) {
   title.textContent = progress.title;
   if (progress.hint) {
@@ -844,7 +881,7 @@ function showCheckpointRecommendation(progress, title, action, send, leave, inte
     title.after(hint);
   }
   if (progress.label) send(progress.label,progress.prompt);
-  if (progress.finish) action("结束访谈，返回创作",()=>{
+  if (progress.finish) action(interview.session.asked.some(q=>q.status==="answered")?"结束访谈，选择回答":"结束访谈，返回创作",()=>{
     const {state,turn,tell,childChat,session} = interview;
     if (state.childReplies.get(projectChildId(turn))?.text?.trim()) return tell("请先提交或清空本题草稿。");
     childChat.mainGrill.finish(state,session);

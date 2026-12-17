@@ -28,7 +28,7 @@ async function run(){
     for(let i=1;i<=11;i++){
       stage = "Plot "+n+"."+i+"?";
       await transcript.getByText(stage,{exact:false}).first().waitFor();
-      await send(i===11?"Exit workflow":"c");
+      await actions.getByRole("button",{name:i===11?"完成并保存":"继续",exact:true}).click();
     }
     await invitation.waitFor();
   }
@@ -45,7 +45,7 @@ async function run(){
     await saved();
     await send("Create brief A");
     await actions.getByRole("button",{name:"采纳简报"}).waitFor();
-    await send("采纳简报");
+    await actions.getByRole("button",{name:"采纳简报",exact:true}).click();
     await page.waitForFunction(()=>document.getElementById("guide-brief").value.length===64);
     await send("Create GDD A");
     await page.waitForFunction(()=>document.getElementById("guide-draft").value.length===64 &&
@@ -56,9 +56,9 @@ async function run(){
     stage="interview";
     await invitation.click();
     await transcript.getByText(/影响 · /).first().waitFor();
-    await chat("guide-text").filter({hasText:"访谈第 1 / 3 轮"}).waitFor();
-    await send("Keep the gates locked.");
-    await button(/^采纳此回答/).click();
+    await chat("checkpoint").getByText(/访谈第 1 \/ 3 轮/).waitFor();
+    await chat("checkpoint").getByRole("button",{name:"Keep the gates locked.",exact:true}).click();
+    await actions.getByRole("button",{name:"采纳",exact:true}).click();
     stage="adopted";
     const prepare = button("准备重新生成叙事");
     await prepare.waitFor();

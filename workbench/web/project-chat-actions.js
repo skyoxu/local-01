@@ -118,6 +118,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
   }
   wireFlow();
   function draw(state) {
+    state.reviewInterview = turn => active(state) && state.turns.some(t=>t.operation_id===turn.operation_id && !t.inherited && t.activity?.task_id===turn.activity.task_id) && focusMainTurn(state,turn,focusMode);
     const stage = state.mode === "design" && state.stageScreen;
     const turn = target(state), task = turn?.activity, gds = task?.gds;
     const point = mainPoint(state,turn), interview = stageQuestion(state,turn);
@@ -140,7 +141,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       if (session.status === "offered") {
         hint.textContent = [hasDraft && state.guidance,help].filter(Boolean).join("\n");
       } else {
-        hint.textContent = interviewProgress(session) + "，可提前结束。\n" + help;
+        hint.textContent = session.status === "completed" ? help : interviewProgress(session) + "，可提前结束。\n" + help;
       }
     } else if (!signed && api.operation?.role !== "observer" &&
         state.mode === "chat" && state.turns.length && resume) {
@@ -187,8 +188,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const atBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 90;
     if (owner !== state || signature !== key) {
       signature = key;
-      owner = state;
-      const title = document.createElement("strong"), buttons = document.createElement("div");
+      owner = state; const title = document.createElement("strong"), buttons = document.createElement("div");
       const feedback = document.createElement("span");
       feedback.setAttribute("role","status");
       feedback.hidden = !detail;

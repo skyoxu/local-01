@@ -82,7 +82,7 @@ async function run() {
     assert.equal(await chat("-guide").isVisible(),false);
     await chat("").locator(".chat-actions").getByRole("button",{name:/^进入访谈/}).click();
     await chat("-timeline").getByText(/哪类玩家/).first().waitFor();
-    const actions = chat("").locator(".chat-actions");
+    let actions = chat("").locator(".chat-actions");
     await actions.getByRole("button",{name:"退出流程",exact:true}).waitFor();
     assert.equal(await actions.getByRole("button",{name:"回答问题",exact:true}).count(),0);
     assert.equal(await chat("-text").isEditable(),true);
@@ -106,6 +106,34 @@ async function run() {
       assert.ok(await actions.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     }
     await page.setViewportSize({width:1540,height:980});
+    if (sample.defer==="complete") {
+      stage="completed interview decision";
+      const advance=actions.getByRole("button",{name:"下一轮追问",exact:true});
+      const done=actions.getByText("访谈已结束 · 是否采纳回答？",{exact:true});
+      for(let n=0;n<3;n++){
+        await answers.getByRole("button",{name:"Learn by exploring"}).click();
+        await advance.or(done).first().waitFor();
+        if(await done.isVisible())break;
+        await advance.click();
+      }
+      await done.waitFor();
+      const before=calls.length;
+      await page.reload();
+      await done.waitFor();
+      assert.equal(calls.length,before);
+      assert.equal(await chat("-timeline").getByRole("button",{name:/采纳/}).count(),0);
+      assert.deepEqual(await actions.getByRole("button").allTextContents(),["采纳","不采纳","退出流程"]);
+      for(const width of [1540,960]){
+        await page.setViewportSize({width,height:980});
+        assert.ok(await actions.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        assert.ok(await actions.locator(".action-go").evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight));
+      }
+      await actions.getByRole("button",{name:"不采纳",exact:true}).click();
+      await chat("-timeline").getByText(/未采纳，原文件不变/).first().waitFor();
+      assert.equal(calls.length,before+1);
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if (sample.defer) {
       stage="automatic interview deferral";
       if (sample.defer==="button") {
@@ -190,7 +218,7 @@ async function run() {
     await saved();
     await chat("-discussion").click();
     await draft("Retry hint");
-    assert.deepEqual(await actions.getByRole("button").allTextContents(),["结束访谈，返回创作","退出流程"]);
+    assert.deepEqual(await actions.getByRole("button").allTextContents(),["结束访谈，选择回答","退出流程"]);
     assert.doesNotMatch(await actions.innerText(),/收益有限/);
     await action("暂停并返回原步骤").click();
     await actions.getByRole("button",{name:"继续访谈"}).waitFor();
@@ -245,13 +273,26 @@ async function run() {
     await send("Retry hint","-child");
     await question(/Retry hint/);
     stage="adopt";
-    await action(/^采纳此回答/).first().click();
+    actions=chat("-actions");
+    await action("在建议栏选择").click();
+    const adopt=actions.getByRole("button",{name:"采纳",exact:true});
+    stage="decision controls";
+    await adopt.waitFor();
+    assert.equal(await child.getByRole("button",{name:/^采纳此回答/}).count(),0);
+    assert.equal(await chat("-timeline").getByRole("button",{name:/^采纳/}).count(),0);
+    assert.equal(await actions.getByRole("button",{name:"不采纳",exact:true}).count(),1);
+    const select=actions.getByRole("combobox",{name:"选择要采纳的访谈回答"});
+    assert.equal(await select.locator("option").count(),2);
+    assert.equal(await actions.locator(".interview-decision span").innerText(),"Retry hint");
+    await select.selectOption({index:0});
+    assert.equal(await actions.locator(".interview-decision span").innerText(),"Puzzle veterans");
+    await adopt.click();
     await question(/已保存新修订/);
     await draft("Separate discussion");
     assert.deepEqual(errors,[]);
     process.stdout.write(JSON.stringify({cursor,restoreRequests,operations:calls.length,emptyReply:true,closed:true,switchedProject:true,discussionSent:true,reconnected:true}));
   } catch(error) {
-    const details=await Promise.all(["-note","-guide-note","-child-note","-child-timeline","-timeline"].map(
+    const details=await Promise.all(["-actions","-note","-guide-note","-child-note","-child-timeline","-timeline"].map(
       id=>chat(id).textContent({timeout:500}).catch(()=>"")));
     throw new Error([stage,error,...errors,...details.map(d=>d.slice(-300))].join("\n"));
   } finally {

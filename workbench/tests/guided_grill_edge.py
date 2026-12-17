@@ -76,6 +76,11 @@ def run_sample(stack, server, counts, defer=None):
         assert not run.returncode, (run.stderr[-1100:], calls)
         state = api.request("POST", interviews.ROUTE, dict(**scope, stage_task=next(iter(briefs))))
         first = state["asked"][0]
+        if defer == "complete":
+            assert state["status"] == "ended" and not state.get("adoption")
+            assert state["asked"] and all(q["status"] == "answered" for q in state["asked"])
+            assert len(api.request("POST", artifact_catalog.LIST_ROUTE, scope)["artifacts"]) == 1
+            return {"status": state["status"], "answers": len(state["asked"]), "revisions": 0}
         if defer == "button":
             assert first["status"] == "answered" and first["answer"] == "Learn by exploring"
             assert calls.count("project-chat") == 0

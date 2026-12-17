@@ -217,6 +217,12 @@ function designStarted(state) {
       ["gds-create-game-brief","gds-gdd","gds-ux","gds-create-narrative"].includes(t.activity?.gds?.workflow_id)));
 }
 
+function interviewInvitation(file, fresh=true) {
+  const topic = file.native_name === "DESIGN.md" ? "视觉设计访谈" :
+    file.native_name === "EXPERIENCE.md" ? "交互体验访谈" : "";
+  if (topic) return fresh ? topic : "重新打开" + topic;
+  return fresh ? "进入访谈" : "重新打开访谈";
+}
 function designResumePoint(state, source = state.guideSource) {
   const candidates = state.turns.filter(t => {
     if (t.kind !== "design" || t.inherited || t.activity?.option_current === false) return false;
@@ -231,7 +237,7 @@ function designResumePoint(state, source = state.guideSource) {
     if (brief && state.guideBrief && brief !== state.guideBrief) return false;
     const session = stageInterview(state,t);
     return ["queued","starting","session_ready","running","stopping","awaiting_answer","paused","retryable","invalid_result"]
-      .includes(task.status) || session && !session.stale_reason && ["active","paused"].includes(session.status);
+      .includes(task.status) || session && !session.stale_reason && ["active","paused","completed"].includes(session.status);
   });
   return candidates.find(t => t.operation_id === state.mainTarget?.design) ||
     candidates.findLast(t => stageQuestion(state,t) || mainPoint(state,t)) || candidates.at(-1);

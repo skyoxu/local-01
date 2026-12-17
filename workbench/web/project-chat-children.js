@@ -83,7 +83,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     const discussion = turn?.discussion || [];
     const last = discussion.at(-1);
     const session = stageInterview(state, turn);
-    const display = JSON.stringify([state.project.id, state.threadId, turn, session, state.grillNote, state.grillBusy, entry?.pending?.operationId,
+    const display = JSON.stringify([state.project.id, state.threadId, turn, session, state.grillNote, state.grillBusy, session && mainSkillTurn(state)?.operation_id, entry?.pending?.operationId,
       entry?.request?.operation_id, panel.hidden, state.answerPage, entry?.progressReply]);
     if (display !== timelineDisplay) {
       const rows = [];

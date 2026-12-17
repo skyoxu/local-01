@@ -57,6 +57,11 @@
 #project-chat-checkpoint>summary{padding-inline-end:30px}
 #project-chat-checkpoint .checkpoint-options{margin:7px 0}
 #project-chat-checkpoint .checkpoint-options button{white-space:normal;text-align:start;overflow-wrap:anywhere}
+#project-chat .chat-actions .interview-decision{flex:1 1 100%;min-width:0;align-items:center}
+#project-chat .interview-decision select{max-width:100%;width:min(18em,100%);min-width:0;text-overflow:ellipsis;
+  padding:6px 10px;border:1px solid var(--line,#dce0e4);border-radius:9px;background:inherit;color:inherit;font:inherit}
+#project-chat .interview-decision span{flex:1 1 12em;min-width:0;max-height:4.5em;overflow:auto;overflow-wrap:anywhere;
+  white-space:pre-wrap;font-size:14px;line-height:1.5}
 #project-chat .chat-actions .checkpoint-ready{font-size:14px;color:#247751}
 #project-chat-checkpoint .checkpoint-compose button,#project-chat-checkpoint .checkpoint-primary{background:#212427;color:#fff}
 #project-chat-checkpoint button:hover:not(:disabled){filter:brightness(.93)}
