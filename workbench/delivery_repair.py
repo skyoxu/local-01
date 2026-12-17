@@ -121,7 +121,7 @@ def request(runtime, store, body):
 
 def validate(store, db, project, path, row, run):
     from . import inspection_suggestion
-    suggestion = inspection_suggestion.validate(store,db,project,row,run)
+    suggestion = inspection_suggestion.validate(store,db,project,path,row,run)
     if suggestion:
         return suggestion
     scope = store.scope

@@ -47,6 +47,11 @@ def adapter(counts, response):
         work.transition("session_ready", session_id=work.task["session_id"] or "ses_" + work.task["task_id"])
         work.before_send(running=True)
         if role == delivery_repair.ROLE:
+            if work.model_prompt.startswith("Supplement one missing GDD"):
+                stage = json.loads(work.model_prompt.split("\nSOURCE\n", 1)[1])["stage"]
+                assert work.output_schema == delivery_repair.SCHEMA
+                appendix = dict(zip(("G2", "G3", "G4"), TABLES.split("\n\n")))[stage]
+                return {"text": json.dumps(dict(edits=[], append=appendix, summary="补充本项规则。", question=""))}
             if work.model_prompt.startswith("Suggest a local GDD"):
                 import re
                 original = json.loads(re.search(r'"target":\s*("(?:[^"\\]|\\.)*")',work.model_prompt)[1])
@@ -96,6 +101,30 @@ def prepare(server, counts, response):
     return post, root
 
 
+class SupplementTests(unittest.TestCase):
+    def test_only_requested_section_or_a_question(self):
+        from unittest.mock import Mock
+        from workbench.inspection_suggestion import publish
+        db = Mock()
+
+        def preview(**changes):
+            payload = dict(edits=[], append="", summary="", question="")
+            payload.update(changes)
+            publish(db, ("w", "p"), {"task_id":"t"}, {"text":json.dumps(payload)}, {"stage":"G2"})
+            return json.loads(db.execute.call_args[0][1][0])
+
+        dbt, rt, _ = TABLES.split("\n\n")
+        for invalid in (rt, TABLES, dbt.replace("---", "??"), dbt+"\n## Extra", "G4：不适用：无结算"):
+            with self.assertRaises(NativeOutcome):
+                preview(append=invalid, summary="Wrong section")
+        with self.assertRaises(NativeOutcome):
+            preview(edits=[dict(original="A", replacement="B")], append=dbt, summary="Overwrite")
+        db.execute.assert_not_called()
+        self.assertEqual(preview(question="Which limit?")["append"], "")
+        reason = "G2：不适用：没有跨系统复用的数值参数"
+        self.assertEqual(preview(append=reason, summary="Scope")["append"], reason)
+
+
 class RepairTests(unittest.TestCase):
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory(dir=ROOT/"logs", prefix="repair-"))
@@ -115,6 +144,35 @@ class RepairTests(unittest.TestCase):
         until(lambda: self.post(delivery_selection.READ)["repair"]["phase"] not in ("writing","checking"))
         until(lambda: not self.server.execution.running)
         return self.post(delivery_selection.READ)
+
+    def test_missing_stage_preview_needs_no_line_and_preserves_materials(self):
+        from workbench.paths import ProjectError
+        before = self.post(artifact_catalog.LIST_ROUTE)["artifacts"]
+        self.post(delivery_selection.CHANGE, action="directory", generation=1, operation_id="directory")
+        body = dict(operation_id="add", action="suggest", version_id=self.root["version_id"],
+                    sha256=self.root["sha256"], line=0, issue="G2", budget=True)
+
+        def send(**changes):
+            return self.post(delivery_preflight.ROUTE, **dict(body, **changes))
+
+        for invalid in (dict(issue="G1"), dict(issue="other"), dict(line=False), dict(line=-1),
+                        dict(budget=False), dict(sha256="0"*64)):
+            with self.assertRaises(ProjectError):
+                send(**invalid)
+        self.assertEqual(self.calls[delivery_repair.ROLE], 0)
+        for stage, heading in zip(("G2", "G3", "G4"), ("## DBT", "## RT", "## LED")):
+            request = dict(operation_id="add-"+stage, issue=stage)
+            self.assertEqual(send(**request)["phase"], "writing")
+            until(lambda: not self.server.execution.running)
+            result = send(**request, action="suggest_status")
+            self.assertEqual(result["phase"], "ready", result)
+            self.assertTrue(result["append"].startswith(heading))
+            self.assertEqual(result, send(**request))
+        with self.assertRaises(ProjectError):
+            send(operation_id="add-G2", issue="G3")
+        self.assertEqual(before, self.post(artifact_catalog.LIST_ROUTE)["artifacts"])
+        self.assertEqual(self.calls[delivery_repair.ROLE], 3)
+        self.assertFalse(self.calls[delivery_preflight.ROLE])
 
     def test_inspection_preview_is_scoped_replayable_and_never_saves(self):
         before = self.post(artifact_catalog.LIST_ROUTE)["artifacts"]
@@ -154,6 +212,14 @@ class RepairTests(unittest.TestCase):
         self.assertEqual(len(drafts),2)
         self.assertEqual(drafts[self.body["root_id"]]["sha256"], self.root["sha256"])
         self.assertEqual(drafts[view["root_id"]]["parent"]["version_id"], self.body["root_id"])
+        from workbench.paths import ProjectError
+        # The previous version is still a valid independent branch. This one already has its table.
+        key = view["root_id"]
+        for version in (key, self.body["root_id"]):
+            with self.assertRaises(ProjectError):
+                self.post(delivery_preflight.ROUTE, action="suggest", operation_id="invalid-"+version[:8],
+                          version_id=version, sha256=drafts[key]["sha256"], line=0, issue="G2", budget=True)
+        self.assertEqual(self.calls[delivery_repair.ROLE], 1)
 
     def test_obsolete_tree_or_missing_budget_never_dispatches(self):
         from workbench.paths import ProjectError
