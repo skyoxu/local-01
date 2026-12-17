@@ -70,6 +70,8 @@ function page(withUpload = false, transport) {
     document.querySelectorAll = () => [];
     get("intake-message").classList = { toggle() {} };
     Object.assign(context, {
+      // ADR-0039. This fixture exercises upload and source selection with no model catalog.
+      bindModelPicker: () => () => {}, bindLocalLogin() {},
       btoa, bindWorkbenchRequest: () => api, bindProjectProgress: () => () => {}, bindProjectList: controls,
       bindProjectChatPanels: controls, bindProjectOptions: () => ({ ...controls(), observe() {} }),
       bindInterview: controls, bindHandoffReview: controls, bindProjectChat: controls, bindProjectCreation() {},
