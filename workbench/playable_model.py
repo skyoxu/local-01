@@ -14,12 +14,13 @@ def _obj(**fields):
     return {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
 
 
+_MODES = ("deterministic", "ordered", "random", "choice", "unknown")
 SCHEMA = {"anyOf": [{"type": "null"}, _obj(
     initial=_SCHEMA_STRING, initial_fact=_SCHEMA_STRING, complete={"type": "boolean"},
     values=_array(), resources=_array(), targets=_array(_obj(state=_SCHEMA_STRING, fact=_SCHEMA_STRING)),
     exits=_array(_obj(state=_SCHEMA_STRING, fact=_SCHEMA_STRING)),
     steps=_array(_obj(origin=_SCHEMA_STRING, event=_SCHEMA_STRING, destination=_SCHEMA_STRING,
-                      facts=_array(), guards=_array(), updates=_array(), alternative={"type": "boolean"}))
+                      facts=_array(), guards=_array(), updates=_array(), mode={"type": "string", "enum": list(_MODES)}))
 )]}
 PROMPT = (
     " Also include playability, null for focused/partial revisions or if no supported state model is documented. "
@@ -29,10 +30,12 @@ PROMPT = (
     "with explicit fact IDs. Include a required restart as a separate milestone after the restart event. "
     "Never require a win, exit or restart unless specified. values lists initial variable assignments like "
     "coins=1,mode=day,ready=true. resources lists consumable variable names. Each step is "
-    "{origin,event,destination,facts,guards,updates,alternative}. facts lists supporting explicit fact IDs. "
+    "{origin,event,destination,facts,guards,updates,mode}. facts lists supporting explicit fact IDs. "
     "guards are AND strings like coins>=1 or mode=day. updates like coins-=1 or ready=false. "
-    "Use empty arrays when unused. Same event in one state is deterministic unless alternative=true for "
-    "ordered or random alternatives. Set complete true ONLY for exhaustive closed rules including all routes, "
+    "Use empty arrays when unused. Use one mode per (origin,event) group. Use deterministic for "
+    "one outcome, ordered for first matching rule (preserve source order and put the fallback last), "
+    "random for possible random outcomes, choice for player-selected options. Use unknown if ambiguous. "
+    "Set complete true ONLY for exhaustive closed rules including all routes, "
     "starting values and recovery options for the modeled scope. Never invent a default or goal."
 )
 _TOKEN = re.compile(r"([A-Za-z]\w{0,39})(==|!=|>=|<=|=|\+=|-=|>|<)(-?\d{1,8}|[A-Za-z]\w{0,39})")
@@ -76,17 +79,23 @@ def _parse(model, verified):
     resources = {_name(k) for k in _list(model["resources"])}
     _need(all(type(values[k]) is int for k in resources))
     steps = defaultdict(list)
+    modes = {}
     for row in _list(model["steps"], 128):
         refs = [fact(key) for key in _list(row["facts"], 16)]
-        _need(refs and type(row["alternative"]) is bool)
+        # Legacy alternatives did not distinguish priority from chance or choice.
+        mode = row.get("mode", "deterministic" if row.get("alternative") is False else "unknown")
+        _need(refs and mode in _MODES)
+        group = _name(row["origin"]), _name(row["event"])
+        if modes.setdefault(group, mode) != mode or mode == "unknown":
+            modes[group] = "unknown"
         guards = list(_terms(row["guards"], {"=", "==", "!=", "<", ">", "<=", ">="}))
         updates = list(_terms(row["updates"], {"=", "+=", "-="}))
         _need(len({k for k, _, _ in updates}) == len(updates))
         for key, op, value in guards + updates:
             _need(type(values[key]) is type(value) and (op in {"=", "==", "!="} or type(value) is int))
         steps[_name(row["origin"])].append((_name(row["event"]), _name(row["destination"]),
-                                            refs, guards, updates, row["alternative"]))
-    return start, targets, exits, values, resources, steps
+                                            refs, guards, updates, mode))
+    return start, targets, exits, values, resources, steps, modes
 
 
 def _enabled(values, term):
@@ -115,7 +124,7 @@ def inspect(model, verified):
         return dict(scope="unavailable", checks={k: "warning" for k in _CODES}, findings=[])
 
 
-def _check(start, targets, exits, initial, resources, steps, closed):
+def _check(start, targets, exits, initial, resources, steps, modes, closed):
     root = (start[0], tuple(sorted(initial.items())))
     prior = {root: None}
     queue = deque([root])
@@ -125,7 +134,13 @@ def _check(start, targets, exits, initial, resources, steps, closed):
     while queue:
         node = queue.popleft()
         values, events = dict(node[1]), {}
-        for event, dest, refs, guards, updates, alternative in steps[node[0]]:
+        matched = set()
+        for event, dest, refs, guards, updates, _ in steps[node[0]]:
+            mode = modes[node[0], event]
+            if mode == "unknown":
+                closed = False
+            if event in matched:
+                continue
             budget -= 1
             if budget < 0 or len(prior) >= 2048:
                 return dict(scope="limit", checks={k: "warning" for k in _CODES}, findings=[])
@@ -135,11 +150,13 @@ def _check(start, targets, exits, initial, resources, steps, closed):
                        for k, op, val in failed):
                     missing[node] = refs
                 continue
+            if mode == "ordered":
+                matched.add(event)
             new = values.copy()
             for key, op, x in updates:
                 new[key] = x if op == "=" else values[key] + (x if op == "+=" else -x)
             other = dest, tuple(sorted(new.items()))
-            if not alternative:
+            if mode == "deterministic":
                 if event in events and events[event][0] != other and not conflicts:
                     conflicts.append((node, event, events[event][1] + refs))
                 events[event] = other, refs

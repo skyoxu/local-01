@@ -48,6 +48,26 @@ class Playability(unittest.TestCase):
         self.check([], first, dict(other, guards=["coin>0"]))
         self.check([], first, step("unused","go","a"),step("unused","go","b"))
 
+    def test_ordered_rules_take_only_first_match_per_event_and_state(self):
+        entry = dict(step("begin", "go", "begin", "coin>=0"), mode="ordered")
+        fallback = dict(step("begin", "go", "done"), mode="ordered")
+        self.check(["B2", "B4"], entry, fallback)
+        self.check([], fallback, dict(entry, destination="pit"))
+        self.check([], dict(entry, guards=["coin>0"]), fallback)
+        self.check([], entry, fallback, step("begin", "escape", "done"))
+        self.check([], dict(entry, guards=["coin=0"], updates=["coin+=1"]), fallback)
+
+    def test_choice_random_and_ambiguous_legacy_rules(self):
+        first = step("begin", "go", "done")
+        other = step("begin", "go", "pit")
+        for mode in ("random", "choice"):
+            self.check(["B5"], dict(first, mode=mode), dict(other, mode=mode))
+        for branch in (dict(other, alternative=True), dict(other, mode="unknown"),
+                       dict(other, mode="ordered")):
+            report = self.check([], first, branch)
+            self.assertEqual(report["scope"], "partial")
+            self.assertEqual(report["checks"]["B5"], "warning")
+
     def test_partial_and_budget_never_prove_failure(self):
         self.assertEqual(self.check([],step("begin","spin","begin"),complete=False)["scope"],"partial")
         self.assertEqual(self.check([],step("begin","spin","begin",update="coin+=1"))["scope"],"limit")
