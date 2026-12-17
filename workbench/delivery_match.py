@@ -65,9 +65,14 @@ def _mechanics(db, scope, source, document, pins, options, gaps, match):
         return None, None
     extraction, projection = extractions[selected["id"]]
     reports = {}
-    for key, candidate in evidence._pillars(db, scope, source).items():
+    # ADR-0045. Refreshes share a mechanics revision. Retain a pinned review;
+    # otherwise offer the newest verified publication for that exact revision.
+    candidates = evidence._pillars(db, scope, source)
+    for key, candidate in reversed(list(candidates.items())):
         binding = candidate["mechanics_revision"]
         if evidence._identity(binding) != evidence._identity(extraction):
+            continue
+        if reports or ("pillars" in pins and pins["pillars"]["id"] in candidates and pins["pillars"]["id"] != key):
             continue
         report, issues = evidence._selected_pillars(candidate, document.text, extraction)
         if issues:

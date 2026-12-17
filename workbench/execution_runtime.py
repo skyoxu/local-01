@@ -234,6 +234,9 @@ class ExecutionRuntime:
     def _run_scheduled(self, work, key):
         try:
             self._execute(work)
+            if work.task["role"] == gdd_focus.ROLE:
+                from .pillar_refresh import on_failure
+                on_failure(work)
             if work.task["role"] in (MECHANICS_ROLE, PILLAR_ROLE):
                 delivery_repair.advance(self, work.store)
         finally:

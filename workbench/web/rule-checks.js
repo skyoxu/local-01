@@ -104,7 +104,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
           panel.evidence.prototype_focus.state !== "running") form.requestSubmit();
     } : undefined;
     submit.title = refreshable || action(view) !== "refresh" ?
-      "文档结构与引用通过后会使用模型额度分析原型三问" : "";
+      "文档结构与引用通过后会使用模型额度更新原型三问和支柱评审" : "";
     const source = view?.source ?? pendingSource;
     const inspection = source && {projectId:displayed.projectId, id:source.id, revision:source.revision,
       current:options.get(source.id)?.current && view?.source_status !== "historical"};
@@ -167,10 +167,11 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       if (!matches(request, parameters, result) || result.project_revision < revision) {
         throw new Error("所选修订与核验记录不匹配。");
       }
-      const {prototype_focus, ...checks} = result;
+      const {prototype_focus, save_evidence, ...checks} = result;
       const view = JSON.stringify(checks);
       if (loading.view === view) {
-        if (JSON.stringify(prototype_focus) !== JSON.stringify(panel.evidence?.prototype_focus)) summary(result);
+        if (JSON.stringify(prototype_focus) !== JSON.stringify(panel.evidence?.prototype_focus) ||
+            JSON.stringify(save_evidence) !== JSON.stringify(panel.evidence?.save_evidence)) summary(result);
         return result;
       }
       loading.view = view;
@@ -282,7 +283,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       if (error.status >= 400 && error.status < 500) sessionStorage.removeItem(key);
       throw error;
     }
-    if (selected() && await load({force:true}) && selected()) status("核验回执已刷新，未新增记录。原型三问见摘要顶部。");
+    if (selected() && await load({force:true}) && selected()) status("核验回执已刷新，未新增记录。三问与支柱评审进度见摘要顶部。");
   }
   form.addEventListener("submit", async event => {
     event.preventDefault();
@@ -314,6 +315,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
             api.operation?.role !== "observer" && live.prototype_focus && live.layers.G1?.status === "pass" &&
             live.prototype_focus.receipt_id === live.history[0].result_id &&
             displayedView?.prototype_focus?.receipt_id === live.prototype_focus.receipt_id &&
+            !live.save_evidence?.jobs?.some(j => j.kind === "pillars" && ["pending","running"].includes(j.state)) &&
             displayedView.prototype_focus.task_id === live.prototype_focus.task_id &&
             ![displayedView.prototype_focus.state, live.prototype_focus.state].includes("running")) {
           await refreshPrototype(parameters, live.prototype_focus.receipt_id, selected);
@@ -330,7 +332,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
           receipt.project_revision !== base) throw new Error("核验回执与所选 GDD 或操作不匹配。");
       sessionStorage.removeItem(key);
       if (selected()) await load({ force: true });
-      if (receipt.focus_error && selected()) status("核验已保存，原型三问暂未开始。请稍后刷新核验回执。");
+      if (receipt.focus_error && selected()) status("核验已保存，三问与支柱评审暂未开始。请稍后刷新核验回执。");
     } catch (error) {
       if (error.status >= 400 && error.status < 500) sessionStorage.removeItem(key);
       if (selected()) status(error.message);

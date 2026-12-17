@@ -9,7 +9,7 @@ import { current } from './navigation.ts'
 import { chat, id } from './native.ts'
 import type { DeliveryView } from './Delivery.tsx'
 import './evidence.css'
-type Job = {kind:'layers'|'mechanics'|'pillars'; mechanics_result_id?:string
+type Job = {kind:'layers'|'mechanics'|'pillars'; mechanics_result_id?:string; focus_task_id?:string
   review?:{result_id:string;dispositions:unknown[]}; state:string; dispatches:number; retry?:boolean; can_recheck?:boolean
   event_id:string; diagnostic?:string; task_id?:string; rule_hash:string; input_hash:string}
 import {MechanicsTable} from './MechanicsTable.tsx'
@@ -47,6 +47,22 @@ function matches(tree:DeliveryView|undefined, view?:Snapshot){
     (!view.save_evidence||view.save_evidence.version_id===tree.root_id)
 }
 
+// ADR-0045. Only the review pinned to this exact answer can complete the refresh.
+function refreshing(view:Snapshot){
+  return view.prototype_focus?.state==='running'||view.save_evidence?.jobs.some(j=>
+    (j.kind==='layers'||j.kind==='pillars')&&['pending','running'].includes(j.state))===true
+}
+function linkedReview(view:Snapshot,focus:Focus){
+  if(focus.state!=='completed'||!focus.task_id)return ''
+  const jobs=view.save_evidence?.jobs??[]
+  const review=jobs.find(j=>j.kind==='pillars'&&j.focus_task_id===focus.task_id&&j.state!=='historical')
+  if(!review)return jobs.some(j=>j.kind==='mechanics'&&['pending','running'].includes(j.state))?
+    '三问已更新，等待本版机制提取完成。':'三问已更新，支柱评审未同步。请检查本版机制与评审任务。'
+  if(review.state==='completed'&&review.review)return '原型三问和支柱评审已同步更新。'
+  if(['running','pending'].includes(review.state))return '三问已更新，正在评审本版设计支柱…'
+  return '三问已更新，支柱评审未完成。'+(review.retry?'可在「GDD 核验与机制」中仅重试支柱评审。':'请核对支柱评审任务。')
+}
+
 // ADR-0036. Keep each disclosure stable across updates to this receipt only.
 export function PrototypeQuestions({tree,view}:{tree?:DeliveryView;view?:Snapshot}){
   const focus=view?.prototype_focus
@@ -55,12 +71,12 @@ export function PrototypeQuestions({tree,view}:{tree?:DeliveryView;view?:Snapsho
   const refresh=panel()?.refreshPrototype
   const note=state==='idle'?'刷新核验回执后，AI 会根据这版 GDD 回答。':
     state==='running'?(answers?'正在更新，暂时显示上次回答。':'正在分析这版 GDD…'):
-    state==='failed'?(reasons[focus.diagnostic??'']??'本次分析未完成')+(answers?'，保留上次回答。':'。'):''
+    state==='failed'?(reasons[focus.diagnostic??'']??'本次分析未完成')+(answers?'，保留上次回答。':'。')+'本次未同步更新支柱评审。':linkedReview(view,focus)
   return <section className="ls-prototype" aria-label="原型三问" data-prototype-focus="" data-state={state}>
     <div><h3>原型三问</h3><span data-hint={view.source?.filename}>{view.source?.filename}</span>
-      {refresh&&<ConfirmRefresh key={receipt_id} label="刷新原型三问" file={view.source?.filename} disabled={state==='running'}
-        hint={state==='running'?'正在分析原型三问':'刷新原型三问\n重新分析会使用模型额度。'}
-        description="AI 将根据这版 GDD 重新回答原型三问，会使用模型额度。原稿不会被修改。" onConfirm={()=>refresh(receipt_id)}/>}
+      {refresh&&<ConfirmRefresh key={receipt_id} label="刷新原型三问" file={view.source?.filename} disabled={refreshing(view)}
+        hint={refreshing(view)?'正在核验或更新三问与支柱评审':'刷新原型三问\n同步更新支柱评审，会使用模型额度。'}
+        description="AI 将重新回答原型三问，并用本版已有机制更新支柱评审。两项都会使用模型额度。不会重新提取机制，原稿不会被修改。" onConfirm={()=>refresh(receipt_id)}/>}
     </div>
     {note&&<p role="status">{note}</p>}
     {(['experience','decision','minimum'] as const).map(key=>
@@ -159,7 +175,7 @@ function DialogHeader({title}:{title:string}){
 // ADR-0044. The summary opens the exact version's existing dialog, preserving draft decisions.
 export function PillarShortcut({tree,view}:{tree?:DeliveryView;view?:Snapshot}){
   if(!view?.source||view.project_id!==current().active||!matches(tree,view))return null
-  const job=view.save_evidence?.jobs.find(item=>item.kind==='pillars'&&item.state==='completed'&&item.review)
+  const job=view.save_evidence?.jobs.slice().reverse().find(item=>item.kind==='pillars'&&item.state==='completed'&&item.review)
   if(!job)return null
   const target='pillar-review-'+job.event_id
   function open(){
@@ -326,16 +342,15 @@ function CheckHeading({view}:{view:Snapshot}){
     sync()
     return ()=>changes.disconnect()
   },[submit,note,view.source?.id])
-  const running=view.prototype_focus?.state==='running'||view.save_evidence?.jobs.some(job=>
-    job.kind==='layers'&&['pending','running'].includes(job.state))
+  const running=refreshing(view)
   const available=view.source_status==='current'&&!disabled&&!running
   function recheck(){
     if(!available||submit.disabled||panel().hidden||read()!==view||
         view.project_id!==current().active||picker.value!==view.source?.id)return
     form.requestSubmit()
   }
-  const hint=view.source_status==='historical'?'历史版本仅供查看':running?'正在核验或分析原型三问':
-    !available?'暂时无法重新核验':'重新核验\n文档结构与引用通过后，将使用模型额度更新原型三问。'
+  const hint=view.source_status==='historical'?'历史版本仅供查看':running?'正在核验或更新三问与支柱评审':
+    !available?'暂时无法重新核验':'重新核验\n文档结构与引用通过后，将使用模型额度更新原型三问及支柱评审。'
   return <>
     <div className="ls-check-heading">
       <h3>GDD 核验与机制</h3>
@@ -343,7 +358,7 @@ function CheckHeading({view}:{view:Snapshot}){
         {view.save_evidence?.version_id&&<button type="button" className="ls-inspect" aria-haspopup="dialog"
           onClick={()=>inspectVersion(view)}>查看核验</button>}
         <ConfirmRefresh key={view.source?.id} label="重新核验" hint={hint} disabled={!available} file={view.source?.filename}
-          description="将刷新这版 GDD 的核验结果。文档结构与引用通过后，AI 会使用模型额度更新原型三问。" onConfirm={recheck}/>
+          description="将刷新这版 GDD 的核验结果。文档结构与引用通过后，AI 会使用模型额度更新原型三问，再用本版已有机制更新支柱评审。不会重新提取机制。" onConfirm={recheck}/>
       </div>
     </div>
     {message&&<div role="status" className="ls-check-message">{message}</div>}
@@ -353,16 +368,29 @@ function EvidenceSummary({view}:{view?:Snapshot}){
   const data=view?.save_evidence
   if(!view?.source||!data?.version_id)return null
   const comparison=data.comparison
+  const reviews=data.jobs.filter(j=>j.kind==='pillars')
+  const latest=reviews[reviews.length-1]
+  const usable=reviews.slice().reverse().find(j=>j.state==='completed'&&j.review)
+  const previous=reviews.filter(j=>j!==latest&&j!==usable)
   return <>
     <div className="ls-check-message">通过 {view.counts.passed} / 适用 {view.counts.applicable}
       {!!view.counts.unknown&&' · 待确定 '+view.counts.unknown}</div>
-    {data.jobs.map(job=><JobCard job={job} key={job.event_id}>
+    {data.jobs.filter(j=>j.kind!=='pillars'||j===latest||j===usable).map(job=><JobCard job={job} key={job.event_id}>
       {job.kind==='layers'&&<div className="ls-stages">{Object.entries(stages).map(([id,title])=>{
         const status=view.layers?.[id]?.status
         return <button key={id} type="button" data-check-stage={id} data-status={status} aria-haspopup="dialog"
           onClick={()=>inspectVersion(view,id)}><span>{id}　{title}</span><b>{status?verdicts[status]??'待判定':'待检查'}</b></button>
       })}</div>}
     </JobCard>)}
+    {previous.length>0&&<details><summary>以往支柱评审 · {previous.length}</summary>
+      {previous.slice().reverse().map((job,i)=><div key={job.event_id}>
+        {job.review&&<button type="button" onClick={()=>{
+          const dialog=document.getElementById('pillar-review-'+job.event_id)
+          if(dialog instanceof HTMLDialogElement&&!dialog.open)dialog.showModal()
+        }}>查看以往评审 {previous.length-i} · {job.review.dispositions.length} 次决定</button>}
+        <JobCard job={{...job,retry:false}}/>
+      </div>)}
+    </details>}
     {comparison?.parent_version&&<details><summary>与上版对照</summary><div>上版 · {comparison.parent_version}</div>
       {!!comparison.changed?.length&&<div>依据已变更 · {comparison.changed.map(k=>stages[k]??k).join('、')}</div>}
       {Object.entries(comparison.reused??{}).map(([name,row])=><p key={name}>

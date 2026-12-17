@@ -71,7 +71,7 @@ def sample(server, counts):
                     for r in save_evidence.rows(db, (server.workspace.id,identity))]
 
     def complete(n):
-        until(lambda: len(items:=jobs()) == 3*n and all(r["state"]=="completed" for r in items))
+        until(lambda: len(items:=jobs()) == 3*n + (2 if n>1 else 0) and all(r["state"]=="completed" for r in items))
         return [r for r in jobs() if r["kind"] == "mechanics"][-1]
 
     def save(limit):
@@ -125,7 +125,7 @@ def sample(server, counts):
             last = complete(4)
             api.request("POST", DISCARD_ROUTE, dict(scope, task_id=last["task_id"], result_id=last["result_id"],
                         source_id=last["source_id"], fact_id="cap", operation_id="discard", reason="Synthetic edit"))
-            until(lambda: len(items:=jobs()) == 13 and all(r["state"]=="completed" for r in items))
+            until(lambda: len(items:=jobs()) == 15 and all(r["state"]=="completed" for r in items))
             snapshot("before")
             api.request("POST",artifact_revisions.ROUTE,request)
             print(json.dumps(last), file=proc.stdin, flush=True)
@@ -144,9 +144,9 @@ def sample(server, counts):
     assert server.browser_sessions.used(ticket)
     rows = [j for j in history["after"]["jobs"] if j["kind"] != "pillars"]
     reviews = [j for j in history["after"]["jobs"] if j["kind"] == "pillars"]
-    assert [j["dispatches"] for j in reviews] == [1] * 5
-    assert len({j["input_hash"] for j in reviews}) == 5
-    assert [j["version_id"] for j in reviews] == [r["version_id"] for r in rows[1::2]] + [last["version_id"]]
+    assert [j["dispatches"] for j in reviews] == [1] * 7
+    assert len({j["input_hash"] for j in reviews}) == 7
+    assert [j["version_id"] for j in reviews] == [initial["version_id"]] * 2 + [r["version_id"] for r in rows[1::2]] + [last["version_id"]]
     assert len({r["version_id"] for r in rows}) == 4 and len({r["event_id"] for r in rows}) == 8
     assert all(r["source_revision"] == 0 for r in rows)
     assert [r["dispatches"] for r in rows] == [1,1,1,2,1,1,1,1]

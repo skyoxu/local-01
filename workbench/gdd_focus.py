@@ -65,6 +65,19 @@ def summary(db, scope, receipt, worker):
         WHERE f.workspace_id=? AND f.project_id=? AND f.receipt_id=? AND t.role=?
         AND t.status='completed' AND w.published=1 AND w.generation=0 AND f.answers IS NOT NULL
         ORDER BY f.seq DESC LIMIT 1""", (*scope, receipt, ROLE)).fetchone()
+    if not previous and data["state"] == "failed":
+        # A new check receipt may refer to precisely the same design input.
+        previous = db.execute("""SELECT f.task_id,f.answers FROM prototype_focus f
+            JOIN executor_task t USING (workspace_id,project_id,task_id,operation_id)
+            JOIN executor_result_write w USING (workspace_id,project_id,task_id,operation_id)
+            JOIN local_gdd_check c ON c.workspace_id=f.workspace_id AND c.project_id=f.project_id
+                AND json_extract(c.payload,'$.result_id')=f.receipt_id
+            JOIN local_gdd_check target ON target.workspace_id=c.workspace_id AND target.project_id=c.project_id
+                AND json_extract(target.payload,'$.result_id')=? AND target.sequence>c.sequence
+                AND json_extract(target.payload,'$.source')=json_extract(c.payload,'$.source')
+            WHERE f.workspace_id=? AND f.project_id=? AND t.role=? AND t.status='completed'
+                AND w.published=1 AND w.generation=0 AND f.answers IS NOT NULL
+            ORDER BY f.seq DESC LIMIT 1""", (receipt,*scope,ROLE)).fetchone()
     if previous:
         data["answers"] = json.loads(previous["answers"])
         if previous["task_id"] == latest["task_id"]:
@@ -206,3 +219,12 @@ def publish(work, result):
         execution_results.publish(db, store.scope, row, run)
         store._update(db, row["task_id"], status="completed", diagnostic=None)
         store._record(db, row["task_id"])
+        # ADR-0045. An optional follow-up must never roll back valid answers.
+        from . import pillar_refresh
+        db.execute("SAVEPOINT focus_review")
+        try:
+            pillar_refresh.after_focus(db, store.scope, json.loads(run["prompt"]), row)
+        except ProjectError:
+            db.execute("ROLLBACK TO focus_review")
+        finally:
+            db.execute("RELEASE focus_review")

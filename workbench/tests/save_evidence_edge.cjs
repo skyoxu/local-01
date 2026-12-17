@@ -184,6 +184,7 @@ async function run(){
       await (i===0?focusRefresh:recheck).click();
       await prompt.waitFor();
       assert.match(await prompt.innerText(),i===0?/刷新原型三问/:/重新核验/);
+      assert.match(await prompt.innerText(),/支柱评审/);
       assert.equal(focusPosts,i);
       assert.ok(await prompt.getByRole("button",{name:"取消",exact:true}).evaluate(n=>n===document.activeElement));
       await confirm.click();
@@ -191,6 +192,8 @@ async function run(){
       await loaded;
       await at(".ls-check-message").filter({hasText:"核验回执已刷新"}).waitFor();
       await answer(i+1);
+      await focus.getByText("原型三问和支柱评审已同步更新。",{exact:true}).waitFor();
+      assert.equal(await at(".ls-summary [data-job=pillars][data-state=completed]").count(),i+2);
       if(i===0)await decision.locator("summary").click();
       assert.ok(await decision.locator("summary").isVisible());
       assert.ok(!await decision.locator("p").isVisible());

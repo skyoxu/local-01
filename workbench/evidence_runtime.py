@@ -200,6 +200,8 @@ def summary(db, scope, job, worker=None, interrupted=()):
         try:
             snapshot, _ = pillar_feedback.verify(db, scope, job)
             item.update(mechanics_task_id=snapshot["task_id"], mechanics_result_id=snapshot["result_id"])
+            if "prototype_focus" in snapshot:
+                item["focus_task_id"] = snapshot["prototype_focus"]["task_id"]
         except ProjectError:
             if item["state"] != "stale":
                 item.update(state="historical", diagnostic="evidence_changed")

@@ -54,8 +54,13 @@ def _snapshot(db, scope, task_id, result_id, source_id):
                  pending_spans=report.get("pending_spans", [])), docs)
 
 
-def register(db, scope, task, result_id, source_id):
+def register(db, scope, task, result_id, source_id, *, focus_task=None):
     snapshot, docs = _snapshot(db, scope, task["task_id"], result_id, source_id)
+    from . import pillar_refresh
+    if not pillar_refresh.bind(db, scope, snapshot, task=focus_task, worker=dict(task).get("worker_id")):
+        return
+    if focus_task and "prototype_focus" not in snapshot:
+        raise ProjectError("evidence_changed", "The prototype answers could not be verified.")
     revision = snapshot["source"]["revision"]
     saved = next((j for j in ledger.rows(db, scope, source_id) if j["kind"] == "mechanics"), None)
     if saved:
@@ -103,6 +108,9 @@ def verify(db, scope, job):
     try:
         snapshot = read(db, scope, job["event_id"])
         current, docs = _snapshot(db, scope, snapshot["task_id"], snapshot["result_id"], job["source_id"])
+        if "prototype_focus" in snapshot:
+            from . import pillar_refresh
+            pillar_refresh.bind(db, scope, current, task=snapshot["prototype_focus"]["task_id"])
         if (snapshot != current or current["source"]["revision"] != job["source_revision"]
                 or ledger.digest(current) != job["input_hash"] or job["kind"] != "pillars" or not ledger.readable_rules(job)
                 or job["event_id"] != ledger.digest([*scope, job["version_id"], "pillars",
