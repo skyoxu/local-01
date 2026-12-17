@@ -21,12 +21,22 @@ async function run(){
     await open.click();
     const action=dialog.getByRole("button",{name:"AI 一键修订并预审",exact:true});
     await action.waitFor();
+    assert.equal(await action.locator("svg").count(),0);
+    const icons=await dialog.evaluateHandle(el=>{
+      const state={seen:false,observer:new MutationObserver(()=>{
+        if(el.querySelector(".ls-ai-repair button svg"))state.seen=true;
+      })};
+      state.observer.observe(el,{childList:true,subtree:true});
+      return state;
+    });
     assert.deepEqual(writes,[]);
     await action.click();
     await dialog.locator('[data-review=passed]').waitFor({state:"attached"});
     await dialog.locator('[data-repair=reviewed]').waitFor();
     assert.match(await dialog.innerText(),/已另存/);
     assert.equal(await action.count(),0);
+    assert.equal(await icons.evaluate(state=>{state.observer.disconnect();return state.seen;}),false);
+    await icons.dispose();
     await dialog.getByRole("button",{name:"关闭交付预审"}).click();
     await open.click();
     await dialog.locator('[data-review=passed]').waitFor({state:"attached"});
