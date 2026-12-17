@@ -205,15 +205,17 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     return "";
   }
 
+  function invitation(offer, index, fresh=true) {
+    return (fresh ? "进入访谈" : "重新打开访谈") + (offer.materials.length > 1 ? " " + (index+1) : "");
+  }
   function controls(state, session, title, action, leave) {
     const {status, offer, asked=[], in_flight:flight} = session;
     function command(label, name, fields, primary=false) {
       return action(label,()=>change(state,session,name,fields),primary,true);
     }
     if (status === "offered") {
-      for (const file of offer.materials) {
-        const suffix = offer.materials.length > 1 ? " · " + file.filename : "";
-        const button = command("进入访谈" + suffix, "accept", {version_id:file.version_id});
+      for (const [index,file] of offer.materials.entries()) {
+        const button = command(invitation(offer,index), "accept", {version_id:file.version_id});
         button.title = "围绕「" + file.filename + "」继续追问";
       }
       command("跳过访谈","decline");
@@ -245,6 +247,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       button.disabled = Boolean(state.grillBusy || api.operation?.role === "observer");
       button.addEventListener("click", () => change(state, session, command, fields));
       row.append(button);
+      return button;
     };
     const row = (label, text, role="status") => {
       const card = projectChatMessage(document, label, text, role);
@@ -259,8 +262,10 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
         return;
       }
       const prompt = row("深入访谈", fresh ? purpose(offer) : "已跳过访谈。");
-      for (const file of offer.materials)
-        action(prompt, (fresh ? "进入访谈 · " : "重新打开访谈 · ") + name(file), "accept", {version_id:file.version_id});
+      for (const [index,file] of offer.materials.entries()) {
+        const button = action(prompt, invitation(offer,index,fresh), "accept", {version_id:file.version_id});
+        if (button) button.title = "围绕「" + file.filename + "」继续追问";
+      }
       if (fresh) action(prompt, "跳过访谈", "decline");
     } else if (status === "adopted" || status === "ended") {
       row("已回到原步骤", session.adoption ? "已保存新修订 · " + name(session.adoption.revision) : "未采纳，原文件不变。");

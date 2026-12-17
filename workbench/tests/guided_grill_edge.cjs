@@ -44,7 +44,8 @@ async function run() {
     await main.getByRole("button",{name:"采纳简报",exact:true}).click();
     const invitation = main.getByRole("button",{name:/^进入访谈/});
     await invitation.waitFor();
-    assert.equal(await invitation.count(),1);
+    assert.deepEqual(await invitation.allTextContents(),["进入访谈"]);
+    assert.match(await invitation.getAttribute("title"),/围绕「.+」继续追问/);
     assert.equal(await chat("-guide").locator("button").count(),0);
     assert.equal(await main.locator(".chat-step-help").count(),0);
     assert.match(await chat("-guide-text").innerText(),/访谈.*哪类玩家.*可跳过/);
@@ -209,6 +210,8 @@ async function run() {
     stage="reload and reopen";
     await page.reload();
     await action(/^重新打开访谈/).waitFor();
+    assert.deepEqual(await action(/^重新打开访谈/).allTextContents(),["重新打开访谈"]);
+    assert.match(await action(/^重新打开访谈/).getAttribute("title"),/围绕「.+」继续追问/);
     assert.equal(await action(/^进入访谈/).count(),0);
     await page.getByRole("tab",{name:/Create brief A/}).click();
     await action("继续访谈").waitFor();
