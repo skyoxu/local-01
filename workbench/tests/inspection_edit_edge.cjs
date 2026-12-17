@@ -6,10 +6,11 @@ async function run(){
   const sample=JSON.parse((await input[Symbol.asyncIterator]().next()).value);
   const browser=await chromium.launch({channel:"msedge",headless:true,chromiumSandbox:true});
   const page=await browser.newPage({viewport:{width:1560,height:970}});
-  const errors=[],writes=[];
+  const errors=[],writes=[],rounds=[];
   page.setDefaultTimeout(14000);
   page.on("pageerror",e=>errors.push(e.message));
   page.on("request",r=>{
+    if(r.url().endsWith("/preflight")&&r.postDataJSON()?.action==="suggest")rounds.push(r.postDataJSON().attempt);
     if(/\/(select|preflight|confirm|export)$/.test(new URL(r.url()).pathname))writes.push(r.postDataJSON().action);
   });
   try{
@@ -42,6 +43,7 @@ async function run(){
       await adopt.waitFor();
       const report=editor.locator(".ls-preview-check");
       assert.match(await report.innerText(),/保存前预核验/);
+      if(section==="LED")assert.match(await report.innerText(),/第 2 次/);
       assert.equal(await report.getAttribute("data-invalid"),"false");
       assert.ok(await adopt.isEnabled());
       assert.equal(await form.inputValue(),source);
@@ -55,7 +57,7 @@ async function run(){
       await editor.getByRole("button",{name:"返回核验"}).click();
       await editor.waitFor({state:"hidden"});
     }
-    assert.equal(writes.filter(a=>a==="suggest").length,3);
+    assert.deepEqual(rounds,[1,1,1,2]);
     const beforeLine=writes.slice();
     await inspector.getByRole('button',{name:/同一状态与事件对应互斥结果/}).click();
     const selected=()=>editor.locator('textarea').evaluate(t=>t.value.slice(t.selectionStart,t.selectionEnd));
@@ -155,8 +157,15 @@ Second revision from G2.
       if(reason.test("消费行找不到")){
         const unedited=await field.inputValue();
         await assist.click();
+        await editor.getByRole("button",{name:"停止后续重试"}).click();
         const invalid=editor.locator(".ls-preview-check[data-invalid=true]");
         await invalid.waitFor();
+        assert.match(await invalid.innerText(),/已停止后续重试/);
+        assert.equal(rounds.length,6);
+        await assist.click();
+        await editor.getByText(/上次预核验 · G2/).waitFor();
+        await invalid.waitFor({timeout:35000});
+        assert.match(await invalid.innerText(),/已尝试 5 次/);
         assert.match(await invalid.innerText(),/G2 需补齐/);
         assert.ok(await apply.isDisabled());
         assert.equal(await field.inputValue(),unedited);
@@ -174,11 +183,11 @@ Second revision from G2.
       await editor.waitFor({state:"hidden"});
     }
     await inspector.getByRole("button",{name:"关闭",exact:true}).click();
-    assert.equal(writes.filter(a=>a==='suggest').length,5);
+    assert.deepEqual(rounds,[1,1,1,2,1,1,1,2,3,4,5]);
     assert.equal(writes.filter(a=>a==='suggest_pair').length,1);
     assert.ok(writes.every(a=>['suggest','suggest_status','suggest_pair'].includes(a)));
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),writes,source:true,stagePreviews:cases.map(c=>c[1]),conflictLines:[12,14],review:true,manual:true,saved:true,returnedToRevision:['mechanics','G2'],ruleHints:3,blockedLatest:true,rejectedEditRetained:true,liveModels:0}));
+    console.log(JSON.stringify({edge:browser.version(),rounds,writes,source:true,stagePreviews:cases.map(c=>c[1]),conflictLines:[12,14],review:true,manual:true,saved:true,returnedToRevision:['mechanics','G2'],ruleHints:3,blockedLatest:true,rejectedEditRetained:true,liveModels:0}));
   }catch(e){
     console.error(errors,writes,(await page.locator('dialog[open]').allTextContents()).join("").slice(-600));
     throw e;

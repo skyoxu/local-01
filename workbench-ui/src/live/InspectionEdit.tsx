@@ -1,5 +1,5 @@
 // ADR-0046. Read the selected original by version. An AI preview never writes an artifact.
-import {useEffect,useLayoutEffect,useRef,useState} from 'react'
+import {useLayoutEffect,useRef,useState} from 'react'
 import {Editor} from './ArtifactCatalog.tsx'
 import {revisionJournal,verifyOriginal,type Original} from './artifacts.ts'
 import type {RevisionEvents} from './useInspectionSession.ts'
@@ -8,7 +8,8 @@ import {current} from './navigation.ts'
 export type Target={pair?:boolean;stage?:'G2'|'G3'|'G4';issue:string;lines:number[];related?:boolean;external?:string}
 type Props={revision:RevisionEvents;target:Target;project:string;version:string;sha:string;dismiss:()=>void}
 type Check={layers:Record<string,string>;issues:{stage:string;code:string;lines:number[]}[]}
-type Preview={phase:string;start?:number;append?:string;replacement?:string;note?:string;check?:Check}
+const attempts=5
+type Preview={phase:string;attempt?:number;start?:number;append?:string;replacement?:string;note?:string;check?:Check}
 const labels:Record<string,string>={pass:'通过',not_applicable:'不适用',pending:'需补齐',issue:'有冲突'}
 const advice:Record<string,string>={
   missing_dbt_authority:'消费行找不到对应的权威定义，请对齐参数 ID 和作用域。',
@@ -16,14 +17,16 @@ const advice:Record<string,string>={
   dbt_unit_ambiguous:'请统一权威与消费行的单位。',dbt_value_conflict:'权威与消费行的数值不同。',
   unverified_pair:'未核实权威行与消费行的对应关系。',unresolved_rt_entry:'请检查分支条件与动作。',
   unresolved_led_input_or_operation:'请检查输入、操作与单位。'}
-function CheckResult({check}:{check?:Check}){
+function CheckResult({check,attempt}:{check?:Check;attempt?:number}){
   if(!check)return <p>未取得预核验结果，请重新获取建议。</p>
   return <div className="ls-preview-check" data-invalid={!!check.issues.length}>
-    <b>保存前预核验</b>
+    <b>保存前预核验{attempt?' · 第 '+attempt+' 次':''}</b>
     <div>{Object.entries(check.layers).map(([k,v])=>k+' '+(labels[v]??'待核对')).join(' · ')}</div>
     {check.issues.map(i=><div key={i.stage}>{i.stage} {i.lines.length?'第 '+i.lines.join('、')+' 行 · ':''}
       {advice[i.code]??'建议仍有待核对的问题，请修改原文或重新获取建议。'}</div>)}
-    <small>{check.issues.length?'这份建议未通过预核验，未改动正文。':'仅检查文档规则，不代表机制或交付预审通过。'}</small>
+    <small>{!check.issues.length?'仅检查文档规则，不代表机制或交付预审通过。':attempt===attempts?
+      '已尝试 5 次，仍未通过预核验。未改动正文，请核对上方问题。':attempt?
+      '已停止后续重试，未改动正文。':'这份建议未通过预核验，未改动正文。'}</small>
   </div>
 }
 const split=(s:string)=>s.split(/\r\n?|\n/)
@@ -33,11 +36,16 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
   const [line,choose]=useState(target.lines[0]||0)
   const [busy,wait]=useState(false),[result,show]=useState<Preview>()
   const head=useRef<HTMLDivElement>(null),active=useRef(true)
+  const [progress,report]=useState<{attempt:number;previous?:Check}>()
+  const halted=useRef(false)
+  const [stopped,stop]=useState(false)
+  function stopRetries(){halted.current=true;stop(true)}
   const stage=line===0?target.stage:undefined
   const candidate=stage?result?.append:result?.replacement
   const exact=rows.join('\n')===parts.join('\n')&&(!!stage||line>0&&!!rows[line-1]?.trim())
   const usable=exact&&result?.check?.issues.length===0
-  useEffect(()=>{active.current=true;return ()=>{active.current=false}},[])
+  useLayoutEffect(()=>{active.current=true;return ()=>{active.current=false}},[])
+  useLayoutEffect(()=>{if(busy&&(!exact||locked))stopRetries()},[busy,exact,locked])
   useLayoutEffect(()=>{
     if(!line)return
     const area=head.current?.closest('form')?.querySelector('textarea')
@@ -59,7 +67,7 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
     const api=current().artifacts
     const req={operation_id:crypto.randomUUID(),version_id:item.version_id,sha256:item.sha256,
       line,issue:stage??target.issue.slice(0,590),budget:!pair}
-    wait(true);show(undefined)
+    halted.current=false;stop(false);wait(true);show(undefined)
     try{
       if(pair){
         const reply=await api('preflight',{...req,action:'suggest_pair'}) as Preview
@@ -70,19 +78,29 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
         else throw new Error()
         return
       }
-      for(let n=0;n<150&&active.current;n++){
-        if(n)await new Promise(resolve=>setTimeout(resolve,1500))
-        if(!active.current)return
-        let reply:Preview
-        try{reply=await api('preflight',{...req,action:n?'suggest_status':'suggest'}) as Preview}
-        catch(err){if(!n||n<3)continue;throw err}
-        if(reply.phase==='writing')continue
-        if(reply.phase!=='ready')throw new Error()
-        show(reply);return
+      let previous:Check|undefined
+      for(let attempt=1;attempt<=attempts;attempt++){
+        report({attempt,previous})
+        let reply:Preview|undefined
+        for(let n=0;n<150;n++){
+          if(n)await new Promise(resolve=>setTimeout(resolve,1500))
+          if(!active.current||current().active!==item.project_id)return
+          try{reply=await api('preflight',{...req,attempt,action:n?'suggest_status':'suggest'}) as Preview}
+          catch(err){if(n<3)continue;throw err}
+          if(!active.current||current().active!==item.project_id)return
+          if(reply.phase!=='writing')break
+        }
+        if(!reply||reply.phase!=='ready'){
+          show({phase:'failed',note:'尚未取得可核对的建议，已停止自动重试。原文未改变。'})
+          return
+        }
+        if(!reply.check?.issues.length||attempt===attempts||halted.current||!(stage?reply.append:reply.replacement)){
+          show({...reply,attempt});return
+        }
+        previous=reply.check
       }
-      show({phase:'failed',note:'尚未取得建议，原文未改变。'})
     }catch{show({phase:'failed',note:pair?'无法核实当前版本，原文未修改。':'无法核对本次建议，未修改原文。请检查模型配置或版本。'})}
-    finally{wait(false)}
+    finally{report(undefined);wait(false)}
   }
   return <div ref={head} className="ls-assist">
     <strong>{target.issue}</strong>
@@ -103,10 +121,17 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
       <button type="button" disabled={busy||locked||!exact} onClick={()=>void suggest(true)}>预览统一参数 ID</button>
       <small>本地匹配旧表，保留两处出处，不消耗模型额度。</small>
     </div>}
-    <button type="button" disabled={busy||locked||!exact} onClick={()=>void suggest()}>{busy?'正在优化…':'AI 辅助优化'}</button>
-    <small>使用模型额度，仅预览建议。{!exact&&(stage||line>0)&&'正文已修改，请先保存新版或还原正文。'}</small>
+    <button type="button" disabled={busy||locked||!exact} onClick={()=>void suggest()}>{progress?'正在优化 · '+progress.attempt+'/'+attempts:busy?'正在匹配…':'AI 辅助优化'}</button>
+    {progress&&<div className="ls-preview-check" role="status">
+      {progress.previous?.issues.map(i=><div key={i.stage}>
+        上次预核验 · {i.stage} {i.lines.length?'第 '+i.lines.join('、')+' 行 · ':''}
+        {advice[i.code]??'此项仍需调整。'}</div>)}
+      {stopped?'本次结束后停止重试。':progress.attempt<attempts&&
+        <button type="button" onClick={stopRetries}>停止后续重试</button>}
+    </div>}
+    <small>预核验未通过时会根据原因自动修订，含首次最多 5 次，每次使用模型额度。{!exact&&(stage||line>0)&&'正文已修改，请先保存新版或还原正文。'}</small>
     {result&&<section role="status">{result.note}{candidate&&<>
-      {exact?<CheckResult check={result.check}/>:<p>正文已变化，原预核验结果不再适用。</p>}
+      {exact?<CheckResult check={result.check} attempt={result.attempt}/>:<p>正文已变化，原预核验结果不再适用。</p>}
       <blockquote>{candidate}</blockquote>
       <button type="button" disabled={busy||locked||!usable} onClick={()=>{
         if(!usable)return
