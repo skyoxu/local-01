@@ -55,7 +55,7 @@ def main():
         contexts.append(json.loads(work.model_prompt.rsplit("\n", 1)[1]))
         text = contexts[-1]["creator_message"]
         replies = {"What time is it?": "Main channel response",
-                   "Enough for a prototype": "OK.\n可以起草：Keep the core choice.",
+                   "Enough for a prototype": "Notes about the prototype. " * 175 + "OK.\n可以起草：Keep the core choice.",
                    "I am unsure which style": "OK.\n换组提问：How large?｜One room｜【建议】Two rooms",
                    "One room": "OK.\n换组提问：Which feeling?｜【建议】Calm｜Tense",
                    "Still exploring": "OK.\n更新问题：Which style?｜Fast｜【建议】Relaxed",

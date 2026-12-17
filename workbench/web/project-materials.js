@@ -231,7 +231,7 @@ async function sendMainPoint(state, turn, input, sendReply, active, render, note
     input.value = "";
     state.mainEdit = null;
   }
-  Object.assign(state, {scrollToEnd:true, mainSending:true, display:null});
+  Object.assign(state, {scrollToEnd:choice === undefined, mainSending:true, display:null});
   try {
     await sendReply(false, turn);
   } finally {

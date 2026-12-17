@@ -27,10 +27,10 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
   const controlsKey = task => task && JSON.stringify([api.operation?.role, task.workspace_id, task.project_id,
     task.task_id, task.operation_id, task.base_revision, task.role, task.directory, task.session_id, task.executor,
     task.status, task.diagnostic, task.write_review, task.can_repeat_search, task.run]);
-  function render(state, { keepPosition = false } = {}) {
+  function render(state, { prependHistory = false } = {}) {
     if (!active(state)) return;
     rememberMainSkill(state, api.cacheScope);
-    state.refreshDraftStatus = () => render(state, {keepPosition:true});
+    state.refreshDraftStatus = () => render(state);
     const tail = latest(state)?.task;
     state.navigation = navigation(state.project);
     branches.update(state);
@@ -54,9 +54,9 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       controlsKey(turn.activity), turn.activity?.updated_utc, turn.activity?.gds, turn.activity?.main_answers, turn.activity?.question_preview, stageInterview(state, turn), turn.original_task, turn.skill_reference, turn.attachment, turn.mention_error]);
     const recalled = state.recall?.turn?.activity;
     const display = JSON.stringify([state.recall?.phase, controlsKey(recalled), recalled?.gds, state.loaded, state.mode, state.mainTarget, state.threadId, state.grillBusy, state.grillNote?.id, sourceRows, controlsKey(state.nativeTask), state.forking, pending?.operation_id, pending?.text, pending?.attachment?.filename]);
+    const top = timeline.scrollTop, height = timeline.scrollHeight;
+    const follow = state.scrollToEnd || height - top - timeline.clientHeight < 56;
     if (display !== state.display) {
-      const previousTop = timeline.scrollTop, previousHeight = timeline.scrollHeight;
-      const atEnd = previousHeight - previousTop - timeline.clientHeight < 56;
       const rows = [], deliveries = [];
       const previousControl = state.liveControl;
       state.liveControl = null;
@@ -129,8 +129,6 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       if (state.recall) appendResearchRecall(document, state, rows, report, active);
       reconcileProjectChatRows(timeline, rows);
       get("-empty").hidden = rows.length > 0;
-      if (keepPosition) timeline.scrollTop = previousTop + timeline.scrollHeight - previousHeight;
-      else if (atEnd || state.scrollToEnd) timeline.scrollTop = timeline.scrollHeight;
       state.scrollToEnd = false;
       state.display = display;
     }
@@ -186,6 +184,10 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     replaceButton.disabled = Boolean(state.replacing);
     queue.draw(state, sendButton.disabled);
     drawActions?.(state); checkpoint?.(state);
+    // ADR-0041. Only older pages add height above the reader. Wait for both controls to resize.
+    if (prependHistory) timeline.scrollTop = top + timeline.scrollHeight - height;
+    else if (follow) timeline.scrollTop = timeline.scrollHeight;
+    else if (timeline.scrollTop !== top) timeline.scrollTop = top;
   }
   function applyHistory(state, result, older = false) {
     if (older) {
@@ -300,7 +302,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       }));
       if (!active(state) || result.thread_id !== state.threadId) return;
       applyHistory(state, result, true);
-      render(state, { keepPosition: true });
+      render(state, { prependHistory: true });
     } catch (error) {
       if (active(state)) setNote(error.message);
     } finally {
@@ -346,8 +348,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
   }
   function closeChildren(state) {
     // AD-8: reopening an unfinished discussion must not adopt it as a workflow answer.
-    const turn = projectChatSkillTurn(state);
-    const entry = state.childReplies.get(projectChildId(turn));
+    const turn = projectChatSkillTurn(state), entry = state.childReplies.get(projectChildId(turn));
     if (turn?.activity?.status === "running" && entry && boundDraftPoint(entry) === null &&
         (entry.text || entry.versions?.length || entry.attachment)) state.discussion = true;
     state.childSelection++;
@@ -362,10 +363,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
   get("-children-toggle").addEventListener("click", () => {
     const state = current();
     if (!state || !active(state)) return;
-    if (state.childrenOpen && state.rightOpen) {
-      closeChildren(state);
-      return;
-    }
+    if (state.childrenOpen && state.rightOpen) return closeChildren(state);
     const turn = projectChatSkillTurn(state);
     const first = projectChildEntries(state).find(item =>
       !state.hiddenChildren.has(item.operation_id || item.external?.task_id));
@@ -375,7 +373,6 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       render(state);
     } else if (first) openChild(state, first);
     else {
-      state.rightOpen = true;
       closeChildren(state);
       setNote("子会话标签已隐藏，可从摘要或原消息重新打开。");
     }

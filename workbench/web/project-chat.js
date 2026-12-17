@@ -35,7 +35,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     if (view) view.mainEdit = input.value && mainTargetKey(view, mainSkillTurn(view));
     drafts.save(view);
     if (view && active(view)) {
-      if (view.progressOnly) render(view, {keepPosition:true});
+      if (view.progressOnly) render(view);
       else updateButton(view);
     }
   }

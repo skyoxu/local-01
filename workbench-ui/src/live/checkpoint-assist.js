@@ -52,7 +52,7 @@ function checkpointAssistant(api, active, revision, render) {
       }).catch(()=>{}).finally(()=>{
         slot.pending = false;
         if (!active(state) || !stillCurrent()) cache.delete(key);
-        else render(state,{keepPosition:true});
+        else render(state);
       });
     }
     return slot;

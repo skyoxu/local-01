@@ -7,6 +7,30 @@ async function run() {
   const page = await browser.newPage({viewport:{width:1450,height:970}});
   const at = s=>page.locator(s), main=at("#project-chat-text"), card=at("#project-chat-checkpoint");
   const reply=card.locator("textarea"), actions=at("#project-chat-actions");
+  const timeline=at("#project-chat-timeline");
+  // Sample during the request as well as after the new question has changed the viewport.
+  const monitor=async offset=>timeline.evaluate((n,offset)=>{
+    n.scrollTop=offset ?? n.scrollHeight;
+    const frames=[];
+    const sample=()=>{
+      if(n.frames!==frames) return;
+      frames.push(n.scrollTop);
+      requestAnimationFrame(sample);
+    };
+    n.frames=frames;
+    sample();
+  },offset);
+  const inspect=async (label,offset)=>{
+    const proof=await timeline.evaluate(async n=>{
+      for(let i=0;i<3;i++) await new Promise(requestAnimationFrame);
+      const min=Math.min(...n.frames);
+      n.frames=null;
+      return {min,top:n.scrollTop,gap:n.scrollHeight-n.clientHeight-n.scrollTop};
+    });
+    console.log(label,proof);
+    assert.ok(proof.min>0,label+" jumped to the first message");
+    assert.ok(Math.abs(offset===undefined ? proof.gap : proof.top-offset)<=1,label+" moved the reader");
+  };
   const labels=()=>actions.getByRole("button").allTextContents();
   const sent=[],errors=[];
   page.on("pageerror",e=>errors.push(e.message));
@@ -83,11 +107,13 @@ async function run() {
     assert.equal(sent.length,8);
     await main.fill("Another main draft");
     assert.equal(await card.getByRole("button",{name:"提交答复"}).isVisible(),false);
+    await monitor(null);
     await fill.click();
     await at("#project-chat-timeline").getByText(/选择「采纳简报」/).first().waitFor();
     assert.equal(await main.inputValue(),"Another main draft");
     assert.equal(sent.length,9);
     assert.equal(sent.at(-1).prompt,"Puzzle fans");
+    await inspect("submit");
     assert.ok(sent.at(-1).checkpoint_id);
     assert.ok(await card.getByText(/已有建议答复/).count() === 0);
     await card.getByRole("button",{name:"采纳简报"}).waitFor();
@@ -161,11 +187,13 @@ async function run() {
     assert.doesNotMatch(await actions.innerText(),/收益有限/);
     await main.fill("Main text stays here");
     await reply.fill("Keep this handwritten note");
+    await monitor(360);
     const beforeChoice=sent.length;
     await answers.getByRole("button",{name:"Calm",exact:true}).evaluate(b=>{b.click();b.click()});
     await card.getByText(/一局中/).waitFor();
     assert.equal(sent.length,beforeChoice+1);
     assert.equal(sent.at(-1).prompt,"Calm");
+    await inspect("pick",360);
     assert.equal(sent.at(-1).view_guard.button_answer,true);
     assert.equal(await main.inputValue(),"Main text stays here");
     assert.equal(await reply.inputValue(),"");
@@ -188,9 +216,11 @@ async function run() {
     await preview.waitFor();
     assert.equal(await tip.isVisible(),false);
     await main.fill("Unsent main draft");
+    await monitor(null);
     await preview.click();
     await card.getByRole("button",{name:"采纳简报"}).waitFor();
     assert.equal(await main.inputValue(),"Unsent main draft");
+    await inspect("preview");
     assert.equal(await preview.count(),0);
     assert.deepEqual(errors,[]);
     console.log("PASS Edge: independent main exchange, child suggestion, confirmation, draft restore, no redispatch.");
