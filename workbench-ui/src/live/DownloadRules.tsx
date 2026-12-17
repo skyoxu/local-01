@@ -7,14 +7,14 @@ import {workbook} from './evidenceXlsx.ts'
 export type VersionInfo={filename:string;version:string;hash:string}
 type Props={all:RuleRow[];visible:RuleRow[];report:MechanicReport;source:VersionInfo}
 
-function makeBook(rows:RuleRow[],report:MechanicReport,source:VersionInfo,scope:string,now:Date,filtered:boolean){
+function makeBook(rows:RuleRow[],report:MechanicReport,source:VersionInfo,scope:string,now:Date){
   const links=new Map<string,string[]>()
   for(const row of rows){
     if(!row.quantity)continue
     if(!links.has(row.quantity))links.set(row.quantity,[])
     links.get(row.quantity)!.push(row.id)
   }
-  const parameters=(report.quantities||[]).filter(p=>!filtered||links.has(p.id))
+  const parameters=(report.quantities||[]).filter(p=>links.has(p.id))
   const metadata=[['来源文件',source.filename],['版本',source.version],['SHA-256',source.hash],
     ['机制结果 ID',report.result_id],['下载范围',scope],['导出时间 (UTC)',now.toISOString()],
     ['机制数',new Set(rows.map(r=>r.group)).size],['提取明细数',rows.filter(r=>r.id).length],
@@ -37,7 +37,7 @@ export function DownloadRules({all,visible,report,source}:Props){
   function save(filtered:boolean){
     const now=new Date(),scope=filtered?'当前筛选结果':'全部'
     try{
-      const blob=makeBook(filtered?visible:all,report,source,scope,now,filtered)
+      const blob=makeBook(filtered?visible:all,report,source,scope,now)
       const a=document.createElement('a')
       a.href=URL.createObjectURL(blob)
       a.download='玩家操作与规则-'+scope+'-'+now.toISOString().replace(/\D/g,'').slice(0,17)+'.xlsx'
