@@ -1,4 +1,5 @@
 import {Landmark} from 'lucide-react'
+import {InspectionTabs} from './InspectionTabs.tsx'
 import {Identifier} from './Identifier.tsx'
 // AD-8/10, ADR-0031/35. Only scoped readback and explicit retries reach the paired controller.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -222,15 +223,15 @@ function Mechanics({data}:{data:Evidence}){
   const impact=data.mechanics?.comparison?.affected
   if(!data.mechanics)return null
   return <>
-    <h3>玩家操作与规则 · {data.mechanics.mechanisms.length}</h3>
+    <p className="ls-mechanism-count">共 {data.mechanics.mechanisms.length} 项机制，包含 {data.mechanics.mechanisms.reduce((n,m)=>n+m.facts.length,0)} 条明细。</p>
     {!!impact?.length&&<p>上一稿受影响的条目 · {impact.map(row=>row.id+(row.dependency?' ← '+row.dependency:'')).join('、')}</p>}
-    {data.mechanics.mechanisms.map(entry=><section key={entry.id}>
+    {data.mechanics.mechanisms.map(entry=><section key={entry.id} data-mechanism={entry.id}>
       <h4>{entry.title} · {entry.id}</h4>
       {entry.facts.map(f=><div key={f.id} data-fact={f.id}>
         <b>{kinds[f.kind]??f.kind} · {inactive[f.evidence_status]??labels[f.status]}</b> · {f.id}
         {!inactive[f.evidence_status]&&f.detail&&<div>{f.detail}</div>}
         {!!f.depends_on.length&&<div>依赖 {f.depends_on.join('、')}</div>}
-        {!inactive[f.evidence_status]&&f.sources.map((ref,i)=><blockquote key={i}>{ref.name} · 第 {ref.line} 行 · {ref.excerpt}</blockquote>)}
+        {!inactive[f.evidence_status]&&f.sources.map((ref,i)=><blockquote key={i}>{ref.name&&ref.name.toLowerCase()!=='gdd.md'?ref.name+' · ':''}第 {ref.line} 行 · {ref.excerpt}</blockquote>)}
       </div>)}
       {['trigger','condition','result','constraint','exception'].filter(kind=>!entry.facts.some(f=>f.kind===kind&&!inactive[f.evidence_status]))
         .map(kind=><div key={kind}>{kinds[kind]} · 未决，未提取到依据</div>)}
@@ -304,15 +305,10 @@ export function VersionInspection({view}:{view?:Snapshot}){
   if(!selected||selected!==identity||!data||!view?.source)return null
   return <dialog ref={dialog} className="ls-inspection" aria-label="本版核验" data-mechanisms=""
     onClose={()=>select(undefined)}>
-    <DialogHeader title="本版核验"/>
-    <div className="ls-inspection-body ls-evidence">
-      <strong>{view.source.filename}</strong>
-      <h3>GDD各阶段核验</h3>
-      <StageDetails view={view} stage={stage}/>
-      <RuleHelp/>
-      {data.mechanics?<Mechanics data={data}/>:<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
-      <EvidenceMeta version={data.version_id} hash={view.source.sha256}/>
-    </div>
+    <InspectionTabs count={data.mechanics?.mechanisms.length}
+      checks={<><StageDetails view={view} stage={stage}/><RuleHelp/></>}
+      mechanics={data.mechanics?<Mechanics data={data}/>:<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
+      footer={<EvidenceMeta version={data.version_id} hash={view.source.sha256}/>}/>
   </dialog>
 }
 

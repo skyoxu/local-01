@@ -80,6 +80,15 @@ body.ls dialog.ls-inspection[open]{display:grid;grid-template-rows:auto minmax(0
 body.ls dialog.ls-inspection:not([open]){display:none}
 .ls-inspection::backdrop{background:rgb(15 27 24 / 42%)}
 body.ls .ls-inspection>header{display:flex;align-items:center;justify-content:space-between;padding:10px 16px 10px 22px;border-bottom:1px solid var(--line)}
+body.ls .ls-inspection>header.ls-inspection-tabs{padding:0 12px;gap:6px}
+.ls-inspection-tabs [role=tablist]{display:flex;min-width:0;align-self:stretch;gap:4px}
+body.ls .ls-inspection-tabs button[role=tab]{border:0;border-radius:0;min-width:0;padding:12px clamp(6px,1.2vw,16px);
+  background:transparent;color:var(--muted);font:inherit;line-height:1.5;white-space:normal;text-wrap:balance}
+body.ls .ls-inspection-tabs button[role=tab]:hover{background:var(--pale);color:var(--ink)}
+body.ls .ls-inspection-tabs button[aria-selected=true]{color:var(--ink);font-weight:600;box-shadow:inset 0 -2px var(--ink)}
+.ls-inspection-tabs button[role=tab]:focus-visible{outline:2px solid var(--accent);outline-offset:-4px}
+.ls-inspection-tabs>button{flex:none}
+.ls-inspection-body .ls-mechanism-count{margin:0 0 10px;color:var(--muted)}
 body.ls .ls-inspection>header strong{font-size:16px}
 body.ls .ls-inspection>header button[aria-label]{display:grid;place-items:center;width:34px;height:34px;border:0;border-radius:50%;
   color:inherit;background:transparent;font:22px/1 system-ui;padding:0;cursor:pointer}

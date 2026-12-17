@@ -109,7 +109,11 @@ async function run(){
       const box=await dialog.boundingBox();
       assert.ok(Math.abs(box.width-1560*.8)<1 && Math.abs(box.height-970*.8)<1, JSON.stringify(box));
       assert.ok(await dialog.evaluate(el=>el.matches(":modal")));
-      if(title==="查看本版核验")await dialog.locator("[data-fact]").first().waitFor();
+      if(title==="查看本版核验"){
+        await dialog.getByRole("tab",{name:"GDD各阶段核验",selected:true}).waitFor();
+        await dialog.getByRole("tab",{name:/玩家操作与规则/}).click();
+        await dialog.locator("[data-fact]").first().waitFor();
+      }
       else await dialog.locator("[data-mechanics-status]").waitFor();
       await dialog.getByRole("button",{name:"关闭",exact:true}).click();
       await agent.waitFor();
