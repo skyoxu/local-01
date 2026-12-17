@@ -3,7 +3,7 @@ export type Item={id:string;group:string;dependencies:string[];implicitDependenc
 export type Link={from:string;to:string;cycle:boolean;implicit:boolean}
 export type Relation={id:string;source:string;target:string;pairs:Link[];cycle:boolean}
 export type Vertex<T extends Item>={id:string;members:T[];internal:Link[];incoming:number;outgoing:number}
-export type View={mode:'focus'|'overview'|'path';focus:string;end:string;up:number;down:number;grouped:boolean;group?:string}
+export type View={mode:'focus'|'overview'|'path';focus:string;end:string;up:number;down:number;grouped:boolean;group?:string;feedback?:boolean}
 export type Index<T extends Item>={items:Map<string,T>;links:Link[];up:Map<string,string[]>;down:Map<string,string[]>;roots:T[]}
 
 function walk(start:string,edges:Map<string,string[]>,depth=Infinity,stop?:string){
@@ -63,10 +63,65 @@ export function indexGraph<T extends Item>(input:T[]):Index<T>{
   return {items,links,up,down,roots}
 }
 
+// The condensation graph is acyclic. Every crossing link in the reachable corridor
+// belongs to a simple route. Check only the portions inside a cyclic component.
+function traceLinks(candidates:Link[],start:string,end:string){
+  const next=new Map<string,Link[]>(),prev=new Map<string,string[]>(),down=new Map<string,string[]>()
+  for(const {from,to} of candidates)for(const id of [from,to]){
+    if(!next.has(id)){next.set(id,[]);prev.set(id,[]);down.set(id,[])}
+  }
+  for(const edge of candidates){
+    down.get(edge.from)!.push(edge.to)
+    prev.get(edge.to)!.push(edge.from)
+  }
+  const part=components(prev,down),entry=new Set([start]),exit=new Set([end])
+  const keep=new Set<Link>()
+  for(const e of candidates){
+    if(part.get(e.from)===part.get(e.to))next.get(e.from)!.push(e)
+    else{keep.add(e);entry.add(e.to);exit.add(e.from)}
+  }
+  // Do not enumerate complete paths across diamonds. Cap work inside unusually
+  // dense components and identify the shortest-only result explicitly in the UI.
+  let budget=250000
+  const active=new Set<string>()
+  function visit(id:string):boolean{
+    let reachesExit=exit.has(id)
+    active.add(id)
+    for(const edge of next.get(id)||[]){
+      if(--budget<0)break
+      if(active.has(edge.to))continue
+      if(visit(edge.to)){keep.add(edge);reachesExit=true}
+    }
+    active.delete(id)
+    return reachesExit
+  }
+  for(const id of entry){
+    visit(id)
+    if(budget<0){
+      const distance=new Map([[end,0]]),queue=[end]
+      for(let i=0;i<queue.length;i++){
+        const n=queue[i]
+        for(const p of prev.get(n)||[])if(!distance.has(p)){
+          distance.set(p,distance.get(n)!+1)
+          queue.push(p)
+        }
+      }
+      const reached=new Set([start]),shortest=new Set<Link>()
+      for(const n of reached)for(const e of candidates){
+        if(e.from===n&&distance.get(e.to)===distance.get(n)!-1){
+          reached.add(e.to);shortest.add(e)
+        }
+      }
+      return {edges:shortest,limited:true}
+    }
+  }
+  return {edges:keep,limited:false}
+}
+
 export function projectGraph<T extends Item>(index:Index<T>,view:View){
   const {items,links,down,up}=index
   const {focus,end,mode,grouped,group}=view
-  let visible:Set<string>
+  let visible:Set<string>,selected:ReturnType<typeof traceLinks>|undefined
   if(mode==='overview'){
     visible=new Set([...items.values()].filter(n=>group===undefined||n.group===group).map(n=>n.id))
   }else if(!items.has(focus))visible=new Set()
@@ -74,8 +129,14 @@ export function projectGraph<T extends Item>(index:Index<T>,view:View){
     visible=new Set([...walk(focus,up,view.up),...walk(focus,down,view.down)])
   }else{
     // Intersect reachability sets rather than enumerating exponentially many routes.
-    const forward=walk(focus,down,Infinity,end),back=walk(end,up,Infinity,focus)
+    const forward=walk(focus,down,Infinity,view.feedback?undefined:end)
+    const back=walk(end,up,Infinity,view.feedback?undefined:focus)
     visible=new Set([...forward].filter(id=>back.has(id)&&focus!==end&&items.has(end)))
+    if(!view.feedback&&visible.size){
+      const corridor=links.filter(e=>visible.has(e.from)&&visible.has(e.to)&&e.from!==end&&e.to!==focus)
+      selected=traceLinks(corridor,focus,end)
+      visible=new Set([...selected.edges].flatMap(e=>[e.from,e.to]))
+    }
   }
   const vertices=new Map<string,Vertex<T>>(),relations=new Map<string,Relation>()
   const key=(n:T)=>grouped?'g:'+n.group:'n:'+n.id
@@ -87,7 +148,7 @@ export function projectGraph<T extends Item>(index:Index<T>,view:View){
   }
   for(const pair of links){
     if(!visible.has(pair.from)||!visible.has(pair.to))continue
-    if(mode==='path'&&(pair.from===end||pair.to===focus))continue
+    if(selected&&!selected.edges.has(pair))continue
     const source=key(items.get(pair.from)!),target=key(items.get(pair.to)!)
     if(grouped&&source===target){vertices.get(source)!.internal.push(pair);continue}
     const id=JSON.stringify([source,target])
@@ -100,5 +161,5 @@ export function projectGraph<T extends Item>(index:Index<T>,view:View){
     edge.pairs.push(pair)
     edge.cycle||=pair.cycle
   }
-  return {vertices:[...vertices.values()],relations:[...relations.values()],count:visible.size}
+  return {vertices:[...vertices.values()],relations:[...relations.values()],count:visible.size,limited:!!selected?.limited}
 }

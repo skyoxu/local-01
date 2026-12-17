@@ -93,6 +93,8 @@ export function DependencyGraph({report,active}:{report:MechanicReport;active:bo
         <button type="button" disabled={!view.end} aria-label="交换起点和终点" data-hint="交换起点和终点"
           onClick={()=>change({focus:view.end,end:view.focus})}>⇄</button>
         <DetailPicker index={index} value={view.end} label="终点" choose={id=>change({end:id})}/>
+        {index.links.some(e=>e.cycle)&&<label><input type="checkbox" checked={!!view.feedback}
+          onChange={e=>change({feedback:e.target.checked})}/>包含反馈循环</label>}
       </>}
       {!path&&!overview&&<>
         <Depth label="上游" value={view.up} change={up=>change({up})}/>
@@ -102,6 +104,7 @@ export function DependencyGraph({report,active}:{report:MechanicReport;active:bo
         !path&&<label className="mg-group"><input type="checkbox" checked={view.grouped}
           onChange={e=>change({grouped:e.target.checked})}/>按机制分组</label>}
     </div>
+    {graph.limited&&<div role="status" className="mg-cycle">循环分支过多，当前只展示最短路径。勾选「包含反馈循环」可查看完整关联。</div>}
     <div className="mg-stage">
       {active&&(graph.count?<GraphCanvas key={entry.key} graph={graph} center={focusId} selected={picked}
         card={card} camera={entry.camera} remember={v=>{entry.camera=v}} inspect={inspect} focus={drill}/>:
