@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { Group,Panel,Separator,usePanelRef,type LayoutChangedMeta } from 'react-resizable-panels'
 import { Bot,ChevronDown,CircleX,ClipboardCheck,PackageOpen,Signature,FolderPlus,Layers,NotebookText,PanelLeft,Search,SquarePen,X } from 'lucide-react'
 import { id,chat,childTabs,ready,childrenOpen,keyboard,observe } from './native.ts'
-import { PrototypeQuestions,ScopedEvidence,useEvidence,VersionInspection } from './Evidence.tsx'
+import { PillarShortcut,PrototypeQuestions,ScopedEvidence,useEvidence,VersionInspection } from './Evidence.tsx'
 import { Observer } from './Observer.tsx'
 import { Finder } from './Search.tsx'
 import { Delivery,useDelivery } from './Delivery.tsx'
@@ -109,6 +109,7 @@ function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useA
     <button aria-label="关闭摘要" onClick={close}><X/></button></div>
     <h2>{id('active-title').textContent}</h2>
     <PrototypeQuestions tree={delivery.view} view={view}/>
+    {nav.active&&<PillarShortcut tree={delivery.view} view={view}/>}
     <Slot node={id("flow-summary")}/>
     <SummaryIcons/>
     {nav.active&&<ChildSessions key={nav.active+":"+nav.thread}/>}

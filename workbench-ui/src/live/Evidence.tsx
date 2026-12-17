@@ -149,23 +149,32 @@ function DialogHeader({title}:{title:string}){
   </header>
 }
 
+// ADR-0044. The summary opens the exact version's existing dialog, preserving draft decisions.
+export function PillarShortcut({tree,view}:{tree?:DeliveryView;view?:Snapshot}){
+  if(!view?.source||view.project_id!==current().active||!matches(tree,view))return null
+  const job=view.save_evidence?.jobs.find(item=>item.kind==='pillars'&&item.state==='completed'&&item.review)
+  if(!job)return null
+  const target='pillar-review-'+job.event_id
+  function open(){
+    const dialog=document.getElementById(target)
+    if(dialog instanceof HTMLDialogElement&&!dialog.open&&!dialog.closest('[hidden]'))dialog.showModal()
+  }
+  return <button type="button" className="ls-inspect ls-pillar-open" aria-controls={target}
+    aria-haspopup="dialog" title={view.source.filename} onClick={open}>查看六类支柱建议</button>
+}
+
 function Advice({job}:{job:Job}){
-  const dialog=useRef<HTMLDialogElement>(null)
   const list=useRef<HTMLOListElement>(null)
   useLayoutEffect(()=>{
     if(list.current)panel().pillarReview(job,list.current)
   },[job.event_id,job.review?.result_id,job.review?.dispositions.length])
-  return <>
-    <button type="button" className="ls-inspect" aria-haspopup="dialog"
-      onClick={()=>dialog.current?.showModal()}>查看六类支柱建议</button>
-    <dialog ref={dialog} className="ls-inspection" aria-label="六类支柱建议" data-advice="">
+  return <dialog id={'pillar-review-'+job.event_id} className="ls-inspection" aria-label="六类支柱建议" data-advice="">
       <DialogHeader title="六类支柱建议"/>
       <div className="ls-inspection-body">
         <p>已记录 {job.review?.dispositions.length} 次决定。记录决定不会修改原稿，也不会重新评审。</p>
         <ol ref={list}/>
       </div>
     </dialog>
-  </>
 }
 
 function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
