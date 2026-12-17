@@ -38,7 +38,9 @@ _SECTIONS = {
            "Use ordered 分支 with numeric conditions, a 兜底 row with 否则, then 场景 rows with variable=value "
            "and expected branch IDs covering each outcome."),
     "G4": ("LED", "案例 | 编号 | 类型 | 操作 | 输入 | 数值 | 单位",
-           "Use 初始, 步骤 (加 or 减, operand in 数值), and 原稿 rows for a result supported by the source."),
+           "Use 初始, 步骤 (加 or 减, operand in 数值), and 原稿 rows for a result supported by the source. "
+           "For each literal including zero, leave 输入 completely empty. Never put descriptions in 输入. "
+           "Leave 操作 empty on 初始 and 原稿 rows. Empty cells contain no placeholder."),
 }
 
 

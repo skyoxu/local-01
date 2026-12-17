@@ -2,6 +2,7 @@
 import json
 
 from .paths import ProjectError
+from .rule_check_table_cells import markdown_cells
 
 MAX_ATTEMPTS = 5
 _PREFIX = "iretry."
@@ -12,7 +13,8 @@ Do not drop evidence, declare exclusions to suppress errors, or change unrelated
 """
 _HINTS = {
     "unresolved_led_input_or_operation": (
-        "For a literal leave 输入 empty and fill 数值 and 单位. For a reference use a declared input ID "
+        "Check ALL rows in every case, not just the first reported line. Do not use dashes or descriptions "
+        "as placeholders. For a literal leave 输入 empty and fill 数值 and 单位. For a reference use a declared input ID "
         "or DBT:ID@scope in 输入 and leave 数值 empty. 初始 and 原稿 have no operation. "
         "步骤 uses 加 or 减 with matching units, or 乘 with unit 倍. Use a literal for 原稿."),
     "missing_or_ambiguous_led_declarations": "Per case use exactly one 初始, one or more 步骤, then one 原稿.",
@@ -56,5 +58,13 @@ def feedback(op, lookup, actor, fingerprint, revision):
         failures.append(issues)
     latest = [{**i, "guidance": _HINTS.get(i["code"], "Correct the cited rule using the GDD and table schema.")}
               for i in failures[-1]]
+    # LED replay reports the first invalid operand per case. Point out the same error in later rows too.
+    if preview.get("append"):
+        for issue in latest:
+            if issue["code"] == "unresolved_led_input_or_operation":
+                mixed = [cells[1][:64] for line in candidate.splitlines()
+                         if len(cells := markdown_cells(line)) == 7 and cells[2] in ("初始", "步骤", "原稿")
+                         and cells[4] and cells[5]]
+                issue["rows_with_both_input_and_value"] = mixed[:32]
     return dict(attempt=attempt, limit=MAX_ATTEMPTS, previous_candidate=candidate,
                 errors=latest, earlier_errors=failures[:-1])

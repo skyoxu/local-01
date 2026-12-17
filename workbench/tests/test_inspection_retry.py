@@ -38,6 +38,7 @@ class Refinement(TestCase):
         self.assertEqual(retry["previous_candidate"], first["append"])
         self.assertEqual(retry["errors"][0]["lines"], first["check"]["issues"][0]["lines"])
         self.assertIn("输入", retry["errors"][0]["guidance"])
+        self.assertEqual(retry["errors"][0]["rows_with_both_input_and_value"], ["获得"])
         with self.assertRaises(ProjectError):
             self.send(3)
         self.assertEqual(self.calls[delivery_repair.ROLE],2)
@@ -59,6 +60,18 @@ class Refinement(TestCase):
         with self.assertRaises(ProjectError):
             self.send(6)
         self.assertEqual(self.calls[delivery_repair.ROLE],5)
+
+    def test_ledger_feedback_lists_all_mixed_operands_across_cases(self):
+        import json
+        from workbench.inspection_retry import feedback, operation
+        text = "\n".join(f"| case{i//4} | LED{i+1} | 步骤 | 加 | 描述 | 0 | 张 |" for i in range(8))
+        issue = dict(stage="G4", code="unresolved_led_input_or_operation", lines=[258])
+        preview = dict(phase="ready", append=text, check=dict(issues=[issue]))
+        row = dict(status="completed", actor="a", request_hash="f", base_revision=1, preview=json.dumps(preview))
+        retry = feedback(operation("one",2), lambda key:row, "a", "f", 1)
+        error, = retry["errors"]
+        self.assertEqual(error["lines"], [258])
+        self.assertEqual(error["rows_with_both_input_and_value"], [f"LED{i}" for i in range(1,9)])
 
     def test_question_is_not_a_failed_precheck(self):
         self.response["ask"] = True
