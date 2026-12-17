@@ -205,8 +205,11 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     return "";
   }
 
-  function invitation(offer, index, fresh=true) {
-    return (fresh ? "进入访谈" : "重新打开访谈") + (offer.materials.length > 1 ? " " + (index+1) : "");
+  function invitation(file, fresh=true) {
+    const topic = file.native_name === "DESIGN.md" ? "视觉设计访谈" :
+      file.native_name === "EXPERIENCE.md" ? "交互体验访谈" : "";
+    if (topic) return fresh ? topic : "重新打开" + topic;
+    return fresh ? "进入访谈" : "重新打开访谈";
   }
   function controls(state, session, title, action, leave) {
     const {status, offer, asked=[], in_flight:flight} = session;
@@ -214,8 +217,8 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       return action(label,()=>change(state,session,name,fields),primary,true);
     }
     if (status === "offered") {
-      for (const [index,file] of offer.materials.entries()) {
-        const button = command(invitation(offer,index), "accept", {version_id:file.version_id});
+      for (const file of offer.materials) {
+        const button = command(invitation(file), "accept", {version_id:file.version_id});
         button.title = "围绕「" + file.filename + "」继续追问";
       }
       command("跳过访谈","decline");
@@ -262,8 +265,8 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
         return;
       }
       const prompt = row("深入访谈", fresh ? purpose(offer) : "已跳过访谈。");
-      for (const [index,file] of offer.materials.entries()) {
-        const button = action(prompt, invitation(offer,index,fresh), "accept", {version_id:file.version_id});
+      for (const file of offer.materials) {
+        const button = action(prompt, invitation(file,fresh), "accept", {version_id:file.version_id});
         if (button) button.title = "围绕「" + file.filename + "」继续追问";
       }
       if (fresh) action(prompt, "跳过访谈", "decline");

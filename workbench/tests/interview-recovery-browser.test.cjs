@@ -98,3 +98,38 @@ test("stage recovery binds a confirmed retry or explicit closure to the observed
   assert.equal(calls[1].body.reason,elements[1].value);
   assert.equal(calls[1].body.generation,7);
 });
+
+// ADR-0035. Keep the selected publication bound to its topic even if presentation order changes.
+test("UX interview labels follow material identity, including after skipping", async () => {
+  const materials = [
+    {native_name:"EXPERIENCE.md", filename:"experience-v2.md", version_id:"ux-2"},
+    {native_name:"DESIGN.md", filename:"design-v3.md", version_id:"visual-3"},
+  ];
+  const session = {id:"ux", version:1, status:"offered", offer:{stage:"gds-ux", task_id:"task", materials}};
+  const context = vm.createContext({crypto:require("node:crypto"), stageInterview:()=>session,
+    projectChatSkillTurn:()=>null, projectChatMessage:()=>new Element()});
+  vm.runInContext(readFileSync(path.join(__dirname,"../web/project-chat-grill.js"),"utf8"),context);
+  const calls = [], buttons = [];
+  const view = context.bindStageInterview({createElement:tag=>new Element(tag)}, async (_,body)=>{
+    calls.push([body.action, body.version_id]);
+    return {...session,project_id:"sample",operation_id:body.operation_id,version:2};
+  },()=>true,()=>({}),()=>{},()=>{},()=>{});
+  const state = {project:{id:"sample"},guideInputs:{interviews:{task:session}}};
+  view.controls(state,session,{},(textContent,click)=>{
+    const button = {textContent,click};
+    buttons.push(button);
+    return button;
+  });
+  const labels = list => list.map(b=>b.textContent);
+  assert.deepEqual(labels(buttons),["交互体验访谈","视觉设计访谈","跳过访谈"]);
+  const rows = [];
+  view.append(state,session,rows);
+  assert.deepEqual(labels(rows[0].children),labels(buttons));
+  assert.equal(calls.length,0);
+  for (const button of buttons) await button.click();
+  assert.deepEqual(calls,[["accept","ux-2"],["accept","visual-3"],["decline",undefined]]);
+  view.append(state,{...session,status:"declined"},rows);
+  assert.deepEqual(labels(rows[1].children),["重新打开交互体验访谈","重新打开视觉设计访谈"]);
+  view.append(state,{...session,offer:{stage:"gds-gdd",materials:[{native_name:"gdd.md"}]}},rows);
+  assert.deepEqual(labels(rows[2].children),["进入访谈","跳过访谈"]);
+});
