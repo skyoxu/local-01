@@ -249,7 +249,7 @@ def _reserve(store, db, scope, project, body, view, plan):
 
 
 def request(runtime, store, body):
-    if body.get("action") in ("suggest","suggest_status"):
+    if body.get("action") in ("suggest","suggest_status","suggest_pair"):
         from . import inspection_suggestion
         return inspection_suggestion.request(runtime,store,body)
     if body.get("action") == "revise":

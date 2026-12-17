@@ -109,8 +109,8 @@ Second revision from G2.
 ## DBT
 | 参数 | 作用域 | 类型 | 数值 | 单位 |
 |---|---|---|---|---|
-| A capacity | harbor | 权威 | 3 | 件 |
-| B capacity | harbor | 消费 | 3 | 件 |
+| DBT-01 背包容量（拾取） | harbor | 权威 | 3 | 件 |
+| DBT-02 背包容量（显示） | harbor | 消费 | 3 | 件 |
 
 ## RT
 | 流程 | 编号 | 类型 | 条件 | 动作 | 初始状态 | 预期分支 |
@@ -145,7 +145,7 @@ Second revision from G2.
     assert.equal(await page.locator(".ls-root-dialog[open],.ls-review-dialog[open]").count(),0);
     await inspector.getByRole("tabpanel").getByRole("button",{name:"版本",exact:true}).click();
     await inspector.getByText(child.version_id,{exact:true}).filter({visible:true}).waitFor();
-    for(const [reason,hint] of [[/消费行找不到/,/相同的参数名和作用域/],[/无法解析这条分支/,/独立分支/],[/无法复算这一步/,/「输入」留空/]]){
+    for(const [reason,hint] of [[/消费行找不到/,/相同的参数 ID 和作用域/],[/无法解析这条分支/,/独立分支/],[/无法复算这一步/,/「输入」留空/]]){
       const issue=inspector.locator('.ls-rule-issue').filter({hasText:reason});
       assert.match(await issue.innerText(),hint);
       await issue.getByRole("button",{name:reason}).click();
@@ -160,13 +160,23 @@ Second revision from G2.
         assert.match(await invalid.innerText(),/G2 需补齐/);
         assert.ok(await apply.isDisabled());
         assert.equal(await field.inputValue(),unedited);
+        await editor.getByRole("button",{name:"预览统一参数 ID"}).click();
+        await editor.locator(".ls-preview-check[data-invalid=false]").waitFor();
+        assert.match(await editor.innerText(),/G2 通过/);
+        assert.equal(await field.inputValue(),unedited);
+        await apply.click();
+        const revised=await field.inputValue();
+        assert.match(revised,/背包容量 .*权威 .*DBT-01 拾取/);
+        assert.match(revised,/背包容量 .*消费 .*DBT-02 显示/);
+        assert.ok(revised.includes("## RT"));
       }
       await editor.getByRole("button",{name:"返回核验"}).click();
       await editor.waitFor({state:"hidden"});
     }
     await inspector.getByRole("button",{name:"关闭",exact:true}).click();
     assert.equal(writes.filter(a=>a==='suggest').length,5);
-    assert.ok(writes.every(a=>['suggest','suggest_status'].includes(a)));
+    assert.equal(writes.filter(a=>a==='suggest_pair').length,1);
+    assert.ok(writes.every(a=>['suggest','suggest_status','suggest_pair'].includes(a)));
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({edge:browser.version(),writes,source:true,stagePreviews:cases.map(c=>c[1]),conflictLines:[12,14],review:true,manual:true,saved:true,returnedToRevision:['mechanics','G2'],ruleHints:3,blockedLatest:true,rejectedEditRetained:true,liveModels:0}));
   }catch(e){

@@ -25,12 +25,13 @@ Do not expand a commercial roadmap. Do not fabricate citations, test results, ap
 If a substantive author decision or missing source is essential, return one precise question and NO changes.
 Use the supplied counterexample path to locate the affected original rules. Never guess a missing goal.
 For G2-G4 named in blocking gaps only, supply real Markdown tables using the following exact formats.
-G2: ## DBT then 参数 | 作用域 | 类型 | 数值 | 单位. Per parameter/scope use 权威 and 消费 rows with equal
+G2: ## DBT then ID | 作用域 | 类型 | 数值 | 单位 | 出处. Repeat the exact same parameter ID and scope for
+each 权威 and 消费 pair. Put distinct source locations only in 出处, never in ID. Use equal
 numeric value and unit tied to two actual uses. G3: ## RT then 流程 | 编号 | 类型 | 条件 | 动作 | 初始状态 | 预期分支.
 Use ordered 分支 rows with simple numeric comparisons like hp <= 0, then 兜底 with 否则. Provide 场景 rows
 with concrete variable=value initial states and expected branch IDs, covering each branch and boundaries.
 G4: ## LED then 案例 | 编号 | 类型 | 操作 | 输入 | 数值 | 单位. Provide 初始, 步骤 (操作 such as 加 or 减,
-operand in 数值), and 原稿 rows giving the exact final result. Use plain decimals, consistent units and unique IDs.
+operand in 数值), and 原稿 rows giving the exact final result. Use plain decimals, consistent units and unique row IDs for RT and LED only.
 Use a pipe-delimited header and Markdown separator for each table. Fix existing tables rather than duplicating them.
 Only if genuinely out of scope, explain on its own line e.g. G2：不适用：<specific reason>. Never exclude applicable checks.
 Return JSON. edits are exact unique non-overlapping substring replacements of the original GDD only. Use short

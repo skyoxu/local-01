@@ -28,7 +28,7 @@ const reasons:Record<string,string>={no_start:'初始状态无法执行操作',n
 // ADR-0032/46. Explain the returned rule code without changing its severity or source lines.
 const fixes:Record<string,{label:string;hint:string}>={
   missing_dbt_authority:{label:'消费行找不到对应的权威定义',
-    hint:'同一参数的「权威」与「消费」两行须使用相同的参数名和作用域。不要给参数名加不同的行号或出处。'},
+    hint:'「权威」与「消费」两行须使用相同的参数 ID 和作用域。行号和出处请单独写在「出处」列。'},
   unresolved_rt_entry:{label:'无法解析这条分支规则',
     hint:'核对流程、编号、类型和动作。每个条件写成数值比较，多项用「且」连接，初始状态用分号分隔。将「或」拆成独立分支。'},
   unresolved_led_input_or_operation:{label:'无法复算这一步',
@@ -77,7 +77,7 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
           const fix=fixes[p.code]
           const issue=titles[key]+' · '+(fix?.label||reasons[p.code]||refs[0]?.excerpt?.slice(0,100)||'请补充规则或说明不适用的依据')
           return <button key={i} type="button" disabled={!current} onClick={()=>open({
-            issue:fix?issue+'。'+fix.hint:issue,lines,external:external?.name,stage:missing})}>
+            pair:p.code==="missing_dbt_authority",issue:fix?issue+'。'+fix.hint:issue,lines,external:external?.name,stage:missing})}>
             {missing?'补充规则或说明不适用 · 可用 AI 辅助':issue+'　'+(lines.length?'第 '+lines.join('、')+' 行':'查看原文')}</button>
         })}
         {uniqueHints(problems).map(hint=><div key={hint}>{hint}</div>)}

@@ -5,10 +5,10 @@ import {revisionJournal,verifyOriginal,type Original} from './artifacts.ts'
 import type {RevisionEvents} from './useInspectionSession.ts'
 import {current} from './navigation.ts'
 
-export type Target={stage?:'G2'|'G3'|'G4';issue:string;lines:number[];related?:boolean;external?:string}
+export type Target={pair?:boolean;stage?:'G2'|'G3'|'G4';issue:string;lines:number[];related?:boolean;external?:string}
 type Props={revision:RevisionEvents;target:Target;project:string;version:string;sha:string;dismiss:()=>void}
 type Check={layers:Record<string,string>;issues:{stage:string;code:string;lines:number[]}[]}
-type Preview={phase:string;append?:string;replacement?:string;note?:string;check?:Check}
+type Preview={phase:string;start?:number;append?:string;replacement?:string;note?:string;check?:Check}
 const labels:Record<string,string>={pass:'通过',not_applicable:'不适用',pending:'需补齐',issue:'有冲突'}
 const advice:Record<string,string>={
   missing_dbt_authority:'消费行找不到对应的权威定义，请对齐参数 ID 和作用域。',
@@ -54,13 +54,22 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
     area.scrollTop=Math.max(0,mirror.offsetHeight-area.clientHeight/3)
     mirror.remove()
   },[line])
-  async function suggest(){
+  async function suggest(pair=false){
     if(busy||locked||!exact)return
     const api=current().artifacts
     const req={operation_id:crypto.randomUUID(),version_id:item.version_id,sha256:item.sha256,
-      line,issue:stage??target.issue.slice(0,590),budget:true}
+      line,issue:stage??target.issue.slice(0,590),budget:!pair}
     wait(true);show(undefined)
     try{
+      if(pair){
+        const reply=await api('preflight',{...req,action:'suggest_pair'}) as Preview
+        if(!active.current)return
+        if(reply.phase==='unmatched')show({phase:'unmatched',note:'未找到可安全合并的一对旧表记录。请手动核对参数、作用域、数值和出处。'})
+        else if(reply.phase==='ready'&&reply.start===line-3&&line>=4&&reply.replacement)
+          show({...reply,note:'将第 '+reply.start+'–'+line+' 行改为下表。请确认两条记录指同一参数。'})
+        else throw new Error()
+        return
+      }
       for(let n=0;n<150&&active.current;n++){
         if(n)await new Promise(resolve=>setTimeout(resolve,1500))
         if(!active.current)return
@@ -72,7 +81,7 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
         show(reply);return
       }
       show({phase:'failed',note:'尚未取得建议，原文未改变。'})
-    }catch{show({phase:'failed',note:'无法核对本次建议，未修改原文。请检查模型配置或版本。'})}
+    }catch{show({phase:'failed',note:pair?'无法核实当前版本，原文未修改。':'无法核对本次建议，未修改原文。请检查模型配置或版本。'})}
     finally{wait(false)}
   }
   return <div ref={head} className="ls-assist">
@@ -90,6 +99,10 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
         onClick={()=>{choose(n);show(undefined)}}>第 {n} 行</button>)}
     </div>
     {line>0&&<blockquote>{rows[line-1]}</blockquote>}
+    {target.pair&&line===target.lines[0]&&<div>
+      <button type="button" disabled={busy||locked||!exact} onClick={()=>void suggest(true)}>预览统一参数 ID</button>
+      <small>本地匹配旧表，保留两处出处，不消耗模型额度。</small>
+    </div>}
     <button type="button" disabled={busy||locked||!exact} onClick={()=>void suggest()}>{busy?'正在优化…':'AI 辅助优化'}</button>
     <small>使用模型额度，仅预览建议。{!exact&&(stage||line>0)&&'正文已修改，请先保存新版或还原正文。'}</small>
     {result&&<section role="status">{result.note}{candidate&&<>
@@ -108,7 +121,8 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
             field.scrollTop=field.scrollHeight
           })
         }else{
-          parts[line-1]=candidate
+          if(result.start)parts.splice(result.start-1,4,...split(candidate))
+          else parts[line-1]=candidate
           change(parts.join(eol))
         }
         show(undefined)

@@ -33,3 +33,11 @@ offering adoption. Return layer status and affected lines with the suggestion, w
 a check receipt, dispatching another task or publishing a revision. Unrelated outstanding
 checks remain visible. A failed target or regression disables adoption of that suggestion only.
 Manual editing and saving remain available. The saved version is checked independently.
+
+## Numeric parameter IDs and provenance
+
+Use the existing DBT ID and scope columns for identity. Keep row-specific references in
+the separate 出处 column. The five-column format remains readable. Do not silently normalize
+or merge older identifiers. An explicit local preview can propose a six-column replacement
+for an isolated legacy pair, preserving both original labels and requiring a fresh G2 match.
+The preview does not dispatch a model, change an artifact or publish a receipt.

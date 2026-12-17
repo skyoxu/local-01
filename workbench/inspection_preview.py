@@ -15,14 +15,14 @@ def _on_line(finding, line, sha):
     return any(ref["sha256"] == sha and ref["line"] == line for ref in finding.get("sources", ()))
 
 
-def assess(path, source, documents, line, candidate, stage=None):
+def assess(path, source, documents, line, candidate, stage=None, *, span=1):
     first = documents[0]
     eol = "\r\n" if "\r\n" in first.text else "\n"
     lines = re.split(r"\r\n?|\n", first.text)
-    if stage:
+    if stage and not line:
         text = first.text + eol * 2 + eol.join(re.split(r"\r\n?|\n", candidate))
     else:
-        lines[line-1] = candidate
+        lines[line-1:line-1+span] = re.split(r"\r\n?|\n", candidate)
         text = eol.join(lines)
     amended = DesignInput(first.name, text.encode("utf-8"), "utf-8", text)
     before = rule_checks._evaluate(path, source, documents)
@@ -44,6 +44,9 @@ def assess(path, source, documents, line, candidate, stage=None):
         else:
             if key == stage and layer["status"] not in ("pass", "not_applicable"):
                 issues.append(dict(stage=key, code="incomplete_stage", lines=[]))
+            elif (key == stage == "G2" and layer["status"] == "pass"
+                  and not any(f["code"] == "dbt_value_match" for f in layer["findings"])):
+                issues.append(dict(stage=key, code="unverified_pair", lines=[]))
             elif paired and not any(
                     _on_line(f, line, amended.sha256) and f["code"] == "dbt_value_match"
                     for f in layer["findings"]):
@@ -54,9 +57,9 @@ def assess(path, source, documents, line, candidate, stage=None):
     return dict(layers={k: v["status"] for k, v in after.items()}, issues=issues)
 
 
-def verify(db, scope, path, item, line, candidate, stage):
+def verify(db, scope, path, item, line, candidate, stage, *, span=1):
     docs, source = rule_checks.load_source(db, scope, dict(
         source_id=artifact_mentions._design(scope, item), source_revision=item["base_revision"]))
     if docs[0].text != item["markdown"] or source["sha256"] != item["sha256"]:
         raise ProjectError("artifact_changed", "Reopen the verified GDD source.")
-    return assess(path, source, docs, line, candidate, stage)
+    return assess(path, source, docs, line, candidate, stage, span=span)
