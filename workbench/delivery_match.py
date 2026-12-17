@@ -76,6 +76,8 @@ def _mechanics(db, scope, source, document, pins, options, gaps, match, view, pa
         if "pillars" in pins:
             gaps.append(gap("pillars", pins["pillars"]["id"], "mechanics_required", "replace_or_clear"))
         diagnostic = pins.get("mechanics", {}).get("id")
+        if options["mechanics"] and any(c["id"] == diagnostic for c in conflicts):
+            view["can_reselect_mechanics"] = True
         if not diagnostic and not options["mechanics"] and analyses:
             diagnostic = next(reversed(analyses))
         return None, None, analyses.get(diagnostic)

@@ -48,6 +48,42 @@ class GateTests(DeliveryFixture, unittest.TestCase):
         self.change(5, "clear", kind="mechanics")
         self.assertFalse(self.change(6, "match")["eligible"])
 
+    def stale_selection(self, linked=True):
+        self.ready()
+        before = self.change(0, "prepare", version_id=self.root_id)
+        old = before["pins"]["mechanics"]
+        alt = self.save_mechanics("later")["result_id"]
+        if linked:
+            self.save_pillars("alternate-pillars")
+        self.store.discard_mechanics(dict(
+            self.address, task_id=old["task_id"], operation_id="discard-outcome", result_id=old["id"],
+            source_id=self.source["id"], fact_id="reveal", reason="No longer usable"))
+        return before, alt
+
+    def test_replace_invalid_mechanics_and_only_their_dependent_review(self):
+        before, alt = self.stale_selection()
+        old = before["pins"]["mechanics"]["id"]
+        view = delivery_selection.request(self.store, delivery_selection.READ, self.address)
+        self.assertFalse(view["eligible"])
+        self.assertEqual(view["pins"], before["pins"])
+        self.assertEqual([item["id"] for item in view["options"]["mechanics"]], [alt])
+        with self.assertRaises(ProjectError):
+            self.change(1, "select", kind="mechanics", id=old)
+        fixed = self.change(1, "select", kind="mechanics", id=alt)
+        self.assertTrue(fixed["eligible"], fixed["gaps"])
+        self.assertEqual(fixed["pins"]["pillars"]["mechanics"], alt)
+        for kind in before["pins"].keys() - {"mechanics", "pillars"}:
+            self.assertEqual(fixed["pins"][kind], before["pins"][kind])
+        self.assertTrue(view["can_reselect_mechanics"])
+        self.assertFalse(fixed.get("can_reselect_mechanics"))
+
+    def test_replacement_without_linked_review_cannot_reuse_an_old_review(self):
+        _, alt = self.stale_selection(linked=False)
+        view = self.change(1, "select", kind="mechanics", id=alt)
+        self.assertFalse(view["eligible"])
+        self.assertNotIn("pillars", view["pins"])
+        self.assertTrue(any(g["location"] == "pillars" and g["actual"] == "unavailable" for g in view["gaps"]))
+
     def test_existing_auto_match_and_deliberate_choices_are_distinct(self):
         self.ready()
         ready = self.change(0, "prepare", version_id=self.root_id)

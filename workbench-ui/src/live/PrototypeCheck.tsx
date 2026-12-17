@@ -25,9 +25,9 @@ const reasons:Record<string,string>={no_start:'初始状态无法执行操作',n
   missing_rule_rows:'缺少对应规则表',led_result_mismatch:'复算结果与原稿不一致',rt_no_matching_branch:'场景没有可用分支',
   conflicting_applicability:'排除说明与规则冲突',unproven_exclusion:'缺少不适用的依据'}
 type Props={project:string;version:string;filename:string;sha:string;gate?:Gate;layers?:Layers;report?:MechanicReport
-  checks:ReactNode;footer:ReactNode;empty:ReactNode;current:boolean}
+  recovery?:ReactNode;checks:ReactNode;footer:ReactNode;empty:ReactNode;current:boolean}
 const unique=(values:number[])=>[...new Set(values)]
-export function PrototypeCheck({project,version,filename,sha,gate,layers,report,checks,footer,empty,current}:Props){
+export function PrototypeCheck({project,version,filename,sha,gate,layers,report,recovery,checks,footer,empty,current}:Props){
   const [target,open]=useState<Target>()
   const [focus,point]=useState<{id:string;seq:number}>()
   const rows=report?ruleRows(report):[]
@@ -82,7 +82,7 @@ export function PrototypeCheck({project,version,filename,sha,gate,layers,report,
     </>}
   </section>
   return <>
-    <InspectionTabs count={report?.mechanisms.length} jump={focus?.seq} checks={<>{issues}{checks}</>} footer={footer}
+    <InspectionTabs count={report?.mechanisms.length} jump={focus?.seq} checks={<>{recovery}{issues}{checks}</>} footer={footer}
       graph={active=>report?<DependencyGraph active={active} key={report.result_id+':'+focus?.seq} report={report} start={focus?.id}/>:empty}
       mechanics={report?<MechanicsTable key={report.result_id} report={report} source={{filename,version,hash:sha}}
         edit={current?locate:undefined}/>:empty}/>
