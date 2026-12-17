@@ -34,4 +34,19 @@ module.exports=async function controls(page,inspection,entries){
   await table.locator("td:nth-child(5) button").first().click();
   await page.keyboard.press("Escape");
   assert.equal(await table.locator("[data-fact]").count(),entries);
+  const roots=await table.locator("tbody tr[data-fact]").evaluateAll(trs=>{
+    const used=new Set(trs.flatMap(tr=>Array.from(tr.cells[6].children,d=>d.textContent)));
+    return trs.filter(tr=>!tr.cells[6].textContent&&used.has(tr.dataset.fact)).map(tr=>tr.dataset.fact);
+  });
+  assert.ok(roots.length);
+  await inspection.getByRole("tab",{name:"依赖树"}).click();
+  const select=inspection.getByLabel("源头明细");
+  assert.deepEqual(await select.locator("option").evaluateAll(os=>os.map(o=>o.value)),roots);
+  await select.selectOption(roots.at(-1));
+  const nodes=inspection.locator(".branch-node");
+  assert.ok(await nodes.count()>=2);
+  assert.equal(await nodes.first().locator("strong").innerText(),roots.at(-1));
+  await inspection.getByRole("tab",{name:"依赖树"}).focus();
+  await page.keyboard.press("ArrowLeft");
+  await table.waitFor();
 };

@@ -1,0 +1,20 @@
+.dependency-view{display:flex;flex-direction:column;gap:12px;min-height:180px}
+.dependency-view label{display:flex;gap:10px;align-items:center;max-width:100%;flex-wrap:wrap}
+.dependency-view .rule-tools span{color:var(--muted)}
+.branch-scroll{max-height:53vh;overflow:auto;overscroll-behavior:contain;padding:12px;background:#f7f9fb;border-radius:12px}
+.branch-scroll ul{margin:0;padding:0;list-style:none;width:max-content}
+.branch-scroll ul ul{margin-left:22px}
+.branch-scroll li{margin:0;padding:0;position:relative;list-style:none}
+.branch-scroll li li{padding:10px 0 0 30px}
+.branch-scroll li li:before,.branch-scroll li li:after{position:absolute;content:"";left:0;border-color:#9daec1;border-style:solid}
+.branch-scroll li li:before{top:0;bottom:0;border-width:0 0 0 2px}
+.branch-scroll li li:last-child:before{bottom:auto;height:31px}
+.branch-scroll li li:after{top:25px;width:30px;height:10px;border-width:0 0 2px 2px;border-bottom-left-radius:9px}
+.branch-node{border-radius:10px;background:white;border:1px solid #ccd7e5;padding:10px 14px;width:clamp(210px,34vw,520px)}
+.branch-scroll>ul>li>.branch-node{background:#eaf3ff;border-color:#92b6e6}
+.branch-node:focus{outline:3px solid #3575cd}
+.branch-node span{color:#47566d}
+.branch-node strong{display:block;margin-top:3px}
+.branch-node summary{cursor:pointer;color:#225ca1}
+.branch-node details{white-space:pre-wrap}
+body.ls .branch-scroll .branch-link{display:flex;align-items:center;gap:6px;color:#12579e;max-width:320px;white-space:normal}

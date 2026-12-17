@@ -199,8 +199,8 @@ async function run(){
     const inspection=at("dialog[data-mechanisms][open]");
     const checks=inspection.getByRole("tab",{name:"GDD各阶段核验"});
     const rules=inspection.getByRole("tab",{name:/^玩家操作与规则 · [0-9]+ 个机制$/});
-    assert.equal(await inspection.getByRole("tab").count(),2);
-    assert.equal(await inspection.locator("header button").count(),3);
+    assert.equal(await inspection.getByRole("tab").count(),3);
+    assert.equal(await inspection.locator("header button").count(),4);
     assert.equal(await checks.getAttribute("aria-selected"),"true");
     assert.equal(await inspection.getByRole("tabpanel").count(),1);
     assert.equal(await inspection.locator("[data-fact]:visible").count(),0);

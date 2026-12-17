@@ -39,6 +39,37 @@ export function ruleRows(report:MechanicReport){
   return rows
 }
 
+// A dependency points upstream. Reverse it once, then expand each reachable detail only once.
+export function dependencyGraph(report:MechanicReport){
+  const nodes=new Map(ruleRows(report).filter(row=>row.id).map(row=>[row.id,row]))
+  const children=new Map<string,string[]>()
+  for(const row of nodes.values()){
+    for(const upstream of new Set(row.dependencies)){
+      if(!nodes.has(upstream))continue
+      if(!children.has(upstream))children.set(upstream,[])
+      children.get(upstream)!.push(row.id)
+    }
+  }
+  const roots=[...nodes.values()].filter(row=>!row.dependencies.length&&children.has(row.id))
+  return {nodes,children,roots}
+}
+
+export type Branch={row:RuleRow;shared:boolean;children:Branch[]}
+export function expandTree(graph:ReturnType<typeof dependencyGraph>,root:string){
+  const result:Branch[]=[],seen=new Set<string>()
+  const queue=[{id:root,list:result}]
+  for(let i=0;i<queue.length;i++){
+    const {id,list}=queue[i], row=graph.nodes.get(id)
+    if(!row)continue
+    const branch:Branch={row,shared:seen.has(id),children:[]}
+    list.push(branch)
+    if(branch.shared)continue
+    seen.add(id)
+    for(const child of graph.children.get(id)||[])queue.push({id:child,list:branch.children})
+  }
+  return {tree:result,total:seen.size}
+}
+
 export const rowName=(r:RuleRow)=>r.id||'未提取到信息'
 export function citation(r:RuleRow,i:number,content=false){
   const ref=r.refs[i], prefix=r.refs.length>1?'['+(i+1)+'] ':''
