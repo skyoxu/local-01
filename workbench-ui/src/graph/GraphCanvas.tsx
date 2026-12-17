@@ -1,5 +1,5 @@
 // ADR-0031/35. Read-only viewer. Domain labels and inspection actions belong to the caller.
-import {useEffect,useMemo,useRef,useState} from 'react'
+import {createContext,useContext,useEffect,useMemo,useRef,useState} from 'react'
 import {Background,BaseEdge,Handle,MarkerType,MiniMap,Position,ReactFlow,useReactFlow,useViewport,
   type Edge,type EdgeProps,type Node,type NodeProps,type Viewport} from '@xyflow/react'
 import {Maximize,Minus,Plus,Scan} from 'lucide-react'
@@ -22,15 +22,19 @@ type Props<T extends Item>={
   camera?:Camera
   remember:(camera:Camera)=>void
 }
-function CardNode({data}:NodeProps<DrawNode>){
-  return <div className="rg-card" data-tone={data.tone} data-hint={data.hint}>
+// Keep React Flow's edge objects and pointer hit areas stable while highlighting neighbors.
+const Highlight=createContext<{active:Set<string>;related:Set<string>;target?:string}>({active:new Set(),related:new Set()})
+function CardNode({id,data}:NodeProps<DrawNode>){
+  const {target,related}=useContext(Highlight)
+  return <div className={target&&!related.has(id)?"rg-card rg-muted":"rg-card"} data-tone={data.tone} data-hint={data.hint}>
     <Handle type="target" position={Position.Left}/>
     <div>{data.heading}</div><strong>{data.label}</strong><div>{data.caption}</div>
     <Handle type="source" position={Position.Right}/>
   </div>
 }
 function Route({id,data,markerEnd}:EdgeProps<DrawEdge>){
-  return <BaseEdge id={id} path={data!.route} interactionWidth={18} markerEnd={markerEnd}/>
+  const {active,target}=useContext(Highlight)
+  return <BaseEdge className={active.has(id)?'rg-active':target?'rg-muted':''} id={id} path={data!.route} interactionWidth={18} markerEnd={markerEnd}/>
 }
 const nodeTypes={card:CardNode},edgeTypes={route:Route}
 const fit={padding:0.12,maxZoom:1.08}
@@ -84,33 +88,40 @@ export function GraphCanvas<T extends Item>({graph,card,selected,center,inspect,
     },30)
     return ()=>{active=false;clearTimeout(timer)}
   },[graph,attempt,center])
+  const highlight=useMemo(()=>{
+    const target=hover||selected,related=new Set<string>(),active=new Set<string>()
+    if(target){
+      related.add(target)
+      for(const e of graph.relations)if(e.source===target||e.target===target||e.id===target){
+        active.add(e.id);related.add(e.source);related.add(e.target)
+      }
+    }
+    return {target,related,active}
+  },[graph,hover,selected])
   const scene=useMemo(()=>{
     if(result?.graph!==graph||!result.layout)return
     const {positions,paths}=result.layout
-    const hovered=hover||selected
-    const related=new Set([hovered])
     const edges:DrawEdge[]=graph.relations.map((e,i)=>{
-      const active=!!hovered&&(e.source===hovered||e.target===hovered||e.id===hovered)
-      if(active){related.add(e.source);related.add(e.target)}
-      const color=e.cycle?'#bb5426':active?'#2465c3':'#8596ad'
-      return {...e,type:'route',data:{route:paths.get(i)!},zIndex:active?4:0,
-        className:[e.cycle?'rg-cycle':'',active?'rg-active':hovered?'rg-muted':''].join(' '),
-        ariaLabel:'依赖关系 '+(i+1)+(e.cycle?' · 循环依赖':''),
+      const implicit=e.pairs.every(p=>p.implicit)
+      const color=e.cycle?'#bb5426':implicit?'#087f79':'#8596ad'
+      return {...e,type:'route',data:{route:paths.get(i)!},zIndex:e.id===selected?4:0,
+        className:[implicit?'rg-implicit':'',e.cycle?'rg-cycle':''].join(' '),
+        ariaLabel:'依赖关系 '+(i+1)+(implicit?' · 参数依赖':'')+(e.cycle?' · 循环依赖':''),
         markerEnd:{type:MarkerType.ArrowClosed,color,width:16,height:16}}
     })
     const nodes:DrawNode[]=graph.vertices.map(v=>{
       const data=card(v)
       return {id:v.id,type:'card',data,position:positions.get(v.id)!,width,height,
         ariaLabel:data.heading+' '+data.label+' '+data.caption,
-        className:[v.id===center?'rg-anchor':'',v.id===selected?'rg-chosen':'',
-          hovered&&!related.has(v.id)?'rg-muted':''].join(' ')}
+        className:[v.id===center?'rg-anchor':'',v.id===selected?'rg-chosen':''].join(' ')}
     })
     return {nodes,edges}
-  },[graph,result,hover,selected,center,card])
+  },[graph,result,selected,center,card])
   if(!scene)return result?.graph===graph?
     <div role="alert">布局生成失败。<button type="button" onClick={()=>{set(undefined);retry(n=>n+1)}}>重试布局</button></div>:
     <div ref={surface} className="rg-loading" role="status">正在排列关系图…</div>
   return <div className="rg-canvas">
+    <Highlight.Provider value={highlight}>
     <ReactFlow<DrawNode,DrawEdge> {...scene} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       fitView={!initial.current} fitViewOptions={fit} defaultViewport={initial.current}
       onMoveEnd={(_,v)=>remember(v)} minZoom={0.025} maxZoom={2.4}
@@ -125,5 +136,6 @@ export function GraphCanvas<T extends Item>({graph,card,selected,center,inspect,
         maskColor="rgba(225,234,245,.65)" aria-label="关系图小地图"/>
       <Navigation center={selected&&scene.nodes.some(n=>n.id===selected)?selected:center}/>
     </ReactFlow>
+    </Highlight.Provider>
   </div>
 }

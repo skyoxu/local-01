@@ -1,6 +1,6 @@
 // AD-8/10, ADR-0032. A version-local directed graph. IDs and group keys are opaque.
-export type Item={id:string;group:string;dependencies:string[]}
-export type Link={from:string;to:string;cycle:boolean}
+export type Item={id:string;group:string;dependencies:string[];implicitDependencies?:string[]}
+export type Link={from:string;to:string;cycle:boolean;implicit:boolean}
 export type Relation={id:string;source:string;target:string;pairs:Link[];cycle:boolean}
 export type Vertex<T extends Item>={id:string;members:T[];internal:Link[];incoming:number;outgoing:number}
 export type View={mode:'focus'|'overview'|'path';focus:string;end:string;up:number;down:number;grouped:boolean;group?:string}
@@ -55,7 +55,10 @@ export function indexGraph<T extends Item>(input:T[]):Index<T>{
     down.get(dep)!.push(row.id)
   }
   const parts=components(up,down)
-  const links=[...down].flatMap(([from,list])=>list.map(to=>({from,to,cycle:parts.get(from)===parts.get(to)})))
+  const links=[...down].flatMap(([from,list])=>list.map(to=>({
+    from,to,cycle:parts.get(from)===parts.get(to),
+    implicit:items.get(to)!.implicitDependencies?.includes(from)??false
+  })))
   const roots=[...items.values()].filter(r=>!r.dependencies.length&&down.get(r.id)!.length)
   return {items,links,up,down,roots}
 }

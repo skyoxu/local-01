@@ -57,7 +57,8 @@ export function GraphDetails({index,node,link,grouped,focus,openGroup,trace,gaps
   function evidence(pair:Link,i:number){
     const a=index.items.get(pair.from)!,b=index.items.get(pair.to)!
     return <details key={i} open={i===0}>
-      <summary>#{a.seq} → #{b.seq}{pair.cycle?' · 循环依赖':''}</summary>
+      <summary>#{a.seq} → #{b.seq}{pair.implicit?' · 参数依赖':''}{pair.cycle?' · 循环依赖':''}</summary>
+      {pair.implicit&&<p>参数依赖 · {a.quantity&&b.quantity?a.quantity:"参数待复核"}。修改上游定义会影响下游明细。</p>}
       <Sources row={a}/><button type="button" onClick={()=>focus(a.id)}>聚焦上游</button>
       <hr/><Sources row={b}/><button type="button" onClick={()=>focus(b.id)}>聚焦下游</button>
     </details>
@@ -66,7 +67,7 @@ export function GraphDetails({index,node,link,grouped,focus,openGroup,trace,gaps
     <div className="mg-tools"><strong>{link?'依赖依据':grouped?'机制详情':'明细详情'}</strong>
       <button type="button" aria-label="关闭详情" onClick={close}><X/></button></div>
     {link&&<>
-      <p>下游明细记录了对上游的依赖。以下为两端各自的原文依据。</p>
+      <p>连线从上游指向下游。以下列出各条依赖及两端的依据。</p>
       {link.pairs.map(evidence)}
     </>}
     {node&&row&&(grouped?<><b>{row.title}</b>

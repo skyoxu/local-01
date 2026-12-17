@@ -112,6 +112,7 @@ export function DependencyGraph({report,active}:{report:MechanicReport;active:bo
     <div className="mg-caption">
       <span>{view.grouped&&graph.vertices.length+' 个机制 · '}{graph.count} 条明细 · {graph.relations.length} 条连线</span>
       <span>上游 → 下游 · 滚轮缩放 · 双击节点{view.grouped?'查看机制':'聚焦'} · 点击连线查看依据</span>
+      {graph.relations.some(e=>!e.cycle&&e.pairs.every(p=>p.implicit))&&<span>青色点线表示参数依赖</span>}
       {graph.relations.some(e=>e.cycle)&&<span className="mg-cycle">橙色虚线表示循环依赖</span>}
     </div>
   </div>

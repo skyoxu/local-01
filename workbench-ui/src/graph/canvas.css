@@ -17,7 +17,8 @@
 .rg-chosen .rg-card,.react-flow__node:hover .rg-card{outline:3px solid #2864bd;box-shadow:0 4px 14px #174c9b28}
 .rg-canvas .rg-muted{opacity:.22}
 .rg-canvas .react-flow__edge{cursor:pointer}
-.rg-canvas .rg-active .react-flow__edge-path{stroke:#2465c3;stroke-width:2.8}
+.rg-canvas .react-flow__edge-path.rg-active{stroke:#2465c3;stroke-width:2.8}
+.rg-canvas .rg-implicit .react-flow__edge-path{stroke:#087f79;stroke-dasharray:2 5;stroke-linecap:round}
 .rg-canvas .rg-cycle .react-flow__edge-path{stroke:#bb5426;stroke-dasharray:7 4}
 .rg-canvas .react-flow__minimap{background:#ffffffed;border:1px solid #cbd7e8;border-radius:9px;overflow:hidden}
 .rg-canvas .react-flow__minimap svg{width:126px;height:84px}

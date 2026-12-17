@@ -12,10 +12,18 @@ const inactive:Record<string,string>={needs_review:'待复核',discarded:'已弃
 export const columns=['序号','机制名称','明细名称','明细类型','行号','具体内容','依赖','备注']
 export type RuleRow={
   seq:number; group:string; title:string; id:string; kind:string; status:string; type:string
-  refs:Ref[]; dependencies:string[]; notes:string; quantity?:string
+  refs:Ref[]; dependencies:string[]; implicitDependencies?:string[]; notes:string; quantity?:string
 }
 export function ruleRows(report:MechanicReport){
   const rows:RuleRow[]=[]
+  // Match workbench.mechanics_revisions.dependent_facts even for reports saved before this viewer.
+  // Never promote a consumer, inferred value, or missing parameter into a definition.
+  const definitions=new Map<string,string[]>()
+  for(const m of report.mechanisms)for(const f of m.facts){
+    if(f.kind!=='constraint'||f.status!=='explicit'||!f.quantity_id)continue
+    if(!definitions.has(f.quantity_id))definitions.set(f.quantity_id,[])
+    definitions.get(f.quantity_id)!.push(f.id)
+  }
   const quantities=new Map(report.quantities?.map(q=>[q.id,q.label]))
   const changes=new Map(report.comparison?.affected?.map(a=>[a.id,a]))
   for(const m of report.mechanisms){
@@ -26,10 +34,12 @@ export function ruleRows(report:MechanicReport){
       if(!hidden)active.add(f.kind)
       const status=hidden||labels[f.status], change=changes.get(f.id)
       const quantity=!hidden&&f.quantity_id||undefined
+      const implicitDependencies=(definitions.get(f.quantity_id||'')||[])
+        .filter(id=>id!==f.id&&!f.depends_on.includes(id))
       const notes=[!hidden&&f.detail,quantity&&[quantities.get(quantity),quantity].filter(Boolean).join(' · '),
         change&&(change.dependency?'上版引用变动 · '+change.dependency:'上一稿受影响')].filter(Boolean).join('\n')
       rows.push({...base,seq:rows.length+1,id:f.id,kind:f.kind,status,quantity,
-        type:(kinds[f.kind]??f.kind)+' · '+status,refs:hidden?[]:f.sources,dependencies:f.depends_on,notes})
+        type:(kinds[f.kind]??f.kind)+' · '+status,refs:hidden?[]:f.sources,dependencies:[...f.depends_on,...implicitDependencies],implicitDependencies,notes})
     }
     for(const kind of ['trigger','condition','result','constraint','exception']){
       if(!active.has(kind))rows.push({...base,seq:rows.length+1,id:'',kind,status:'缺失',

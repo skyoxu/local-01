@@ -85,7 +85,7 @@ export function MechanicsTable({report,source}:{report:MechanicReport;source:Ver
           <td>{r.refs.map((_,j)=><div key={j}><button type="button" onClick={()=>open(r,j)}>{citation(r,j)}</button></div>)}</td>
           <td>{r.refs.map((_,j)=><div key={j}>{citation(r,j,true)}</div>)}</td>
           <td>{r.dependencies.map(d=><div key={d}>{byId.has(d)?
-            <button type="button" onClick={()=>open(byId.get(d)!)}>{d}</button>:d}</div>)}</td>
+            <button type="button" onClick={()=>open(byId.get(d)!)}>{d}</button>:d}{r.implicitDependencies?.includes(d)&&<small> · 参数依赖</small>}</div>)}</td>
           <td>{r.notes}</td>
         </tr>)}</tbody>
       </table>
