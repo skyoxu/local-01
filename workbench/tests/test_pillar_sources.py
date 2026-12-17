@@ -7,6 +7,18 @@ from workbench.pillar_evidence import source_entries
 
 
 class PillarSourceEntriesTests(unittest.TestCase):
+    def test_numbered_pillars_and_boundaries(self):
+        for heading in ("3. 设计支柱", "3.1 核心设计支柱", "三、核心玩法支柱", "第四章 游戏支柱",
+                        "2. **Game Pillars**", "Core Design Pillars"):
+            with self.subTest(heading=heading):
+                entries = source_entries(["## " + heading, "- **Risk**: Know the cost.",
+                                          "  - Test: Can players predict it?", "- **Recovery**: Retry.",
+                                          "## 4. 核心体验", "Safety.", "## 5. 核心机制", "- Pay a token."])
+                self.assertEqual([r.identifier for r in entries.values()],
+                                 ["pillar:2", "pillar:2", "pillar:4", "premise:6", "mechanic:8"])
+        self.assertFalse(source_entries(["## 设计支柱评审", "No pillars yet.", "## 支柱候选", "- Idea"]))
+        self.assertFalse(source_entries(["~~~md", "## 3. 设计支柱", "- Not real.", "~~~"]))
+
     def test_nested_list_details_cannot_become_peer_pillars(self):
         lines = [
             "## Game Pillars",

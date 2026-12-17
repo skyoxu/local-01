@@ -93,6 +93,19 @@ def design_replies(saved):
     return replies
 
 
+# ADR-0044. Adapt SPINE section 2 to the selected prototype, including early drafting.
+PILLAR_GUIDANCE = (
+    "When drafting or revising a GDD, carry over the selected brief's design pillars, respecting creator "
+    "corrections. Use one Markdown section headed '## 设计支柱' or '## Game Pillars'. Each top-level bullet "
+    "has a short bold title and one clear, concise principle guiding a concrete tradeoff in player experience "
+    "or game structure. In indented details include the choice, supporting and conflicting examples and an "
+    "observable playtest question. Aim for three when appropriate, never pad the set. Cover the core intent, "
+    "distinguish intentional tensions from contradictions and keep each principle focused. Reference these "
+    "titles where mechanics support or strain them. Do not force links, generate technical IDs or present "
+    "guesses as decisions. Keep unconfirmed candidates in a separate open questions section. "
+)
+
+
 def instructions(saved):
     mode = saved.get("working_mode")
     if mode is None:

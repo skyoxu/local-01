@@ -8,7 +8,7 @@ from .markdown_blocks import narrative_lines
 
 _KINDS = ("pillar", "premise", "mechanic")
 _GROUP = {
-    "pillar": r"(?:game |design )?pillars?|(?:游戏|设计)?支柱(?:清单)?",
+    "pillar": r"(?:(?:core|game) )?(?:design )?pillars?|(?:核心)?(?:游戏|设计|玩法)?支柱(?:清单)?",
     "premise": (
         r"(?:(?:game |design |core )?(?:premise|vision|concept)|goals and context|(?:project|design) goals|"
         r"(?:游戏|设计)?(?:前提|愿景|概念|目标)|核心(?:体验|概念)|目标与背景)"
@@ -43,6 +43,12 @@ class SourceEntry(NamedTuple):
     body_start: int | None
 
 
+# ADR-0044. Strip section numbering on headings, never infer roles from free prose.
+_SECTION_NUMBER = re.compile(
+    r"^(?:\d+(?:\.\d+)*[.、．)]?\s+|\d+[、．]|[一二三四五六七八九十]+[、.．]|第[一二三四五六七八九十\d]+[章节])\s*"
+)
+
+
 def _role(title):
     for kind in _KINDS:
         if re.fullmatch(_GROUP[kind], title, re.IGNORECASE):
@@ -57,6 +63,8 @@ def _section(line, following):
     section_text = heading[2] if heading else line
     label = _LABEL.match(section_text)
     title = (label[1] if label else section_text).strip().strip("*_")
+    if heading or label or _SETEXT.fullmatch(following):
+        title = _SECTION_NUMBER.sub("", title).strip("*_")
     kind, entry = _role(title) if heading or label or len(title) <= 48 else (None, False)
     unrelated = _UNRELATED.fullmatch(title) is not None
     if heading:

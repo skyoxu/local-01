@@ -280,6 +280,7 @@ class WorkflowRun:
             + (gdd_progress.instructions(self.saved_checkpoint) if self.mode == "interactive" and not question_groups.drafting(self.mode, self.saved_checkpoint) else "")
             + (ux_progress.instructions(self.saved_checkpoint) if self.mode == ux_progress.MODE and not question_groups.drafting(self.mode, self.saved_checkpoint) else "")
             + (staged.prompt_instructions(self.workflow.id) + answer_options.INSTRUCTIONS if staged_workflow else "")
+            + (gdd_progress.PILLAR_GUIDANCE if self.workflow.id == GDD_ID else "")
             + question_groups.guidance(self.mode, self.saved_checkpoint)
             + completion +
             "Artifact markdown must be nonempty. Completion uses an empty question and choices array. "
