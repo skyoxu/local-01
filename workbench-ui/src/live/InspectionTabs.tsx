@@ -1,12 +1,12 @@
 // AD-8/10, ADR-0031/35. Keep all panels mounted so switching never reloads an original or loses expanded checks.
 import {useId,useRef,useState,type ReactNode} from 'react'
 
-type Props={count?:number;checks:ReactNode;mechanics:ReactNode;tree:ReactNode;footer:ReactNode}
+type Props={count?:number;checks:ReactNode;mechanics:ReactNode;graph:(active:boolean)=>ReactNode;footer:ReactNode}
 
-export function InspectionTabs({count,checks,mechanics,tree,footer}:Props){
+export function InspectionTabs({count,checks,mechanics,graph,footer}:Props){
   const id=useId()
   const [active,select]=useState(0)
-  const labels=['GDD各阶段核验',count==null?'玩家操作与规则':'玩家操作与规则 · '+count+' 个机制','依赖树']
+  const labels=['GDD各阶段核验',count==null?'玩家操作与规则':'玩家操作与规则 · '+count+' 个机制','依赖关系图']
   const buttons=useRef<(HTMLButtonElement|null)[]>([])
   return <>
     <header className="ls-inspection-tabs">
@@ -26,7 +26,7 @@ export function InspectionTabs({count,checks,mechanics,tree,footer}:Props){
       </div>
       <button type="button" aria-label="关闭" onClick={event=>event.currentTarget.closest('dialog')?.close()}>×</button>
     </header>
-    {[checks,mechanics,tree].map((content,i)=><div key={i} className="ls-inspection-body ls-evidence"
+    {[checks,mechanics,graph(active===2)].map((content,i)=><div key={i} className="ls-inspection-body ls-evidence"
       role="tabpanel" id={id+'-panel-'+i} aria-labelledby={id+'-tab-'+i} hidden={i!==active} tabIndex={0}>
       {content}
       {footer}

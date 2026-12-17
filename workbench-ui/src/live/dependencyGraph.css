@@ -1,0 +1,53 @@
+/* AD-8/10, ADR-0031. Keep actions and details outside the pan/zoom transform. */
+body.ls dialog.ls-inspection:has([role=tabpanel]:not([hidden]) .mg[data-full=true]){
+  width:100vw;height:100dvh;border:0;border-radius:0}
+body.ls .ls-inspection>.ls-inspection-body:has(.mg):not([hidden]){
+  padding:12px 16px;display:flex;flex-direction:column;scrollbar-gutter:auto}
+.mg{display:flex;flex-direction:column;flex:1;min-height:365px;gap:10px;color:#23334c;font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif}
+.mg :is(button,select,input){font:inherit}
+.mg-tools,.mg-actions,.mg-modes,.mg-caption,.mg-filters label{display:flex;align-items:center;gap:6px}
+.mg-tools,.mg-caption{flex-wrap:wrap;justify-content:space-between}
+.mg-tools.mg-filters{justify-content:flex-start;gap:8px 12px}
+.mg-modes{padding:3px;gap:2px;border-radius:11px;background:#edf1f7;flex-wrap:wrap}
+body.ls .mg :is(.mg-tools,.mg-detail) button{display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  border:1px solid #d5deeb;border-radius:8px;min-height:32px;background:white;color:#294568;font:inherit;padding:5px 10px;margin:0}
+body.ls .mg .mg-modes button{border-color:transparent;background:transparent}
+body.ls .mg .mg-actions button{padding:6px}
+body.ls .mg .mg-modes button[aria-pressed=true]{background:#fff;color:#153e76;box-shadow:0 1px 4px #24365926;font-weight:600}
+body.ls .mg :is(.mg-tools,.mg-detail) button:enabled:hover{background:#e0edff;color:#123c72}
+.mg button:disabled{opacity:.42}
+.mg-tools :is(button svg,.mg-picker svg){width:16px;height:16px;flex:none}
+body.ls .mg .mg-filters :is(select,input:not([type=checkbox])){border:1px solid #d2dbe8;min-height:34px;
+  padding:5px 8px;border-radius:8px;font:inherit;background:white;color:#213652;width:auto;max-width:200px;margin:0;min-width:0}
+body.ls .mg .mg-filters input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:#244d8c}
+.mg-picker{position:relative;display:flex;align-items:center;max-width:100%;min-width:0}
+.mg-picker svg{position:absolute;left:10px;pointer-events:none;color:#657995}
+body.ls .mg .mg-filters .mg-picker input:not([type=checkbox]){width:222px;max-width:100%;padding-left:32px}
+.mg-picker input::placeholder{color:#535f73;opacity:1}
+.mg-picker [role=listbox]{position:absolute;inset:calc(100% + 4px) auto auto 0;width:min(332px,60vw);
+  max-height:31vh;overflow:auto;overscroll-behavior:contain;border:1px solid #d4ddeb;z-index:12;box-shadow:0 8px 22px #1827431c;
+  border-radius:12px;padding:6px;background:white}
+body.ls .mg .mg-picker button[role=option]{display:block;text-align:left;width:100%;border:none;overflow-wrap:anywhere;white-space:normal}
+.mg-picker strong{display:block}
+body.ls .mg .mg-picker button[aria-selected=true]{background:#edf5ff}
+.mg-stage{display:flex;flex:1;min-width:0;min-height:220px;position:relative;isolation:isolate;
+  border:1px solid #d8e1ed;border-radius:12px;overflow:hidden}
+.mg-empty{margin:auto;padding:20px;text-align:center;color:#51627a}
+.mg-detail{box-sizing:border-box;width:clamp(242px,27%,340px);max-width:90%;padding:0 14px 20px;border-left:1px solid #d4ddeb;
+  background:white;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.mg-detail>.mg-tools:first-child{position:sticky;top:0;background:white;margin-bottom:12px;border-bottom:1px solid #e3e9f1;padding:10px 0}
+.mg-detail .mg-id{color:#345789}
+.mg-detail p{white-space:pre-wrap;margin:10px 0}
+.mg-detail p span{display:block;color:#64748b}
+.mg-detail h4{font-size:14px;margin:14px 0 5px}
+.mg-detail details{border-top:1px solid #dee4ec;padding:8px 0}
+.mg-detail summary{cursor:pointer;font-weight:600;color:#244d8c;margin-bottom:6px}
+body.ls .mg .mg-detail .mg-related{display:block;width:100%;border:none;text-align:left;overflow-wrap:anywhere;white-space:normal}
+.mg-gaps{background:#f2f4f6;padding:6px 10px;color:#913134}
+.mg-caption{justify-content:flex-start;color:#50617a;gap:6px 16px}
+.mg-cycle{color:#9b400d}
+@media(max-width:1000px){
+  .mg-detail{position:absolute;inset:0 0 0 auto;z-index:10;box-shadow:-4px 0 15px #1e3d6015}
+  .mg-picker [role=listbox]{width:min(225px,60vw)}
+  .mg{min-height:490px}
+}

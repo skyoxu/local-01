@@ -1,5 +1,5 @@
 import {Landmark} from 'lucide-react'
-import {DependencyTree} from './DependencyTree.tsx'
+import {DependencyGraph} from './DependencyGraph.tsx'
 import {InspectionTabs} from './InspectionTabs.tsx'
 import {Identifier} from './Identifier.tsx'
 // AD-8/10, ADR-0031/35. Only scoped readback and explicit retries reach the paired controller.
@@ -283,7 +283,7 @@ export function VersionInspection({view}:{view?:Snapshot}){
     onClose={()=>select(undefined)}>
     <InspectionTabs count={data.mechanics?.mechanisms.length}
       checks={<><StageDetails view={view} stage={stage}/><RuleHelp/></>}
-      tree={data.mechanics?<DependencyTree key={data.mechanics.result_id} report={data.mechanics}/>:<p>本版还没有可用的机制明细。</p>}
+      graph={active=>data.mechanics?<DependencyGraph active={active} key={data.mechanics.result_id} report={data.mechanics}/>:<p>本版还没有可用的机制明细。</p>}
       mechanics={data.mechanics?<MechanicsTable key={data.mechanics.result_id} report={data.mechanics}
         source={{filename:view.source.filename,version:data.version_id,hash:view.source.sha256}}/>:<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
       footer={<EvidenceMeta version={data.version_id} hash={view.source.sha256}/>}/>
