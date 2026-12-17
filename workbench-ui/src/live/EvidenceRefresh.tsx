@@ -7,8 +7,18 @@ import {current} from './navigation.ts'
 type Kind='focus'|'check'
 type Result={error?:string;receipt_id?:string;task_id?:string;readOnly?:boolean}
 type Request={kind:Kind;project_id:string;source_id:string;result?:Result}
-type Begin=(kind:Kind,source:Pick<Request,'project_id'|'source_id'>)=>(result:Result)=>void
-export const EvidenceRefresh=createContext<Kind|undefined>(undefined)
+type Begin=(kind:Kind,source:Pick<Request,'project_id'|'source_id'>)=>(result:Result,observed?:Snapshot,before?:Snapshot)=>void
+type LocalRun={project:string;source:string;receipt:string;time:string;unchanged:boolean}
+export const EvidenceRefresh=createContext<{kind?:Kind;last?:LocalRun}>({})
+
+// ADR-0032. Only an explicit, successful observation of this receipt attests to a local recheck.
+function checked(run:Request,observed?:Snapshot,before?:Snapshot):LocalRun|undefined{
+  const receipt=observed?.history?.[0]?.result_id
+  if(!receipt||observed?.source_status!=='current'||observed.project_id!==run.project_id||
+     observed.source?.id!==run.source_id||!['G1','G2','G3','G4'].every(k=>observed.layers?.[k]?.status))return
+  return {project:run.project_id,source:run.source_id,receipt,time:new Date().toLocaleTimeString('zh-CN',{hour12:false}),
+    unchanged:before?.source?.id===run.source_id&&JSON.stringify(before.layers)===JSON.stringify(observed.layers)}
+}
 
 function completion(kind:Kind,result:Result,view:Snapshot){
   const failure=(text:string)=>({text,tone:'error' as const})
@@ -34,13 +44,18 @@ function completion(kind:Kind,result:Result,view:Snapshot){
 
 export function useEvidenceRefresh(view:Snapshot|undefined,signal:React.ContextType<typeof SummaryTips>){
   const [request,track]=useState<Request>()
+  const [last,record]=useState<LocalRun>()
   useLayoutEffect(()=>{
     const panel=document.getElementById('rule-checks') as HTMLElement & {beginRefresh?:Begin}
     panel.beginRefresh=(kind,{project_id,source_id})=>{
       const item={kind,project_id,source_id}
       track(item)
-      signal('evidence',kind==='focus'?'正在刷新原型三问与支柱评审…':'正在刷新 GDD 核验…','running')
-      return result=>track(old=>old===item?{...item,result}:old)
+      if(kind==='check')record(undefined)
+      signal('evidence',kind==='focus'?'正在刷新原型三问与支柱评审…':'正在刷新 GDD 核验，复算 G1–G4…','running')
+      return (result,observed,before)=>{
+        if(kind==='check')record(checked(item,observed,before))
+        track(old=>old===item?{...item,result}:old)
+      }
     }
     return ()=>{delete panel.beginRefresh}
   },[signal])
@@ -58,5 +73,7 @@ export function useEvidenceRefresh(view:Snapshot|undefined,signal:React.ContextT
     signal('evidence',result.text,result.tone)
     track(undefined)
   },[request,view,signal])
-  return request?.kind
+  const visible=last&&view?.project_id===last.project&&view.source?.id===last.source&&
+    view.history?.[0]?.result_id===last.receipt&&view.source_status==='current'
+  return {kind:request?.kind,last:visible?last:undefined}
 }

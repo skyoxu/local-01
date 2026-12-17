@@ -41,6 +41,21 @@ class CheckLineageTests(unittest.TestCase):
         request = {**self.params(source), "operation_id": operation, "base_revision": base}
         return run(self.index, self.scope, request)
 
+    def test_refresh_executes_all_inspectors_again_without_issuing_another_receipt(self):
+        # ADR-0032. A repeated observation runs every rule against the selected original.
+        from contextlib import ExitStack
+        from unittest.mock import patch
+        from workbench import rule_checks
+        original = self.check(self.source, "check", 1)
+        with ExitStack() as stack:
+            checks = [stack.enter_context(patch.object(rule_checks, key, wraps=getattr(rule_checks, key)))
+                      for key in ("inspect_structure", "inspect_dbt", "inspect_rt", "inspect_led")]
+            for expected in (1, 2):
+                result = view(self.index, self.scope, self.params(self.source))
+                self.assertEqual([expected] * 4, [check.call_count for check in checks])
+                self.assertEqual([original["result_id"]], [r["result_id"] for r in result["history"]])
+                self.assertEqual(original["layers"], result["layers"])
+
     def test_selective_recheck_carries_unrelated_layer_and_preserves_original_receipt(self):
         original = self.check(self.source, "check", 1)
         self.assertEqual({"passed": 3, "applicable": 3, "unknown": 0}, original["counts"])

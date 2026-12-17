@@ -193,6 +193,13 @@ async function run(){
       await prompt.waitFor({state:"hidden"});
       await loaded;
       await at(".ls-check-message").filter({hasText:"核验回执已刷新"}).waitFor();
+      const local=summary.locator("[data-local-recheck]");
+      if(i===0)assert.equal(await local.count(),0);
+      else {
+        await local.waitFor();
+        assert.match(await local.innerText(),/G1–G4 已复算.*结果未变/);
+        assert.match(await local.innerText(),/G1 通过.*G2 通过.*G3 不适用.*G4 通过/);
+      }
       await answer(i+1);
       await feedback.review(page,i===0?focusRefresh:recheck,i);
       await next("review"+i);

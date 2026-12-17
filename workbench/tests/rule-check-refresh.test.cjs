@@ -46,6 +46,8 @@ async function panel(view, inputs=[source]) {
 
 test("same GDD refresh and repeated click retain receipt identities, expanded evidence and pending issues",async()=>{
   const h=await panel(current);
+  const observed=[];
+  h.get("rule-checks").beginRefresh=kind=>(result,live,previous)=>observed.push({kind,result,live,previous});
   const original=h.get("rule-check-output").children[2];
   original.open=true;
   assert.equal(h.button.textContent,"刷新核验回执");
@@ -57,6 +59,10 @@ test("same GDD refresh and repeated click retain receipt identities, expanded ev
     h.last().resolve(structuredClone(current));
     await click;
     assert.equal(h.button.disabled,false);
+    assert.equal(observed[i].kind,"check");
+    assert.equal(observed[i].live.history[0].result_id,"a");
+    assert.notEqual(observed[i].live,observed[i].previous);
+    assert.deepEqual(Object.keys(observed[i].live.layers),["G1","G2","G3","G4"]);
     assert.equal(h.get("rule-check-output").children[2],original);
     assert.ok(original.open);
     assert.match(h.get("rule-check-note").textContent,/已刷新/);

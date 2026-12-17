@@ -3,7 +3,8 @@ import {useInspectionSession} from './useInspectionSession.ts'
 import {PrototypeCheck,type Gate} from './PrototypeCheck.tsx'
 import {Identifier} from './Identifier.tsx'
 // AD-8/10, ADR-0031/35. Only scoped readback and explicit retries reach the paired controller.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {EvidenceRefresh} from './EvidenceRefresh.tsx'
 import {ConfirmRefresh} from './ConfirmRefresh.tsx'
 import { current } from './navigation.ts'
 import { chat, id } from './native.ts'
@@ -307,6 +308,7 @@ function inspectVersion(view:Snapshot,layer?:string){
 function CheckHeading({view}:{view:Snapshot}){
   const form=id('rule-check-form') as HTMLFormElement, submit=form.querySelector('button')!
   const picker=id('rule-check-source') as HTMLSelectElement, note=id('rule-check-note')
+  const {last}=useContext(EvidenceRefresh)
   const [disabled,disable]=useState(submit.disabled)
   const [message,show]=useState('')
   useLayoutEffect(()=>{
@@ -336,9 +338,16 @@ function CheckHeading({view}:{view:Snapshot}){
         {view.save_evidence?.version_id&&<button type="button" className="ls-inspect" aria-haspopup="dialog"
           onClick={()=>inspectVersion(view)}>查看核验</button>}
         <ConfirmRefresh key={view.source?.id} kind="check" label="重新核验" hint={hint} disabled={!available} file={view.source?.filename}
-          description="将刷新这版 GDD 的核验结果。文档结构与引用通过后，AI 会使用模型额度更新原型三问，再用本版已有机制更新支柱评审。不会重新提取机制。" onConfirm={recheck}/>
+          description="将按原文重新计算 G1–G4。核验依据未变时保留原回执。文档结构与引用通过后，AI 会使用模型额度更新原型三问，再用本版已有机制更新支柱评审。不会重新提取机制。" onConfirm={recheck}/>
       </div>
     </div>
+    {last&&<div className="ls-check-message" role="status" data-local-recheck="">
+      <strong>{last.time} · G1–G4 已复算{last.unchanged?' · 结果未变':''}</strong>
+      <div>{['G1','G2','G3','G4'].map(k=>{
+        const status=view.save_evidence?.prototype?.layers[k]??view.layers?.[k]?.status
+        return k+' '+(status==='pending'?'需补齐':verdicts[status??'']??'待核对')
+      }).join(' · ')}</div>
+    </div>}
     {message&&<div role="status" className="ls-check-message">{message}</div>}
   </>
 }

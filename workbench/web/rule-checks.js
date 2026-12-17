@@ -296,12 +296,12 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     const key = "local01.ruleCheck." + request.projectId + "." + base + "." + parameters.source_id;
     // ADR-0045. Only the questions shortcut supplies a submitter. Track the accepted task, not a timer.
     const finish = panel.beginRefresh?.(event.submitter === submit ? "focus" : "check", parameters);
-    let outcome;
+    let outcome, observed;
     request.checkingGdd = true;
     update();
     try {
       status("正在刷新核验回执…");
-      const live = await load({force:true});
+      const live = observed = await load({force:true});
       if (!live || !selected()) return;
       const pending = sessionStorage.getItem(key);
       const recovered = pending && live.history?.some(item => item.operation_id === pending);
@@ -336,14 +336,14 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
           receipt.project_revision !== base) throw new Error("核验回执与所选 GDD 或操作不匹配。");
       sessionStorage.removeItem(key);
       outcome = {receipt_id:receipt.result_id, error:receipt.focus_error && "核验已保存，三问与支柱评审暂未开始。"};
-      if (selected()) await load({ force: true });
+      if (selected()) observed = await load({ force: true });
       if (receipt.focus_error && selected()) status("核验已保存，三问与支柱评审暂未开始。请稍后刷新核验回执。");
     } catch (error) {
       if (error.status >= 400 && error.status < 500) sessionStorage.removeItem(key);
       if (selected()) status(error.message);
       outcome = {error:error.message};
     } finally {
-      finish?.(outcome || {error:note.textContent || "暂时无法确认刷新结果。"});
+      finish?.(outcome || {error:note.textContent || "暂时无法确认刷新结果。"}, selected() ? observed : undefined, displayedView);
       request.checkingGdd = false;
       if (isCurrent(request)) update();
     }

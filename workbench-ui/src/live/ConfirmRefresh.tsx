@@ -7,7 +7,7 @@ import {RefreshCw,X} from 'lucide-react'
 type Props={kind?:'focus'|'check';label:string;hint?:string;disabled?:boolean;file?:string;description:string;onConfirm:()=>void|Promise<unknown>}
 
 export function ConfirmRefresh({kind,label,hint,disabled,file,description,onConfirm}:Props){
-  const refresh=useContext(EvidenceRefresh)
+  const refresh=useContext(EvidenceRefresh).kind
   const [loading,wait]=useState(false)
   const busy=kind?refresh===kind:loading
   const locked=disabled||(kind?!!refresh:loading)
