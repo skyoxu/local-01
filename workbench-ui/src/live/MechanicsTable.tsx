@@ -2,6 +2,7 @@
 import {useId,useMemo,useRef,useState} from 'react'
 import {ChevronDown,Copy} from 'lucide-react'
 import {citation,columns,matchesRule,rowName,ruleRows,type MechanicReport,type RuleRow} from './mechanicRows.ts'
+import {DownloadRules,type VersionInfo} from './DownloadRules.tsx'
 import './mechanics.css'
 
 function GroupFilter({groups,chosen,change}:{groups:MechanicReport['mechanisms'];chosen:Set<string>;change:(ids:Set<string>)=>void}){
@@ -44,7 +45,7 @@ function DetailName({row}:{row:RuleRow}){
   }}><Copy size={14}/></button>{hint&&<small role="status">{hint}</small>}</>
 }
 
-export function MechanicsTable({report}:{report:MechanicReport}){
+export function MechanicsTable({report,source}:{report:MechanicReport;source:VersionInfo}){
   const rows=useMemo(()=>ruleRows(report),[report])
   const byId=new Map(rows.filter(r=>r.id).map(r=>[r.id,r]))
   const all=()=>new Set(report.mechanisms.map(m=>m.id))
@@ -65,6 +66,7 @@ export function MechanicsTable({report}:{report:MechanicReport}){
       </select>
       <input type="search" value={query} aria-label="搜索明细" placeholder="搜索明细、原文、依赖或备注" onChange={e=>setQuery(e.target.value)}/>
       <button type="button" onClick={()=>{choose(all());setStatus('');setQuery('')}}>重置筛选</button>
+      <DownloadRules all={rows} visible={visible} report={report} source={source}/>
     </div>
     <div className="rule-count" role="status">
       <span className="ls-mechanism-count">共 {groups.size} 项机制，包含 {visible.length-missing} 条明细。</span>

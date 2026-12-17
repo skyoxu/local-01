@@ -27,7 +27,7 @@ module.exports=async function controls(page,inspection,entries){
   assert.equal(await source.locator("td").first().innerText(),seq);
   const target=await link.innerText();
   await link.click();
-  assert.ok((await inspection.locator(".rule-peek h3").innerText()).includes(target));
+  assert.ok((await inspection.locator(".rule-peek[open] h3").innerText()).includes(target));
   await inspection.getByText("返回明细").click();
   assert.equal(await search.inputValue(),id);
   await reset.click();
@@ -49,4 +49,25 @@ module.exports=async function controls(page,inspection,entries){
   await inspection.getByRole("tab",{name:"依赖树"}).focus();
   await page.keyboard.press("ArrowLeft");
   await table.waitFor();
+  const download=inspection.getByRole("button",{name:"下载 Excel"});
+  await search.fill("no_match_here");
+  await download.click();
+  const choice=inspection.getByRole("dialog",{name:"选择下载范围"});
+  assert.equal(await choice.getByText(/下载当前筛选结果/).isDisabled(),true);
+  await choice.getByText("取消").click();
+  await search.fill("储物格满时显示提示");
+  assert.equal(await table.locator("tbody tr").count(),1);
+  for(const [scope,name] of [["all","全部下载 · 11 行"],["filtered","下载当前筛选结果 · 1 行"]]){
+    await download.click();
+    const pending=page.waitForEvent("download");
+    await choice.getByText(name,{exact:true}).click();
+    const file=await pending;
+    assert.match(file.suggestedFilename(),/\.xlsx$/);
+    const path=require("node:path");
+    const check=require("node:child_process").spawnSync(path.resolve("runtime/venv/Scripts/python.exe"),
+      ["-B","-X","utf8",path.join(__dirname,"verify_mechanism_book.py"),await file.path(),scope],{encoding:"utf8"});
+    assert.equal(check.status,0,check.stderr);
+    assert.equal(await table.locator("tbody tr").count(),1);
+  }
+  await reset.click();
 };

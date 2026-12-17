@@ -52,3 +52,5 @@ body.ls dialog.rule-peek{margin:auto;border:1px solid var(--line);border-radius:
   width:min(520px,70vw);max-height:65vh;overflow:auto;color:var(--ink);background:white;overflow-wrap:anywhere}
 .rule-peek::backdrop{background:#14213350}
 .rule-peek p{white-space:pre-wrap}
+body.ls .rule-tools .download-rules{display:inline-flex;align-items:center;gap:6px;border-radius:9px;background:#155bad;color:white;padding:8px 12px}
+body.ls .rule-tools .download-rules:hover{background:#104b91;color:white}
