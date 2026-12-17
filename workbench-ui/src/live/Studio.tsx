@@ -183,7 +183,14 @@ function Studio(){
   }
   useLayoutEffect(()=>observe(()=>redraw(old=>old+1)),[])
   useEffect(()=>{
-    function resize(){mobile(innerWidth<850);slide(false)}
+    function resize(){
+      // Changing the summary host unmounts its open review and loses selection.
+      if(document.querySelector('dialog.ls-review-dialog[open]'))return
+      mobile(innerWidth<850);slide(false)
+    }
+    function afterReview(e:Event){
+      if(e.target instanceof HTMLDialogElement&&e.target.classList.contains('ls-review-dialog')&&narrow!==(innerWidth<850))resize()
+    }
     function key(e:KeyboardEvent){
       if(e.defaultPrevented||document.querySelector('dialog[open],.ls-pop,.ls-prompt')||search)return
       if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();find(true);return}
@@ -195,7 +202,11 @@ function Studio(){
     }
     window.addEventListener('keydown',key)
     window.addEventListener('resize',resize)
-    return ()=>{window.removeEventListener('keydown',key);window.removeEventListener('resize',resize)}
+    document.addEventListener('close',afterReview,true)
+    return ()=>{
+      document.removeEventListener('close',afterReview,true)
+      window.removeEventListener('keydown',key);window.removeEventListener('resize',resize)
+    }
   })
   useEffect(()=>{
     if(!narrow||!drawer)return

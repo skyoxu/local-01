@@ -54,14 +54,24 @@ async function run(){
     await at('.ls-delivery[data-root="'+sample.root+'"]').waitFor();
     assert.equal(await at("[data-root-choice]").count(),0);
     assert.deepEqual(writes,["prepare"]);
+    const materials=dialog.getByRole("tab",{name:/关联材料/})
+    const status=dialog.getByRole("tab",{name:"交付预审",exact:true})
+    assert.equal(await status.getAttribute("aria-selected"),"true")
+    await status.focus()
+    await page.keyboard.press("ArrowRight")
+    assert.equal(await materials.getAttribute("aria-selected"),"true")
+    assert.equal(await dialog.getByRole('tabpanel').count(),1)
     await at('[data-option="'+sample.empty+'"]').click();
+    await status.click();
     await state("incomplete");
     await at('[data-eligible=true]').waitFor();
     assert.match(await review.innerText(),/未找到可核对的设计正文/);
     await review.getByText("检查依据",{exact:true}).click();
     assert.match(await review.innerText(),/no_design_excerpt/);
     assert.equal(await review.locator("button:not(.ls-identifier button)").count(),0);
+    await materials.click()
     await at('[data-option="'+sample.brief+'"]').click();
+    await status.click();
     await state("ready");
     const reviewShortcut=summary.getByRole("button",{name:/交付预审/});
     await guide.filter({hasText:"跳过预审访谈"}).waitFor();

@@ -1,6 +1,7 @@
 import {Identifier} from './Identifier.tsx'
 // AD-6/8/11, ADR-0031/32/35. The paired service owns selection and eligibility.
-import {useEffect,useLayoutEffect,useMemo,useState,useRef} from 'react'
+import {InspectionHeader} from './InspectionTabs.tsx'
+import {useEffect,useLayoutEffect,useMemo,useState,useRef,useId} from 'react'
 import {ArrowLeft,RefreshCw} from 'lucide-react'
 import {ConfirmRefresh} from './ConfirmRefresh.tsx'
 import {current} from './navigation.ts'
@@ -9,6 +10,7 @@ import {refused,useDeliveryReadback} from './useDeliveryReadback.ts'
 import {DeliveryOwner,pendingConfirmation,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
 import {exportFailure,exportNotice,type ExportNotice} from './exportFeedback.ts'
 import {ReviewRepair,repairing,type Repair} from './ReviewRepair.tsx'
+import {ReviewMaterials} from './ReviewMaterials.tsx'
 import {ReviewRevision} from './ReviewRevision.tsx'
 import type {Reference} from './artifacts.ts'
 import {ReviewItem,type EvidenceView} from './ReviewItem.tsx'
@@ -194,12 +196,20 @@ export function useDelivery(visible:boolean){
 
 export function Delivery({controller,evidence}:{controller:ReturnType<typeof useDelivery>;evidence?:EvidenceView}){
   const {view,busy,error,update,recovery,entry,enter}=controller
-  const [query,search]=useState(''),[choosing,choose]=useState(false)
+  const [choosing,choose]=useState(false)
   const modal=useRef<HTMLDialogElement>(null)
   const review=useRef<HTMLDialogElement>(null)
   const [requested,requestReview]=useState('')
+  const tabs=useId()
+  const [page,selectPage]=useState(0)
+  const ready=!!view?.root_id&&!view.snapshot_id&&!error
+  const active=ready?page:0
+  useLayoutEffect(()=>selectPage(0),[requested,error])
+  function panel(i:number){
+    return {id:tabs+'-panel-'+i,'aria-labelledby':tabs+'-tab-'+i,hidden:active!==i,role:'tabpanel',tabIndex:0}
+  }
   const guide=view&&reviewGuide(view)
-  useEffect(()=>{choose(false);search('')},[view?.root_id])
+  useEffect(()=>choose(false),[view?.root_id])
   function prepareRoot(file:FileRef){
     if(!view||locked||file.pending_stage!==null)return
     choose(false)
@@ -246,8 +256,6 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
     if(review.current?.open)review.current.querySelector('.ls-inspection-body')?.scrollTo(0,0)
   },[view?.generation,view?.preflight?.status,view?.interview?.status,error])
   const locked=busy||!!error||repairing(view)
-  const matches=(value:string)=>value.toLowerCase().includes(query.trim().toLowerCase())
-  const selected=new Set(view?.members.map(f=>f.version_id))
   const [message,note]=useState('')
   useEffect(()=>note(''),[view])
   function inspect(tree:DeliveryView){
@@ -269,24 +277,6 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
     review.current?.close()
     if(innerWidth<850)current().setRight(false)
     input.focus()
-  }
-  const actions=(kind:string,options:Option[])=>{
-    const pin=view?.pins[kind]
-    if(!options.length&&!pin)return null
-    return <div className="delivery-options" key={kind} data-kind={kind}>
-      <b>{label(kind)}</b>
-      {pin&&<button type="button" disabled={locked} onClick={()=>void update({action:'clear',kind})}>
-        取消选择{label(kind)}</button>}
-      {options.filter(item=>matches([label(kind),item.id,...item.ids||[],...item.files?.map(f=>f.version_id+describe(f)+f.native_name)||[]].join(' ')))
-        .map(item=><div key={item.id}><button type="button" data-option={item.id} aria-pressed={pin?.id===item.id}
-          disabled={locked||pin?.id===item.id} onClick={()=>void update({action:'select',kind,id:item.id})}>
-          {pin?.id===item.id?'已选':'选择'} · 候选 {options.indexOf(item)+1} {item.relation_id?'已核实复用':''}
-          {item.files?.map(file=><small key={file.version_id}>{file.filename}</small>)}
-          {item.ids&&<small>{item.ids.join('、')}</small>}
-        </button>
-        <Identifier label="版本" value={item.id}/><Identifier label="任务" value={item.task_id}/>
-        </div>)}
-    </div>
   }
   return <>
     {choosing&&view&&!view.root_id&&<dialog className="ls-root-dialog" aria-labelledby="delivery-dialog-title" ref={modal}
@@ -316,11 +306,16 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
         view={view} locked={locked} feedback={controller.feedback.inline} download={()=>void controller.download()} confirm={command=>void update(undefined,command)}
         open={snapshot_id=>void update({action:'snapshot',snapshot_id})}/>:null}
       <dialog ref={review} className="ls-inspection ls-review-dialog" aria-label="交付预审" onClose={e=>{if(!e.currentTarget.open)requestReview('')}}>
-        <header><strong>交付预审</strong>
-          <button type="button" aria-label="关闭交付预审" onClick={()=>review.current?.close()}>×</button></header>
-        <div className="ls-inspection-body">
+        <InspectionHeader id={tabs} name="交付预审内容" close="关闭交付预审" select={selectPage}
+          labels={ready&&view?['交付预审','关联材料 · '+view.files.length]:['交付预审']} active={active}/>
+        <div className="ls-inspection-body" {...panel(0)}>
           {error?<><p role="alert">{error}</p><button type="button" disabled={busy} onClick={()=>void update()}>刷新选材</button></>:
           view?.root_id&&!view.snapshot_id?<>
+            <div className="ls-review-tools">
+              <h3>{view.root?.filename||'原稿已失效'} <Identifier label="版本" value={view.root_id}/></h3>
+              <button type="button" disabled={busy} data-hint="刷新选材" onClick={()=>void update()}><RefreshCw/>刷新选材</button>
+              <button type="button" disabled={locked} onClick={()=>void update({action:'directory'})}><ArrowLeft/>返回项目目录</button>
+            </div>
             <div className="ls-review-next" data-review-next="" role="status">
               {repairing(view)?<strong>AI 修订进行中 · 可关闭窗口，稍后回来查看</strong>:
                 <><strong>{guide?.[0]}</strong><p>{guide?.[1]}</p></>}
@@ -339,11 +334,6 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
               </>}
               {message&&<small>{message}</small>}
             </div>
-            <div className="ls-review-tools">
-              <h3>{view.root?.filename||'原稿已失效'} <Identifier label="版本" value={view.root_id}/></h3>
-              <button type="button" disabled={busy} data-hint="刷新选材" onClick={()=>void update()}><RefreshCw/>刷新选材</button>
-              <button type="button" disabled={locked} onClick={()=>void update({action:'directory'})}><ArrowLeft/>返回项目目录</button>
-            </div>
             {!view.eligible&&<ReviewIssues view={view} evidence={evidence}/>}
             {!view.eligible&&<button type="button" disabled={locked||!view.root}
               onClick={()=>void update({action:'match'})}>重新匹配关联产物</button>}
@@ -361,16 +351,15 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
                 <button type="button" disabled={locked} onClick={()=>prepare('创建叙事')}>准备补齐本稿的叙事</button>}
             </>}
             {view.eligible&&view.layers&&<p>{Object.entries(view.layers).map(([k,v])=>k+' '+label(v)).join(' · ')}</p>}
-            <h3>核对或调整关联材料</h3>
-            <label>搜索本树<input type="search" value={query} onChange={e=>search(e.target.value)} placeholder="文件名、类型或版本"/></label>
-            {view.files.filter(f=>matches(f.filename+' '+f.version_id+' '+f.native_name)).map(f=>
-              <div key={f.version_id} data-file={f.version_id} className="delivery-file">
-                {selected.has(f.version_id)?'已采用':'候选'} · {f.filename}
-                <small>{f.native_name} · 修订 {f.revision} <Identifier label="版本" value={f.version_id}/><Identifier label="组号" value={f.group_id}/></small>
-              </div>)}
-            {Object.entries(view.options).map(([k,v])=>actions(k,v))}
+            <button type="button" className="ls-adjust" onClick={()=>{
+              selectPage(1)
+              document.getElementById(tabs+'-tab-1')?.focus()
+            }}>核对或调整关联材料</button>
           </>:<p role="status">正在匹配这份 GDD 的关联材料…</p>}
         </div>
+        {ready&&view?.root_id&&<div className="ls-inspection-body ls-review-materials" {...panel(1)}>
+          <ReviewMaterials key={view.root_id} {...{view,locked,update,label,describe}}/>
+        </div>}
       </dialog>
     </section>
   </>

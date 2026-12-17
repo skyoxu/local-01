@@ -7,10 +7,21 @@ export function InspectionTabs({count,checks,mechanics,graph,footer}:Props){
   const id=useId()
   const [active,select]=useState(0)
   const labels=['GDD各阶段核验',count==null?'玩家操作与规则':'玩家操作与规则 · '+count+' 个机制','依赖关系图']
-  const buttons=useRef<(HTMLButtonElement|null)[]>([])
   return <>
-    <header className="ls-inspection-tabs">
-      <div role="tablist" aria-label="本版核验内容">
+    <InspectionHeader {...{id,labels,active,select}} name="本版核验内容" close="关闭"/>
+    {[checks,mechanics,graph(active===2)].map((content,i)=><div key={i} className="ls-inspection-body ls-evidence"
+      role="tabpanel" id={id+'-panel-'+i} aria-labelledby={id+'-tab-'+i} hidden={i!==active} tabIndex={0}>
+      {content}
+      {footer}
+    </div>)}
+  </>
+}
+
+type HeaderProps={id:string;labels:string[];active:number;select:(index:number)=>void;name:string;close:string}
+export function InspectionHeader({id,labels,active,select,name,close}:HeaderProps){
+  const buttons=useRef<(HTMLButtonElement|null)[]>([])
+  return <header className="ls-inspection-tabs">
+      <div role="tablist" aria-label={name}>
         {labels.map((label,i)=><button key={i} type="button" role="tab" id={id+'-tab-'+i}
           ref={node=>{buttons.current[i]=node}} aria-selected={active===i} tabIndex={active===i?0:-1}
           aria-controls={id+'-panel-'+i} onClick={()=>select(i)}
@@ -24,12 +35,6 @@ export function InspectionTabs({count,checks,mechanics,graph,footer}:Props){
             buttons.current[target]?.focus()
           }}>{label}</button>)}
       </div>
-      <button type="button" aria-label="关闭" onClick={event=>event.currentTarget.closest('dialog')?.close()}>×</button>
+      <button type="button" aria-label={close} onClick={event=>event.currentTarget.closest('dialog')?.close()}>×</button>
     </header>
-    {[checks,mechanics,graph(active===2)].map((content,i)=><div key={i} className="ls-inspection-body ls-evidence"
-      role="tabpanel" id={id+'-panel-'+i} aria-labelledby={id+'-tab-'+i} hidden={i!==active} tabIndex={0}>
-      {content}
-      {footer}
-    </div>)}
-  </>
 }

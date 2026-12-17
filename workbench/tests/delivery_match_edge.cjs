@@ -28,6 +28,8 @@ async function run(){
     return receipt;
   }
   const modal=page.getByRole("dialog",{name:"交付预审",exact:true});
+  const materials=()=>modal.getByRole("tab",{name:/关联材料/}).click()
+  const status=()=>modal.getByRole("tab",{name:"交付预审",exact:true}).click()
   const open=async()=>{await at("#flow-summary [data-action=review]").click();await modal.waitFor()};
   const close=async()=>{await modal.getByRole("button",{name:"关闭交付预审"}).click();await modal.waitFor({state:"hidden"})};
   async function select(data){
@@ -48,7 +50,25 @@ async function run(){
     const options=await at("[data-option]").evaluateAll(nodes=>nodes.map(n=>n.dataset.option).sort());
     const brief=actual.find(id=>data.files[id]==="brief.md");
     assert.deepEqual(options,[brief,data.mechanics,data.pillars,...data.ux].sort());
+    await materials()
+    if(data===sample.a){
+      await page.setViewportSize({width:390,height:810})
+      const panel=modal.getByRole('tabpanel')
+      await panel.waitFor()
+      const size=await panel.evaluate(el=>({
+        width:el.clientWidth,scroll:el.scrollWidth,
+        overflow:[...el.querySelectorAll('*')].filter(n=>n.getBoundingClientRect().right>el.getBoundingClientRect().right)
+          .slice(0,5).map(n=>[n.tagName,n.className,n.clientWidth])
+      }))
+      assert.ok(size.width>200&&size.scroll<=size.width+1,JSON.stringify(size))
+      assert.equal(await modal.locator('.ls-review-columns').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),1)
+      await page.setViewportSize({width:1560,height:970})
+      assert.equal(await modal.locator('.ls-review-columns').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length),2)
+    }
     await search.fill(data.root.slice(0,14));
+    await status()
+    await materials()
+    assert.equal(await search.inputValue(),data.root.slice(0,14))
     assert.equal(await at("[data-file]").count(),1);
     await search.fill(data===sample.a?sample.b.root:sample.a.root);
     assert.equal(await at("[data-file]").count(),0);
@@ -103,7 +123,9 @@ async function run(){
     await next("sent");
     phase="optional selected group";
     await open();
+    await materials()
     await choose(at('[data-option="'+sample.a.ux[0]+'"]'));
+    await status()
     await next("damage");
     await modal.getByRole("button",{name:"刷新选材"}).click();
     await at('[data-eligible=false]').filter({hasText:"EXPERIENCE.md"}).waitFor();
@@ -111,7 +133,9 @@ async function run(){
     await ask(/EXPERIENCE.md/);
     await open();
     phase="explicit deselection";
+    await materials()
     assert.equal((await choose(section.getByRole("button",{name:/取消选择视觉与交互/}))).eligible,true);
+    await status()
     await next("cleared");
     await close();
     await ask(/交付预审未完成/);
@@ -152,7 +176,9 @@ async function run(){
     await ask(/有多版/);
     phase="complete last group";
     await open();
+    await materials()
     const ready=await choose(at('[data-option="'+sample.b.ux[1]+'"]'));
+    await status()
     assert.equal(ready.eligible,true,JSON.stringify(ready.gaps));
     await close();
     await ask(/手动启动交付预审/);

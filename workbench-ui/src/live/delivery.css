@@ -125,3 +125,30 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-r
 .ls-ai-repair{margin:10px 0;display:grid;justify-items:start;gap:6px}
 .ls-ai-repair small{line-height:1.55;color:#406053}
 .ls .ls-ai-repair button{padding:9px 14px}
+
+/* ADR-0031/35. Reuse the inspection tabs, keep the review and the material picker mounted. */
+body.ls .ls-review-dialog>.ls-inspection-body[hidden]{display:none}
+body.ls .ls-review-dialog>.ls-inspection-tabs button{margin:0;text-align:center}
+body.ls .ls-review-dialog>.ls-inspection-tabs button[aria-label]{display:grid}
+.ls-review-dialog .ls-review-search,.ls-review-dialog .ls-review-columns{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.ls-review-dialog .ls-review-search{
+  align-items:center;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.ls-review-dialog .ls-review-search label{display:flex;align-items:center;gap:10px}
+.ls-review-dialog .ls-review-search input{flex:1;min-width:0;max-width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:10px}
+.ls-review-dialog .ls-review-search h3,.ls-review-dialog .ls-review-columns h3{margin:0;font-size:16px}
+.ls-review-dialog .ls-review-columns{padding:16px 0}
+.ls-review-dialog .ls-review-columns>div+div{border-left:1px solid var(--line);padding-left:22px}
+.ls-review-dialog .ls-review-columns p{color:var(--muted);margin:6px 0 12px}
+.ls-review-dialog .ls-review-columns .delivery-file{padding:12px 0;border-bottom:1px solid var(--line)}
+.ls-review-dialog .ls-review-columns .delivery-file small{display:block;color:var(--muted);margin-top:4px}
+.ls-review-dialog .ls-review-columns .delivery-options{border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
+.ls-review-dialog .ls-review-columns .delivery-options button[aria-pressed=true]{background:#eaf5ee;color:#115532;opacity:1}
+.ls-review-dialog .ls-review-columns .delivery-options button[aria-pressed]{width:100%;margin-top:6px;text-align:left}
+.ls .ls-review-dialog .ls-review-tools{margin:0 0 14px;padding:0 0 12px;border-bottom:1px solid var(--line)}
+.ls .ls-review-dialog .ls-review-next{margin-bottom:14px}
+.ls .ls-review-dialog .ls-adjust{margin:12px 0;color:var(--accent);font-weight:600}
+@media(max-width:900px){
+  .ls-review-dialog .ls-review-search,.ls-review-dialog .ls-review-columns{grid-template-columns:minmax(0,1fr);gap:14px}
+  .ls-review-dialog .ls-review-columns>div+div{border-left:0;padding-left:0}
+}
