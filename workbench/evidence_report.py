@@ -79,7 +79,10 @@ def project(db, scope, source, docs, current, prior, worker, interrupted):
     jobs = ledger.rows(db, scope, source["id"])
     if not jobs:
         return {}
+    from .pillar_catalog import catalog
     result = {"jobs": [], "version_id": jobs[0]["version_id"]}
+    if docs and current and source["sha256"] == docs[0].sha256:
+        result["pillar_catalog"] = catalog(scope[1], docs[0].text)
     for job in jobs:
         card = evidence_runtime.summary(db, scope, job, worker, interrupted)
         result["jobs"].append(card)

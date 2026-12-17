@@ -95,6 +95,8 @@ _INSTRUCTIONS = (
     "Use one quantity ID for synonyms referring to the same documented parameter; keep genuinely different scopes separate. "
     "Keep documented row IDs exactly (such as a numbered rule row). Cite the trigger, condition, single result, "
     "feedback, constraint, applicable scope, exceptions and links to pillars or core loop individually when present. "
+    "For an explicit pillar link cite both its design principle and the linked rule when documented. "
+    "Do not infer mandatory links or create missing-link questions for unrelated mechanics. "
     "Use a globally unique fact ID. Each explicit fact has null detail and one or more short, contiguous, "
     "exact quotes occurring once in their specified source line. Inferred statements need cited grounds and "
     "must be labeled inferred. Keep unanswered consequential details as open questions without assumed values. "

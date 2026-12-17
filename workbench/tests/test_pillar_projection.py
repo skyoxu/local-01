@@ -113,10 +113,14 @@ class PillarProjectionTests(unittest.TestCase):
                        start=start, end=start+len(quote), excerpt=quote)
             fact = dict(evidence_status=status, status="explicit", sources=[ref])
             snapshot = dict(task_id="extract", result_id="extracted", input_scope={"kind":"revision_sections"},
-                            mechanisms=[dict(facts=[fact])])
+                            mechanisms=[dict(id="pay", facts=[dict(fact, id="spend")])])
             return replace(self.source, event="pinned", mechanics=snapshot)
 
         good = source("玩家先支付盐币并翻牌")
+        review = good.project(self.task, json.dumps(raw))["pillar_review"]
+        principle, behavior = review["aspects"]["mechanic_fit"]["findings"][0]["sources"]
+        self.assertEqual(principle["pillar_id"], review["catalog"]["pillar:6"]["pillar_id"])
+        self.assertEqual((behavior["mechanic_id"], behavior["fact_ids"]), ("pay", ["spend"]))
         self.assertEqual(good.project(self.task, json.dumps(raw))["pillar_review"]["design_test"]["observable_term"], "翻牌")
         for bound in (source("玩家先"), source("先支付盐币并翻"), source("揭示本次代价"),
                       source("先支付盐币并翻牌", "needs_review"), source("先支付盐币并翻牌", "discarded")):

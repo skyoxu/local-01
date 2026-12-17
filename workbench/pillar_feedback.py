@@ -104,7 +104,7 @@ def verify(db, scope, job):
         snapshot = read(db, scope, job["event_id"])
         current, docs = _snapshot(db, scope, snapshot["task_id"], snapshot["result_id"], job["source_id"])
         if (snapshot != current or current["source"]["revision"] != job["source_revision"]
-                or ledger.digest(current) != job["input_hash"] or job["rule_hash"] != ledger.rules("pillars")
+                or ledger.digest(current) != job["input_hash"] or job["kind"] != "pillars" or not ledger.readable_rules(job)
                 or job["event_id"] != ledger.digest([*scope, job["version_id"], "pillars",
                                                      job["input_hash"], job["rule_hash"]])):
             raise ValueError

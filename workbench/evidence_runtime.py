@@ -191,7 +191,7 @@ def summary(db, scope, job, worker=None, interrupted=()):
         item.update(native_state(db, scope, job, worker))
     elif job["state"] == "pending" and job["event_id"] in interrupted:
         item.update(state="unsent", diagnostic="save_interrupted")
-    if job["rule_hash"] != ledger.rules(job["kind"]):
+    if not ledger.readable_rules(job):
         item.update(state="stale", diagnostic="rules_changed")
         from .mechanics_revalidation import eligible
         if eligible(job):
