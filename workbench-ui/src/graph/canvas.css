@@ -1,0 +1,30 @@
+/* ADR-0031. Keep the canvas palette independent from the project sidebar. */
+.rg-canvas,.rg-loading{position:relative;flex:1;min-height:0;min-width:0;height:100%;background:#f6f9fd}
+.rg-loading{display:grid;place-items:center;color:#47566d}
+.rg-canvas .react-flow{color-scheme:light;--xy-edge-stroke-width:1.65;--xy-edge-stroke:#8596ad}
+.rg-canvas .react-flow__node{cursor:pointer}
+.rg-canvas .rg-card{box-sizing:border-box;border-radius:12px;height:100%;padding:10px 14px;
+  border:1px solid #c7d2e2;background:#fff;box-shadow:0 2px 5px #1932520a;text-align:left;
+  display:flex;flex-direction:column;justify-content:center;gap:4px;color:#51627a;font:14px/1.4 system-ui,sans-serif}
+.rg-card[data-tone=inferred]{background:#fff9d9;border-color:#e6d487}
+.rg-card[data-tone=open]{background:#ffeded;border-color:#e9b1b1}
+.rg-card[data-tone=review]{background:#ffedd6;border-color:#e6bd91}
+.rg-card[data-tone=inactive]{background:#f2f4f6}
+.rg-card :is(strong,div:not(.react-flow__handle)){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rg-card strong{font-weight:650;font-size:16px;color:#182942}
+.rg-card .react-flow__handle{width:8px;height:8px;background:#7089ae;border:1px solid white}
+.rg-anchor .rg-card{border:2px solid #4575bb}
+.rg-chosen .rg-card,.react-flow__node:hover .rg-card{outline:3px solid #2864bd;box-shadow:0 4px 14px #174c9b28}
+.rg-canvas .rg-muted{opacity:.22}
+.rg-canvas .react-flow__edge{cursor:pointer}
+.rg-canvas .rg-active .react-flow__edge-path{stroke:#2465c3;stroke-width:2.8}
+.rg-canvas .rg-cycle .react-flow__edge-path{stroke:#bb5426;stroke-dasharray:7 4}
+.rg-canvas .react-flow__minimap{background:#ffffffed;border:1px solid #cbd7e8;border-radius:9px;overflow:hidden}
+.rg-canvas .react-flow__minimap svg{width:126px;height:84px}
+.rg-canvas .rg-nav{position:absolute;z-index:6;bottom:14px;left:14px;display:flex;align-items:center;gap:3px;
+  padding:4px;background:white;border:1px solid #d6deea;border-radius:10px;box-shadow:0 2px 10px #1825420b}
+.rg-canvas .rg-nav button{padding:5px;border:none;background:white;color:#244265;display:grid;place-items:center;border-radius:6px}
+.rg-canvas .rg-nav button:hover{background:#e6f0ff;color:#184f99}
+.rg-nav button svg{width:17px;height:17px}
+.rg-nav span{width:45px;text-align:center;font:14px system-ui,sans-serif}
+@media(max-width:740px){.rg-canvas .react-flow__minimap{display:none}}
