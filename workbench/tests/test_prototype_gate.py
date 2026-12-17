@@ -73,6 +73,20 @@ class GateTests(DeliveryFixture, unittest.TestCase):
         self.assertTrue(view["eligible"], view["gaps"])
         self.assertTrue(view["conflicts"])
 
+    def test_disabled_unknown_event_cannot_clear_a_conflicting_deterministic_event(self):
+        raw = samples.extraction(self.source["id"])
+        outcomes = [dict(step("begin", "flip", dest), facts=[fact], mode="deterministic")
+                    for dest, fact in (("begin", "pay"), ("done", "reveal"))]
+        extra = dict(step("begin", "bonus", "done", "coin<0"), facts=["collect"], mode="unknown")
+        graph = raw["playability"] = model(*outcomes, extra)
+        graph["initial_fact"] = "pay"
+        graph["targets"][0]["fact"] = graph["exits"][0]["fact"] = "reveal"
+        with patch.object(samples, "extraction", return_value=raw):
+            self.ready()
+        view = self.change(0, "prepare", version_id=self.root_id)
+        self.assertFalse(view["eligible"])
+        self.assertEqual(view["prototype"]["analysis"]["checks"]["B3"], "block")
+
     def test_unreachable_required_target_blocks_and_preserves_path(self):
         raw = samples.extraction(self.source["id"])
         raw["playability"] = model(step("begin","go","begin"))

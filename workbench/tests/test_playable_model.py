@@ -68,6 +68,32 @@ class Playability(unittest.TestCase):
             self.assertEqual(report["scope"], "partial")
             self.assertEqual(report["checks"]["B5"], "warning")
 
+    def test_unrelated_uncertainty_never_suppresses_a_proven_conflict(self):
+        fixed = [step("begin", "flip", "begin"), step("begin", "flip", "done")]
+        for guard in ("coin<0", "coin=0"):
+            unknown = dict(step("begin", "bonus", "done", guard), mode="unknown")
+            report = self.check(["B3"], *fixed, unknown)
+            self.assertEqual(report["scope"], "complete" if guard == "coin<0" else "partial")
+            self.check([], *fixed, unknown, complete=False)
+
+    def test_conflict_witness_must_have_a_known_path_even_after_an_unknown_shortcut(self):
+        maybe = dict(step("begin", "shortcut", "room"), mode="unknown")
+        clash = [step("room", "flip", "begin"), step("room", "flip", "done")]
+        start = step("begin", "exit", "done")
+        uncertain = self.check([], maybe, start, *clash)
+        self.assertEqual(uncertain["checks"]["B3"], "warning")
+        sure = self.check(["B3"], maybe, start, *clash, step("begin", "go", "hall"), step("hall", "in", "room"))
+        proof = next(f for f in sure["findings"] if f["code"] == "B3")
+        self.assertEqual(proof["path"], ["begin", "go", "hall", "in", "room", "flip"])
+
+    def test_uncertain_region_cannot_hide_a_separate_dead_end_or_loop(self):
+        uncertain = dict(step("begin", "perhaps", "x"), mode="unknown")
+        side = [uncertain, step("x", "lost", "x"), step("x", "fall", "maybe"), step("begin", "exit", "done")]
+        self.check([], *side)
+        report = self.check(["B2", "B5"], *side, step("begin", "walk", "pit"),
+                            step("begin", "trap", "loop"), step("loop", "again", "loop"))
+        self.assertTrue(all("perhaps" not in f["path"] for f in report["findings"] if f["status"] == "block"))
+
     def test_partial_and_budget_never_prove_failure(self):
         self.assertEqual(self.check([],step("begin","spin","begin"),complete=False)["scope"],"partial")
         self.assertEqual(self.check([],step("begin","spin","begin",update="coin+=1"))["scope"],"limit")

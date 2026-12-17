@@ -124,12 +124,59 @@ def inspect(model, verified):
         return dict(scope="unavailable", checks={k: "warning" for k in _CODES}, findings=[])
 
 
+def _known_paths(root, transitions):
+    # A possible shortcut may reach the same node before its certain path.
+    paths = {root: None}
+    queue = deque([root])
+    while queue:
+        node = queue.popleft()
+        for other, event, refs in transitions[node]:
+            if other not in paths:
+                paths[other] = (node, event, refs)
+                queue.append(other)
+    return paths
+
+
+def _cycle(paths, transitions, trapped):
+    # Only consider a cycle if even the possible graph has no recovery from it.
+    region = trapped.intersection(paths)
+    incoming = defaultdict(set)
+    edges = {}
+    for node in region:
+        edges[node] = [(dest, refs) for dest, _, refs in transitions[node] if dest in region]
+        for dest, _ in edges[node]:
+            incoming[dest].add(node)
+    degrees = {node: len({v for v, _ in items}) for node, items in edges.items()}
+    leaves = deque(node for node in region if not degrees[node])
+    while leaves:
+        node = leaves.popleft()
+        region.remove(node)
+        for parent in incoming[node] & region:
+            degrees[parent] -= 1
+            if degrees[parent] == 0:
+                leaves.append(parent)
+    if not region:
+        return None
+    node = next(n for n in paths if n in region)
+    seen = {}
+    trail, facts = [], []
+    while node not in seen:
+        seen[node] = len(trail)
+        node, refs = next((v, r) for v, r in edges[node] if v in region)
+        trail.append(node[0])
+        facts.append(refs)
+    start = seen[node]
+    return node, trail[start:], [ref for group in facts[start:] for ref in group]
+
+
 def _check(start, targets, exits, initial, resources, steps, modes, closed):
     root = (start[0], tuple(sorted(initial.items())))
     prior = {root: None}
     queue = deque([root])
     edges, incoming = defaultdict(list), defaultdict(set)
+    known = defaultdict(list)
     missing, conflicts = {}, []
+    uncertain = False
     budget = 16384
     while queue:
         node = queue.popleft()
@@ -137,8 +184,6 @@ def _check(start, targets, exits, initial, resources, steps, modes, closed):
         matched = set()
         for event, dest, refs, guards, updates, _ in steps[node[0]]:
             mode = modes[node[0], event]
-            if mode == "unknown":
-                closed = False
             if event in matched:
                 continue
             budget -= 1
@@ -157,33 +202,43 @@ def _check(start, targets, exits, initial, resources, steps, modes, closed):
                 new[key] = x if op == "=" else values[key] + (x if op == "+=" else -x)
             other = dest, tuple(sorted(new.items()))
             if mode == "deterministic":
-                if event in events and events[event][0] != other and not conflicts:
+                if event in events and events[event][0] != other:
                     conflicts.append((node, event, events[event][1] + refs))
                 events[event] = other, refs
-            edges[node].append((other, refs))
+            edge = (other, event, refs)
+            edges[node].append(edge)
+            if mode == "unknown":
+                uncertain = True
+            else:
+                known[node].append(edge)
             incoming[other].add(node)
             if other not in prior:
                 prior[other] = (node, event, refs)
                 queue.append(other)
+    certain = _known_paths(root, known) if uncertain else prior
+    complete = closed and not uncertain
     findings = []
-    checks = {k: "pass" if closed else "warning" for k in _CODES}
-    def add(code, node, reason, extra=(), suffix=()):
+    checks = {k: "pass" if complete else "warning" for k in _CODES}
+
+    def add(code, node, reason, extra=(), suffix=(), *, proven=True):
+        paths = certain if node in certain else prior
         trail, facts = [node[0]], list(extra)
         cursor = node
-        while prior[cursor]:
-            cursor, event, refs = prior[cursor]
+        while paths[cursor]:
+            cursor, event, refs = paths[cursor]
             trail.extend([event, cursor[0]])
             facts.extend(refs)
         trail.reverse()
         facts.append(start[1])
-        status = "block" if closed else "warning"
+        status = "block" if closed and node in certain and proven else "warning"
         checks[code] = status
         findings.append(dict(code=code, status=status, reason=reason, path=trail[:33] + list(suffix),
                              truncated=len(trail)>33, facts=list(dict.fromkeys(facts))[:32],
                              values=dict(node[1])))
     if not edges[root] and (root[0] not in exits or steps[root[0]]):
         add("B1", root, "no_start", [r for step in steps[root[0]] for r in step[2]])
-    for node, event, refs in conflicts:
+    if conflicts:
+        node, event, refs = next((c for c in conflicts if c[0] in certain), conflicts[0])
         add("B3", node, "conflict", refs, [event])
     visited = {n[0] for n in prior}
     for target, ref in targets.items():
@@ -194,7 +249,7 @@ def _check(start, targets, exits, initial, resources, steps, modes, closed):
     if not resources:
         checks["B6"] = "not_applicable" if closed else "warning"
     endpoints = {n for n in prior if n[0] in exits}
-    for node in prior:
+    for node in sorted(prior, key=lambda n: n not in certain):
         if edges[node] or node in endpoints:
             continue
         if node in missing and not any(f["code"]=="B6" for f in findings):
@@ -204,30 +259,11 @@ def _check(start, targets, exits, initial, resources, steps, modes, closed):
     if not exits:
         checks["B2"] = "not_applicable" if closed else "warning"
     else:
-        # Repeatedly prune sinks in the region without any legal recovery path.
         trapped = set(prior) - _reverse(endpoints, incoming)
-        degrees = {n: len({v for v,_ in edges[n] if v in trapped}) for n in trapped}
-        leaves = deque(n for n in trapped if not degrees[n])
-        while leaves:
-            node = leaves.popleft()
-            trapped.remove(node)
-            for parent in incoming[node] & trapped:
-                degrees[parent] -= 1
-                if degrees[parent] == 0:
-                    leaves.append(parent)
-        if trapped:
-            node = next(n for n in prior if n in trapped)
-            seen = set()
-            while node not in seen:
-                seen.add(node)
-                node, refs = next((v, r) for v, r in edges[node] if v in trapped)
-            entry, trail, refs = node, [], []
-            while True:
-                node, more = next((v, r) for v, r in edges[node] if v in trapped)
-                trail.append(node[0])
-                refs.extend(more)
-                if node == entry:
-                    break
-            add("B2", node, "no_recovery", refs, trail[:16])
+        proof = _cycle(certain, known, trapped)
+        cycle = proof or (_cycle(prior, edges, trapped) if uncertain else None)
+        if cycle:
+            node, trail, refs = cycle
+            add("B2", node, "no_recovery", refs, trail[:16], proven=bool(proof))
             findings[-1]["truncated"] |= len(trail) > 16
-    return dict(scope="complete" if closed else "partial", checks=checks, findings=findings)
+    return dict(scope="complete" if complete else "partial", checks=checks, findings=findings)
