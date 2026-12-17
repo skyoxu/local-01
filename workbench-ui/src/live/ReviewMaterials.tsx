@@ -9,6 +9,20 @@ type Props={
   label:(value:string)=>string;describe:(file:DeliveryView['files'][number])=>string
 }
 
+const checks:Record<string,string>={B1:'初始操作不可用',B2:'循环无法退出',B3:'规则冲突',B4:'必要目标不可达',
+  B5:'无后续操作',B6:'必要资源不足',core_action_missing:'核心操作或结果缺失'}
+export function ExtractionNotice({view}:{view:DeliveryView}){
+  if(!view.conflicts?.length)return null
+  return <div role="status" data-extraction-conflict="">
+    <b>同一份 GDD 的机制提取结论不同</b>
+    {view.conflicts.map(row=><div key={row.id}>受阻 · {[...new Set(row.codes.map(c=>checks[c]||'机制依据不足'))].join('、')}
+      <Identifier label="版本" value={row.id}/></div>)}
+    {view.gaps.some(g=>g.actual==='conflicting_extractions')?
+      <p>已暂停自动匹配。请核对并明确选择一份可用的提取结果，或返回核验修订原稿。</p>:
+      <p>保留本版所选依据。受阻结果未参与本次预审。</p>}
+  </div>
+}
+
 export function ReviewMaterials({view,locked,update,label,describe}:Props){
   const [query,search]=useState('')
   const matches=(value:string)=>value.toLowerCase().includes(query.trim().toLowerCase())
@@ -16,15 +30,17 @@ export function ReviewMaterials({view,locked,update,label,describe}:Props){
   const files=view.files.filter(f=>matches(f.filename+' '+f.version_id+' '+f.native_name))
   const actions=(kind:string,options:DeliveryView['options'][string])=>{
     const pin=view.pins[kind]
+    const confirm=kind==='mechanics'&&view.gaps.some(g=>g.actual==='conflicting_extractions')
     if(!options.length&&!pin)return null
     return <div className="delivery-options" key={kind} data-kind={kind}>
       <b>{label(kind)}</b>
+      {kind==='mechanics'&&<ExtractionNotice view={view}/>}
       {pin&&<button type="button" disabled={locked} onClick={()=>void update({action:'clear',kind})}>
         取消选择{label(kind)}</button>}
       {options.filter(item=>matches([label(kind),item.id,...item.ids||[],...item.files?.map(f=>f.version_id+describe(f)+f.native_name)||[]].join(' ')))
-        .map(item=><div key={item.id}><button type="button" data-option={item.id} aria-pressed={pin?.id===item.id}
-          disabled={locked||pin?.id===item.id} onClick={()=>void update({action:'select',kind,id:item.id})}>
-          {pin?.id===item.id?'已选':'选择'} · 候选 {options.indexOf(item)+1} {item.relation_id?'已核实复用':''}
+        .map(item=><div key={item.id}><button type="button" data-option={item.id} aria-pressed={!confirm&&pin?.id===item.id}
+          disabled={locked||(!confirm&&pin?.id===item.id)} onClick={()=>void update({action:'select',kind,id:item.id})}>
+          {confirm?'确认采用':pin?.id===item.id?'已选':'选择'} · 候选 {options.indexOf(item)+1} {item.relation_id?'已核实复用':''}
           {item.files?.map(file=><small key={file.version_id}>{file.filename}</small>)}
           {item.ids&&<small>{item.ids.join('、')}</small>}
         </button>

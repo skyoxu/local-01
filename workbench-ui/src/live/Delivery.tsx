@@ -10,7 +10,7 @@ import {refused,useDeliveryReadback} from './useDeliveryReadback.ts'
 import {DeliveryOwner,pendingConfirmation,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
 import {exportFailure,exportNotice,type ExportNotice} from './exportFeedback.ts'
 import {ReviewRepair,repairing,type Repair} from './ReviewRepair.tsx'
-import {ReviewMaterials} from './ReviewMaterials.tsx'
+import {ReviewMaterials,ExtractionNotice} from './ReviewMaterials.tsx'
 import {ReviewRevision} from './ReviewRevision.tsx'
 import type {Reference} from './artifacts.ts'
 import {ReviewItem,type EvidenceView} from './ReviewItem.tsx'
@@ -23,6 +23,7 @@ type Option={id:string;files?:FileRef[];ids?:string[];task_id?:string;relation_i
 type Gap={location:string;expected:string;actual:string;action:string;files?:string[]
   detail?:{status?:string;mechanic_id?:string;fact_id?:string;reason?:string}}
 export type DeliveryView={prototype?:Gate;root_id:string|null;generation:number;workspace_id:string;project_id:string
+  conflicts?:{id:string;codes:string[]}[]
   repair?:Repair;owner?:Owner;snapshot_id?:string;preflight?:Report;combination_id?:string;interview?:Interview
   root?:FileRef&Reference;roots:FileRef[];files:FileRef[];members:FileRef[];eligible:boolean;gaps:Gap[]
   options:Record<string,Option[]>;pins:Record<string,Option>;layers?:Record<string,string>
@@ -33,6 +34,7 @@ type Action={action:string;snapshot_id?:string;kind?:string;id?:string;version_i
 declare function saveHandoffZip(document:Document, blob:Blob, confirmationId:string):void
 const short=(id:string)=>id?.slice(0,12)
 const words:Record<string,string>={
+  conflicting_extractions:'提取结论不同，请确认采用的依据',
   gdd:'设计稿',brief:'简报',mechanics:'机制与规则',pillars:'支柱评审',narrative:'叙事设计',ux:'视觉与交互',
   draft:'设计稿正文',direction:'视觉与交互',unverified:'所选版本',source:'引用来源',decision:'退回项',unavailable:'缺少可用版本',ambiguous:'有多版，请选一版',unselected:'待选',
   missing_members:'缺件或内容变化',selection_changed:'失效或组别不符',root_changed:'原稿失效',historical:'历史版本',
@@ -79,6 +81,7 @@ function ReviewIssues({view,evidence}:{view:DeliveryView;evidence?:EvidenceView}
 const reason=(view:DeliveryView)=>view.owner?.current?'已签认修订 '+view.owner.current.revision+
   (view.owner.can_export?'。请在摘要点击「导出此快照并下载」，单独导出交付包。':'。请重新登录并核对签认快照。'):
   view.snapshot_id?'快照无法核实，请返回项目目录。':
+  view.prototype?.state==='choice'?'机制提取结论不同，请在关联材料中确认本版依据。':
   view.prototype?.state==='blocked'?'请在「查看核验」处理本版阻塞问题。':
   view.prototype?.state==='waiting'&&!view.options.mechanics?.length?'请先完成本版核验和机制提取。':view.eligible?nextStep(view.preflight):
   '交付预审 · 材料待补齐。'+issues(view).map(([title,list])=>title+' '+list.length+' 项').join('，')+'。'+
@@ -302,6 +305,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
         {describe(f)} · 修订 {f.revision}
         {!f.pending_stage&&f.prototype?.state==='blocked'&&<small>查看阻塞问题 · {f.prototype.blockers}</small>}
         {!f.pending_stage&&f.prototype?.state==='waiting'&&<small>等待核验完成</small>}
+        {!f.pending_stage&&f.prototype?.state==='choice'&&<small>提取结论不同 · 核对依据</small>}
         {!f.pending_stage&&f.prototype?.state==='warning'&&<small>待验证 · {f.prototype.warnings}</small>}
         {f.pending_stage&&<small>待核对 · {label(f.pending_stage)}</small>}
       </button>)}
@@ -351,8 +355,11 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
               </>}
               {message&&<small>{message}</small>}
             </div>
+            {view.conflicts&&<ExtractionNotice view={view}/>}
+            {view.prototype?.state==='choice'&&<button type="button" className="primary"
+              onClick={()=>selectPage(1)}>选择机制提取依据</button>}
             {!view.eligible&&<ReviewIssues view={view} evidence={evidence}/>}
-            {!view.eligible&&<button type="button" disabled={locked||!view.root}
+            {!view.eligible&&view.prototype?.state!=='choice'&&<button type="button" disabled={locked||!view.root}
               onClick={()=>void update({action:'match'})}>重新匹配关联产物</button>}
             {view.eligible&&<div className="delivery-matched" data-eligible="true">
               <b>请核对本次材料</b>

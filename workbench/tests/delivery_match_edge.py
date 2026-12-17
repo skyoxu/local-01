@@ -17,6 +17,7 @@ from workbench.tests.resume_edge import monitor
 from workbench.tests.studio_workflow_edge import harness
 from workbench.tests.test_delivery_match import DeliveryFixture, DIRECTION, NAME
 from workbench.tests.test_project_chat import ChatFixtureRegistry
+from workbench.tests.test_prototype_gate import add_blocked_alternative
 
 
 class PairedStudio(DeliveryFixture, unittest.TestCase):
@@ -45,6 +46,7 @@ class PairedStudio(DeliveryFixture, unittest.TestCase):
         self.index.set_executor(NAME, self.opened["id"], "codex")
         publish_brief(self.store, 1)
         a = self.publish("first", self.gdd, 1, headings_only=True)
+        a["blocked"] = add_blocked_alternative(self)
         b = self.publish("second", self.gdd.removesuffix(DIRECTION), 2)
         c = self.publish("incomplete", self.gdd.removesuffix(DIRECTION), 1)
         self.damage(c["ux"][0])

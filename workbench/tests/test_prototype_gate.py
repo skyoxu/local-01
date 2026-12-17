@@ -4,13 +4,75 @@ import json
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
-from workbench import delivery_package, prototype_gate
+from workbench import delivery_package, prototype_gate, delivery_selection
+from workbench.paths import ProjectError
 from workbench.tests import test_handoff_combination as samples, test_delivery_export as exports
 from workbench.tests.test_delivery_match import DeliveryFixture
 from workbench.tests.test_playable_model import model, step
 
 
+def add_blocked_alternative(case):
+    raw = samples.extraction(case.source["id"])
+    graph = raw["playability"] = model(step("begin", "go", "begin"))
+    graph["initial_fact"] = "pay"
+    graph["steps"][0]["facts"] = ["pay"]
+    graph["targets"][0]["fact"] = graph["exits"][0]["fact"] = "reveal"
+    with patch.object(samples, "extraction", return_value=raw):
+        return case.save_mechanics("alternate")["result_id"]
+
+
 class GateTests(DeliveryFixture, unittest.TestCase):
+    def change(self, generation, action, **fields):
+        return delivery_selection.request(self.store, delivery_selection.CHANGE, dict(
+            self.address, generation=generation, action=action, operation_id="pick-"+str(generation), **fields))
+
+    def test_conflicting_outcomes_require_confirmation_before_matching(self):
+        self.ready()
+        blocked = add_blocked_alternative(self)
+        directory = delivery_selection.request(self.store, delivery_selection.READ, self.address)
+        self.assertEqual(directory["roots"][0]["prototype"]["state"], "choice")
+        self.change(0, "prepare", version_id=self.root_id)
+        view = self.change(1, "match")
+        self.assertFalse(view["eligible"])
+        self.assertNotIn("mechanics", view["pins"])
+        self.assertEqual(view["prototype"]["state"], "choice")
+        self.assertEqual(view["conflicts"][0]["id"], blocked)
+        self.assertEqual(set(view["conflicts"][0]["codes"]), {"B2","B4"})
+        with self.assertRaises(ProjectError):
+            self.change(2, "select", kind="mechanics", id=blocked)
+        pick = view["options"]["mechanics"][0]["id"]
+        accepted = self.change(2, "select", kind="mechanics", id=pick)
+        self.assertTrue(accepted["eligible"], accepted["gaps"])
+        self.change(3, "directory")
+        self.assertTrue(self.change(4, "prepare", version_id=self.root_id)["eligible"])
+        self.change(5, "clear", kind="mechanics")
+        self.assertFalse(self.change(6, "match")["eligible"])
+
+    def test_existing_auto_match_and_deliberate_choices_are_distinct(self):
+        self.ready()
+        ready = self.change(0, "prepare", version_id=self.root_id)
+        chosen = ready["pins"]["mechanics"]["id"]
+        add_blocked_alternative(self)
+        after = delivery_selection.request(self.store, delivery_selection.READ, self.address)
+        self.assertFalse(after["eligible"])
+        self.assertEqual(after["prototype"]["state"], "choice")
+        self.assertEqual(after["pins"], ready["pins"])
+        confirmed = self.change(1, "select", kind="mechanics", id=chosen)
+        self.assertTrue(confirmed["eligible"])
+        self.assertEqual(confirmed["combination_id"], ready["combination_id"])
+
+    def test_existing_explicit_selection_is_preserved(self):
+        self.ready()
+        view = self.change(0, "root", version_id=self.root_id)
+        chosen = view["options"]["mechanics"][0]["id"]
+        self.change(1, "select", kind="mechanics", id=chosen)
+        self.change(2, "match")
+        add_blocked_alternative(self)
+        view = delivery_selection.request(self.store, delivery_selection.READ, self.address)
+        self.assertEqual(view["pins"]["mechanics"]["id"], chosen)
+        self.assertTrue(view["eligible"], view["gaps"])
+        self.assertTrue(view["conflicts"])
+
     def test_unreachable_required_target_blocks_and_preserves_path(self):
         raw = samples.extraction(self.source["id"])
         raw["playability"] = model(step("begin","go","begin"))

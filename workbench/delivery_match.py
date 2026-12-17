@@ -42,7 +42,8 @@ def _rules(db, scope, source, docs, path, material_pins):
     return rules, originals, pending
 
 
-def _mechanics(db, scope, source, document, pins, options, gaps, match):
+def _mechanics(db, scope, source, document, pins, options, gaps, match, view, path, choosing):
+    from .delivery_selection import chose_mechanics
     extractions, details, analyses = {}, {}, {}
     for key, result in evidence._mechanics(db, scope, source).items():
         ids = sorted(i["id"] for i in result["mechanisms"])
@@ -57,6 +58,15 @@ def _mechanics(db, scope, source, document, pins, options, gaps, match):
         extractions[key] = result, projection
         options["mechanics"][key] = dict(id=key, task_id=result["task_id"], ids=ids,
                                          digest=save_evidence.digest(projection))
+    conflicts = [dict(id=key, codes=sorted({i.get("check", i["code"]) for i in issues}))
+                 for key, issues in details.items() if not any(i["code"] == "full_extraction_required" for i in issues)]
+    if conflicts and extractions:
+        view["conflicts"] = conflicts
+        pin = pins.get("mechanics")
+        if (not pin or pin == options["mechanics"].get(pin["id"])) and not (
+                choosing or chose_mechanics(db, scope, view["root_id"], path.name, pin)):
+            gaps.append(gap("mechanics", "one_version", "conflicting_extractions", "select"))
+            return None, None, None
     selected = _resolve("mechanics", options["mechanics"], pins, gaps, True, match)
     if not selected:
         for key, issues in details.items():
@@ -88,7 +98,7 @@ def _mechanics(db, scope, source, document, pins, options, gaps, match):
         reports[key] = report
         options["pillars"][key] = dict(id=key, task_id=report["task_id"], mechanics=selected["id"],
                                        digest=save_evidence.digest(report["evaluation"]))
-    reviewed = _resolve("pillars", options["pillars"], pins, gaps, True, match)
+    reviewed = _resolve("pillars", options["pillars"], pins, gaps, True, match or (choosing and bool(conflicts)))
     return projection, reports.get(reviewed["id"]) if reviewed else None, analyses[selected["id"]]
 
 
@@ -160,11 +170,11 @@ def pending_stage(db, scope, items, root, narrative, current, diagnostics=None, 
         return "mechanics"
     if diagnostics is not None:
         rules, _, _ = _rules(db, scope, source, docs, path, None)
-        for extraction in reversed(results):
-            _, analysis = prototype_gate.classify(extraction, source, docs[0])
-            if not analysis["issues"]:
-                break
+        reports = [prototype_gate.classify(r, source, docs[0])[1] for r in reversed(results)]
+        analysis = next((a for a in reports if not a["issues"]), reports[0])
         gate = prototype_gate.describe(rules["layers"], rules["receipt"], analysis)
+        if gate["state"] in ("ready", "warning") and any(a["issues"] for a in reports):
+            gate["state"] = "choice"
         diagnostics[root["version_id"]] = {**gate, "source_id": identity}
         diagnostics[root["version_id"]].pop("analysis")
     portfolio = design_portfolio.bound_evidence(db, scope, evidence._pillar_source(source), docs)
@@ -200,7 +210,7 @@ def stage_map(db, scope, project, only=None, *, diagnostics=None, path=None):
     return result
 
 
-def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_pins=None):
+def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_pins=None, choosing=False):
     """Reconstruct the exact combination inside the caller's observation or write transaction."""
     items, _ = artifact_revisions.history(db, scope, project)
     roots = delivery_tree.roots(scope, items)
@@ -235,9 +245,13 @@ def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_
         view["options"] = {k: list(v.values()) for k, v in options.items()}
         return view, None
     rules, originals, pending = _rules(db, scope, source, docs, path, material_pins)
-    mechanics, pillars, analysis = _mechanics(db, scope, source, docs[0], pins, options, gaps, match)
+    mechanics, pillars, analysis = _mechanics(
+        db, scope, source, docs[0], pins, options, gaps, match, view, path, choosing)
     report = _decisions(db, scope, source, rules, originals, pending, direction, mechanics, pillars)
     view["prototype"] = prototype_gate.describe(rules["layers"], rules["receipt"], analysis)
+    if (any(g["actual"] == "conflicting_extractions" for g in gaps)
+            and not {"waiting", "pending", "issue"}.intersection(view["prototype"]["layers"].values())):
+        view["prototype"]["state"] = "choice"
     for issue in evidence._rule_blockers(rules):
         if rules["receipt"] and prototype_gate.caution(issue["layer"], rules["layers"][issue["layer"]]):
             continue

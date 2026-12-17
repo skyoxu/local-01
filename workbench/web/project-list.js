@@ -439,12 +439,12 @@ function bindProjectProgress(document) {
         button.setAttribute("aria-haspopup","dialog");
         button.title = delivery ? "查看交付预审与下一步" : roots.length === 1 ? "匹配这份 GDD 的预审材料" : "选择本次预审的 GDD 并匹配材料";
         if (gate) button.dataset.gate = gate.state;
-        if (gate?.state === "blocked") {
-          button.textContent = "查看阻塞问题 · " + gate.blockers;
-          button.title = "在「查看核验」中定位并修改原文，不启动预审。";
+        if (gate?.state === "choice") {
+          button.textContent = "核对机制提取依据"; button.title = "同版提取结论不同，请先确认依据。";
+        } else if (gate?.state === "blocked") {
+          button.textContent = "查看阻塞问题 · " + gate.blockers; button.title = "在「查看核验」中定位并修改原文，不启动预审。";
         } else if (gate?.state === "waiting" && !delivery?.options?.mechanics?.length) {
-          button.disabled = true;
-          button.textContent = "等待核验完成";
+          button.disabled = true; button.textContent = "等待核验完成";
           button.title = "请先完成本版核验和机制提取。";
         } else if (gate?.state === "warning") {
           button.textContent = title + " · " + gate.warnings + " 项待验证";

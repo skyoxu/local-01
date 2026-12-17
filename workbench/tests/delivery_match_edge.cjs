@@ -41,10 +41,24 @@ async function run(){
     assert.equal(await section.getAttribute("data-root"),"");
     assert.equal(await at(".ls-artifacts:visible").count(),1);
     await entry.click();
-    const report=await choose(at('[data-root-choice="'+data.root+'"]'));
+    let report=await choose(at('[data-root-choice="'+data.root+'"]'));
     assert.equal(await at(".ls-artifacts:visible").count(),0);
     assert.equal(await at("[data-root-choice]").count(),0);
     assert.equal(report.root_id,data.root);
+    if(data.blocked){
+      assert.equal(report.eligible,false);
+      assert.equal(report.prototype.state,"choice");
+      assert.equal(report.pins.mechanics,undefined);
+      const warning=modal.locator('[data-extraction-conflict]:visible');
+      await warning.filter({hasText:"循环无法退出"}).waitFor();
+      assert.match(await warning.innerText(),/必要目标不可达/);
+      await modal.getByRole("button",{name:"选择机制提取依据"}).click();
+      assert.equal(await at('[data-option="'+data.blocked+'"]').count(),0);
+      report=await choose(modal.getByRole("button",{name:/确认采用 · 候选/}));
+      assert.equal(report.pins.mechanics.id,data.mechanics);
+      assert.equal(report.eligible,true);
+      await status();
+    }
     const actual=await at("[data-file]").evaluateAll(nodes=>nodes.map(n=>n.dataset.file).sort());
     assert.deepEqual(actual,Object.keys(data.files).sort());
     const options=await at("[data-option]").evaluateAll(nodes=>nodes.map(n=>n.dataset.option).sort());

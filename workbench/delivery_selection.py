@@ -40,6 +40,25 @@ def _read(db, scope, *, target=None, operation=None):
         return {**dict(row), "pins": json.loads(row["pins"])}
 
 
+def chose_mechanics(db, scope, root, name, pin):
+    """ADR-0046. Recognize a deliberate selection, including pre-upgrade receipts, until cleared."""
+    if not pin or not gds_sources._present(db, "delivery_selection"):
+        return False
+    rows = db.execute("""SELECT * FROM delivery_selection WHERE workspace_id=? AND project_id=?
+                         AND root_id=? ORDER BY generation DESC""", (*scope, root))
+    for row in rows:
+        op, generation = row["operation_id"], row["generation"]
+        if row["digest"] != _digest(scope, generation, op, row["fingerprint"], root, row["pins"]):
+            _changed()
+        if json.loads(row["pins"]).get("mechanics") != pin:
+            return False
+        request = dict(name=name, project_id=scope[1], action="select", kind="mechanics",
+                       operation_id=op, generation=generation-1, id=pin["id"])
+        if row["fingerprint"] == save_evidence.digest(request):
+            return True
+    return False
+
+
 def active(db, scope):
     return _read(db, scope) or dict(generation=0, root_id=None, pins={})
 
@@ -170,7 +189,8 @@ def _update(db, scope, project, path, state, body):
             if not option:
                 _changed()
             pins[kind] = option
-    view, _ = delivery_match.evaluate(db, scope, project, path, root, pins, match=action in ("match", "prepare"))
+    view, _ = delivery_match.evaluate(db, scope, project, path, root, pins, match=action in ("match", "prepare"),
+                                      choosing=action == "select" and body["kind"] == "mechanics")
     if action in ("root", "prepare") and not view.get("root"):
         _changed()
     return view
