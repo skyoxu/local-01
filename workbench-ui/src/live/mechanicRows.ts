@@ -61,3 +61,17 @@ export function matchesRule(row:RuleRow,query:string){
   return !query||[row.group,row.title,rowName(row),row.type,row.notes,...row.dependencies,
     ...row.refs.flatMap(r=>[r.name,r.line,r.excerpt])].join(' ').toLowerCase().includes(query.trim().toLowerCase())
 }
+
+// ADR-0046. Receipt lines outrank fact citations. Only fall back to related passages when neither is available.
+type IssueRef={lines?:number[];facts?:string[];fact_ids?:string[];fact_id?:string;mechanic_id?:string}
+export function issueSources(issue:IssueRef,rows:RuleRow[],byId:Map<string,RuleRow>){
+  const keys=new Set([...(issue.facts||[]),...(issue.fact_ids||[]),...(issue.fact_id?[issue.fact_id]:[])])
+  const facts=[...keys].map(id=>byId.get(id)).filter((r):r is RuleRow=>!!r)
+  const row=facts[0]||rows.find(r=>r.group===issue.mechanic_id)
+  const lines=new Set((issue.lines||[]).filter(n=>Number.isSafeInteger(n)&&n>0))
+  const add=(r:RuleRow)=>r.refs.forEach(ref=>lines.add(ref.line))
+  if(!lines.size)facts.forEach(add)
+  const fallback=!lines.size
+  if(fallback)rows.filter(r=>r.group===issue.mechanic_id||facts.some(f=>f.group===r.group)).forEach(add)
+  return {row,facts,lines:[...lines],related:fallback&&lines.size>0}
+}

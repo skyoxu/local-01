@@ -29,6 +29,16 @@ async function run(){
     const editor=inspector.getByRole('dialog',{name:'核对与修订原文'});
     await editor.locator('textarea').waitFor();
     await editor.getByRole('button',{name:'返回核验'}).click();
+    await inspector.getByRole('button',{name:/同一状态与事件对应互斥结果/}).click();
+    const selected=()=>editor.locator('textarea').evaluate(t=>t.value.slice(t.selectionStart,t.selectionEnd));
+    await editor.locator('textarea').waitFor();
+    assert.match(await selected(),/先支付盐币/);
+    await editor.getByRole('button',{name:'第 14 行',exact:true}).click();
+    assert.match(await selected(),/玩家会收到一条下次可用的线索/);
+    await editor.getByRole('button',{name:'第 12 行',exact:true}).click();
+    assert.match(await selected(),/先支付盐币/);
+    assert.deepEqual(writes,[]);
+    await editor.getByRole('button',{name:'返回核验'}).click();
     await inspector.getByRole('tab',{name:/玩家操作与规则/}).click();
     const row=inspector.locator('[data-fact=pay]');
     await row.locator('td:nth-child(2)').click();
@@ -48,7 +58,7 @@ async function run(){
     assert.equal(writes.filter(a=>a==='suggest').length,1);
     assert.ok(writes.every(a=>['suggest','suggest_status'].includes(a)));
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),writes,source:true,review:true,manual:true,saved:true,liveModels:0}));
+    console.log(JSON.stringify({edge:browser.version(),writes,source:true,conflictLines:[12,14],review:true,manual:true,saved:true,liveModels:0}));
   }catch(e){
     console.error(errors,writes,(await page.locator('dialog[open]').allTextContents()).join("").slice(-600));
     throw e;

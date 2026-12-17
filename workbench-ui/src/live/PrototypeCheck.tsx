@@ -4,10 +4,10 @@ import {InspectionEdit,type Target} from './InspectionEdit.tsx'
 import {InspectionTabs} from './InspectionTabs.tsx'
 import {MechanicsTable} from './MechanicsTable.tsx'
 import {DependencyGraph} from './DependencyGraph.tsx'
-import {ruleRows,rowName,type MechanicReport,type RuleRow} from './mechanicRows.ts'
+import {ruleRows,rowName,issueSources,type MechanicReport,type RuleRow} from './mechanicRows.ts'
 import './prototype.css'
 
-type Problem={code:string;reason?:string;facts?:string[];fact_id?:string;mechanic_id?:string;
+type Problem={code:string;reason?:string;lines?:number[];facts?:string[];fact_ids?:string[];fact_id?:string;mechanic_id?:string;
   path?:string[];truncated?:boolean;values?:Record<string,string|number>;check?:string}
 export type Gate={state:string;layers:Record<string,string>;blockers:number;warnings:number;source_id?:string
   analysis?:{checks:Record<string,string>;scope:string;pending:string[];issues:Problem[];findings:Problem[]}}
@@ -39,12 +39,11 @@ export function PrototypeCheck({project,version,filename,sha,gate,layers,report,
       lines:unique(refs.map(r=>r.line)),related:!row.refs.length&&!!refs.length})
   }
   function problem(p:Problem,i:number){
-    const facts=(p.facts||[p.fact_id||'']).map(k=>byId.get(k)).filter((r):r is RuleRow=>!!r)
-    const row=facts[0]||rows.find(r=>r.group===p.mechanic_id)
+    const {facts,row,lines,related}=issueSources(p,rows,byId)
     const title=reasons[p.reason||p.code]||reasons[p.code]||'请核对这条规则'
     return <div key={i} className="ls-rule-issue">
-      <button type="button" disabled={!current} onClick={()=>row?locate(row,title+' · '+row.title):open({issue:title,lines:[]})}>
-        {title}{row?' · '+row.title:''}　查看原文</button>
+      <button type="button" disabled={!current} onClick={()=>open({issue:row?title+' · '+row.title:title,lines,related})}>
+        {title}{row?' · '+row.title:''}　查看原文{lines.length>1?' · '+lines.length+' 处':''}</button>
       {p.path&&<div>{p.reason==='unreachable'?'起点与不可达目标　'+p.path.join(' ⇏ '):p.path.join(' → ')}{p.truncated?' …':''}</div>}
       {p.values&&<small>{Object.entries(p.values).map(([k,v])=>k+'='+v).join(' · ')}</small>}
       {facts.map(f=><button key={f.id} type="button" data-hint="在依赖关系图中定位"
