@@ -355,9 +355,9 @@ function bindProjectProgress(document) {
     if (!delivery && !inspected && valid && state.designSource === null && options.guide_inputs?.drafts?.length) progress.draft = "active";
     const steps = projectSteps.filter(([key]) => key !== "narrative" || narrative);
     const roots = !delivery && state.delivery?.project_id === selected.id ? state.delivery?.roots : undefined;
-    const preparable = valid && roots?.some(root => root.pending_stage === null);
+    const review = (delivery || valid && roots) && list.reviewEntry?.(state.delivery, state.checks);
     const gate = delivery?.prototype || (roots?.length === 1 ? roots[0].prototype : null);
-    const inputs = JSON.stringify([state.checks?.save_evidence?.prototype?.state,selected.id,state.revision,narrative,options?.guide_inputs?.drafts,
+    const inputs = JSON.stringify([state.checks?.save_evidence?.version_id,state.checks?.save_evidence?.prototype?.state,selected.id,state.revision,narrative,options?.guide_inputs?.drafts,
       state.checks?.save_evidence?.jobs?.map(j=>[j.kind,j.state,j.result_id]),state.tasks?.map(t=>[t.task_id,t.status])]);
     const check = state.checks?.save_evidence;
     const stale = delivery && !delivery.snapshot_id && check?.version_id === delivery.root_id &&
@@ -390,7 +390,7 @@ function bindProjectProgress(document) {
       progress.direction = "available";
       Object.assign(snapshot.steps.find(step => step.id === "direction"), {status:"available",label:labels.available});
     }
-    const key = JSON.stringify([steps, progress, ux?.result, uxBusy, snapshot?.mechanic, source, h1, preparable, roots, gate?.state, gate?.warnings, gate?.blockers, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
+    const key = JSON.stringify([steps, progress, ux?.result, uxBusy, snapshot?.mechanic, source, h1, review, roots, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
     if (key === signature) return;
     signature = key;
     if (list.refreshGuide) Promise.resolve().then(()=>list.refreshGuide?.());
@@ -434,24 +434,18 @@ function bindProjectProgress(document) {
         button.disabled = false;
         button.addEventListener("click", () => document.getElementById(id === "export" && delivery?.owner?.current ? "delivery-export" : "delivery-owner")?.focus());
       }
-      if (id === "review" && (preparable || delivery && !delivery.snapshot_id)) {
-        button.disabled = false;
+      if (id === "review" && review) {
+        button.disabled = !!review.disabled;
         button.setAttribute("aria-haspopup","dialog");
-        button.title = delivery ? "查看交付预审与下一步" : roots.length === 1 ? "匹配这份 GDD 的预审材料" : "选择本次预审的 GDD 并匹配材料";
-        if (gate) button.dataset.gate = gate.state;
-        if (gate?.state === "choice") {
-          button.textContent = "核对机制提取依据"; button.title = "同版提取结论不同，请先确认依据。";
-        } else if (gate?.state === "blocked") {
-          button.textContent = "查看阻塞问题 · " + gate.blockers; button.title = "在「查看核验」中定位并修改原文，不启动预审。";
-        } else if (gate?.state === "waiting" && !delivery?.options?.mechanics?.length) {
-          button.disabled = true; button.textContent = "等待核验完成";
-          button.title = "请先完成本版核验和机制提取。";
-        } else if (gate?.state === "warning") {
-          button.textContent = title + " · " + gate.warnings + " 项待验证";
-          button.title = "可进行预审，待验证事项会随交付包保留。";
-        }
+        button.textContent = review.text;
+        button.title = review.hint;
+        if (review.gate) button.dataset.gate = review.gate;
         const generation = state.delivery.generation;
-        button.addEventListener("click", () => { if (button.isConnected) list.preparePreflight?.(generation); });
+        if (!review.disabled) button.addEventListener("click", () => {
+          if (!button.isConnected) return;
+          if (review.inspect) document.dispatchEvent(new CustomEvent("local01-inspect-version", {cancelable:true,detail:review.inspect}));
+          else list.preparePreflight?.(generation);
+        });
       } else if (id === "review") {
         const pending = roots?.find(r=>r.pending_stage && r.pending_stage !== "historical")?.pending_stage;
         const title = steps.find(([id])=>id===pending)?.[1];

@@ -15,6 +15,7 @@ import {ReviewRevision} from './ReviewRevision.tsx'
 import type {Reference} from './artifacts.ts'
 import {ReviewItem,type EvidenceView} from './ReviewItem.tsx'
 import type {Gate} from './PrototypeCheck.tsx'
+import {reviewEntry} from './reviewEntry.ts'
 import {useInspectionRoute} from './InspectionRoute.tsx'
 import './delivery.css'
 
@@ -29,7 +30,7 @@ export type DeliveryView={prototype?:Gate;root_id:string|null;generation:number;
   root?:FileRef&Reference;roots:FileRef[];files:FileRef[];members:FileRef[];eligible:boolean;gaps:Gap[]
   options:Record<string,Option[]>;pins:Record<string,Option>;layers?:Record<string,string>
   source?:{id:string};operation_id?:string;applied_generation?:number}
-type Flow=HTMLElement&{observe:(fields:{delivery?:DeliveryView})=>void;refreshDelivery?:()=>Promise<DeliveryView|undefined>
+type Flow=HTMLElement&{reviewEntry?:typeof reviewEntry;observe:(fields:{delivery?:DeliveryView})=>void;refreshDelivery?:()=>Promise<DeliveryView|undefined>
   openDelivery?:()=>void;preparePreflight?:(generation:number)=>void;changedDelivery?:()=>void;delivery?:DeliveryView;prepareDelivery?:()=>boolean}
 type Action={action:string;snapshot_id?:string;kind?:string;id?:string;version_id?:string}
 declare function saveHandoffZip(document:Document, blob:Blob, confirmationId:string):void
@@ -182,6 +183,7 @@ export function useDelivery(visible:boolean){
     if(!nav.active)return
     owner.alive=true
     report('')
+    flow.reviewEntry=reviewEntry
     flow.refreshDelivery=()=>update()
     flow.openDelivery=()=>{
       if(!active())return
@@ -190,7 +192,7 @@ export function useDelivery(visible:boolean){
       if(data?.root_id&&!data.snapshot_id&&!data.owner?.current)enter(data.generation)
     }
     void update()
-    return ()=>{owner.alive=false;delete flow.refreshDelivery;delete flow.openDelivery;enter(undefined)}
+    return ()=>{owner.alive=false;delete flow.refreshDelivery;delete flow.reviewEntry;delete flow.openDelivery;enter(undefined)}
   },[owner])
   useEffect(()=>{if(visible)void update()},[visible])
   useEffect(()=>{
@@ -223,6 +225,8 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
   function prepareRoot(file:FileRef){
     if(!view||locked||file.pending_stage!==null)return
     choose(false)
+    if(evidence?.project_id===view.project_id&&evidence.source_status==='current'&&evidence.save_evidence?.version_id===file.version_id&&
+        evidence.save_evidence.prototype?.state==='blocked'&&file.prototype?.state!=='choice')return openIssues(view.project_id,file.version_id,evidence.source?.id)
     if(file.prototype?.state==='blocked')return openIssues(view.project_id,file.version_id,file.prototype.source_id)
     if(file.prototype?.state==='waiting')return
     requestReview(file.version_id)
@@ -299,7 +303,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
   return <>
     {choosing&&view&&!view.root_id&&<dialog className="ls-root-dialog" aria-labelledby="delivery-dialog-title" ref={modal}
       onCancel={()=>choose(false)}>
-      <h3 id="delivery-dialog-title">本次预审使用哪份 GDD？</h3>
+      <h3 id="delivery-dialog-title">{reviewEntry(view,evidence)?.gate==='blocked'?'查看哪份 GDD 的阻塞问题？':'本次预审使用哪份 GDD？'}</h3>
       <p>仅匹配所选稿件的材料。有阻塞的版本将打开「查看核验」，不会启动预审。</p>
       {view.roots.map(f=><button type="button" key={f.version_id} data-root-choice={f.version_id}
         disabled={locked||f.pending_stage!==null||f.prototype?.state==='waiting'} onClick={()=>prepareRoot(f)}>

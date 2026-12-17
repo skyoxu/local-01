@@ -112,10 +112,21 @@ async function run(){
     await inspector.locator(".ls-rule-issue").filter({hasText:cases[0][0]}).waitFor();
     await inspector.getByRole('button',{name:'关闭',exact:true}).click();
     await inspector.waitFor({state:"hidden"});
+    // ADR-0046. A second draft must not re-enable review while every version is blocked.
+    await page.waitForFunction(v=>document.getElementById("project-flow").delivery?.roots?.some(
+      f=>f.version_id===v),child.version_id);
+    await shortcut.waitFor({timeout:3500});
+    assert.match(await shortcut.innerText(),/查看阻塞问题/);
+    await shortcut.click();
+    await inspector.waitFor();
+    assert.equal(await page.locator(".ls-root-dialog[open],.ls-review-dialog[open]").count(),0);
+    await inspector.getByRole("tabpanel").getByRole("button",{name:"版本",exact:true}).click();
+    await inspector.getByText(child.version_id,{exact:true}).filter({visible:true}).waitFor();
+    await inspector.getByRole("button",{name:"关闭",exact:true}).click();
     assert.equal(writes.filter(a=>a==='suggest').length,4);
     assert.ok(writes.every(a=>['suggest','suggest_status'].includes(a)));
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),writes,source:true,stagePreviews:cases.map(c=>c[1]),conflictLines:[12,14],review:true,manual:true,saved:true,returnedToRevision:['mechanics','G2'],rejectedEditRetained:true,liveModels:0}));
+    console.log(JSON.stringify({edge:browser.version(),writes,source:true,stagePreviews:cases.map(c=>c[1]),conflictLines:[12,14],review:true,manual:true,saved:true,returnedToRevision:['mechanics','G2'],blockedLatest:true,rejectedEditRetained:true,liveModels:0}));
   }catch(e){
     console.error(errors,writes,(await page.locator('dialog[open]').allTextContents()).join("").slice(-600));
     throw e;
