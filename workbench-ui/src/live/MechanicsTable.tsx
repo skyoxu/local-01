@@ -1,7 +1,7 @@
 // AD-8/10, ADR-0032. Filtering, citations and lookups use the same immutable version.
 import {useId,useMemo,useRef,useState} from 'react'
 import {ChevronDown,Copy} from 'lucide-react'
-import {citation,columns,matchesRule,rowName,ruleRows,type MechanicReport,type RuleRow} from './mechanicRows.ts'
+import {citation,columns,dependencyLabel,dependencySuffix,matchesRule,rowName,ruleRows,type MechanicReport,type RuleRow} from './mechanicRows.ts'
 import {DownloadRules,type VersionInfo} from './DownloadRules.tsx'
 import './mechanics.css'
 
@@ -85,7 +85,7 @@ export function MechanicsTable({report,source}:{report:MechanicReport;source:Ver
           <td>{r.refs.map((_,j)=><div key={j}><button type="button" onClick={()=>open(r,j)}>{citation(r,j)}</button></div>)}</td>
           <td>{r.refs.map((_,j)=><div key={j}>{citation(r,j,true)}</div>)}</td>
           <td>{r.dependencies.map(d=><div key={d}>{byId.has(d)?
-            <button type="button" onClick={()=>open(byId.get(d)!)}>{d}</button>:d}{r.implicitDependencies?.includes(d)&&<small> · 参数依赖</small>}</div>)}</td>
+            <button type="button" onClick={()=>open(byId.get(d)!)}>{d}</button>:d}{dependencySuffix(r,d)&&<small>{dependencySuffix(r,d)}</small>}</div>)}</td>
           <td>{r.notes}</td>
         </tr>)}</tbody>
       </table>
@@ -97,7 +97,7 @@ export function MechanicsTable({report,source}:{report:MechanicReport;source:Ver
         <b>#{peek.row.seq} · {peek.row.type}</b>
         {peek.row.refs.map((ref,i)=>(peek.index===undefined||peek.index===i)&&<p key={i}>
           {citation(peek.row,i)} 行 · {ref.line_text||ref.excerpt}</p>)}
-        {peek.row.dependencies.length>0&&<p>依赖 · {peek.row.dependencies.join('、')}</p>}
+        {peek.row.dependencies.length>0&&<p>依赖 · {peek.row.dependencies.map(d=>dependencyLabel(peek.row,d)).join('、')}</p>}
         <p>{peek.row.notes}</p>
       </>}
       <button type="button" onClick={()=>popup.current?.close()}>返回明细</button>

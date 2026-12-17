@@ -49,6 +49,8 @@ export function ruleRows(report:MechanicReport){
   return rows
 }
 
+export const dependencySuffix=(row:RuleRow,id:string)=>row.implicitDependencies?.includes(id)?' · 参数依赖':''
+export const dependencyLabel=(row:RuleRow,id:string)=>id+dependencySuffix(row,id)
 export const rowName=(r:RuleRow)=>r.id||'未提取到信息'
 export function citation(r:RuleRow,i:number,content=false){
   const ref=r.refs[i], prefix=r.refs.length>1?'['+(i+1)+'] ':''

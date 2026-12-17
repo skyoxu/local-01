@@ -1,7 +1,7 @@
 // AD-8/10, ADR-0035. Never refresh the source or ask an executor during download.
 import {useRef,useState} from 'react'
 import {Download} from 'lucide-react'
-import {columns,citation,rowName,type RuleRow,type MechanicReport} from './mechanicRows.ts'
+import {columns,citation,dependencyLabel,rowName,type RuleRow,type MechanicReport} from './mechanicRows.ts'
 import {workbook} from './evidenceXlsx.ts'
 
 export type VersionInfo={filename:string;version:string;hash:string}
@@ -23,7 +23,7 @@ function makeBook(rows:RuleRow[],report:MechanicReport,source:VersionInfo,scope:
     {name:'机制与明细',widths:[9,28,32,21,16,58,32,40],columns,rows:rows.map(r=>({
       status:r.status,values:[r.seq,r.title+'\n'+r.group,rowName(r),r.type,
         r.refs.map((_,i)=>citation(r,i)).join('\n'),r.refs.map((_,i)=>citation(r,i,true)).join('\n'),
-        r.dependencies.join('\n'),r.notes]
+        r.dependencies.map(d=>dependencyLabel(r,d)).join('\n'),r.notes]
     }))},
     {name:'数值参数',columns:['参数 ID','名称','关联明细'],widths:[30,32,56],
       rows:parameters.map(q=>({values:[q.id,q.label,(links.get(q.id)||[]).join('\n')]}))},
