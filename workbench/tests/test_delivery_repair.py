@@ -48,7 +48,8 @@ def adapter(counts, response):
         work.before_send(running=True)
         if role == delivery_repair.ROLE:
             if work.model_prompt.startswith("Supplement one missing GDD"):
-                stage = json.loads(work.model_prompt.split("\nSOURCE\n", 1)[1])["stage"]
+                data = json.loads(work.model_prompt.split("\nSOURCE\n", 1)[1])
+                stage = data["stage"]
                 assert work.output_schema == delivery_repair.SCHEMA
                 appendix = dict(zip(("G2", "G3", "G4"), TABLES.split("\n\n")))[stage]
                 if stage == "G2":
@@ -56,6 +57,13 @@ def adapter(counts, response):
                     appendix = ("## DBT\n| ID | 作用域 | 类型 | 数值 | 单位 | 出处 |\n|---|---|---|---|---|---|\n"
                                 "| 背包容量 | 拾取 | 权威 | 10 | 件 | 初始设定 |\n"
                                 "| 背包容量 | 拾取 | 消费 | 10 | 件 | 物品提示 |")
+                if stage == "G4" and "trial" in response:
+                    attempts = response["trial"]
+                    attempts.append(data.get("retry"))
+                    if response.get("ask"):
+                        return {"text":json.dumps(dict(edits=[],append="",summary="",question="Choose a unit?"))}
+                    if len(attempts) <= response.get("fail",1):
+                        appendix = appendix.replace("| 加 | | 3 |", f"| 加 | missing-{len(attempts)} | 3 |")
                 return {"text": json.dumps(dict(edits=[], append=appendix, summary="补充本项规则。", question=""))}
             if work.model_prompt.startswith("Suggest a local GDD"):
                 import re

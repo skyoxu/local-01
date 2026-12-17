@@ -41,3 +41,11 @@ the separate 出处 column. The five-column format remains readable. Do not sile
 or merge older identifiers. An explicit local preview can propose a six-column replacement
 for an isolated legacy pair, preserving both original labels and requiring a fresh G2 match.
 The preview does not dispatch a model, change an artifact or publish a receipt.
+
+## Bounded correction of inspection suggestions
+
+An explicit optimization may request up to five model attempts including the initial response.
+Each follow-up uses a distinct idempotent task and a verified sequence of failed prechecks for
+the same operator, project revision, artifact, line and issue. Only stored results supply the
+previous proposal and errors. Questions, passing checks, unconfirmed outcomes and local pair
+previews do not authorize a further model call. Adoption and saving remain separate user actions.
