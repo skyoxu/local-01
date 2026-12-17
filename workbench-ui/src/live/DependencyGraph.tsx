@@ -17,17 +17,17 @@ function Depth({label,value,change}:{label:string;value:number;change:(v:number)
   </select></label>
 }
 
-export function DependencyGraph({report,active}:{report:MechanicReport;active:boolean}){
+export function DependencyGraph({report,active,start}:{report:MechanicReport;active:boolean;start?:string}){
   const rows=useMemo(()=>ruleRows(report),[report])
   const index=useMemo(()=>indexGraph(rows),[rows])
-  const initial=index.roots[0]||[...index.items.values()].find(r=>index.down.get(r.id)?.length)||index.items.values().next().value
+  const initial=(start&&index.items.get(start))||index.roots[0]||[...index.items.values()].find(r=>index.down.get(r.id)?.length)||index.items.values().next().value
   const history=useRef<Entry[]>([{key:0,view:{mode:'focus',focus:initial?.id||'',end:'',grouped:false,up:2,down:2}}])
   const serial=useRef(0)
   const [cursor,setCursor]=useState(0),[full,maximize]=useState(false)
   const [guide,showGuide]=useState(false)
   const guideButton=useRef<HTMLButtonElement>(null)
   const entry=history.current[cursor],view=entry.view
-  const [picked,select]=useState<string>()
+  const [picked,select]=useState<string|undefined>(start)
   const graph=useMemo(()=>projectGraph(index,view),[index,view])
   const focusRow=index.items.get(view.focus)
   const focusId=view.mode==='overview'||!focusRow?undefined:view.grouped?'g:'+focusRow.group:'n:'+focusRow.id

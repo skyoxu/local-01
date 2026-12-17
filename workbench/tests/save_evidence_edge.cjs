@@ -231,6 +231,16 @@ async function run(){
     await page.keyboard.press("ArrowRight");
     assert.equal(await rules.getAttribute("aria-selected"),"true");
     await require("./mechanism_controls.cjs")(page,inspection,entries);
+    const row=inspection.locator('tr[data-fact=trigger]');
+    assert.equal(await row.locator('.rule-title small').count(),0);
+    await row.getByRole('button',{name:'复制 trigger',exact:true}).click();
+    assert.equal(await inspection.locator('.ls-line-editor[open]').count(),0);
+    await row.locator('td:nth-child(6)').click();
+    const editor=inspection.getByRole('dialog',{name:'核对与修订原文'});
+    await editor.locator('textarea').waitFor();
+    assert.ok(await editor.locator('textarea').evaluate(el=>el.selectionEnd>el.selectionStart));
+    await editor.getByRole('button',{name:'返回核验'}).click();
+    await rules.waitFor();
     const facts=await inspection.innerText();
     for(const text of ["原文","推断","未决","触发","条件","结果","限制","例外","10 件"]) assert.ok(facts.includes(text),text);
     await at("dialog[open]").getByRole("button",{name:"关闭",exact:true}).click();

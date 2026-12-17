@@ -44,10 +44,10 @@ function Description({item}:{item:Artifact}){
 }
 
 type Journal=ReturnType<typeof revisionJournal>
-type EditorProps={review?:boolean;item:Original;api:Catalog;journal:Journal;prior:PendingRevision|null
+type EditorProps={assist?:(body:string,change:(value:string)=>void,locked:boolean)=>React.ReactNode;review?:boolean;item:Original;api:Catalog;journal:Journal;prior:PendingRevision|null
   saved:(draft:Artifact)=>void;cancel:()=>void;reset:()=>void}
 
-export function Editor({item,api,journal,prior,saved,cancel,reset,review}:EditorProps){
+export function Editor({item,api,journal,prior,saved,cancel,reset,review,assist}:EditorProps){
   const [body,change]=useState(prior?.request.markdown??item.markdown)
   const [name,rename]=useState(prior?.request.new_filename??'')
   const [busy,setBusy]=useState(false),[error,fail]=useState('')
@@ -99,12 +99,13 @@ export function Editor({item,api,journal,prior,saved,cancel,reset,review}:Editor
     <p>另存为草稿，原件及已签版本保持不变。</p>
     <label>新文件名（可选）<input disabled={busy||!!pending} value={name} placeholder="留空按保存时间命名"
       onChange={event=>rename(event.target.value)}/></label>
+    {assist?.(body,change,busy||!!pending)}
     <label>修订正文<textarea disabled={busy||!!pending} value={body} rows={12} required
       onChange={event=>change(event.target.value)}/></label>
     {pending&&<p role="status">待核对原保存 · <Identifier label="操作编号" value={pending.request.operation_id}/></p>}
     {error&&<p role="alert">{error}</p>}
     <div className="ls-row">
-      <button type="button" disabled={busy||!!pending} onClick={cancel}>{review?'返回预审':'取消'}</button>
+      <button type="button" disabled={busy||!!pending} onClick={cancel}>{assist?'返回核验':review?'返回预审':'取消'}</button>
       <button className="primary" disabled={busy||unchanged||!body.trim()}>{busy?'正在保存…':pending?'核对原保存':'保存新版本'}</button>
     </div>
   </form>

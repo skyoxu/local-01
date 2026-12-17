@@ -17,7 +17,7 @@ body.ls .rule-groups>div>input[type=search]{width:100%}
 .rule-groups label{display:flex;align-items:center;gap:10px;padding:6px;border-radius:6px;cursor:pointer}
 .rule-groups label:hover{background:#edf4ff}
 body.ls .rule-groups input[type=checkbox]{width:16px;height:16px;flex:none;margin:0}
-.rule-groups small,.rule-title small{display:block;color:#556674;font-size:14px}
+.rules-scroll tr[tabindex]{cursor:pointer}
 .rule-impact{max-height:12vh;overflow:auto}
 .rules-scroll{flex:1;min-height:100px;overflow:auto;border:1px solid var(--line);border-radius:10px;overscroll-behavior:contain}
 body.ls .rules-scroll table{width:100%;min-width:1040px;table-layout:fixed;text-align:left;
@@ -46,8 +46,8 @@ body.ls .rules-scroll table{width:100%;min-width:1040px;table-layout:fixed;text-
 body.ls .rules-scroll td button{padding:0;min-width:0;min-height:0;border:0;color:#165ba7;background:transparent;
   font:inherit;text-align:left;white-space:normal;overflow-wrap:anywhere;max-width:100%}
 body.ls .rules-scroll td button:hover{text-decoration:underline;background:#dce9fc}
-.rule-title small{display:none}
-.rule-title:is(:hover,:focus) small{display:block}
+.rules-scroll tr[tabindex]:is(:hover,:focus-visible){outline:2px solid #86a8df;outline-offset:-2px}
+.rules-scroll tr[tabindex] button{cursor:pointer}
 body.ls dialog.rule-peek{margin:auto;border:1px solid var(--line);border-radius:14px;padding:22px;
   width:min(520px,70vw);max-height:65vh;overflow:auto;color:var(--ink);background:white;overflow-wrap:anywhere}
 .rule-peek::backdrop{background:#14213350}

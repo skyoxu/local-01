@@ -1,0 +1,92 @@
+// ADR-0046. Only current source references can target the editor.
+import {useState,type ReactNode} from 'react'
+import {InspectionEdit,type Target} from './InspectionEdit.tsx'
+import {InspectionTabs} from './InspectionTabs.tsx'
+import {MechanicsTable} from './MechanicsTable.tsx'
+import {DependencyGraph} from './DependencyGraph.tsx'
+import {ruleRows,rowName,type MechanicReport,type RuleRow} from './mechanicRows.ts'
+import './prototype.css'
+
+type Problem={code:string;reason?:string;facts?:string[];fact_id?:string;mechanic_id?:string;
+  path?:string[];truncated?:boolean;values?:Record<string,string|number>;check?:string}
+export type Gate={state:string;layers:Record<string,string>;blockers:number;warnings:number;source_id?:string
+  analysis?:{checks:Record<string,string>;scope:string;pending:string[];issues:Problem[];findings:Problem[]}}
+type Ref={name:string;sha256:string;line:number;excerpt:string}
+type Layers=Record<string,{status:string;findings?:{status:string;code:string;sources?:Ref[]}[]}>
+const titles:Record<string,string>={G1:'文档结构与引用',G2:'数值与单位一致性',G3:'规则分支与场景',G4:'数值叠加与复算',
+  B1:'初始化',B2:'循环与恢复',B3:'规则冲突',B4:'必要目标可达性',B5:'运行中软锁',B6:'必要资源'}
+const labels:Record<string,string>={pass:'通过',not_applicable:'不适用',block:'阻塞',warning:'待验证'}
+const reasons:Record<string,string>={no_start:'初始状态无法执行操作',no_recovery:'进入循环后无法到达声明的出口',
+  conflict:'同一状态与事件对应互斥结果',unreachable:'声明的必要目标无法抵达',stuck:'可进入没有后续操作的非终点状态',
+  starved:'当前资源不足，无法继续',mechanic_fact_pending:'机制依据待复核',core_action_missing:'缺少可核实的核心操作或结果',
+  mechanic_evidence_required:'机制缺少当前依据',mechanic_outcome_required:'结果缺少当前依据',
+  mechanic_passage_pending:'相关原文段落仍待核对',mechanic_evidence_damaged:'原文引用已失效',
+  mechanic_prerequisite_pending:'必要依赖尚未核实',dbt_value_conflict:'同一数值的定义与使用不一致',
+  missing_rule_rows:'缺少对应规则表',led_result_mismatch:'复算结果与原稿不一致',rt_no_matching_branch:'场景没有可用分支',
+  conflicting_applicability:'排除说明与规则冲突',unproven_exclusion:'缺少不适用的依据'}
+type Props={project:string;version:string;filename:string;sha:string;gate?:Gate;layers?:Layers;report?:MechanicReport
+  checks:ReactNode;footer:ReactNode;empty:ReactNode;current:boolean}
+const unique=(values:number[])=>[...new Set(values)]
+export function PrototypeCheck({project,version,filename,sha,gate,layers,report,checks,footer,empty,current}:Props){
+  const [target,open]=useState<Target>()
+  const [focus,point]=useState<{id:string;seq:number}>()
+  const rows=report?ruleRows(report):[]
+  const byId=new Map(rows.filter(r=>r.id).map(r=>[r.id,r]))
+  const graph=gate?.analysis
+  function locate(row:RuleRow,issue?:string){
+    const refs=row.refs.length?row.refs:rows.filter(r=>r.group===row.group).flatMap(r=>r.refs)
+    open({issue:issue||[row.title,rowName(row),row.type,row.notes].filter(Boolean).join(' · '),
+      lines:unique(refs.map(r=>r.line)),related:!row.refs.length&&!!refs.length})
+  }
+  function problem(p:Problem,i:number){
+    const facts=(p.facts||[p.fact_id||'']).map(k=>byId.get(k)).filter((r):r is RuleRow=>!!r)
+    const row=facts[0]||rows.find(r=>r.group===p.mechanic_id)
+    const title=reasons[p.reason||p.code]||reasons[p.code]||'请核对这条规则'
+    return <div key={i} className="ls-rule-issue">
+      <button type="button" disabled={!current} onClick={()=>row?locate(row,title+' · '+row.title):open({issue:title,lines:[]})}>
+        {title}{row?' · '+row.title:''}　查看原文</button>
+      {p.path&&<div>{p.reason==='unreachable'?'起点与不可达目标　'+p.path.join(' ⇏ '):p.path.join(' → ')}{p.truncated?' …':''}</div>}
+      {p.values&&<small>{Object.entries(p.values).map(([k,v])=>k+'='+v).join(' · ')}</small>}
+      {facts.map(f=><button key={f.id} type="button" data-hint="在依赖关系图中定位"
+        onClick={()=>point(old=>({id:f.id,seq:(old?.seq||0)+1}))}>定位明细 #{f.seq}</button>)}
+    </div>
+  }
+  const issues=gate&&<section className="ls-prototype" data-gate={gate.state}>
+    <h3>{gate.state==='waiting'?'等待本版核验完成':gate.blockers?'阻塞问题 · '+gate.blockers:'未发现阻塞问题'}
+      {gate.warnings>0&&<small>　待验证 · {gate.warnings}</small>}</h3>
+    {Object.entries(gate.layers).map(([key,status])=>{
+      if(['pass','not_applicable','waiting'].includes(status))return null
+      const problems=layers?.[key]?.findings?.filter(f=>!['pass','not_applicable'].includes(f.status))||[]
+      return <div key={key} className="ls-rule-issue" data-tone={status}>
+        <b>{titles[key]} · {status==='warning'?'待验证':'需补齐'}</b>
+        {(problems.length?problems:[{code:'',sources:[]}]).map((p,i)=>{
+          const refs=p.sources||[],lines=unique(refs.filter(r=>r.sha256===sha&&r.name===filename).map(r=>r.line))
+          const external=refs.find(r=>r.sha256!==sha)
+          const issue=titles[key]+' · '+(reasons[p.code]||refs[0]?.excerpt?.slice(0,100)||'请补充规则或说明不适用的依据')
+          return <button key={i} type="button" disabled={!current} onClick={()=>open({issue,lines,external:external?.name})}>
+            {issue}　{lines.length?'第 '+lines.join('、')+' 行':'查看原文'}</button>
+        })}
+      </div>
+    })}
+    {graph&&<>
+      {graph.issues.map(problem)}
+      <h4>原型可执行性</h4>
+      <div className="ls-prototype-grid">{Object.entries(graph.checks).map(([key,value])=>
+        <div key={key} data-tone={value}>{titles[key]}<b>{labels[value]}</b></div>)}</div>
+      {graph.scope!=='complete'&&<p>{graph.scope==='limit'?'状态空间超出检查上限。':graph.scope==='partial'?'本版仅覆盖部分状态。':
+        '本版缺少可核实的状态转移信息。'}相关路径留待试玩验证。</p>}
+      {graph.findings.filter((f:Problem&{status?:string})=>f.status==='warning').map(problem)}
+      {!!graph.pending.length&&<details><summary>未决明细 · {graph.pending.length}　随包交付，留待试玩</summary>
+        {graph.pending.map(id=>{const row=byId.get(id)
+          return row&&<button key={id} type="button" disabled={!current} onClick={()=>locate(row)}>
+            #{row.seq} · {row.title} · {row.notes||row.type}</button>})}</details>}
+    </>}
+  </section>
+  return <>
+    <InspectionTabs count={report?.mechanisms.length} jump={focus?.seq} checks={<>{issues}{checks}</>} footer={footer}
+      graph={active=>report?<DependencyGraph active={active} key={report.result_id+':'+focus?.seq} report={report} start={focus?.id}/>:empty}
+      mechanics={report?<MechanicsTable key={report.result_id} report={report} source={{filename,version,hash:sha}}
+        edit={current?locate:undefined}/>:empty}/>
+    {target&&<InspectionEdit {...{target,project,version,sha}} dismiss={()=>open(undefined)}/>}
+  </>
+}

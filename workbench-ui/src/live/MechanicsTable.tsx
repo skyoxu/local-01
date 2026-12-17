@@ -28,7 +28,7 @@ function GroupFilter({groups,chosen,change}:{groups:MechanicReport['mechanisms']
           else next.delete(m.id)
           change(next)
         }}/>
-        <span>{m.title}<small>{m.id}</small></span>
+        <span>{m.title}</span>
       </label>)}
       {!shown.length&&<p>没有匹配的机制</p>}
     </div>
@@ -45,7 +45,7 @@ function DetailName({row}:{row:RuleRow}){
   }}><Copy size={14}/></button>{hint&&<small role="status">{hint}</small>}</>
 }
 
-export function MechanicsTable({report,source}:{report:MechanicReport;source:VersionInfo}){
+export function MechanicsTable({report,source,edit}:{report:MechanicReport;source:VersionInfo;edit?:(row:RuleRow)=>void}){
   const rows=useMemo(()=>ruleRows(report),[report])
   const byId=new Map(rows.filter(r=>r.id).map(r=>[r.id,r]))
   const all=()=>new Set(report.mechanisms.map(m=>m.id))
@@ -77,9 +77,15 @@ export function MechanicsTable({report,source}:{report:MechanicReport;source:Ver
     <div className="rules-scroll" tabIndex={0}>
       <table aria-label="玩家操作与规则明细">
         <thead><tr>{columns.map(c=><th scope="col" key={c}>{c}</th>)}</tr></thead>
-        <tbody>{visible.map((r,i)=><tr key={r.seq} data-fact={r.id||undefined} data-status={r.status}>
+        <tbody>{visible.map((r,i)=><tr key={r.seq} data-fact={r.id||undefined} data-status={r.status}
+          tabIndex={edit?0:undefined} aria-haspopup={edit?'dialog':undefined}
+          onKeyDown={e=>{if(e.target===e.currentTarget&&e.key==='Enter')edit?.(r)}}
+          onClick={e=>{
+            if((e.target as Element).closest('button,a,input,select,label,summary')||window.getSelection()?.toString())return
+            edit?.(r)
+          }}>
           <td>{r.seq}</td>
-          <td data-mechanism={visible[i-1]?.group===r.group?undefined:r.group}><span className="rule-title" tabIndex={0}>{r.title}<small>{r.group}</small></span></td>
+          <td data-mechanism={visible[i-1]?.group===r.group?undefined:r.group}><span className="rule-title">{r.title}</span></td>
           <td><DetailName row={r}/></td>
           <td><b>{r.type}</b></td>
           <td>{r.refs.map((_,j)=><div key={j}><button type="button" onClick={()=>open(r,j)}>{citation(r,j)}</button></div>)}</td>

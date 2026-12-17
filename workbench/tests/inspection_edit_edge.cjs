@@ -1,0 +1,52 @@
+// AD-11 and ADR-0037. Paired Edge with an isolated task adapter.
+const {chromium}=require("../../logs/local01/tooling/browser-test/node_modules/playwright-core");
+const assert=require("node:assert/strict");
+const input=require("node:readline").createInterface({input:process.stdin});
+async function run(){
+  const sample=JSON.parse((await input[Symbol.asyncIterator]().next()).value);
+  const browser=await chromium.launch({channel:"msedge",headless:true,chromiumSandbox:true});
+  const page=await browser.newPage({viewport:{width:1560,height:970}});
+  const errors=[],writes=[];
+  page.setDefaultTimeout(14000);
+  page.on("pageerror",e=>errors.push(e.message));
+  page.on("request",r=>{
+    if(/\/(preflight|confirm|export)$/.test(new URL(r.url()).pathname))writes.push(r.postDataJSON().action);
+  });
+  try{
+    await page.goto(sample.bootstrap,{waitUntil:"commit"});
+    await page.locator('.ls-folder button[title=Harbor]').click();
+    const verify=page.getByRole('button',{name:'查看核验',exact:true});
+    await verify.waitFor();
+    await verify.click();
+    const inspector=page.locator('dialog[data-mechanisms][open]');
+    const issue=inspector.locator('.ls-rule-issue button').first();
+    await issue.click();
+    const editor=inspector.getByRole('dialog',{name:'核对与修订原文'});
+    await editor.locator('textarea').waitFor();
+    await editor.getByRole('button',{name:'返回核验'}).click();
+    await inspector.getByRole('tab',{name:/玩家操作与规则/}).click();
+    const row=inspector.locator('[data-fact=pay]');
+    await row.locator('td:nth-child(2)').click();
+    const field=editor.locator('textarea');
+    await field.waitFor();
+    const original=await field.inputValue();
+    assert.match(await field.evaluate(t=>t.value.slice(t.selectionStart,t.selectionEnd)),/先支付盐币/);
+    await editor.getByRole('button',{name:'AI 辅助优化'}).click();
+    const apply=editor.getByRole('button',{name:'采用到编辑框'});
+    await apply.waitFor();
+    assert.equal(await field.inputValue(),original);
+    await apply.click();
+    assert.match(await field.inputValue(),/示例修订/);
+    await field.fill(await field.inputValue()+'\n手动补充。');
+    await editor.getByRole('button',{name:'保存新版本'}).click();
+    await editor.getByText(/已保存新版本/).waitFor();
+    assert.equal(writes.filter(a=>a==='suggest').length,1);
+    assert.ok(writes.every(a=>['suggest','suggest_status'].includes(a)));
+    assert.deepEqual(errors,[]);
+    console.log(JSON.stringify({edge:browser.version(),writes,source:true,review:true,manual:true,saved:true,liveModels:0}));
+  }catch(e){
+    console.error(errors,writes,(await page.locator('dialog[open]').allTextContents()).join("").slice(-600));
+    throw e;
+  }finally{await browser.close();input.close();}
+}
+run().catch(e=>{console.error(e);input.close();process.exitCode=1;});

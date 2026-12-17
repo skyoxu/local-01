@@ -1,6 +1,5 @@
 import {Landmark} from 'lucide-react'
-import {DependencyGraph} from './DependencyGraph.tsx'
-import {InspectionTabs} from './InspectionTabs.tsx'
+import {PrototypeCheck,type Gate} from './PrototypeCheck.tsx'
 import {Identifier} from './Identifier.tsx'
 // AD-8/10, ADR-0031/35. Only scoped readback and explicit retries reach the paired controller.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -12,9 +11,8 @@ import './evidence.css'
 type Job = {kind:'layers'|'mechanics'|'pillars'; mechanics_result_id?:string; focus_task_id?:string
   review?:{result_id:string;dispositions:unknown[]}; state:string; dispatches:number; retry?:boolean; can_recheck?:boolean
   event_id:string; diagnostic?:string; task_id?:string; rule_hash:string; input_hash:string}
-import {MechanicsTable} from './MechanicsTable.tsx'
 import type {MechanicReport} from './mechanicRows.ts'
-type Evidence = {version_id:string; jobs:Job[]
+type Evidence = {version_id:string; prototype?:Gate; jobs:Job[]
   comparison?:{changed?:string[];reused?:Record<string,{inputs:string;rule:string}>;parent_version?:string}
   mechanics?:MechanicReport}
 type Answers = Record<'experience'|'decision'|'minimum',string>
@@ -297,11 +295,10 @@ export function VersionInspection({view}:{view?:Snapshot}){
   if(!selected||selected!==identity||!data||!view?.source)return null
   return <dialog ref={dialog} className="ls-inspection" aria-label="本版核验" data-mechanisms=""
     onClose={()=>select(undefined)}>
-    <InspectionTabs count={data.mechanics?.mechanisms.length}
+    <PrototypeCheck version={data.version_id} project={view.project_id} report={data.mechanics} gate={data.prototype}
+      filename={view.source.filename} sha={view.source.sha256} current={view.source_status==='current'} layers={view.layers}
       checks={<><StageDetails view={view} stage={stage}/><RuleHelp/></>}
-      graph={active=>data.mechanics?<DependencyGraph active={active} key={data.mechanics.result_id} report={data.mechanics}/>:<p>本版还没有可用的机制明细。</p>}
-      mechanics={data.mechanics?<MechanicsTable key={data.mechanics.result_id} report={data.mechanics}
-        source={{filename:view.source.filename,version:data.version_id,hash:view.source.sha256}}/>:<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
+      empty={<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
       footer={<EvidenceMeta version={data.version_id} hash={view.source.sha256}/>}/>
   </dialog>
 }
@@ -320,7 +317,7 @@ function EvidenceMeta({version,hash}:{version:string;hash:string}){
   </div>
 }
 
-const verdicts:Record<string,string>={pass:'通过',issue:'有问题',pending:'待判定',stale:'待复查',not_applicable:'不适用'}
+const verdicts:Record<string,string>={waiting:'等待核验',warning:'待验证',pass:'通过',issue:'有问题',pending:'待判定',stale:'待复查',not_applicable:'不适用'}
 // ADR-0032/36. Keep the current receipt action available even when delivery locks the picker.
 function inspectVersion(view:Snapshot,layer?:string){
   document.dispatchEvent(new CustomEvent('local01-inspect-version',{cancelable:true,
@@ -377,7 +374,7 @@ function EvidenceSummary({view}:{view?:Snapshot}){
       {!!view.counts.unknown&&' · 待确定 '+view.counts.unknown}</div>
     {data.jobs.filter(j=>j.kind!=='pillars'||j===latest||j===usable).map(job=><JobCard job={job} key={job.event_id}>
       {job.kind==='layers'&&<div className="ls-stages">{Object.entries(stages).map(([id,title])=>{
-        const status=view.layers?.[id]?.status
+        const status=data.prototype?.layers[id]||view.layers?.[id]?.status
         return <button key={id} type="button" data-check-stage={id} data-status={status} aria-haspopup="dialog"
           onClick={()=>inspectVersion(view,id)}><span>{id}　{title}</span><b>{status?verdicts[status]??'待判定':'待检查'}</b></button>
       })}</div>}
