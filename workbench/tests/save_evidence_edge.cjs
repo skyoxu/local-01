@@ -60,6 +60,16 @@ async function run(){
     const refresh=summary.getByRole("button",{name:"重新核验",exact:true});
     const tip=page.getByRole("tooltip");
     assert.equal(await verify.count(),1);
+    const verifyColors=()=>verify.evaluate(el=>{
+      const style=getComputedStyle(el);
+      return [style.backgroundColor,style.color];
+    });
+    await page.mouse.move(2,2);
+    assert.deepEqual(await verifyColors(),["rgb(36, 77, 140)","rgb(255, 255, 255)"]);
+    await verify.hover();
+    await verify.evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished)));
+    assert.deepEqual(await verifyColors(),["rgb(23, 58, 111)","rgb(255, 255, 255)"]);
+    await page.mouse.move(2,2);
     assert.equal(await refresh.innerText(),"");
     const [left,right]=await Promise.all([verify.boundingBox(),refresh.boundingBox()]);
     assert.ok(left.x+left.width<=right.x&&Math.abs(left.y+left.height/2-right.y-right.height/2)<2,JSON.stringify([left,right]));

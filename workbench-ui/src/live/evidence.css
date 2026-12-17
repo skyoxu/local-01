@@ -51,8 +51,8 @@
 .ls-evidence [data-rule-help]{margin:12px 0}
 .ls-check-heading{display:flex;align-items:center;justify-content:space-between;gap:4px 8px;flex-wrap:wrap}
 .ls .ls-check-heading button.ls-inspect{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;
-  font:inherit;padding:5px 9px;margin:0;border:1px solid var(--line);border-radius:8px}
-.ls .ls-check-heading button.ls-inspect:enabled:hover{color:var(--accent);border-color:var(--accent)}
+  font:inherit;padding:5px 9px;margin:0;border:1px solid var(--accent);border-radius:8px;
+  background:var(--accent);color:#fff;font-weight:600}
 .ls-check-message{font-size:14px;color:var(--muted);margin:4px 0}
 
 .ls .ls-summary .ls-check-meta,.ls-check-meta{display:block;margin:12px 0 0;overflow-wrap:anywhere}
@@ -69,8 +69,10 @@
   font-size:14px;font-weight:600;line-height:1.45;text-align:left;
   background:var(--accent);border-color:var(--accent);color:#fff}
 .ls .ls-summary>button.ls-pillar-open>svg{flex:none;width:20px;height:20px;margin:0;stroke-width:1.8;pointer-events:none}
+.ls .ls-check-heading button.ls-inspect:enabled:is(:hover,:focus-visible),
 .ls .ls-summary>button.ls-pillar-open:enabled:is(:hover,:focus-visible){
   background:#173a6f;border-color:#173a6f;color:#fff;box-shadow:0 0 0 3px rgb(36 77 140 / 18%)}
+.ls .ls-check-heading button.ls-inspect:enabled:active,
 .ls .ls-summary>button.ls-pillar-open:enabled:active{background:#102b55;border-color:#102b55}
 .ls .ls-inspect:hover{border-color:var(--accent);color:var(--accent)}
 body.ls dialog.ls-inspection{box-sizing:border-box;position:fixed;inset:0;margin:auto;padding:0;width:80vw;height:80vh;
