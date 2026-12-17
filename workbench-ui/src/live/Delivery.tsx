@@ -14,13 +14,15 @@ import {ReviewMaterials} from './ReviewMaterials.tsx'
 import {ReviewRevision} from './ReviewRevision.tsx'
 import type {Reference} from './artifacts.ts'
 import {ReviewItem,type EvidenceView} from './ReviewItem.tsx'
+import type {Gate} from './PrototypeCheck.tsx'
+import {useInspectionRoute} from './InspectionRoute.tsx'
 import './delivery.css'
 
-type FileRef={pending_stage?:string|null;filename:string;native_name:string;version_id:string;group_id?:string;revision:number}
+type FileRef={prototype?:Gate;pending_stage?:string|null;filename:string;native_name:string;version_id:string;group_id?:string;revision:number}
 type Option={id:string;files?:FileRef[];ids?:string[];task_id?:string;relation_id?:string}
 type Gap={location:string;expected:string;actual:string;action:string;files?:string[]
   detail?:{status?:string;mechanic_id?:string;fact_id?:string;reason?:string}}
-export type DeliveryView={root_id:string|null;generation:number;workspace_id:string;project_id:string
+export type DeliveryView={prototype?:Gate;root_id:string|null;generation:number;workspace_id:string;project_id:string
   repair?:Repair;owner?:Owner;snapshot_id?:string;preflight?:Report;combination_id?:string;interview?:Interview
   root?:FileRef&Reference;roots:FileRef[];files:FileRef[];members:FileRef[];eligible:boolean;gaps:Gap[]
   options:Record<string,Option[]>;pins:Record<string,Option>;layers?:Record<string,string>
@@ -76,7 +78,9 @@ function ReviewIssues({view,evidence}:{view:DeliveryView;evidence?:EvidenceView}
 }
 const reason=(view:DeliveryView)=>view.owner?.current?'已签认修订 '+view.owner.current.revision+
   (view.owner.can_export?'。请在摘要点击「导出此快照并下载」，单独导出交付包。':'。请重新登录并核对签认快照。'):
-  view.snapshot_id?'快照无法核实，请返回项目目录。':view.eligible?nextStep(view.preflight):
+  view.snapshot_id?'快照无法核实，请返回项目目录。':
+  view.prototype?.state==='blocked'?'请在「查看核验」处理本版阻塞问题。':
+  view.prototype?.state==='waiting'&&!view.options.mechanics?.length?'请先完成本版核验和机制提取。':view.eligible?nextStep(view.preflight):
   '交付预审 · 材料待补齐。'+issues(view).map(([title,list])=>title+' '+list.length+' 项').join('，')+'。'+
   view.gaps.filter(g=>g.actual==='ambiguous'||g.files?.length).map(g=>
     label(g.location)+' · '+label(g.actual)+' '+(g.files||[]).join('、')+'。').join('')+'点击「交付预审」查看待办和对应原文。'
@@ -210,9 +214,13 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
   }
   const guide=view&&reviewGuide(view)
   useEffect(()=>choose(false),[view?.root_id])
+  const [message,note]=useState('')
+  const openIssues=useInspectionRoute(evidence,note)
   function prepareRoot(file:FileRef){
     if(!view||locked||file.pending_stage!==null)return
     choose(false)
+    if(file.prototype?.state==='blocked')return openIssues(view.project_id,file.version_id,file.prototype.source_id)
+    if(file.prototype?.state==='waiting')return
     requestReview(file.version_id)
     void update({action:'prepare',version_id:file.version_id})
   }
@@ -228,6 +236,8 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
     if(!view||view.snapshot_id||view.generation!==entry)return
     if(view.root_id){
       note('')
+      if(view.prototype?.state==='blocked')return openIssues(view.project_id,view.root_id,view.source?.id)
+      if(view.prototype?.state==='waiting'&&!view.options.mechanics?.length)return
       requestReview(view.root_id)
       return
     }
@@ -244,6 +254,11 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
       requestReview(view.root_id)
       return
     }
+    if(!busy&&!error&&view?.root_id===requested&&view.prototype?.state==='blocked'){
+      dialog.close()
+      requestReview('')
+      return openIssues(view.project_id,requested,view.source?.id)
+    }
     if(!busy&&!error&&(view?.snapshot_id||view?.root_id!==requested)){
       dialog.close()
       requestReview('')
@@ -256,7 +271,6 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
     if(review.current?.open)review.current.querySelector('.ls-inspection-body')?.scrollTo(0,0)
   },[view?.generation,view?.preflight?.status,view?.interview?.status,error])
   const locked=busy||!!error||repairing(view)
-  const [message,note]=useState('')
   useEffect(()=>note(''),[view])
   function inspect(tree:DeliveryView){
     const detail={project:tree.project_id,source:tree.source?.id,version:tree.root_id,
@@ -282,16 +296,19 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
     {choosing&&view&&!view.root_id&&<dialog className="ls-root-dialog" aria-labelledby="delivery-dialog-title" ref={modal}
       onCancel={()=>choose(false)}>
       <h3 id="delivery-dialog-title">本次预审使用哪份 GDD？</h3>
-      <p>选定后只匹配这份设计稿的关联材料。核对后再手动启动预审。</p>
+      <p>仅匹配所选稿件的材料。有阻塞的版本将打开「查看核验」，不会启动预审。</p>
       {view.roots.map(f=><button type="button" key={f.version_id} data-root-choice={f.version_id}
-        disabled={locked||f.pending_stage!==null} onClick={()=>prepareRoot(f)}>
+        disabled={locked||f.pending_stage!==null||f.prototype?.state==='waiting'} onClick={()=>prepareRoot(f)}>
         {describe(f)} · 修订 {f.revision}
+        {!f.pending_stage&&f.prototype?.state==='blocked'&&<small>查看阻塞问题 · {f.prototype.blockers}</small>}
+        {!f.pending_stage&&f.prototype?.state==='waiting'&&<small>等待核验完成</small>}
+        {!f.pending_stage&&f.prototype?.state==='warning'&&<small>待验证 · {f.prototype.warnings}</small>}
         {f.pending_stage&&<small>待核对 · {label(f.pending_stage)}</small>}
       </button>)}
       <button type="button" onClick={()=>choose(false)}>取消</button>
     </dialog>}
     <section className="ls-delivery" aria-label="交付记录"
-      hidden={!requested&&!view?.root_id&&!view?.owner?.history.length&&!error&&!recovery&&!controller.feedback.summary} data-generation={view?.generation} data-root={view?.root_id||''}>
+      hidden={!message&&!requested&&!view?.root_id&&!view?.owner?.history.length&&!error&&!recovery&&!controller.feedback.summary} data-generation={view?.generation} data-root={view?.root_id||''}>
       <div className="ls-row"><b>交付记录</b>
         <ConfirmRefresh key={view?.root_id} label="刷新选材" hint={busy?'正在刷新选材':'刷新选材'} disabled={busy}
           description="重新读取交付选材和核验状态，不消耗模型额度。" onConfirm={()=>void update()}/></div>

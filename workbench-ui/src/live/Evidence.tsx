@@ -6,7 +6,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {ConfirmRefresh} from './ConfirmRefresh.tsx'
 import { current } from './navigation.ts'
 import { chat, id } from './native.ts'
-import type { DeliveryView } from './Delivery.tsx'
+import {InspectionRepair} from './InspectionRoute.tsx'
+import type { useDelivery, DeliveryView } from './Delivery.tsx'
 import './evidence.css'
 type Job = {kind:'layers'|'mechanics'|'pillars'; mechanics_result_id?:string; focus_task_id?:string
   review?:{result_id:string;dispositions:unknown[]}; state:string; dispatches:number; retry?:boolean; can_recheck?:boolean
@@ -267,7 +268,7 @@ function ReceiptHistory({view}:{view:Snapshot}){
   </details>
 }
 
-export function VersionInspection({view}:{view?:Snapshot}){
+export function VersionInspection({view,delivery}:{view?:Snapshot;delivery:ReturnType<typeof useDelivery>}){
   const dialog=useRef<HTMLDialogElement>(null)
   const [selected,select]=useState<string>()
   const [stage,setStage]=useState<string>()
@@ -297,7 +298,7 @@ export function VersionInspection({view}:{view?:Snapshot}){
     onClose={()=>select(undefined)}>
     <PrototypeCheck version={data.version_id} project={view.project_id} report={data.mechanics} gate={data.prototype}
       filename={view.source.filename} sha={view.source.sha256} current={view.source_status==='current'} layers={view.layers}
-      checks={<><StageDetails view={view} stage={stage}/><RuleHelp/></>}
+      checks={<><InspectionRepair delivery={delivery} version={data.version_id}/><StageDetails view={view} stage={stage}/><RuleHelp/></>}
       empty={<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
       footer={<EvidenceMeta version={data.version_id} hash={view.source.sha256}/>}/>
   </dialog>

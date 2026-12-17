@@ -270,7 +270,7 @@ function Studio(){
     {narrow&&<><div className="ls-drawer" hidden={!drawer}>{nav}</div>
       {drawer&&<button className="ls-dim" aria-label="收起导航" onClick={()=>slide(false)}/>}
       {right&&<div className="ls-drawer ls-full">{detail}</div>}</>}
-    <VersionInspection view={evidence.view}/>
+    <VersionInspection view={evidence.view} delivery={delivery}/>
     {navigation.dialog}
     {search&&<Finder close={()=>find(false)}/>}
   </>

@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 from workbench.tests.studio_workflow_edge import ROOT, Workspace, service, harness
 from workbench.tests.test_delivery_repair import PATCH, prepare
-from workbench import delivery_repair, delivery_preflight
+from workbench import delivery_repair, delivery_preflight, delivery_selection
 
 
 def run():
@@ -15,6 +15,7 @@ def run():
         counts = Counter()
         with service(Workspace(root, uuid4().hex, root/"private/service.json"),Counter()) as server:
             post, initial = prepare(server,counts,PATCH)
+            post(delivery_selection.CHANGE, action="directory", generation=1, operation_id="directory")
             proof = harness(server,"repair",root/"profile",lambda *_: None,script=Path(__file__).with_suffix(".cjs"))
             assert counts[delivery_repair.ROLE]==1 and not counts[delivery_preflight.ROLE]
             from workbench import artifact_catalog

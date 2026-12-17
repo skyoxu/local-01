@@ -356,15 +356,19 @@ function bindProjectProgress(document) {
     const steps = projectSteps.filter(([key]) => key !== "narrative" || narrative);
     const roots = !delivery && state.delivery?.project_id === selected.id ? state.delivery?.roots : undefined;
     const preparable = valid && roots?.some(root => root.pending_stage === null);
-    const inputs = JSON.stringify([selected.id,state.revision,narrative,options?.guide_inputs?.drafts,
+    const gate = delivery?.prototype || (roots?.length === 1 ? roots[0].prototype : null);
+    const inputs = JSON.stringify([state.checks?.save_evidence?.prototype?.state,selected.id,state.revision,narrative,options?.guide_inputs?.drafts,
       state.checks?.save_evidence?.jobs?.map(j=>[j.kind,j.state,j.result_id]),state.tasks?.map(t=>[t.task_id,t.status])]);
+    const check = state.checks?.save_evidence;
+    const stale = delivery && !delivery.snapshot_id && check?.version_id === delivery.root_id &&
+      check?.prototype && gate?.state !== check.prototype.state && !delivery.options?.mechanics?.length;
     if (observed !== inputs) {
       observed = inputs;
       if (timer) clearTimeout(timer);
-      if (list.preparePreflight && list.refreshDelivery && !delivery && roots) {
-        const project = selected.id;
+      if (list.preparePreflight && list.refreshDelivery && (roots || stale)) {
+        const project = selected.id, generation = state.delivery.generation;
         timer = setTimeout(()=>{
-          if (selected?.id === project && !list.delivery?.root_id) list.refreshDelivery?.();
+          if (selected?.id === project && !list.delivery?.snapshot_id && list.delivery?.generation === generation) list.refreshDelivery?.();
         },350);
       }
     }
@@ -386,7 +390,7 @@ function bindProjectProgress(document) {
       progress.direction = "available";
       Object.assign(snapshot.steps.find(step => step.id === "direction"), {status:"available",label:labels.available});
     }
-    const key = JSON.stringify([steps, progress, ux?.result, uxBusy, snapshot?.mechanic, source, h1, preparable, roots, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
+    const key = JSON.stringify([steps, progress, ux?.result, uxBusy, snapshot?.mechanic, source, h1, preparable, roots, gate?.state, gate?.warnings, gate?.blockers, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
     if (key === signature) return;
     signature = key;
     if (list.refreshGuide) Promise.resolve().then(()=>list.refreshGuide?.());
@@ -434,6 +438,18 @@ function bindProjectProgress(document) {
         button.disabled = false;
         button.setAttribute("aria-haspopup","dialog");
         button.title = delivery ? "查看交付预审与下一步" : roots.length === 1 ? "匹配这份 GDD 的预审材料" : "选择本次预审的 GDD 并匹配材料";
+        if (gate) button.dataset.gate = gate.state;
+        if (gate?.state === "blocked") {
+          button.textContent = "查看阻塞问题 · " + gate.blockers;
+          button.title = "在「查看核验」中定位并修改原文，不启动预审。";
+        } else if (gate?.state === "waiting" && !delivery?.options?.mechanics?.length) {
+          button.disabled = true;
+          button.textContent = "等待核验完成";
+          button.title = "请先完成本版核验和机制提取。";
+        } else if (gate?.state === "warning") {
+          button.textContent = title + " · " + gate.warnings + " 项待验证";
+          button.title = "可进行预审，待验证事项会随交付包保留。";
+        }
         const generation = state.delivery.generation;
         button.addEventListener("click", () => { if (button.isConnected) list.preparePreflight?.(generation); });
       } else if (id === "review") {

@@ -10,13 +10,18 @@ async function run(){
   page.setDefaultTimeout(14000);
   page.on("pageerror",e=>errors.push(e.message));
   page.on("request",r=>{
-    if(/\/(preflight|confirm|export)$/.test(new URL(r.url()).pathname))writes.push(r.postDataJSON().action);
+    if(/\/(select|preflight|confirm|export)$/.test(new URL(r.url()).pathname))writes.push(r.postDataJSON().action);
   });
   try{
     await page.goto(sample.bootstrap,{waitUntil:"commit"});
     await page.locator('.ls-folder button[title=Harbor]').click();
     const verify=page.getByRole('button',{name:'查看核验',exact:true});
     await verify.waitFor();
+    const shortcut=page.locator('#flow-summary [data-action=review][data-gate=blocked]:not([data-reason])');
+    await shortcut.click();
+    await page.locator('dialog[data-mechanisms][open] .ls-rule-issue').first().waitFor();
+    assert.deepEqual(writes,[]);
+    await page.locator('dialog[data-mechanisms][open]').getByRole('button',{name:'关闭',exact:true}).click();
     await verify.click();
     const inspector=page.locator('dialog[data-mechanisms][open]');
     const issue=inspector.locator('.ls-rule-issue button').first();

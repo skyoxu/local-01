@@ -25,7 +25,7 @@ export function ReviewRepair({view,disabled,submit}:{view:DeliveryView;disabled:
   function start(){
     const nav=current()
     if(nav.active!==view.project_id||revisionJournal(nav.journalWorkspace,view.project_id).read()||
-      document.querySelector('.ls-artifacts .ls-artifact-edit,.ls-review-revision .ls-artifact-edit')){
+      document.querySelector('.ls-artifacts .ls-artifact-edit,.ls-review-revision .ls-artifact-edit,.ls-inspection .ls-artifact-edit')){
       warn('另有手动修订或保存回执待处理，请先完成或取消。')
       return
     }

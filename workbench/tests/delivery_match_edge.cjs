@@ -98,7 +98,7 @@ async function run(){
     assert.equal(await at("#flow-summary button"+locked).count(),ready?2:3);
     assert.equal(await enabled.count(),Number(ready));
     if(ready) assert.deepEqual(await enabled.evaluate(e=>
-      [getComputedStyle(e).backgroundColor,getComputedStyle(e).color]),["rgb(20, 121, 75)","rgb(255, 255, 255)"]);
+      [getComputedStyle(e).backgroundColor,getComputedStyle(e).color]),["rgb(37, 99, 235)","rgb(255, 255, 255)"]);
     await field.fill("");
     await settled();
   }

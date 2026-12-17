@@ -79,7 +79,7 @@ async function run(){
     await reviewShortcut.locator('svg[aria-hidden=true]').waitFor();
     const size=await reviewShortcut.boundingBox();
     await reviewShortcut.hover({position:{x:size.width-10,y:size.height/2}});
-    await page.waitForFunction(el=>getComputedStyle(el).backgroundColor==="rgb(14, 99, 60)",await reviewShortcut.elementHandle());
+    await page.waitForFunction(el=>getComputedStyle(el).backgroundColor==="rgb(29, 78, 216)",await reviewShortcut.elementHandle());
     await reviewShortcut.click({position:{x:size.width-10,y:size.height/2}});
     await dialog.waitFor();
     assert.ok(await dialog.evaluate(el=>el.matches(":modal")&&el.contains(document.activeElement)));
