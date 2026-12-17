@@ -1,6 +1,28 @@
 "use strict";
 
-function renderPillarResult(document, result, onSave, { pending = false, retry, readOnly = false } = {}) {
+// ADR-0044. Describe the missing design evidence once. Keep all six outcomes and all real findings.
+function pillarGuidance(review, index) {
+  const technical = /(?:支柱|pillar).{0,24}(?:条目|标识|编号|\bIDs?\b|ID)|(?:条目|entry)\s*IDs?|pillar:\d+/i;
+  const absent = /no (?:documented )?pillar (?:passages|entries)|(?:没有|暂无|未找到|未标注|缺少|未识别到).{0,10}支柱(?:原文|条目|依据|章节)/i;
+  const internal = reason=>technical.test(reason)||absent.test(reason);
+  const reasons = Object.values(review.aspects);
+  const count = index ? Object.keys(index).length : undefined;
+  const gap = count === 0 || reasons.some(a=>a.outcome==="insufficient" && internal(a.reason));
+  const missing = count===0 ? "本版未识别到明确的设计支柱。可在「设计支柱」章节中，用短标题和一句话说明每项设计取舍。" :
+    "这次评审未能引用部分支柱。请核对原稿中的支柱标题和说明。";
+  return {notice:gap ? missing : "", summary(key, aspect) {
+    if (key==="cross_pillar_conflicts" && count===1 && !aspect.findings.length)
+      return ["不适用","本版只有一条支柱，无需比较支柱间冲突。"];
+    if (aspect.outcome==="insufficient" && key==="mechanic_fit")
+      return ["待补充","暂未找到足以判断支持或冲突的机制与支柱原文。"];
+    if (aspect.outcome==="insufficient" && (internal(aspect.reason) ||
+        count===0 && ["individual_validation","proposed_rewrite","cross_pillar_conflicts"].includes(key)))
+      return ["暂未评估",""];
+    return [pillarOutcomes[aspect.outcome],aspect.reason];
+  }};
+}
+
+function renderPillarResult(document, result, onSave, { pending = false, retry, readOnly = false, catalog, prepare } = {}) {
   function element(tag, value) {
     const node = document.createElement(tag);
     node.textContent = value;
@@ -21,11 +43,38 @@ function renderPillarResult(document, result, onSave, { pending = false, retry, 
   } else if (!readOnly && result.current_revision && !result.can_dispose) {
     rows.push(element("li", "这次评审的出处待复核。重新评审后可记录新决定。"));
   }
+  const index = pillar_review.catalog ?? catalog;
+  const guide = pillarGuidance(pillar_review,index);
+  if (guide.notice) {
+    const box = element("li",guide.notice);
+    box.dataset.pillarNotice = "";
+    if (prepare && !pending && !readOnly && result.current_revision) {
+      const button = element("button","AI 提炼设计支柱");
+      button.type = "button";
+      button.title = "在主会话准备当前 GDD 的提炼请求，确认发送后使用模型额度";
+      const note = element("p","");
+      note.setAttribute("role","status");
+      button.onclick = async () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        note.textContent = "正在核对本版 GDD…";
+        try {
+          const issue = await prepare();
+          note.textContent = issue || "";
+          if (!issue) box.closest("dialog")?.close();
+        } finally { button.disabled = false; }
+      };
+      box.append(button,note);
+    }
+    rows.push(box);
+  }
   for (const [key, label] of Object.entries(pillarAspects)) {
     const aspect = pillar_review.aspects[key];
     const row = document.createElement("li");
     row.dataset.pillarAspect = key;
-    row.append(element("strong", label + " · " + pillarOutcomes[aspect.outcome]), element("p", aspect.reason));
+    const [outcome, explanation] = guide.summary(key,aspect);
+    row.append(element("strong", label + " · " + outcome));
+    if (explanation) row.append(element("p",explanation));
     for (const item of aspect.findings) {
       const finding = document.createElement("section");
       finding.dataset.pillarFinding = item.id;
@@ -39,7 +88,8 @@ function renderPillarResult(document, result, onSave, { pending = false, retry, 
       for (const ref of item.sources) {
         const evidence = document.createElement("li");
         const role = ref.entry_id ? pillarEvidenceKinds[ref.evidence_kind] : "出处分类待核";
-        evidence.append(element("small", role + " · 原文 · " + ref.name +
+        const title = ref.evidence_kind === "pillar" && index?.[ref.entry_id]?.title;
+        evidence.append(element("small", role + (title ? "「" + title + "」" : "") + " · 原文 · " + ref.name +
           " · v" + ref.revision + " · 第 " + ref.line + " 行"));
         const excerpt = element("blockquote", ref.excerpt);
         excerpt.className = "source-text";
@@ -233,7 +283,11 @@ function renderEvidenceReview(document, panel, job, list, api, openRequest, isCu
       saved.operation_id === receipt.operation_id && saved.finding_id === receipt.finding_id);
   }
   const rows = renderPillarResult(document, result, (finding, fields) =>
-    submitPillarDisposition(api, request, task, result, finding, fields, { canSave, isCurrent, refresh }));
+    submitPillarDisposition(api, request, task, result, finding, fields, { canSave, isCurrent, refresh }), {
+      catalog:panel.evidence?.save_evidence?.pillar_catalog,
+      prepare:panel.preparePillars && (()=>panel.preparePillars(job,()=>Boolean(current() && list.isConnected &&
+        list.closest("dialog")?.open))),
+    });
   const key = JSON.stringify([task.workspace_id, request?.projectId, job.event_id, task.task_id,
     result.result_id, result.can_dispose, result.current_revision]);
   if (key !== list.dataset.reviewKey) {
@@ -252,4 +306,43 @@ function renderEvidenceReview(document, panel, job, list, api, openRequest, isCu
       if (previous && receipts(previous) !== receipts(finding)) previous.replaceWith(finding);
     }
   }
+}
+
+// ADR-0044. Use the ordinary chat mention policy. No editor changes until the exact source is available.
+function bindPillarDraft(document, api, current, active, render, focusMode) {
+  const panel = document.getElementById("rule-checks");
+  const input = document.getElementById("project-chat-text");
+  if (!panel || !input) return;
+  panel.preparePillars = async (job,visible) => {
+    const state = current(), record = state?.record, mode = state?.mode;
+    const tree = () => document.getElementById("project-flow")?.delivery;
+    const generation = tree()?.generation;
+    const changed = "材料或会话已变化，请重新打开本版建议。";
+    const version = job.version_id, hash = panel.evidence?.source?.sha256;
+    const ready = () => visible() && state && active(state) && record && state.record===record &&
+      api.operation?.role==="operator" && state.mode===mode && state.loaded && !state.request &&
+      !state.mainSending && !state.forking && !state.attachment && !state.attachmentReading &&
+      !state.referenceChoice && !input.value && !(mode!=="chat" && state.drafts.get("chat")) &&
+      !state.pins.get("chat")?.length && !state.pins.get(mode)?.length && !record.dispatch &&
+      generation===tree()?.generation && !tree()?.snapshot_id && (!tree()?.root_id || tree().root_id===version) &&
+      hash && hash===panel.evidence?.source?.sha256 && state.project.id===panel.evidence?.project_id;
+    if (!ready()) return "请先保留或发送主会话草稿，并在空白输入框、无其他引用时重试。";
+    const text = "请根据引用的这版 GDD 提炼候选设计支柱。每条用短标题和一个能指导取舍的原则，列出原文依据、具体取舍、正反例和一个可观察的试玩问题。优先保留原意，标明推测，无需凑数。只在这里讨论，先不要修改原稿。";
+    try {
+      const reply = await api("/api/projects/artifacts/mentions", {
+        name:state.project.name, project_id:state.project.id, thread_id:record.address.thread_id,
+        slot:"chat",child:null,checkpoint:null,text,pins:{},...(generation!=null && {delivery_generation:generation}),
+      });
+      if (!ready() || reply.workspace_id!==state.workspace || reply.project_id!==state.project.id) return changed;
+      const item = reply.artifacts.find(i=>i.version_id===version && i.sha256===hash);
+      if (!item) return "这版原稿不在可引用范围内，请从项目目录打开可用的 GDD。";
+      if (!focusMode("chat") || input.value) return changed;
+      state.versions.set(version,item);
+      state.pins.set("chat",[version]);
+      input.value = text;
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+      render(state);
+      requestAnimationFrame(()=>{if (active(state) && input.value===text) input.focus();});
+    } catch { return "暂时无法读取这版 GDD，请稍后再试。"; }
+  };
 }

@@ -201,10 +201,34 @@ async function run(){
     assert.doesNotMatch(await focus.innerText(),/experience answer/);
     assert.equal(focusPosts,2);
     assert.equal(calls.length,before);
+    stage="pillar suggestion draft";
+    const shortcut=button("查看六类支柱建议");
+    await shortcut.waitFor();
+    assert.ok(await shortcut.evaluate(el=>el.previousElementSibling.matches("[data-prototype-focus]")));
+    await draft.fill("Do not overwrite");
+    await shortcut.click();
+    const advice=at("dialog[data-advice][open]");
+    assert.equal(await advice.locator("[data-pillar-notice]").count(),1);
+    assert.doesNotMatch(await advice.innerText(),/No pillar passages|条目ID/);
+    assert.equal(await advice.locator("[data-pillar-aspect]").count(),6);
+    const prepare=advice.getByRole("button",{name:"AI 提炼设计支柱"});
+    await prepare.click();
+    await advice.getByText(/主会话草稿/).waitFor();
+    assert.equal(await draft.inputValue(),"Do not overwrite");
+    await page.keyboard.press("Escape");
+    await draft.fill("");
+    await shortcut.click();
+    const mentions=page.waitForResponse(r=>r.url().endsWith("/artifacts/mentions"));
+    await prepare.click();
+    const candidates=await (await mentions).json();
+    assert.ok(candidates.artifacts.some(row=>row.version_id===last.version_id));
+    await advice.waitFor({state:"hidden"});
+    assert.match(await draft.inputValue(),/候选设计支柱/);
+    assert.ok(await at("#project-chat-pins").isVisible());
     assert.deepEqual(calls,["revise","retry-evidence"]);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({edge:browser.version(),calls,versions:[first,edited,typing,last].map(j=>j.version_id),
-      receiptRefreshes:2,focusPosts,prototypeAutoRefresh:true,independentCollapse:true,layerCount:4,stageBreakdown:true,stageEvidence:true,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
+      pillarDraftPrepared:true,pillarDraftOverwrite:false,receiptRefreshes:2,focusPosts,prototypeAutoRefresh:true,independentCollapse:true,layerCount:4,stageBreakdown:true,stageEvidence:true,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
   }catch(error){
     throw new Error(stage+" "+JSON.stringify({errors,calls,focusPosts,summary:(await at(".ls-summary").allTextContents()).join("").slice(0,480)})+" "+error.stack);
   }finally{await browser.close();input.close();}

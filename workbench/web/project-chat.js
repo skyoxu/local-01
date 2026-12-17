@@ -1,5 +1,4 @@
 "use strict";
-
 // Project timeline and composer follow the OpenBot message conventions. See OPENBOT.md.
 function bindProjectChat(document, api, selectedProject, revision, workspaceIdentity, openTask,
     navigation = () => null, onConversationChange = () => {}, root) {
@@ -26,7 +25,6 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
   const activity = bindProjectChatActivities(document, api, active, scope, state => refreshSoon(state, 0));
   const childChat = bindProjectChildChat(document, api, () => view, active, scope,
     activity, state => refreshSoon(state, 0), render, openChild, openTask, () => revision(selectedProject()));
-
   const branches = bindChatBranches(document, api, active, scope, validate, open, render, refreshSoon);
   const drafts = projectChatDrafts(input, setNote, conversationViews(api, root, input, active, setNote));
   function edited() {
@@ -41,6 +39,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
   }
   input.addEventListener("input", edited);
   bindArtifactMentions(document, api, () => view, active, render);
+  globalThis.bindPillarDraft?.(document, api, () => view, active, render, focusMode);
   const branchKey = state => "local01.chat.branch." + state.workspace + "." + state.project.id + (api.cacheScope || "");
   function validate(state, result) {
     if (!result || result.workspace_id !== state.workspace || result.project_id !== state.project.id) {
@@ -264,7 +263,6 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
       }
     }
   }
-
   function open(project, threadId, request = null) {
     clearTimeout(timer);
     composer.close();
@@ -289,7 +287,6 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     render(view);
     return refresh(view);
   }
-
   function update() {
     if (api.closed) return;
     const project = selectedProject();
@@ -314,7 +311,6 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     const hidden = info?.hidden.includes(thread);
     return open(project, hidden && !request ? undefined : thread, request);
   }
-
   const {render:draw, applyHistory, updateButton} = bindChatView({
     current:() => view, document, api, selectedProject, revision, navigation, onConversationChange, branchKey,
     get, composer, setNote, active, attachments, scope, key, latest, uncertain, canContinue, visibleTask,
