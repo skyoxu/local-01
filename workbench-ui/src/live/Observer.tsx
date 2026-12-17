@@ -77,7 +77,7 @@ function ReadProject({selection}:{selection:Selection}){
       {history.turns.map(row=><div key={row.sequence}>
         <Pair row={row}/>
         {(row.kind==='design'||row.kind==='research')&&<button aria-pressed={child===row.sequence}
-          onClick={()=>select(row.sequence)}><MessagesSquare/>查看子会话 · {row.kind==='research'?'研究':'设计'}</button>}
+          onClick={()=>select(previous=>previous===row.sequence?undefined:row.sequence)}><MessagesSquare/>{child===row.sequence?"关闭":"查看"}子会话 · {row.kind==='research'?'研究':'设计'}</button>}
       </div>)}
       <footer><small>{reason}</small><div className="ls-row">
         {['上传','发送','停止','重试'].map(name=><button key={name} title={reason} disabled>{name}</button>)}
@@ -104,8 +104,8 @@ function ReadProject({selection}:{selection:Selection}){
         <h3>项目成果</h3>
         {!artifacts.length&&<p>暂无已公布的成果。</p>}
         {artifacts.map(item=><button key={item.version_id} aria-pressed={item.version_id===version}
-          onClick={()=>preview(item.version_id)}>{item.filename} · {item.version_id.slice(0,8)}</button>)}
-        {original&&original.version_id===version&&<pre>{original.markdown}</pre>}
+          onClick={()=>preview(previous=>previous===item.version_id?'':item.version_id)}>{item.filename} · {item.version_id.slice(0,8)}</button>)}
+        {version&&original&&original.version_id===version&&<pre>{original.markdown}</pre>}
         <h3>交付</h3>
         <small>{reason}</small>
         {data.delivery?<ObserverDelivery name={project.name} initial={data.delivery}/>:<p>交付进度暂不可用。请刷新进度。</p>}
