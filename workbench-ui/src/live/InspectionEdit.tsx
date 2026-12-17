@@ -1,11 +1,12 @@
 // ADR-0046. Read the selected original by version. An AI preview never writes an artifact.
 import {useEffect,useLayoutEffect,useRef,useState} from 'react'
 import {Editor} from './ArtifactCatalog.tsx'
-import {revisionJournal,verifyOriginal,type Artifact,type Original} from './artifacts.ts'
+import {revisionJournal,verifyOriginal,type Original} from './artifacts.ts'
+import type {RevisionEvents} from './useInspectionSession.ts'
 import {current} from './navigation.ts'
 
 export type Target={stage?:'G2'|'G3'|'G4';issue:string;lines:number[];related?:boolean;external?:string}
-type Props={target:Target;project:string;version:string;sha:string;dismiss:()=>void}
+type Props={revision:RevisionEvents;target:Target;project:string;version:string;sha:string;dismiss:()=>void}
 type Preview={phase:string;append?:string;replacement?:string;note?:string}
 const split=(s:string)=>s.split(/\r\n?|\n/)
 
@@ -95,9 +96,9 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
   </div>
 }
 
-export function InspectionEdit({target,project,version,sha,dismiss}:Props){
+export function InspectionEdit({target,project,version,sha,dismiss,revision}:Props){
   const modal=useRef<HTMLDialogElement>(null)
-  const [item,edit]=useState<Original>(),[saved,record]=useState<Artifact>()
+  const [item,edit]=useState<Original>()
   const [error,fail]=useState('')
   const nav=current(),api=nav.artifacts
   const [journal]=useState(()=>revisionJournal(nav.journalWorkspace,project))
@@ -120,13 +121,11 @@ export function InspectionEdit({target,project,version,sha,dismiss}:Props){
     onClose={e=>{e.stopPropagation();if(!e.currentTarget.open)dismiss()}}>
     <header><strong>核对与修订原文</strong><button type="button" aria-label="关闭原文" onClick={close}>×</button></header>
     <div className="ls-inspection-body">
-      {error?<p role="alert">{error}</p>:saved?<div role="status"><h3>已保存新版本 · {saved.filename}</h3>
-        <p>原稿和既有签认保持不变。请在项目成果中查看新版核验进度。</p>
-        <button type="button" onClick={close}>返回核验</button></div>:!item?<p>正在核对本版原文…</p>:
+      {error?<p role="alert">{error}</p>:!item?<p>正在核对本版原文…</p>:
         item.publication==='original'||item.native_name!=='gdd.md'?<><p>导入原件只读。请在生成的 GDD 上修订。</p>
           <pre>{item.markdown}</pre></>:
         <Editor item={item} api={api} journal={journal} prior={null} review cancel={close} reset={()=>{}}
-          saved={draft=>{record(draft);document.dispatchEvent(new CustomEvent('local01-artifacts'))}}
+          {...revision}
           assist={(body,change,locked)=><Assist {...{item,target,body,change,locked}}/>}/>}
     </div>
   </dialog>

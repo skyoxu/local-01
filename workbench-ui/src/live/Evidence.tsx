@@ -1,4 +1,5 @@
 import {Landmark} from 'lucide-react'
+import {useInspectionSession} from './useInspectionSession.ts'
 import {PrototypeCheck,type Gate} from './PrototypeCheck.tsx'
 import {Identifier} from './Identifier.tsx'
 // AD-8/10, ADR-0031/35. Only scoped readback and explicit retries reach the paired controller.
@@ -267,40 +268,19 @@ function ReceiptHistory({view}:{view:Snapshot}){
     </details>)}
   </details>
 }
-export function VersionInspection({view,delivery}:{view?:Snapshot;delivery:ReturnType<typeof useDelivery>}){
-  const dialog=useRef<HTMLDialogElement>(null)
-  const [selected,select]=useState<string>()
-  const [stage,setStage]=useState<string>()
+export function VersionInspection({view:live,delivery}:{view?:Snapshot;delivery:ReturnType<typeof useDelivery>}){
+  const {dialog,selected,close,revision,message,view}=useInspectionSession(live)
+  if(!selected)return null
+  const {project,version,sha,stage}=selected
   const data=view?.save_evidence
-  const identity=JSON.stringify([view?.project_id,view?.source?.id,data?.version_id])
-  useLayoutEffect(()=>{
-    function open(event:Event){
-      const {project,source,version,layer}=(event as CustomEvent).detail
-      if(!data || !view?.source || project!==current().active || project!==view.project_id ||
-          source!==view.source.id || version!==data.version_id)return
-      event.preventDefault()
-      setStage(layer)
-      select(identity)
-    }
-    document.addEventListener('local01-inspect-version',open)
-    return ()=>document.removeEventListener('local01-inspect-version',open)
-  },[view,identity,data])
-  useLayoutEffect(()=>{
-    if(selected && selected===identity && dialog.current){
-      dialog.current.showModal()
-      return ()=>dialog.current?.close()
-    }
-    if(selected)select(undefined)
-  },[selected,identity])
-  if(!selected||selected!==identity||!data||!view?.source)return null
   return <dialog ref={dialog} className="ls-inspection" aria-label="本版核验" data-mechanisms=""
-    onClose={()=>select(undefined)}>
-    <PrototypeCheck version={data.version_id} project={view.project_id} report={data.mechanics} gate={data.prototype}
-      filename={view.source.filename} sha={view.source.sha256} current={view.source_status==='current'} layers={view.layers}
-      recovery={<InspectionReselect delivery={delivery} version={data.version_id} dismiss={()=>dialog.current?.close()}/>}
-      checks={<><InspectionRepair delivery={delivery} version={data.version_id}/><StageDetails view={view} stage={stage}/><RuleHelp/></>}
-      empty={<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
-      footer={<EvidenceMeta version={data.version_id} hash={view.source.sha256}/>}/>
+    onClose={e=>{if(e.target===e.currentTarget&&!e.currentTarget.open)close()}}>
+    <PrototypeCheck {...{project,version,sha,revision,message}} report={data?.mechanics} gate={data?.prototype}
+      filename={view?.source?.filename??selected.filename??''} current={view?.source_status==='current'} layers={view?.layers}
+      recovery={data&&<InspectionReselect key={version} delivery={delivery} version={version} dismiss={()=>dialog.current?.close()}/>}
+      checks={view&&<div key={version}><InspectionRepair delivery={delivery} version={version}/><StageDetails view={view} stage={stage}/><RuleHelp/></div>}
+      empty={data&&<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
+      footer={data&&<EvidenceMeta key={version} version={version} hash={sha}/>}/>
   </dialog>
 }
 

@@ -44,10 +44,10 @@ function Description({item}:{item:Artifact}){
 }
 
 type Journal=ReturnType<typeof revisionJournal>
-type EditorProps={assist?:(body:string,change:(value:string)=>void,locked:boolean)=>React.ReactNode;review?:boolean;item:Original;api:Catalog;journal:Journal;prior:PendingRevision|null
+type EditorProps={saving?:(busy:boolean)=>void;assist?:(body:string,change:(value:string)=>void,locked:boolean)=>React.ReactNode;review?:boolean;item:Original;api:Catalog;journal:Journal;prior:PendingRevision|null
   saved:(draft:Artifact)=>void;cancel:()=>void;reset:()=>void}
 
-export function Editor({item,api,journal,prior,saved,cancel,reset,review,assist}:EditorProps){
+export function Editor({item,api,journal,prior,saved,cancel,reset,review,assist,saving}:EditorProps){
   const [body,change]=useState(prior?.request.markdown??item.markdown)
   const [name,rename]=useState(prior?.request.new_filename??'')
   const [busy,setBusy]=useState(false),[error,fail]=useState('')
@@ -69,6 +69,7 @@ export function Editor({item,api,journal,prior,saved,cancel,reset,review,assist}
       else if(JSON.stringify(journal.read())!==JSON.stringify(operation))throw new Error('原保存记录已变化，请重新打开摘要。')
     }catch(reason){fail(message(reason));return}
     sending.current=true
+    saving?.(true)
     setBusy(true)
     fail('')
     try{
@@ -93,7 +94,7 @@ export function Editor({item,api,journal,prior,saved,cancel,reset,review,assist}
         remember(operation)
         fail('保存回执待核对。请按原操作重试，不会重复新增。')
       }
-    }finally{sending.current=false;if(mounted.current)setBusy(false)}
+    }finally{sending.current=false;if(mounted.current){saving?.(false);setBusy(false)}}
   }
   return <form className="ls-artifact-edit" onSubmit={event=>{event.preventDefault();void submit()}}>
     <p>另存为草稿，原件及已签版本保持不变。</p>

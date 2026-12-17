@@ -1,6 +1,7 @@
 // ADR-0046. Only current source references can target the editor.
 import {useState,type ReactNode} from 'react'
 import {InspectionEdit,type Target} from './InspectionEdit.tsx'
+import type {RevisionEvents} from './useInspectionSession.ts'
 import {InspectionTabs} from './InspectionTabs.tsx'
 import {MechanicsTable} from './MechanicsTable.tsx'
 import {DependencyGraph} from './DependencyGraph.tsx'
@@ -24,10 +25,10 @@ const reasons:Record<string,string>={no_start:'初始状态无法执行操作',n
   mechanic_prerequisite_pending:'必要依赖尚未核实',dbt_value_conflict:'同一数值的定义与使用不一致',
   missing_rule_rows:'缺少对应规则表',led_result_mismatch:'复算结果与原稿不一致',rt_no_matching_branch:'场景没有可用分支',
   conflicting_applicability:'排除说明与规则冲突',unproven_exclusion:'缺少不适用的依据'}
-type Props={project:string;version:string;filename:string;sha:string;gate?:Gate;layers?:Layers;report?:MechanicReport
+type Props={revision:RevisionEvents;message:string;project:string;version:string;filename:string;sha:string;gate?:Gate;layers?:Layers;report?:MechanicReport
   recovery?:ReactNode;checks:ReactNode;footer:ReactNode;empty:ReactNode;current:boolean}
 const unique=(values:number[])=>[...new Set(values)]
-export function PrototypeCheck({project,version,filename,sha,gate,layers,report,recovery,checks,footer,empty,current}:Props){
+export function PrototypeCheck({revision,message,project,version,filename,sha,gate,layers,report,recovery,checks,footer,empty,current}:Props){
   const [target,open]=useState<Target>()
   const [focus,point]=useState<{id:string;seq:number}>()
   const rows=report?ruleRows(report):[]
@@ -84,10 +85,12 @@ export function PrototypeCheck({project,version,filename,sha,gate,layers,report,
     </>}
   </section>
   return <>
-    <InspectionTabs count={report?.mechanisms.length} jump={focus?.seq} checks={<>{recovery}{issues}{checks}</>} footer={footer}
+    <InspectionTabs message={message} count={report?.mechanisms.length} jump={focus?.seq} checks={<>{recovery}{issues}{checks}</>} footer={footer}
       graph={active=>report?<DependencyGraph active={active} key={report.result_id+':'+focus?.seq} report={report} start={focus?.id}/>:empty}
       mechanics={report?<MechanicsTable key={report.result_id} report={report} source={{filename,version,hash:sha}}
         edit={current?locate:undefined}/>:empty}/>
-    {target&&<InspectionEdit {...{target,project,version,sha}} dismiss={()=>open(undefined)}/>}
+    {target&&<InspectionEdit {...{target,project,version,sha}} revision={{saving:revision.saving,saved:draft=>{
+      open(undefined);point(undefined);revision.saved(draft)
+    }}} dismiss={()=>{revision.saving(false);open(undefined)}}/>}
   </>
 }

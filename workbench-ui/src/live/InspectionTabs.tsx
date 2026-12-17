@@ -1,9 +1,9 @@
 // AD-8/10, ADR-0031/35. Keep all panels mounted so switching never reloads an original or loses expanded checks.
 import {useEffect,useId,useRef,useState,type ReactNode} from 'react'
 
-type Props={jump?:number;count?:number;checks:ReactNode;mechanics:ReactNode;graph:(active:boolean)=>ReactNode;footer:ReactNode}
+type Props={message:string;jump?:number;count?:number;checks:ReactNode;mechanics:ReactNode;graph:(active:boolean)=>ReactNode;footer:ReactNode}
 
-export function InspectionTabs({jump,count,checks,mechanics,graph,footer}:Props){
+export function InspectionTabs({message,jump,count,checks,mechanics,graph,footer}:Props){
   const id=useId()
   const [active,select]=useState(0)
   useEffect(()=>{if(jump){select(2);document.getElementById(id+'-tab-2')?.focus()}},[jump,id])
@@ -12,6 +12,7 @@ export function InspectionTabs({jump,count,checks,mechanics,graph,footer}:Props)
     <InspectionHeader {...{id,labels,active,select}} name="本版核验内容" close="关闭"/>
     {[checks,mechanics,graph(active===2)].map((content,i)=><div key={i} className="ls-inspection-body ls-evidence"
       role="tabpanel" id={id+'-panel-'+i} aria-labelledby={id+'-tab-'+i} hidden={i!==active} tabIndex={0}>
+      {message&&active===i&&<p role="status">{message}</p>}
       {content}
       {footer}
     </div>)}

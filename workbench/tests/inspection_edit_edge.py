@@ -38,6 +38,9 @@ def run():
             assert any(i["version_id"]==initial["version_id"] for i in records)
             draft, = [i for i in records if i.get("parent") and i["parent"]["version_id"]==initial["version_id"]]
             assert "示例修订" in post(artifact_catalog.READ_ROUTE, version_id=draft["version_id"])["artifact"]["markdown"]
+            child, = [i for i in records if i.get("parent") and i["parent"]["version_id"] == draft["version_id"]]
+            assert "Second revision from G2." in post(
+                artifact_catalog.READ_ROUTE, version_id=child["version_id"])["artifact"]["markdown"]
             print(proof)
 
 
