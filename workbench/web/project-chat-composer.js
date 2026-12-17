@@ -272,6 +272,7 @@ function replyIcon(document, button, label) {
   path.setAttribute("d", label === "复制"
     ? "M10 8h10q2 0 2 2v10q0 2-2 2H10q-2 0-2-2V10q0-2 2-2ZM4 16q-2 0-2-2V4q0-2 2-2h10q2 0 2 2"
     : label === "打开子会话" ? "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM15 3v18"
+    : label === "关闭子会话" ? "M5 3h14q2 0 2 2v14q0 2-2 2H5q-2 0-2-2V5q0-2 2-2ZM15 3v18M8 9l3 3-3 3"
     : label === "已复制" ? "M4 12l5 5L20 6"
     : circle(9, 18) + circle(3, 6) + circle(15, 6) + "M18 9v2q0 1-1 1H7q-1 0-1-1V9M12 12v3");
   svg.append(path);

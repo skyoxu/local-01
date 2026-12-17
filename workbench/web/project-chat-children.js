@@ -1,5 +1,40 @@
 "use strict";
 
+// ADR-0035. Timeline rows survive panel changes. Read the current tab on click and sync after render.
+function bindChildLinks(document, active, open, close) {
+  const links = new Map();
+  const visible = state => state.rightOpen && state.childrenOpen && !state.mechanismTab?.selected
+    ? projectChildId(projectChatSkillTurn(state)) : null;
+  function link(state, turn, source = false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = source ? "quiet project-chat-reference-link" : "chat-child-open";
+    if (source) button.textContent = "来源 · " + turn.title;
+    button.setAttribute("aria-controls", "project-chat-children");
+    const id = projectChildId(turn);
+    button.addEventListener("click", () => {
+      if (!active(state) || !links.has(button)) return;
+      if (id && id === visible(state)) return close(state, button);
+      return open(state, turn);
+    });
+    links.set(button, {id, source});
+    return button;
+  }
+  function sync(state) {
+    const selected = visible(state);
+    for (const [button, item] of links) {
+      const expanded = Boolean(selected && selected === item.id);
+      if (item.expanded === expanded) continue;
+      item.expanded = expanded;
+      button.setAttribute("aria-expanded", String(expanded));
+      const label = expanded ? "关闭子会话" : "打开子会话";
+      if (item.source) button.title = label;
+      else replyIcon(document, button, label);
+    }
+  }
+  return {link, sync, reset: () => links.clear()};
+}
+
 function bindProjectChildChat(document, api, current, active, scope, activity, refresh, redraw, open, openTask, revision) {
   const get = id => document.getElementById("project-chat-" + id);
   const panel = get("children");

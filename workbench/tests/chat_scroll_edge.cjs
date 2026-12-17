@@ -65,6 +65,44 @@ async function run(){
     await harbor.click();
     await bottom(child,"Discussion Scope","projectChild");
     await bottom(main,"Latest","projectMain");
+    // ADR-0035. Every entry reflects actual panel state after navigation, not its own click history.
+    const links=main.locator("button.chat-child-open");
+    const check=async selected=>{
+      assert.equal(await links.count(),2);
+      for (const [index,name] of ["Design","Scope"].entries()) {
+        const button=links.nth(index), expanded=selected===name;
+        assert.equal(await button.getAttribute("aria-expanded"),String(expanded));
+        assert.equal(await button.getAttribute("aria-label"),expanded?"关闭子会话":"打开子会话");
+        assert.equal(await button.getAttribute("title"),await button.getAttribute("aria-label"));
+      }
+    };
+    await check("Scope");
+    await links.first().click();
+    await bottom(child,"Discussion Design","switchByMessage");
+    await check("Design");
+    const draft="Keep a local child draft";
+    await at("#project-chat-child-text").fill(draft);
+    await links.first().click();
+    await child.waitFor({state:"hidden"});
+    await check(null);
+    await links.first().click();
+    await child.waitFor();
+    assert.equal(await at("#project-chat-child-text").inputValue(),draft);
+    await check("Design");
+    await tab("Scope").click();
+    await check("Scope");
+    await at("#project-chat-right-close").click();
+    await child.waitFor({state:"hidden"});
+    await check(null);
+    await links.last().click();
+    await child.waitFor();
+    await check("Scope");
+    await at("#studio-summary-toggle").click();
+    await child.waitFor({state:"hidden"});
+    await check(null);
+    await links.last().click();
+    await child.waitFor();
+    await check("Scope");
     assert.deepEqual(errors,[]);
     assert.ok(Object.values(proof).every(gap=>Math.abs(gap)<=1),JSON.stringify(proof));
     console.log(JSON.stringify(proof));

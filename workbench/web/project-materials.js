@@ -140,16 +140,7 @@ function markChatWork(row, task) {
   return row;
 }
 
-function childSessionButton(document, open) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "chat-child-open";
-  replyIcon(document, button, "打开子会话");
-  button.addEventListener("click", open);
-  return button;
-}
-
-function mainSkillInfo(document, state, turn, rows, openChild, childChat, report, view) {
+function mainSkillInfo(document, state, turn, rows, childLink, childChat, report, view) {
   const task = turn.activity || turn.task;
   const point = mainPoint(state, turn);
   const message = (...args) => projectChatMessage(document, ...args);
@@ -161,7 +152,7 @@ function mainSkillInfo(document, state, turn, rows, openChild, childChat, report
   const title = turn.kind === "design" && task.gds ? publicDesignLabel(task.gds.workflow_id) : projectChildLabel(turn.kind);
   const row = markChatWork(message(title, status, "status"), task);
   row.dataset.childStatus = task.status;
-  row.append(childSessionButton(document, () => openChild(state, turn)));
+  row.append(childLink(state, turn));
   const interview = stageInterview(state, turn);
   const history = [];
   for (const item of task.main_answers || []) {
@@ -313,7 +304,7 @@ function mainReport(document, api, state, scope, task, active, turn, branches) {
   return row;
 }
 
-function mainMaterial(document, turn, state, openChild) {
+function mainMaterial(document, turn, state, childLink) {
   const {outcome, excerpt, source} = turn.material;
   const verified = outcome === "saved" || outcome === "read";
   const text = verified ? "相关原文「" + excerpt + "」\n来源 " + source +
@@ -322,7 +313,7 @@ function mainMaterial(document, turn, state, openChild) {
       unverified:"没有找到相关依据。"})[outcome] || "暂时无法确认结果。";
   const row = projectChatMessage(document, "公开资料核对", text, "assistant");
   row.dataset.materialOutcome = outcome;
-  row.append(childSessionButton(document, () => openChild(state, turn)));
+  row.append(childLink(state, turn));
   appendReplyTime(document, row, turn);
   return row;
 }

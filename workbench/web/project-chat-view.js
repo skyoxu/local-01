@@ -3,6 +3,7 @@
 function bindChatView({current, document, api, selectedProject, revision, navigation, onConversationChange, branchKey,
     get, composer, setNote, active, attachments, scope, key, latest, uncertain, canContinue, visibleTask,
     guide, childChat, branches, validate, blockedTask, openChild, refreshSoon, open, submit, focusMode}) {
+  const links = bindChildLinks(document, active, openChild, closeChildren);
   const report = (state, task, turn) => mainReport(document, api, state, scope, task, active, turn, branches);
   document.addEventListener?.("local01-artifacts", () => {
     const state = current();
@@ -57,6 +58,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const top = timeline.scrollTop, height = timeline.scrollHeight;
     const follow = state.scrollToEnd || height - top - timeline.clientHeight < 56;
     if (display !== state.display) {
+      links.reset();
       const rows = [], deliveries = [];
       const previousControl = state.liveControl;
       state.liveControl = null;
@@ -68,11 +70,11 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
         showMentionIssue(document, creator, turn);
         rows.push(creator);
         if (turn.material) {
-          rows.push(mainMaterial(document, turn, state, openChild));
+          rows.push(mainMaterial(document, turn, state, links.link));
           continue;
         }
         if (turn.kind === "design" || turn.kind === "research") {
-          mainSkillInfo(document, state, turn, rows, openChild, childChat, report, {api, active, refreshSoon, deliveries});
+          mainSkillInfo(document, state, turn, rows, links.link, childChat, report, {api, active, refreshSoon, deliveries});
           continue;
         }
         if (turn.original_task) {
@@ -83,14 +85,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
         const text = turn.reply ?? turn.preview;
         if (text || turn.skill_reference) {
           const row = text ? message("", text, "assistant", turn) : message("", "已读取子会话", "status");
-          if (turn.skill_reference) {
-            const link = document.createElement("button");
-            link.type = "button";
-            link.className = "quiet project-chat-reference-link";
-            link.textContent = "来源 · " + turn.skill_reference.title;
-            link.addEventListener("click", () => openChild(state, turn.skill_reference));
-            row.append(link);
-          }
+          if (turn.skill_reference) row.append(links.link(state, turn.skill_reference, true));
           if (turn.reply && !turn.mention_error && turn.task.status === "completed") branches.actions(state, turn, row);
           rows.push(row);
         }
@@ -142,6 +137,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       state.branch.title);
     get("-heading").textContent = branchName ? branchName.slice(0, 24) : state.isMain ? "项目主对话" : "项目历史对话";
     childChat.render(state);
+    links.sync(state);
     const referenced = state.referenceChoice && state.mode !== "research";
     const toggle = get("-ask-child");
     const selected = referenced && state.referenceChoice.operation_id === projectChatSkillTurn(state)?.operation_id;
@@ -346,16 +342,17 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     render(current());
     input.focus();
   }
-  function closeChildren(state) {
+  function closeChildren(state, trigger) {
+    if (!state.childrenOpen || !state.rightOpen) return;
     // AD-8: reopening an unfinished discussion must not adopt it as a workflow answer.
     const turn = projectChatSkillTurn(state), entry = state.childReplies.get(projectChildId(turn));
     if (turn?.activity?.status === "running" && entry && boundDraftPoint(entry) === null &&
         (entry.text || entry.versions?.length || entry.attachment)) state.discussion = true;
     state.childSelection++;
-    state.rightOpen = true;
+    state.rightOpen = !trigger;
     state.childrenOpen = false;
     render(state);
-    (document.getElementById("studio-children-toggle") || get("-children-toggle")).focus();
+    (trigger || document.getElementById("studio-children-toggle") || get("-children-toggle")).focus({preventScroll:true});
   }
   get("-children-close").addEventListener("click", () => {
     if (current() && active(current())) closeChildren(current());
