@@ -288,7 +288,8 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
     <section className="ls-delivery" aria-label="交付记录"
       hidden={!requested&&!view?.root_id&&!view?.owner?.history.length&&!error&&!recovery&&!controller.feedback.summary} data-generation={view?.generation} data-root={view?.root_id||''}>
       <div className="ls-row"><b>交付记录</b>
-        <button type="button" disabled={busy} onClick={()=>void update()}><RefreshCw/>刷新选材</button></div>
+        <button type="button" className="ls-refresh" aria-label="刷新选材" data-hint={busy?'正在刷新选材':'刷新选材'}
+          disabled={busy} onClick={()=>void update()}><RefreshCw aria-hidden="true"/></button></div>
       {view?.root_id&&!view.snapshot_id&&<button type="button" disabled={locked}
         onClick={()=>void update({action:'directory'})}><ArrowLeft/>返回项目目录</button>}
       {message&&<small role="status">{message}</small>}
@@ -325,7 +326,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
             </div>
             <div className="ls-review-tools">
               <h3>{view.root?.filename||'原稿已失效'} <Identifier label="版本" value={view.root_id}/></h3>
-              <button type="button" disabled={busy} onClick={()=>void update()}><RefreshCw/>刷新选材</button>
+              <button type="button" disabled={busy} data-hint="刷新选材" onClick={()=>void update()}><RefreshCw/>刷新选材</button>
               <button type="button" disabled={locked} onClick={()=>void update({action:'directory'})}><ArrowLeft/>返回项目目录</button>
             </div>
             {!view.eligible&&<ReviewIssues view={view} evidence={evidence}/>}

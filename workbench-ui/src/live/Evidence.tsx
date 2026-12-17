@@ -59,9 +59,9 @@ export function PrototypeQuestions({tree,view}:{tree?:DeliveryView;view?:Snapsho
     state==='running'?(answers?'正在更新，暂时显示上次回答。':'正在分析这版 GDD…'):
     state==='failed'?(reasons[focus.diagnostic??'']??'本次分析未完成')+(answers?'，保留上次回答。':'。'):''
   return <section className="ls-prototype" aria-label="原型三问" data-prototype-focus="" data-state={state}>
-    <div><h3>原型三问</h3><span title={view.source?.filename}>{view.source?.filename}</span>
+    <div><h3>原型三问</h3><span data-hint={view.source?.filename}>{view.source?.filename}</span>
       {refresh&&<button type="button" aria-label="刷新原型三问" disabled={state==='running'}
-        title="刷新核验回执并重新分析原型三问，会使用模型额度" onClick={()=>refresh(receipt_id)}>
+        className="ls-refresh" data-hint={state==='running'?'正在分析原型三问':'刷新原型三问\n重新分析会使用模型额度。'} onClick={()=>refresh(receipt_id)}>
         <RefreshCw size={16} aria-hidden="true"/></button>}
     </div>
     {note&&<p role="status">{note}</p>}
@@ -169,7 +169,7 @@ export function PillarShortcut({tree,view}:{tree?:DeliveryView;view?:Snapshot}){
     if(dialog instanceof HTMLDialogElement&&!dialog.open&&!dialog.closest('[hidden]'))dialog.showModal()
   }
   return <button type="button" className="ls-inspect ls-pillar-open" aria-controls={target}
-    aria-haspopup="dialog" title={view.source.filename} onClick={open}>查看六类支柱建议</button>
+    aria-haspopup="dialog" data-hint={view.source.filename} onClick={open}>查看六类支柱建议</button>
 }
 
 function Advice({job}:{job:Job}){
@@ -332,11 +332,13 @@ function EvidenceMeta({version,hash}:{version:string;hash:string}){
 
 const verdicts:Record<string,string>={pass:'通过',issue:'有问题',pending:'待判定',stale:'待复查',not_applicable:'不适用'}
 // ADR-0032/36. Keep the current receipt action available even when delivery locks the picker.
+function inspectVersion(view:Snapshot,layer?:string){
+  document.dispatchEvent(new CustomEvent('local01-inspect-version',{cancelable:true,
+    detail:{project:view.project_id,source:view.source?.id,version:view.save_evidence?.version_id,layer}}))
+}
 function CheckHeading({view}:{view:Snapshot}){
-  const form=id('rule-check-form') as HTMLFormElement
-  const submit=form.querySelector('button')!
-  const picker=id('rule-check-source') as HTMLSelectElement
-  const note=id('rule-check-note')
+  const form=id('rule-check-form') as HTMLFormElement, submit=form.querySelector('button')!
+  const picker=id('rule-check-source') as HTMLSelectElement, note=id('rule-check-note')
   const [disabled,disable]=useState(submit.disabled)
   const [message,show]=useState('')
   useLayoutEffect(()=>{
@@ -358,14 +360,17 @@ function CheckHeading({view}:{view:Snapshot}){
         view.project_id!==current().active||picker.value!==view.source?.id)return
     form.requestSubmit()
   }
+  const hint=view.source_status==='historical'?'历史版本仅供查看':running?'正在核验或分析原型三问':
+    !available?'暂时无法重新核验':'重新核验\n文档结构与引用通过后，将使用模型额度更新原型三问。'
   return <>
     <div className="ls-check-heading">
       <h3>GDD 核验与机制</h3>
-      <button type="button" className="ls-inspect" disabled={!available} onClick={recheck}
-        title={view.source_status==='historical'?'历史版本仅供查看':running?'正在核验或分析原型三问':
-          '刷新这版 GDD 的核验回执。文档结构与引用通过后会使用模型额度更新原型三问。'}>
-        <RefreshCw size={15} aria-hidden="true"/>重新核验
-      </button>
+      <div className="ls-check-actions">
+        {view.save_evidence?.version_id&&<button type="button" className="ls-inspect" aria-haspopup="dialog"
+          onClick={()=>inspectVersion(view)}>查看核验</button>}
+        <button type="button" className="ls-refresh" aria-label="重新核验" data-hint={hint}
+          disabled={!available} onClick={recheck}><RefreshCw aria-hidden="true"/></button>
+      </div>
     </div>
     {message&&<div role="status" className="ls-check-message">{message}</div>}
   </>
@@ -374,8 +379,6 @@ function EvidenceSummary({view}:{view?:Snapshot}){
   const data=view?.save_evidence
   if(!view?.source||!data?.version_id)return null
   const comparison=data.comparison
-  const inspect=(layer?:string)=>document.dispatchEvent(new CustomEvent('local01-inspect-version',{cancelable:true,
-    detail:{project:view.project_id,source:view.source?.id,version:data.version_id,layer}}))
   return <>
     <div className="ls-check-message">通过 {view.counts.passed} / 适用 {view.counts.applicable}
       {!!view.counts.unknown&&' · 待确定 '+view.counts.unknown}</div>
@@ -383,7 +386,7 @@ function EvidenceSummary({view}:{view?:Snapshot}){
       {job.kind==='layers'&&<div className="ls-stages">{Object.entries(stages).map(([id,title])=>{
         const status=view.layers?.[id]?.status
         return <button key={id} type="button" data-check-stage={id} data-status={status} aria-haspopup="dialog"
-          onClick={()=>inspect(id)}><span>{id}　{title}</span><b>{status?verdicts[status]??'待判定':'待检查'}</b></button>
+          onClick={()=>inspectVersion(view,id)}><span>{id}　{title}</span><b>{status?verdicts[status]??'待判定':'待检查'}</b></button>
       })}</div>}
     </JobCard>)}
     {comparison?.parent_version&&<details><summary>与上版对照</summary><div>上版 · {comparison.parent_version}</div>
@@ -391,7 +394,6 @@ function EvidenceSummary({view}:{view?:Snapshot}){
       {Object.entries(comparison.reused??{}).map(([name,row])=><p key={name}>
         {stages[name]??name} 沿用依据 · 规约 {row.rule} · 未变输入 {row.inputs}</p>)}
     </details>}
-    <button type="button" className="ls-inspect" aria-haspopup="dialog" onClick={()=>inspect()}>查看本版核验</button>
     <ReceiptHistory key={"history-"+data.version_id} view={view}/>
     <EvidenceMeta key={data.version_id} version={data.version_id} hash={view.source.sha256}/>
   </>

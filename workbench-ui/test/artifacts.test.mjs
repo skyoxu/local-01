@@ -61,7 +61,7 @@ test('Studio and original mode guard both native forms and preserve bound replie
     body:{classList:{toggle(_,on){studio=on},contains(){return studio}}}}
   try {
     const code=transformSync(readFileSync('src/live/Studio.tsx','utf8'),{loader:'tsx',format:'cjs',jsx:'automatic'}).code
-    const modules={id:document.getElementById,guardArtifactCommands,jsx(){},createRoot:()=>({render(){}})}
+    const modules={id:document.getElementById,guardArtifactCommands,jsx(){},jsxs(){},createRoot:()=>({render(){}})}
     vm.runInNewContext(code,{document,require:()=>modules,module:{},projectChatDiagnostics:{},
       MutationObserver:class{observe(){} disconnect(){}},sessionStorage:{getItem:()=>'off',setItem(){}}})
     for(const active of [false,true,false]){
@@ -134,7 +134,7 @@ test('only unverified groups show a recovery step instead of an empty project',a
     './navigation.ts':{current:()=>({active:'one',workspace:'workspace',artifacts:api})},
     './artifacts.ts':{...artifacts,revisionJournal:()=>({read:()=>null})},
   })
-  const refresh=()=>view('button',p=>p.title==='刷新成果目录').onClick()
+  const refresh=()=>view('button',p=>p['aria-label']==='刷新成果目录').onClick()
   refresh()
   await new Promise(setImmediate)
   assert.match(view('p',p=>p.role==='status').children.join(''),/2 组记录待核对.*刷新目录/)
@@ -209,7 +209,7 @@ test('a pre-save list arriving after exact readback cannot hide the acknowledged
         verified.resolve()
       }},
   })
-  const refresh=()=>view('button',p=>p.title==='刷新成果目录').onClick()
+  const refresh=()=>view('button',p=>p['aria-label']==='刷新成果目录').onClick()
   const tick=()=>new Promise(setImmediate)
   async function read(call){
     verified=Promise.withResolvers()
@@ -245,7 +245,7 @@ test('starting a revision retires an in-flight detail refresh without unmounting
     './artifacts.ts':{...artifacts,revisionJournal:()=>({read:()=>null}),
       async verifyOriginal(item,detail){await verifyOriginal(item,detail);(reads===1?ready:verified).resolve()}},
   })
-  const refresh=()=>view('button',p=>p.title==='刷新成果目录').onClick()
+  const refresh=()=>view('button',p=>p['aria-label']==='刷新成果目录').onClick()
   const tick=()=>new Promise(setImmediate)
   refresh()
   await tick()

@@ -209,7 +209,7 @@ export function ArtifactCatalog({thread,prepared}:{thread?:string|null;prepared?
     item.filename===pending.request.filename&&item.sha256===pending.request.sha256&&item.artifact_id===pending.artifact_id)
   return <section className="ls-artifacts" aria-label="项目成果">
     <div className="ls-row"><h3>项目成果{items&&(items.length>0||!rejected)&&' · '+items.length}</h3>
-      <button type="button" title="刷新成果目录" aria-label="刷新成果目录" onClick={refresh}><RefreshCw/></button>
+      <button type="button" className="ls-refresh" data-hint="刷新成果目录" aria-label="刷新成果目录" onClick={refresh}><RefreshCw/></button>
     </div>
     {problem&&<p role="alert">{problem}</p>}
     {issue&&<p role="alert">{issue}</p>}

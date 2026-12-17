@@ -15,6 +15,7 @@ import { current } from './navigation.ts'
 import { useActivity } from './ActivityPanel.tsx'
 import { useNavigation } from './Navigation.tsx'
 import './studio.css'
+import {WorkspaceHints} from './WorkspaceHints.tsx'
 
 declare const projectChatDiagnostics: Record<string,string>
 const workspace=id('workspace')
@@ -80,7 +81,7 @@ function ChildSessions(){
       if(!more.hidden && list.scrollTop+list.clientHeight>=list.scrollHeight-24)more.click()
     }}>
       {!tabs.length&&<small>暂无子会话</small>}
-      {tabs.map((tab,index)=><button key={index} type="button" title={tab.title}
+      {tabs.map((tab,index)=><button key={index} type="button" data-hint={tab.title||tab.textContent}
         onClick={()=>{if(tab.isConnected)tab.click()}}>{tab.textContent}</button>)}
       {!more.hidden&&<button type="button" onClick={()=>more.click()}>更多子会话</button>}
     </div>
@@ -267,7 +268,7 @@ function activate(on:boolean){
   document.body.classList.toggle('ls',on)
   toggle.textContent=on?'切回原版':'打开 Studio'
   toggle.setAttribute('aria-pressed',String(on))
-  root.render(on?<Studio/>:null)
+  root.render(on?<><Studio/><WorkspaceHints/></>:null)
   sessionStorage.setItem(modeKey,on?'on':'off')
 }
 function start(){
@@ -285,7 +286,7 @@ function start(){
     document.body.classList.toggle('ls',true)
     shell.id='live-studio'
     workspace.replaceChildren(shell)
-    root.render(<Observer/>)
+    root.render(<><Observer/><WorkspaceHints/></>)
     return
   }
   // Both modes share these same native forms for the lifetime of the page.

@@ -132,7 +132,7 @@ export function Observer(){
   return <div className="ls-observe">
     <nav aria-label="只读项目与会话">
       <div className="ls-row"><strong>项目与会话</strong>
-        <button aria-label="刷新进度" title="刷新进度" onClick={()=>{fail('');set(undefined);refresh(generation+1)}}><RefreshCw/></button>
+        <button aria-label="刷新进度" data-hint="刷新进度" onClick={()=>{fail('');set(undefined);refresh(generation+1)}}><RefreshCw/></button>
       </div>
       {error&&<p role="alert">{error}</p>}
       {listing&&!listing.projects.length&&<p>暂无项目。</p>}

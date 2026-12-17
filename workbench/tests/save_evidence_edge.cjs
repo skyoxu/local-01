@@ -55,6 +55,54 @@ async function run(){
     const history=summary.locator("[data-receipt-history]");
     assert.equal(await history.getAttribute("open"),null);
     assert.equal(await summary.getByRole("button",{name:"重新核验",exact:true}).count(),1);
+    stage="framework hints";
+    const verify=summary.getByRole("button",{name:"查看核验",exact:true});
+    const refresh=summary.getByRole("button",{name:"重新核验",exact:true});
+    const tip=page.getByRole("tooltip");
+    assert.equal(await verify.count(),1);
+    assert.equal(await refresh.innerText(),"");
+    const [left,right]=await Promise.all([verify.boundingBox(),refresh.boundingBox()]);
+    assert.ok(left.x+left.width<=right.x&&Math.abs(left.y+left.height/2-right.y-right.height/2)<2,JSON.stringify([left,right]));
+    async function hoverHint(button,pattern){
+      assert.equal(await button.getAttribute("title"),null);
+      await button.hover();
+      await tip.waitFor({timeout:1800});
+      assert.match(await tip.innerText(),pattern);
+      assert.equal(await button.getAttribute("aria-describedby"),await tip.getAttribute("id"));
+      const box=await tip.boundingBox();
+      assert.ok(box.x>=0&&box.x+box.width<=1490&&box.y>=0&&box.y+box.height<=980);
+      await page.mouse.move(2,2);
+      await tip.waitFor({state:"hidden"});
+    }
+    await hoverHint(refresh,/重新核验[\s\S]*模型额度/);
+    // Emulate a long touch followed by the compatibility click. Neither may spend quota.
+    await refresh.dispatchEvent("pointerdown",{pointerType:"touch",pointerId:3});
+    await tip.waitFor({timeout:1800});
+    await refresh.dispatchEvent("pointerup",{pointerType:"touch",pointerId:3});
+    await refresh.dispatchEvent("click",{bubbles:true,cancelable:true});
+    assert.ok(await tip.isVisible());
+    await page.keyboard.press("Escape");
+    await tip.waitFor({state:"hidden"});
+    const toggle=at("#studio-summary-toggle");
+    await toggle.hover();
+    await tip.waitFor({timeout:1800});
+    assert.equal(await tip.innerText(),"对话摘要");
+    assert.equal(await toggle.getAttribute("title"),null);
+    await page.mouse.move(2,2);
+    await tip.waitFor({state:"hidden"});
+    assert.equal(await toggle.getAttribute("title"),"对话摘要");
+    await hoverHint(button("刷新原型三问"),/原型三问[\s\S]*模型额度/);
+    await hoverHint(button("刷新成果目录"),/刷新成果目录/);
+    await verify.focus();
+    await page.keyboard.press("Tab");
+    await tip.waitFor({timeout:1800});
+    assert.ok(await refresh.evaluate(node=>node===document.activeElement));
+    await page.keyboard.press("Escape");
+    await tip.waitFor({state:"hidden"});
+    assert.ok(await summary.isVisible());
+    assert.equal(focusPosts,0);
+    assert.deepEqual(calls,[]);
+    stage="check stages";
     const stageList=at('.ls-summary [data-job="layers"] [data-check-stage]');
     assert.equal(await stageList.count(),4);
     for(const [i,name] of ["文档结构与引用","数值与单位一致性","规则分支与场景","数值叠加与复算"].entries()){
@@ -121,7 +169,7 @@ async function run(){
     await decision.getByText("decision answer 2",{exact:true}).waitFor();
     assert.deepEqual(calls,[]);
     stage="mechanics";
-    await button("查看本版核验").click();
+    await verify.click();
     await at("dialog[data-mechanisms][open]").waitFor();
     assert.equal(await modal.locator("[data-layer]").count(),4);
     const facts=await at("[data-mechanisms]").innerText();
@@ -144,6 +192,7 @@ async function run(){
     await at("#studio-summary-toggle").click();
     await at('.ls-delivery[data-root="'+revisionId+'"]').waitFor();
     assert.ok(await retry.isVisible(),"Retry must remain visible under the selected GDD");
+    await hoverHint(summary.locator(".ls-delivery .ls-row").first().getByRole("button",{name:"刷新选材",exact:true}),/刷新选材/);
     assert.equal(await at("#rule-check-form:visible,.ls-artifacts:visible").count(),0);
     assert.ok(await recheck.isVisible() && await recheck.isEnabled(),"Recheck must remain available for the selected GDD");
     await retry.click();
@@ -183,7 +232,7 @@ async function run(){
     await button("查看新核验").click();
     await displayed(last);
     stage="invalidated feedback";
-    await button("查看本版核验").click();
+    await verify.click();
     await at("dialog[data-mechanisms][open]").waitFor();
     const dependent=at("[data-fact=feedback]");
     await dependent.getByText("反馈 · 待复核",{exact:true}).waitFor();
@@ -237,7 +286,7 @@ async function run(){
     assert.deepEqual(calls,["revise","retry-evidence"]);
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({edge:browser.version(),calls,versions:[first,edited,typing,last].map(j=>j.version_id),
-      pillarDraftPrepared:true,pillarDraftOverwrite:false,receiptRefreshes:2,focusPosts,prototypeAutoRefresh:true,independentCollapse:true,layerCount:4,stageBreakdown:true,stageEvidence:true,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
+      frameworkHints:true,inspectBeforeRefresh:true,pillarDraftPrepared:true,pillarDraftOverwrite:false,receiptRefreshes:2,focusPosts,prototypeAutoRefresh:true,independentCollapse:true,layerCount:4,stageBreakdown:true,stageEvidence:true,selectedRootRetry:true,manualSelectionBeforeSave:true,dbtOriginal:true,focusPreserved:true,closePreserved:true,historyVerified:true,reloadRequests:0}));
   }catch(error){
     throw new Error(stage+" "+JSON.stringify({errors,calls,focusPosts,summary:(await at(".ls-summary").allTextContents()).join("").slice(0,480)})+" "+error.stack);
   }finally{await browser.close();input.close();}

@@ -1,0 +1,15 @@
+.ls .ls-hint{z-index:2147483647;pointer-events:none;width:max-content;max-width:min(268px,calc(100vw - 24px));
+  margin:0;padding:0;text-align:left;white-space:pre-line;overflow-wrap:anywhere;
+  font:500 14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif;letter-spacing:normal;color:#fff}
+.ls .ls-hint>div{padding:7px 11px;border-radius:9px;background:#202123;box-shadow:0 3px 12px #0002,0 1px 3px #0001}
+@media (prefers-reduced-motion:no-preference){
+  .ls .ls-hint>div{animation:ls-hint-in .1s ease-out}
+  @keyframes ls-hint-in{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:none}}
+}
+.ls .ls-summary button.ls-refresh{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;
+  padding:0;margin:0;min-height:0;border:0;border-radius:8px;background:transparent;color:#52565d}
+.ls .ls-summary button.ls-refresh:enabled:is(:hover,:focus-visible){background:#e9ebee;color:#17181a}
+.ls .ls-summary button.ls-refresh:disabled{color:#8c9097;cursor:default}
+.ls .ls-summary button.ls-refresh svg{width:17px;height:17px}
+.ls .ls-summary .ls-row>button.ls-refresh:last-child{margin-left:auto}
+.ls .ls-check-heading .ls-check-actions{display:flex;align-items:center;gap:4px;margin-left:auto;flex:none}
