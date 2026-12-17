@@ -249,6 +249,9 @@ def _reserve(store, db, scope, project, body, view, plan):
 
 
 def request(runtime, store, body):
+    if body.get("action") in ("suggest","suggest_status"):
+        from . import inspection_suggestion
+        return inspection_suggestion.request(runtime,store,body)
     if body.get("action") == "revise":
         from . import delivery_repair
         return delivery_repair.request(runtime, store, body)

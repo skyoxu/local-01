@@ -47,6 +47,11 @@ def adapter(counts, response):
         work.transition("session_ready", session_id=work.task["session_id"] or "ses_" + work.task["task_id"])
         work.before_send(running=True)
         if role == delivery_repair.ROLE:
+            if work.model_prompt.startswith("Suggest a local GDD"):
+                import re
+                original = json.loads(re.search(r'"target":\s*("(?:[^"\\]|\\.)*")',work.model_prompt)[1])
+                return {"text":json.dumps(dict(edits=[dict(original=original,replacement=original+"（示例修订）")],
+                                               append="",summary="明确反馈。",question=""))}
             assert "overflow" not in work.model_prompt and "G2" in work.model_prompt
             assert work.output_schema == delivery_repair.SCHEMA
             return {"text": json.dumps(response)}
@@ -110,6 +115,30 @@ class RepairTests(unittest.TestCase):
         until(lambda: self.post(delivery_selection.READ)["repair"]["phase"] not in ("writing","checking"))
         until(lambda: not self.server.execution.running)
         return self.post(delivery_selection.READ)
+
+    def test_inspection_preview_is_scoped_replayable_and_never_saves(self):
+        before = self.post(artifact_catalog.LIST_ROUTE)["artifacts"]
+        from workbench.paths import ProjectError
+        root = self.root
+        body = dict(operation_id="preview",action="suggest",version_id=root["version_id"],sha256=root["sha256"],
+                    line=12,issue="trigger",budget=True)
+        def send(**changes):
+            return self.post(delivery_preflight.ROUTE,**dict(body,**changes))
+        with self.assertRaises(ProjectError):
+            send(budget=False)
+        with self.assertRaises(ProjectError):
+            send(sha256="0"*64)
+        self.assertEqual(send()["phase"],"writing")
+        until(lambda: not self.server.execution.running)
+        result = send(action="suggest_status")
+        self.assertEqual(result["phase"],"ready",result)
+        self.assertIn("示例修订",result["replacement"])
+        self.assertEqual(result,send())
+        with self.assertRaises(ProjectError):
+            send(line=15)
+        self.assertEqual(before,self.post(artifact_catalog.LIST_ROUTE)["artifacts"])
+        self.assertEqual(self.calls[delivery_repair.ROLE],1)
+        self.assertFalse(self.calls[delivery_preflight.ROLE])
 
     def test_success_preserves_source_and_rechecks_once(self):
         view = self.finish()

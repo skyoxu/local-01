@@ -120,6 +120,10 @@ def request(runtime, store, body):
 
 
 def validate(store, db, project, path, row, run):
+    from . import inspection_suggestion
+    suggestion = inspection_suggestion.validate(store,db,project,row,run)
+    if suggestion:
+        return suggestion
     scope = store.scope
     view = _view(store, db, project, path)
     owner = _latest(db, scope, view)
@@ -155,6 +159,13 @@ def publish(work, result):
                 or staged["published"] or staged["digest"] != digest(result)):
             raise NativeOutcome("invalid_result", "repair_invalid")
         _, item, layers = validate(store, db, project, path, row, run)
+        if layers is None:
+            from . import inspection_suggestion
+            inspection_suggestion.publish(db,store.scope,row,result,item)
+            execution_results.publish(db,store.scope,row,run)
+            store._update(db,row["task_id"],status="completed",diagnostic=None)
+            store._record(db,row["task_id"])
+            return
         candidate, note = delivery_repair_text.apply(result.get("text"), item["markdown"], path, layers)
         draft = {}
         if candidate:
