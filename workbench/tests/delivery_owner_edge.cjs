@@ -13,7 +13,13 @@ async function run(){
     headless:true,viewport:{width:1560,height:970}});
   const page=await context.newPage(),errors=[],calls=[];
   page.on("pageerror",e=>errors.push(e.message));
-  page.on("request",r=>calls.push(new URL(r.url()).pathname));
+  const writes=[],reads=[];
+  page.on("request",r=>{
+    const path=new URL(r.url()).pathname;
+    calls.push(path);
+    if(path.endsWith("/delivery/confirm"))writes.push(r.postDataJSON().operation_id);
+    if(path.endsWith("/delivery/receipt"))reads.push(r.postDataJSON().operation_id);
+  });
   page.setDefaultTimeout(10500);
   const at=s=>page.locator(s),button=name=>page.getByRole("button",{name,exact:true});
   const owner=at("#delivery-owner"),send=button("确认所见版本并签认 H1");
@@ -69,17 +75,45 @@ async function run(){
     await refresh();
     await agree.waitFor();
     assert.equal(await agree.isChecked(),false);
+    await page.route("**/delivery/confirm",route=>route.abort(),{times:1});
+    await agree.check();
+    await send.click();
+    await at(".ls-delivery > [role=status]").filter({hasText:/未查到本次签认记录/}).waitFor();
+    assert.deepEqual(reads,[writes[1]]);
+    assert.equal(writes.length,2);
+    assert.equal(await agree.isChecked(),false);
+    assert.ok(await send.isDisabled());
+    reads.length=0;
     await agree.check();
     await send.click();
     await at(".ls-delivery > [role=alert]").filter({hasText:/未核实签认回执/}).waitFor();
     const saved=await next("interrupted");
+    const pending=()=>page.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith("local01.h1."))
+      .map(k=>sessionStorage.getItem(k)));
+    assert.deepEqual(await pending(),[writes[2]]);
+    const receipt="**/delivery/receipt";
+    await page.route(receipt,route=>route.abort());
+    const waiting=()=>at(".ls-delivery > [role=alert]").filter({hasText:/网络恢复后/}).waitFor();
+    await page.waitForRequest(receipt);
+    await waiting();
+    assert.deepEqual(await pending(),[writes[2]]);
+    const onLoad=page.waitForRequest(receipt);
     await page.reload();
     await ready();
+    await onLoad;
+    await waiting();
+    assert.deepEqual(await pending(),[writes[2]]);
+    await page.unroute(receipt);
+    await context.setOffline(true);
+    await context.setOffline(false);
     const record=at('[data-snapshot="'+saved.snapshot+'"]');
     await record.waitFor();
     assert.ok((await record.textContent()).includes(saved.digest));
     assert.equal(await at('#project-flow [data-step="sign"]').getAttribute("data-status"),"done");
-    assert.ok(calls.some(path=>path.endsWith("/delivery/receipt")));
+    assert.deepEqual(await pending(),[]);
+    assert.ok(reads.length>=3&&reads.every(op=>op===writes[2]));
+    assert.equal(writes.length,3);
+    assert.ok(await button("导出此快照并下载").isEnabled());
     await at("#project-chat-text").fill("下一步？");
     await at("#project-chat-send").click();
     await at("#project-chat-guide-note").filter({hasText:/单独导出/}).waitFor();
@@ -92,11 +126,11 @@ async function run(){
     const versions=await options.evaluateAll(nodes=>nodes.map(n=>n.dataset.version));
     assert.deepEqual(versions.sort(),sample.members.sort());
     await at("#project-chat-text").press("Enter");
-    assert.equal(calls.filter(path=>path.endsWith("/delivery/confirm")).length,2);
+    assert.equal(calls.filter(path=>path.endsWith("/delivery/confirm")).length,3);
     assert.ok(!calls.some(path=>path.endsWith("/export")));
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({browser:context.browser().version(),signed_in_without_enrollment:true,stale_denial:true,
-      deferred_target:true,version_comparison:true,unknown_when_blocked:true,consent_reset:true,readback:true,original_thread:sample.anchor,manual_export_hint:true,versions}));
+      deferred_target:true,version_comparison:true,unknown_when_blocked:true,consent_reset:true,readback:true,receipt_reads:reads.length,reconnected:true,unregistered_requires_consent:true,original_thread:sample.anchor,manual_export_hint:true,versions}));
   }catch(error){
     console.error(error,errors,(await at(".ls-delivery").innerText({timeout:800}).catch(()=>"Missing panel")).slice(0,1200));
     process.exitCode=1;

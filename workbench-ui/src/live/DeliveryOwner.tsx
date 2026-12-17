@@ -22,8 +22,14 @@ const labels:Record<string,string>={root:'设计稿',source:'来源',members:'�
 const changes=(keys?:string[])=>keys?.map(k=>labels[k]||k).join('、')
 const short=(value:string)=>value.slice(0,12)
 
+const confirmationKey=(workspace:string,project:string)=>'local01.h1.'+workspace+'.'+project
+export function pendingConfirmation(workspace:string,project?:string){
+  return project&&sessionStorage.getItem(confirmationKey(workspace,project))
+}
+
 export async function submitConfirmation(api:Catalog, view:DeliveryView, command:Confirmation, operation:string){
-  const key='local01.h1.'+view.workspace_id+'.'+view.project_id
+  const key=confirmationKey(view.workspace_id,view.project_id)
+  if(sessionStorage.getItem(key))throw new Error()
   sessionStorage.setItem(key,operation)
   try{
     const result=await api('confirm',{...command.body,operation_id:operation})
@@ -31,26 +37,32 @@ export async function submitConfirmation(api:Catalog, view:DeliveryView, command
         result.creator!==view.owner?.signer_id||!result.snapshot_id)throw new Error()
     sessionStorage.removeItem(key)
   }catch(error){
-    const code=(error as {code?:string}).code
-    if(code&&code!=='outcome_unknown'&&code!=='project_io')sessionStorage.removeItem(key)
+    // Only an explicit refusal proves that this operation did not commit.
+    const {status,code}=(error||{}) as {status?:number;code?:string}
+    if(status&&[400,403,404,409,422].includes(status)&&code&&
+        !['outcome_unknown','project_io','connection_interrupted','gateway_unavailable'].includes(code)&&
+        sessionStorage.getItem(key)===operation)sessionStorage.removeItem(key)
     throw error
   }
 }
 
 export async function recoverConfirmation(api:Catalog, view:DeliveryView){
-  const key='local01.h1.'+view.workspace_id+'.'+view.project_id
+  const key=confirmationKey(view.workspace_id,view.project_id)
   const operation=sessionStorage.getItem(key)
   if(!operation)return ''
   const result=await api('receipt',{operation_id:operation})
-  if(result.operation_id!==operation)throw new Error()
-  if(result.status==='not_registered'){
+  if(result.operation_id!==operation||sessionStorage.getItem(key)!==operation)throw new Error()
+  if(result.status==='not_registered'&&result.receipt==null){
     sessionStorage.removeItem(key)
-    return '未找到这次操作的签认记录，请核对当前组合。未自动重发。'
+    return view.owner?.current?'原操作未登记。当前组合已有签认，请核对签认历史。':
+      '未查到本次签认记录。请核对当前版本后重新签认，系统不会自动重发。'
   }
-  if(!result.receipt||!view.owner?.history.some(r=>r.status==='confirmed'&&r.snapshot_id===result.receipt?.snapshot_id))
-    throw new Error()
+  const receipt=result.receipt
+  if(result.status!=='confirmed'||receipt?.status!=='confirmed'||receipt.decision!=='H1'||
+      !view.owner?.history.some(r=>r.status==='confirmed'&&r.snapshot_id===receipt.snapshot_id&&
+        r.confirmation_id===receipt.confirmation_id&&r.members_sha256===receipt.members_sha256))throw new Error()
   sessionStorage.removeItem(key)
-  return '已找回原签认回执 · '+short(result.receipt.snapshot_id)
+  return '已找回原签认回执 · '+short(receipt.snapshot_id)
 }
 
 type Reader=(item:Member)=>Promise<string>

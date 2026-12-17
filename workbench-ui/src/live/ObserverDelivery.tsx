@@ -1,6 +1,7 @@
 // AD-7/12, ADR-0035. No editor bindings or writes to the operator's selection.
 import {useEffect,useRef,useState} from 'react'
-import {DeliveryOwner,submitConfirmation,recoverConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
+import {useDeliveryReadback} from './useDeliveryReadback.ts'
+import {DeliveryOwner,pendingConfirmation,submitConfirmation,recoverConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
 import {FindingCard} from './Preflight.tsx'
 import {exportFailure} from './exportFeedback.ts'
 import type {Catalog} from './artifacts.ts'
@@ -21,11 +22,24 @@ export function ObserverDelivery({name,initial}:{name:string;initial:DeliveryVie
   function catalog(){
     return bindArtifactCatalog(api,()=>alive.current?project:undefined,()=>0,()=>initial.workspace_id)
   }
+  const unresolved=()=>pendingConfirmation(initial.workspace_id,initial.project_id)
+  const readback=useDeliveryReadback(initial,()=>void checkReceipt())
+  async function checkReceipt(){
+    if(!alive.current||pending.current||!unresolved())return
+    pending.current=true
+    wait(true)
+    note('正在核对签认结果…')
+    try{
+      const client=catalog(),latest=await client('tree')
+      const text=await recoverConfirmation(client,latest)
+      if(alive.current){show(latest);note(text);readback.clear()}
+    }catch{
+      if(alive.current){readback.failed(false);note('签认回执仍待核实，请刷新进度。未自动重发。')}
+    }finally{pending.current=false;if(alive.current)wait(false)}
+  }
   useEffect(()=>{
     alive.current=true
-    const client=catalog()
-    void recoverConfirmation(client,initial).then(text=>{if(alive.current&&text)note(text)})
-      .catch(()=>{if(alive.current)note('签认回执仍待核实，请刷新进度。未自动重发。')})
+    void checkReceipt()
     return ()=>{alive.current=false}
   },[initial])
   async function act(request:Confirmation|Receipt){
@@ -52,6 +66,7 @@ export function ObserverDelivery({name,initial}:{name:string;initial:DeliveryVie
         note('已核验交付包。请在浏览器下载列表核对保存结果。')
       }
     }catch(error){
+      if(alive.current&&'route' in request&&unresolved())readback.failed(true)
       if(alive.current)note('route' in request?'未核实签认回执。请刷新进度，核对版本与签认历史。未自动重发。':exportFailure(error))
     }finally{
       pending.current=false
@@ -71,7 +86,7 @@ export function ObserverDelivery({name,initial}:{name:string;initial:DeliveryVie
       </details>:null}
     {message&&<p role="status">{message}</p>}
     {tree.owner&&(tree.root_id||tree.owner.history.length>0||tree.snapshot_id)&&
-      <DeliveryOwner catalog={catalog} key={tree.owner.seen||tree.snapshot_id||'history'} view={tree} locked={busy}
+      <DeliveryOwner catalog={catalog} key={tree.owner.seen||tree.snapshot_id||'history'} view={tree} locked={busy||!!unresolved()}
         feedback="" confirm={act} download={()=>{if(selected)void act(selected)}} downloadHistory={act}/>}
   </section>
 }

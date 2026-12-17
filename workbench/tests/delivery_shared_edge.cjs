@@ -37,6 +37,7 @@ async function run(){
     await open();
     for(const name of ["预审","上传","停止","发送","重试"])assert.ok(await button(name).isDisabled());
     assert.equal(await at(".ls-observe textarea").count(),0);
+    await owner.getByRole("button",{name:"预审依据",exact:true}).click();
     assert.ok((await owner.innerText()).includes(input.review));
     const confirm=button("确认所见版本并签认 H1");
     assert.ok(await confirm.isDisabled());
@@ -46,7 +47,7 @@ async function run(){
       const finding=evidence.locator('[data-finding="conflict"]');
       assert.match(await finding.innerText(),/Optional mode only/);
       assert.equal(await finding.locator("p small").count(),2);
-      assert.equal(await evidence.locator("button,textarea,select").count(),0);
+      assert.equal(await evidence.locator("button:not(.ls-identifier > button[aria-expanded]),input,textarea,select").count(),0);
       await owner.getByText(/核对 .* 份原件及 SHA-256/).click();
       assert.equal(await at('[data-original="'+input.other+'"]').count(),0);
       const chosen=at('[data-original="'+input.chosen+'"]');
@@ -61,8 +62,14 @@ async function run(){
     await owner.getByRole("checkbox").check();
     assert.equal(count("confirm"),0);
     assert.equal(count("export"),0);
+    await page.route(new URL("/api/projects/delivery/confirm",input.url).href,async route=>{
+      const response=await route.fetch({maxRedirects:0});
+      assert.ok(response.ok());
+      await route.abort();
+    },{times:1});
     await confirm.click();
     await owner.getByText(/本组合已签认/).waitFor();
+    assert.equal(count("receipt"),1);
     const snapshot=await at("[data-snapshot]").first().getAttribute("data-snapshot");
     assert.notEqual(snapshot,input.old);
     assert.equal(count("confirm"),1);

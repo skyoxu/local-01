@@ -5,7 +5,8 @@ import {ArrowLeft,RefreshCw} from 'lucide-react'
 import {ConfirmRefresh} from './ConfirmRefresh.tsx'
 import {current} from './navigation.ts'
 import {Preflight,nextStep,reviewGuide,type Change,type Report,type Interview} from './Preflight.tsx'
-import {DeliveryOwner,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
+import {useDeliveryReadback} from './useDeliveryReadback.ts'
+import {DeliveryOwner,pendingConfirmation,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
 import {exportFailure,exportNotice,type ExportNotice} from './exportFeedback.ts'
 import {ReviewRepair,repairing,type Repair} from './ReviewRepair.tsx'
 import {ReviewRevision} from './ReviewRevision.tsx'
@@ -89,6 +90,8 @@ export function useDelivery(visible:boolean){
   const view=saved?.project_id===nav.active&&saved?.workspace_id===nav.workspace?saved:undefined
   const flow=document.getElementById('project-flow') as Flow
   const active=()=>owner.alive&&owner.nav.active===current().active&&owner.nav.generation===current().generation
+  const readback=useDeliveryReadback(owner,()=>void update())
+  const unresolved=()=>pendingConfirmation(nav.workspace,nav.active)
   async function download(){
     const signed=view?.owner?.current
     if(!active()||!view?.owner?.can_export||!signed||owner.pending||flow.delivery!==view)return
@@ -126,6 +129,7 @@ export function useDelivery(visible:boolean){
     owner.pending=true
     wait(true)
     fail('')
+    report(unresolved()?'正在核对签认结果…':'')
     try{
       const op=crypto.randomUUID(),api=owner.nav.artifacts
       if(command&&view){
@@ -140,6 +144,7 @@ export function useDelivery(visible:boolean){
           data.generation!==data.applied_generation))throw new Error()
       const recovered=await recoverConfirmation(api,data)
       if(!active())return
+      readback.clear()
       report(recovered)
       show(data)
       flow.delivery=Object.assign(data,{reason:data.root_id?reason(data):""})
@@ -148,7 +153,10 @@ export function useDelivery(visible:boolean){
       return data
     }catch{
       if(active()){
-        fail(command?.route==='confirm'?'未核实签认回执。请刷新选材核对登录状态、版本差异和签认历史。未自动重发。':'交付选择可能已变更。请刷新选材后核对，未自动重试。')
+        const pending=unresolved()
+        if(pending)readback.failed(command?.route==='confirm')
+        report('')
+        fail(pending?'未核实签认回执。网络恢复后会自动核对，也可刷新选材。不会重复签认。':command?.route==='confirm'?'未核实签认回执。请刷新选材核对登录状态、版本差异和签认历史。未自动重发。':'交付选择可能已变更。请刷新选材后核对，未自动重试。')
         flow.delivery=undefined
         flow.observe({delivery:undefined})
         flow.changedDelivery?.()
@@ -158,6 +166,7 @@ export function useDelivery(visible:boolean){
   useEffect(()=>{
     if(!nav.active)return
     owner.alive=true
+    report('')
     flow.refreshDelivery=()=>update()
     flow.openDelivery=()=>{
       if(!active())return
