@@ -17,3 +17,11 @@
 已选的机制依据受阻且本版仍有可用候选时，在「查看核验」提供重新选择入口。仅展开候选或返回目录不改选。用户确认后，在同一次选材事务中解除与旧机制绑定的支柱评审，只匹配新机制已有的有效评审，缺失时继续阻止预审。其他选材、历史证据与快照保留，不自动派工或提交预审。
 
 G2–G4 缺少规则表且没有定位行时，允许在当前版本按核验项请求补充预览。行号 0 仅用于待判定、适用性未知且没有核验条目的指定阶段。服务端复核项目、版本、原稿哈希与该项状态。仅返回本项表格、不适用说明或澄清问题。用户采纳后追加到编辑框，明确保存新版后才重新核验。已有定位行继续使用单行修订，预览不能改变核验结论、启动预审或签认。
+
+## Shared trigger citations
+
+Mechanisms may share overlapping trigger spans on the same source line when each has
+explicit, separately cited results. Preserve trigger identities and dependencies. Reject
+duplicate result evidence, competing quantities and invalid prerequisite cycles as before.
+Retain compatible completed bindings and offer an explicit local recheck of rejected
+receipts against the original document. Subsequent pillar review still requires confirmation.

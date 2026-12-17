@@ -111,7 +111,7 @@ def effective(connection, scope, projection, review=None, *, task_id=None):
         (*scope, task_id),
     ).fetchone()
     projection = {**projection, "rule_hash": pinned[0] if pinned else None}
-    current = current and projection["rule_hash"] == save_evidence.rules("mechanics")
+    current = current and save_evidence.compatible_mechanics(projection["rule_hash"])
     if current and review is not None:
         try:
             observed = _review(connection, scope, review.task_id, projection["source"]["source_id"])
@@ -125,7 +125,7 @@ def effective(connection, scope, projection, review=None, *, task_id=None):
                     if j["kind"] == "mechanics" and j["task_id"] and j["task_id"] == task_id), None)
         if job:
             projection = {**projection, "version_id": job["version_id"]}
-            current = current and job["rule_hash"] == save_evidence.rules("mechanics")
+            current = current and job["rule_hash"] == projection["rule_hash"]
             if current and job["parent_source"]:
                 try:
                     projection["comparison"] = evidence_report.mechanics_change(

@@ -8,7 +8,7 @@ import re
 
 from .design_projection import _object, _result_id, gds_reference
 from .gds_sources import DesignInput
-from .mechanics_feedback import action_claims, feedback_edges
+from .mechanics_feedback import feedback_edges
 from .mechanics_evidence import focus_selection, verify_distinct_claims, verify_row
 from .mechanics_anchors import share_line_context
 from .mechanics_recheck import ReviewInput
@@ -236,7 +236,7 @@ class MechanicSource:
                 verify_row(facts.values(), lines, row["line"], roles, row["row_id"],
                            scope_lines=self.review.connected_lines, complete=not review_metadata["review_lines"])
         _verify_dependencies(facts)
-        verify_distinct_claims(action_claims(mechanisms.values()), lines)
+        verify_distinct_claims(mechanisms.values(), lines)
         bound_row = scope.get("focused_row") or (
             {"row_id": scope["row_id"], "line": scope["line"]} if scope["kind"] == "table_row" else None
         )

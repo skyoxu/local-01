@@ -233,6 +233,9 @@ def verify_distinct_claims(mechanisms, lines):
     normalized = {}
     line_words = {}
     scopes = _claim_scopes(lines)
+    # ADR-0046. A single input may drive several systems. Results still require exclusive evidence.
+    grounded = {m["id"] for m in mechanisms if any(
+        f["kind"] == "result" and f["status"] == "explicit" and f["sources"] for f in m["facts"])}
     for mechanism in mechanisms:
         for fact in mechanism["facts"]:
             if fact["status"] != "explicit":
@@ -241,7 +244,9 @@ def verify_distinct_claims(mechanisms, lines):
                 start, end = ref["start"], ref["end"]
                 if fact["kind"] in _ACTION_FACTS:
                     claims = ownership[(fact["kind"], ref["source_id"], ref["line"])]
+                    shared = fact["kind"] == "trigger" and mechanism["id"] in grounded
                     if any(start < old_end and old_start < end and owner != mechanism["id"]
+                           and not (shared and owner in grounded)
                            for old_start, old_end, owner in claims):
                         raise ValueError("Overlapping action evidence belongs to more than one mechanism.")
                     claims.append((start, end, mechanism["id"]))
@@ -250,7 +255,8 @@ def verify_distinct_claims(mechanisms, lines):
                         line_words[number] = _normalized(lines[number - 1][1])
                     key = (fact["kind"], ref["source_id"], scopes[number], line_words[number],
                            _normalized(ref["excerpt"]))
-                    if repeated.setdefault(key, mechanism["id"]) != mechanism["id"]:
+                    owner, line = repeated.setdefault(key, (mechanism["id"], number))
+                    if owner != mechanism["id"] and not (shared and owner in grounded and line == number):
                         raise ValueError("The same original operation is repeated under competing mechanism IDs.")
                 if fact["kind"] != "constraint" or fact["quantity_id"] is None:
                     continue

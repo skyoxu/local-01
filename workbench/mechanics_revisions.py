@@ -234,8 +234,8 @@ def history(connection, scope, original, discarded, selection=None, *, include_i
         effective = json.loads(saved["payload"])
     successor = mechanics_lineage.successor(connection, scope, original["result_id"])
     focus = effective.get("focused_rule")
-    from .save_evidence import rules
-    current = (original.get("rule_hash") == rules("mechanics") and selected == latest and effective["current_revision"] and mechanics_lineage.authoritative(connection, scope, original)
+    from .save_evidence import compatible_mechanics
+    current = (compatible_mechanics(original.get("rule_hash")) and selected == latest and effective["current_revision"] and mechanics_lineage.authoritative(connection, scope, original)
                and (selected == original_key or effective.get("anchor_contract") == 2)
                and (not focus or focus["line"] is not None)
                and any(item["id"] == selected[0] for item in current_design_inputs(connection, scope[1], scope[0])))

@@ -14,7 +14,8 @@ LAYER_RULES = {"G1": "structure-1", "G2": "dbt-1", "G3": "rt-1", "G4": "led-1"}
 PREVIOUS_PILLAR_RULES = {"mechanics": "effective-facts-2", "citations": "spine-3"}
 PILLAR_RULES = {**PREVIOUS_PILLAR_RULES, "citations": "spine-4"}
 PREVIOUS_MECHANICS_RULES = {"extraction": "complete-gdd-1", "anchors": "exact-3"}
-MECHANICS_RULES = {**PREVIOUS_MECHANICS_RULES, "feedback": "cited-loop-1"}
+CADENCE_RULES = {**PREVIOUS_MECHANICS_RULES, "feedback": "cited-loop-1"}
+MECHANICS_RULES = {**CADENCE_RULES, "shared_triggers": "distinct-results-1"}
 _outbox = ContextVar("evidence_outbox", default=None)
 
 
@@ -23,8 +24,17 @@ def digest(value):
     return sha256(_json(value).encode("utf-8")).hexdigest()
 
 
+def compatible_mechanics(contract):
+    # ADR-0046. Previously accepted claims satisfy the relaxed trigger rule without rewriting their pins.
+    return contract == rules("mechanics") or (
+        MECHANICS_RULES == {**CADENCE_RULES, "shared_triggers": "distinct-results-1"} and
+        contract == digest(CADENCE_RULES))
+
+
 def readable_rules(job):
     # ADR-0044. New dispatches require current rules. Old sealed reviews retain their exact payload.
+    if job["kind"] == "mechanics" and job["state"] == "completed":
+        return compatible_mechanics(job["rule_hash"])
     return job["rule_hash"] == rules(job["kind"]) or (
         job["kind"] == "pillars" and job["state"] == "completed" and
         job["rule_hash"] == digest(PREVIOUS_PILLAR_RULES))

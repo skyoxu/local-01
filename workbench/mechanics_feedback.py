@@ -1,39 +1,5 @@
-"""Mechanical representation of shared cadence and feedback in a complete, cited GDD."""
-from collections import defaultdict
+"""Separate cited gameplay feedback from invalid prerequisite cycles."""
 import re
-
-
-_CADENCE = re.compile(r"每(?:个)?(?:回合|轮|局|场|天)|(?:each|every) (?:turn|round|match|day)", re.I)
-
-
-def _anchor(fact):
-    if fact["status"] == "explicit" and len(fact["sources"]) == 1:
-        ref, = fact["sources"]
-        return ref["source_id"], ref["line"], ref["start"], ref["end"]
-
-
-def _shared_cadence(mechanisms):
-    # A time qualifier attached to different actions is a scope, not multiple player operations.
-    ticks = defaultdict(list)
-    for mechanism in mechanisms:
-        for fact in mechanism["facts"]:
-            anchor = _anchor(fact)
-            if (anchor and fact["kind"] == "trigger" and not fact["depends_on"] and not fact["quantity_id"]
-                    and _CADENCE.fullmatch(fact["sources"][0]["excerpt"])):
-                ticks[anchor].append((mechanism, fact))
-    for anchor, group in ticks.items():
-        if len(group) < 2 or len({m["id"] for m, _ in group}) != len(group):
-            continue
-        effects = []
-        for mechanism, tick in group:
-            spans = [key for f in mechanism["facts"] if f["kind"] == "result" and tick["id"] in f["depends_on"]
-                     and (key := _anchor(f)) and key[:2] == anchor[:2] and key[2] >= anchor[3]]
-            if not spans:
-                break
-            effects.append(spans[0])
-        if len(effects) == len(group) and all(a[3] <= b[2] for a, b in zip(sorted(effects), sorted(effects)[1:])):
-            for _, tick in group:
-                tick["kind"] = "scope"
 
 
 def _components(facts):
@@ -80,10 +46,3 @@ def feedback_edges(facts):
         for fact in members:
             edges.update((fact["id"], k) for k in fact["depends_on"] if k in group)
     return edges
-
-
-def action_claims(mechanisms):
-    # Only compare actions for ownership. Preserve all original trigger IDs, citations and relationships.
-    groups = [{**m, "facts": [dict(f) for f in m["facts"]]} for m in mechanisms]
-    _shared_cadence(groups)
-    return groups

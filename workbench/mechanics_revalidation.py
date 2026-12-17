@@ -10,7 +10,8 @@ from .paths import ProjectError
 def eligible(job):
     return (job["kind"] == "mechanics" and job["executor"] == "opencode" and job["state"] == "failed"
             and job["diagnostic"] == "invalid_mechanics_result" and not job["result_id"] and job["last_sent"]
-            and job["rule_hash"] == ledger.digest(ledger.PREVIOUS_MECHANICS_RULES))
+            and job["rule_hash"] in (ledger.digest(ledger.PREVIOUS_MECHANICS_RULES), ledger.digest(ledger.CADENCE_RULES))
+            and job["rule_hash"] != ledger.rules("mechanics"))
 
 
 def validate(db, project, store, task, request):

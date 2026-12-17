@@ -24,14 +24,22 @@ class Revalidate(EvidenceService, TestCase):
                 fact["source_refs"][0]["source_id"] = work.mechanics.source_id
         return {"text": json.dumps(raw)}
 
-    def reject(self):
-        with patch.object(save_evidence, "MECHANICS_RULES", save_evidence.PREVIOUS_MECHANICS_RULES), \
+    def reject(self, contract=save_evidence.PREVIOUS_MECHANICS_RULES):
+        with patch.object(save_evidence, "MECHANICS_RULES", contract), \
                 patch("workbench.mechanics.feedback_edges", return_value=set()):
             self.save(TEXT)
             self.job = self.wait_for(lambda jobs: jobs[1]["state"] == "failed")[1]
             self.assertEqual(self.job["diagnostic"], "invalid_mechanics_result")
         self.request = dict(self.scope, generation=0, confirm_recheck=True, **{
             k:self.job[k] for k in ("event_id", "task_id", "operation_id", "attempt", "source_id", "version_id")})
+
+    def test_cadence_rejection_can_reuse_the_receipt(self):
+        self.reject(save_evidence.CADENCE_RULES)
+        self.assertTrue(save_evidence.readable_rules(dict(self.job, state="completed")))
+        self.assertTrue(self.report(self.job)["save_evidence"]["jobs"][1]["can_recheck"])
+        self.api.request("POST", evidence_runtime.RETRY, self.request)
+        self.wait_for(lambda j: len(j)==3 and all(i["state"]=="completed" for i in j))
+        self.assertEqual(self.sent, ["extraction", "review"])
 
     def test_read_only_reparse_across_workers(self):
         self.reject()

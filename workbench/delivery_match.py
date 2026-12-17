@@ -276,6 +276,8 @@ def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_
                    members=sorted(view["members"], key=lambda ref: ref["version_id"]),
                    layers=rules["layers"], receipt=rules["receipt"], decisions=report["decisions"],
                    contracts={k: save_evidence.rules(k) for k in ("layers", "mechanics", "pillars")})
+    if mechanics and save_evidence.compatible_mechanics(mechanics.get("rule_hash")):
+        binding["contracts"]["mechanics"] = mechanics["rule_hash"]
     binding["prototype"] = view["prototype"]
     view["combination_id"] = save_evidence.digest(binding)
     return view, dict(binding=binding, report=report, originals=originals)
