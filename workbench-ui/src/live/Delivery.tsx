@@ -17,6 +17,7 @@ import {ReviewItem,type EvidenceView} from './ReviewItem.tsx'
 import type {Gate} from './PrototypeCheck.tsx'
 import {hasUsableExtraction,rematchMechanics,reviewEntry} from './reviewEntry.ts'
 import {useInspectionRoute} from './InspectionRoute.tsx'
+import {label,describe,layers,guidance} from './deliveryLabels.ts'
 import './delivery.css'
 
 type FileRef={prototype?:Gate;pending_stage?:string|null;filename:string;native_name:string;version_id:string;group_id?:string;revision:number}
@@ -35,27 +36,6 @@ type Flow=HTMLElement&{reviewEntry?:typeof reviewEntry;observe:(fields:{delivery
   openDelivery?:()=>void;preparePreflight?:(generation:number)=>void;changedDelivery?:()=>void;delivery?:DeliveryView;prepareDelivery?:()=>boolean}
 type Action={action:string;snapshot_id?:string;kind?:string;id?:string;version_id?:string}
 declare function saveHandoffZip(document:Document, blob:Blob, confirmationId:string):void
-const short=(id:string)=>id?.slice(0,12)
-const words:Record<string,string>={
-  conflicting_extractions:'有多份可用的提取结果，请选择一份',
-  gdd:'设计稿',brief:'简报',mechanics:'机制与规则',pillars:'支柱评审',narrative:'叙事设计',ux:'视觉与交互',
-  draft:'设计稿正文',direction:'视觉与交互',unverified:'所选版本',source:'引用来源',decision:'退回项',unavailable:'缺少可用版本',ambiguous:'有多版，请选一版',unselected:'待选',
-  missing_members:'缺件或内容变化',selection_changed:'失效或组别不符',root_changed:'原稿失效',historical:'历史版本',
-  loop:'核心循环',experience:'目标体验',incomplete:'未写全',verified_version:'本稿的有效材料',one_version:'一个版本',
-  reuse_unverified:'复用关系未核实',mechanics_required:'须先核对机制',insufficient_direction:'证据不足',
-  interaction_evidence_required:'交互反馈',visual_evidence_required:'视觉方向',mechanic:'机制原文',
-  applicable_pass_or_exclusion:'适用层通过或有依据地排除',pillar:'设计支柱',premise:'设计前提',
-  pillar_source_insufficient:'缺少支柱评审原文',mechanic_fact_pending:'未决事实',mechanic_evidence_required:'缺少机制出处',
-  full_extraction_required:'缺少完整机制提取',pass:'通过',not_applicable:'有据排除',stale:'待复查',issue:'存在问题',pending:'待判定',
-}
-const label=(value:string)=>words[value]||(/^[a-f0-9]{64}$/.test(value)?short(value):value)
-const describe=(file:FileRef)=>file.filename+' · '+short(file.version_id)
-// ADR-0031/32/35. Show evidence gaps before comparison. The service alone grants clearance.
-const layers:Record<string,string>={
-  G1:'文档结构与引用',G2:'数值与单位一致性',G3:'规则分支与场景',G4:'数值叠加与复算'}
-const guidance:Record<string,string>={
-  G1:'核对正文、附件和章节引用。',G2:'补充数值来源、单位及使用位置，或注明不适用的理由。',
-  G3:'补充场景、条件及预期结果，或注明不适用的理由。',G4:'补充起始值、计算顺序与取整方式，或注明不适用的理由。'}
 function issues(view:DeliveryView){
   const groups=new Map<string,{gap:Gap;text:string}[]>()
   for(const g of view.gaps){
@@ -96,6 +76,8 @@ export function useDelivery(visible:boolean){
   const nav=current()
   const owner=useMemo(()=>({nav,alive:false,pending:false}),[nav.workspace,nav.active,nav.generation])
   const [saved,show]=useState<DeliveryView>(),[busy,wait]=useState(false),[error,fail]=useState('')
+  // ADR-0035. A submitted command can outlive its HTTP response and the review dialog.
+  const [launch,track]=useState<typeof owner>()
   const [entry,enter]=useState<number>()
   const [recovery,report]=useState('')
   const [notice,notify]=useState<ExportNotice>()
@@ -141,6 +123,8 @@ export function useDelivery(visible:boolean){
     owner.pending=true
     wait(true)
     fail('')
+    const starting=command?.route==='preflight'&&command.body.action==='review'
+    if(starting)track(owner)
     report(unresolved()?'正在核对签认结果…':'')
     try{
       const op=crypto.randomUUID(),api=owner.nav.artifacts
@@ -167,6 +151,7 @@ export function useDelivery(visible:boolean){
       const recovered=await recoverConfirmation(api,data)
       if(!active())return
       readback.clear()
+      track(undefined)
       report(recovered)
       show(data)
       flow.delivery=Object.assign(data,{reason:data.root_id?reason(data):""})
@@ -178,6 +163,7 @@ export function useDelivery(visible:boolean){
         const pending=unresolved()
         const review=command?.route==='preflight'&&['review','revise'].includes(String(command.body.action))
         const interrupted=(review||command?.route==='confirm')&&!refused(error)
+        if(starting&&!interrupted)track(undefined)
         if(pending||interrupted||(!command&&!fields))readback.failed(interrupted)
         report('')
         fail(pending?'未核实签认回执。网络恢复后会自动核对，也可刷新选材。不会重复签认。':
@@ -212,7 +198,9 @@ export function useDelivery(visible:boolean){
     return ()=>clearInterval(timer)
   },[view,owner])
   const feedback=exportNotice(notice,nav,error?undefined:view?.owner?.current?.snapshot_id,error?undefined:view?.owner)
-  return {view,busy,error,update,recovery,entry,enter,download,feedback,catalog:()=>nav.artifacts}
+  const preflightProgress=launch===owner||view?.preflight?.status==='running'
+    ? error?'正在核对交付预审结果…':'正在进行交付预审…' : ''
+  return {view,busy,error,update,recovery,entry,enter,download,feedback,preflightProgress,catalog:()=>nav.artifacts}
 }
 
 export function Delivery({controller,evidence}:{controller:ReturnType<typeof useDelivery>;evidence?:EvidenceView}){

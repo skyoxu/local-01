@@ -103,6 +103,22 @@ async function run(){
     await button("仅本地检查与复用").waitFor();
     await guide.filter({hasText:"预算"}).waitFor();
     assert.equal(await review.locator("button[data-interview-action]").count(),0);
+    const progress=at('.ls-summary-tip[data-channel="preflight"][data-tone="running"]');
+    async function visibleProgress(){
+      await progress.waitFor();
+      assert.match(await progress.innerText(),/交付预审/);
+      assert.equal(await progress.locator("svg").evaluate(el=>getComputedStyle(el).animationName),"ls-refresh-spin");
+      // Check the actual paint order over the modal backdrop, not just DOM visibility.
+      await page.waitForFunction(()=>{
+        const el=document.querySelector('.ls-summary-tip[data-channel="preflight"][data-tone="running"]');
+        if(!el)return false;
+        const r=el.getBoundingClientRect();
+        el.style.pointerEvents="auto";
+        try{return r.top>=0&&r.top<65&&el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}
+        finally{el.style.removeProperty("pointer-events")}
+      },null,{timeout:1500});
+    }
+    assert.equal(await progress.count(),0);
     await next("ready");
     await review.getByRole("checkbox").check();
     let starts=0;
@@ -116,7 +132,17 @@ async function run(){
     },{times:1});
     await click("启动交付预审");
     await dialog.getByRole("alert").filter({hasText:"正在核对交付进度"}).waitFor();
+    await visibleProgress();
+    await state("running");
+    await visibleProgress();
+    await close();
+    await page.waitForTimeout(5400);
+    await visibleProgress();
+    await reopen();
+    await visibleProgress();
+    await next("running");
     await state("conflict");
+    await progress.waitFor({state:"detached"});
     assert.equal(starts,1);
     const lights=()=>at("#project-flow li").evaluateAll(rows=>rows.slice(-3).map(row=>
       getComputedStyle(row.querySelector(".flow-icon")).backgroundColor));
@@ -188,6 +214,7 @@ async function run(){
     assert.equal(await review.locator("button[data-interview-action]").count(),0);
     async function passedReview(){
       await state("passed");
+      await progress.waitFor({state:"detached"});
       assert.equal(await review.locator("section[aria-label=预审访谈],button[data-interview-action],button.primary,textarea").count(),0);
       const history=review.locator("details.ls-preflight-history");
       const title=history.locator("summary");
@@ -198,7 +225,11 @@ async function run(){
       assert.equal(await history.locator("button,input,textarea").count(),0);
       await verifyChoice("前往创作者签认",green);
     }
+    let release;
+    const hold=new Promise(done=>{release=done});
+    await page.route("**/delivery/preflight",async route=>{await hold;await route.continue()},{times:1});
     await click("手动复审 · 复用有效证据");
+    try{await visibleProgress()}finally{release()}
     await passedReview();
     assert.deepEqual(await lights(),["rgb(22, 134, 76)",gray,gray]);
     await guide.filter({hasText:"签认"}).waitFor();
@@ -224,7 +255,7 @@ async function run(){
     assert.equal(await at('#project-flow [data-step="review"]').getAttribute("data-status"),"done");
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({browser:context.browser().version(),skipped:true,conflict:original,returned:true,
-      lost_start_response:true,retry_unsent:true,reconciled_unknown:true,closed:true,anchor:sample.anchor,restored:true,explicit_recheck:true,manual_consent_required:true,unsigned_export_blocked:true}));
+      progressAcrossModal:true,progressBeyondFiveSeconds:true,progressCleared:true,lost_start_response:true,retry_unsent:true,reconciled_unknown:true,closed:true,anchor:sample.anchor,restored:true,explicit_recheck:true,manual_consent_required:true,unsigned_export_blocked:true}));
   }catch(error){
     console.error(error,errors,(await review.innerText({timeout:800}).catch(()=>"Missing preflight")).slice(0,930));
     process.exitCode=1;

@@ -4,6 +4,7 @@ from collections import Counter
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+from threading import Event
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -50,6 +51,8 @@ class PairedPreflight(DeliveryFixture, unittest.TestCase):
             target.update(finding="conflict", needs_creator_decision=True, decision="Player count", reason="Solo versus mandatory matching.",
                           action="Check whether campaign and demo refer to the same mode.")
 
+        finish_review = Event()
+
         def reply(work, _):
             work.transition("session_ready", session_id="ses_" + work.task["task_id"])
             if work.interview:
@@ -68,6 +71,7 @@ class PairedPreflight(DeliveryFixture, unittest.TestCase):
                 return response(work, question="战役与演示的人数是否相同？", answers=answers,
                                 recommended=2, finish=bool(work.interview["decisions"]))
             if work.task["role"] == delivery_preflight.ROLE:
+                self.assertTrue(finish_review.wait(40))
                 return answer(work, change=dispute)
             return {"text": "Synthetic anchor"}
 
@@ -98,6 +102,14 @@ class PairedPreflight(DeliveryFixture, unittest.TestCase):
                                       requested=report.get("requested", 0), reused=report.get("reused", 0),
                                       covered=report["covered"], pairs=report["pairs"], calls=dict(counts)))
                 send({})
+                if state == "ready":
+                    try:
+                        expect("running")
+                        active = self.instance.request("POST", delivery_selection.READ, self.address)
+                        self.assertEqual(active["preflight"]["status"], "running")
+                    finally:
+                        finish_review.set()
+                    send({})
 
         result = harness(self.server, "preflight", self.root / "profile", sync,
                          script=Path(__file__).with_suffix(".cjs"), root=self.root_id, anchor=anchor,

@@ -169,9 +169,9 @@ function Studio(){
     if(small){left.current?.expand();requestAnimationFrame(()=>id('new-project').click())}
     else id('new-project').click()
   }
-  const tips=useSummaryTips(current().active+':'+current().generation)
   const activity=useActivity(summary)
   const delivery=useDelivery(summary&&!child)
+  const tips=useSummaryTips(current().active+':'+current().generation,delivery.preflightProgress)
   const evidence=useEvidence(delivery.view)
   const refreshing=useEvidenceRefresh(evidence.view,tips.signal)
   const navigation=useNavigation(()=>slide(false),createProject)
