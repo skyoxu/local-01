@@ -38,6 +38,12 @@ def classify(result, source, doc):
     for item in analysis["findings"]:
         if item["status"] == "block":
             hard.append(dict(item, check=item["code"], code="prototype_blocked"))
+    # Recompute against current verified citations, excluding withdrawn and stale facts.
+    from .mechanics import MechanicSource, quantity_warnings
+    if len({f.get("quantity_id") for f in verified.values() if f.get("quantity_id")}) > 1:
+        keys = quantity_warnings(verified.values(), list(MechanicSource(source["id"], source["revision"], doc).lines()))
+        if keys:
+            analysis["findings"].append(dict(code="quantity_conflict", status="warning", facts=keys))
     analysis["pending"] = sorted(advisory)
     analysis["issues"] = hard
     return projection, analysis
@@ -59,6 +65,7 @@ def describe(layers, receipt, analysis):
     if analysis:
         blocked.extend(i["code"] for i in analysis["issues"])
         warnings.extend(analysis["pending"])
+        warnings.extend(f["code"] for f in analysis.get("findings", ()) if f["code"]=="quantity_conflict")
         warnings.extend(k for k,v in analysis["checks"].items() if v=="warning")
     state = ("blocked" if blocked else "waiting" if "waiting" in states.values() or not analysis
              else "warning" if warnings else "ready")

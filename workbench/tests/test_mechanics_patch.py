@@ -16,7 +16,7 @@ def source(text=TEXT):
 
 
 class LocalRepair(TestCase):
-    def test_all_four_errors_and_large_base(self):
+    def test_hard_errors_only_and_large_base(self):
         original = fixture()
         cards, energy = [group["facts"] for group in original["mechanisms"]]
         cards[1]["depends_on"] = ["draw"]
@@ -31,19 +31,21 @@ class LocalRepair(TestCase):
         raw = json.dumps(original)
         self.assertGreater(len(raw.encode()),24576)
         plan = patch.diagnose(source(), raw)
-        self.assertEqual(set(plan["issues"]), {"draw","turn","fill","cap0","cap1"})
+        self.assertEqual(set(plan["issues"]), {"draw","turn","fill"})
         context = dict(patch=plan, errors=["cycle"])
         data = json.loads(patch.prompt(source(), context).split("\n",1)[1])
         self.assertEqual({r["id"] for r in data["facts"]}, set(plan["issues"]))
         self.assertNotIn("base",data)
         self.assertEqual(data["missing"],["missing"])
         good = fixture()["mechanisms"]
-        corrections = [good[0]["facts"][1], *good[1]["facts"], dict(cards[6],quantity_id="value0")]
+        corrections = [good[0]["facts"][1], *good[1]["facts"]]
         result = patch.merge(source(),plan,json.dumps(dict(facts=corrections,quantities=[])))
         projected = source().project(TASK,result)
         self.assertEqual(projected["record_count"],104)
         self.assertEqual(json.loads(result)["mechanisms"][0]["facts"][7:], cards[7:])
-        self.assertEqual(len(projected["quantities"]),1)
+        self.assertEqual(len(projected["quantities"]),2)
+        self.assertEqual(projected["quantity_warnings"],["cap0","cap1"])
+        self.assertIsNone(patch.diagnose(source(),result))
         self.assertEqual(json.loads(raw),original)
 
     def test_unrelated_changes_rejected_and_merged_result_revalidated(self):

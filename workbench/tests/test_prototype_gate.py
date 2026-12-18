@@ -138,6 +138,22 @@ class GateTests(DeliveryFixture, unittest.TestCase):
         self.assertEqual({i["detail"]["check"] for i in view["gaps"] if i["actual"]=="prototype_blocked"},
                          {"B2","B4"})
 
+    def test_overlapping_quantity_definitions_keep_both_citations_without_blocking_selection(self):
+        raw = samples.extraction(self.source["id"])
+        facts = raw["mechanisms"][0]["facts"]
+        for key in ("price", "cost"):
+            raw["quantities"].append(dict(id=key, label=key))
+            facts.append(dict(facts[0], kind="constraint", id="q_"+key, quantity_id=key))
+        with patch.object(samples, "extraction", return_value=raw):
+            self.ready()
+        view, combo = self.evaluate()
+        self.assertTrue(view["eligible"], view["gaps"])
+        self.assertIsNotNone(combo)
+        gate = view["prototype"]
+        self.assertEqual((gate["state"], gate["blockers"]), ("warning", 0))
+        warnings = [w for w in gate["analysis"]["findings"] if w["code"]=="quantity_conflict"]
+        self.assertEqual(warnings, [dict(code="quantity_conflict", status="warning", facts=["q_price","q_cost"])])
+
     def test_ambiguous_data_cannot_hide_a_known_failure(self):
         f = dict(status="pending",code="dbt_unit_ambiguous",sources=[dict(line=8)])
         layer = dict(status="pending",applicability="applicable",findings=[f])

@@ -155,7 +155,7 @@ class MechanicsProjectionTests(unittest.TestCase):
             with self.assertRaises(NativeOutcome):
                 source.project(TASK, json.dumps({"mechanisms": [mutation], "quantities": []}), "M1")
 
-    def test_duplicate_action_evidence_and_conflicting_quantities_are_rejected(self):
+    def test_duplicate_action_is_rejected_but_competing_quantities_are_advisory(self):
         raw = native_result(SOURCE)
         duplicate = deepcopy(raw["mechanisms"][0]["facts"][0])
         duplicate["id"] = "second-trigger"
@@ -168,5 +168,6 @@ class MechanicsProjectionTests(unittest.TestCase):
         authority["source_refs"] = [reference(5, "10 件", SOURCE)]
         raw["quantities"].append({"id": "second-cap", "label": "储物格容量"})
         raw["mechanisms"][0]["facts"].append(authority)
-        with self.assertRaises(NativeOutcome):
-            self.source().project(TASK, json.dumps(raw))
+        result = self.source().project(TASK, json.dumps(raw))
+        self.assertEqual(result["quantity_warnings"], ["cap", "renamed-cap"])
+        self.assertEqual(len(result["quantities"]), 2)

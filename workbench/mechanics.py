@@ -10,7 +10,7 @@ import re
 from .design_projection import _object, _result_id, gds_reference
 from .gds_sources import DesignInput
 from .mechanics_feedback import feedback_edges
-from .mechanics_evidence import focus_selection, verify_distinct_claims, verify_row
+from .mechanics_evidence import focus_selection, quantity_warnings, verify_distinct_claims, verify_row
 from .mechanics_anchors import share_line_context
 from .mechanics_recheck import ReviewInput
 from .native import NativeOutcome
@@ -243,6 +243,7 @@ class MechanicSource:
                            scope_lines=self.review.connected_lines, complete=not review_metadata["review_lines"])
         _verify_dependencies(facts)
         verify_distinct_claims(mechanisms.values(), lines)
+        warnings = quantity_warnings(facts.values(), lines)
         bound_row = scope.get("focused_row") or (
             {"row_id": scope["row_id"], "line": scope["line"]} if scope["kind"] == "table_row" else None
         )
@@ -251,6 +252,7 @@ class MechanicSource:
                 **({"playability": raw["playability"]} if raw["playability"] and scope["kind"]=="complete_gdd"
                    and playable_model.inspect(raw["playability"], {k for k,v in facts.items() if v["status"]=="explicit"})
                    ["scope"] != "unavailable" else {}),
+                **({"quantity_warnings": warnings} if warnings else {}),
                 "mechanisms": list(mechanisms.values()),
                 "line_context": share_line_context(mechanisms.values(), lines=lines,
                                                    pending=review_metadata.get("pending_spans", ())),

@@ -36,11 +36,12 @@ class RowAuthorityTests(unittest.TestCase):
              "source_refs": [reference(2, second, SOURCE)]}
         raw = {"mechanisms": [{"id": "inventory", "title": "背包", "facts": [a, b]}],
                "quantities": [{"id": "capacity", "label": "容量"}, {"id": "other", "label": "别名"}]}
-        with self.assertRaises(NativeOutcome):
-            project(first + "\r\n" + second, raw)
+        warned = project(first + "\r\n" + second, raw)
+        self.assertEqual(warned["quantity_warnings"], ["cap", "other-cap"])
         a["source_refs"][0]["line"] = 2
         b["source_refs"][0]["line"] = 5
         resolved = project("## 东仓库\r\n" + first + "\r\n\r\n## 西仓库\r\n" + second, raw)
+        self.assertNotIn("quantity_warnings", resolved)
         self.assertEqual([entry["id"] for entry in resolved["quantities"]], ["capacity", "other"])
         self.assertEqual(resolved["mechanisms"][0]["facts"][1]["sources"][0]["excerpt"], second)
 

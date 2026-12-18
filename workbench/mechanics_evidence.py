@@ -234,8 +234,6 @@ def verify_distinct_claims(mechanisms, lines, report=None):
 
     ownership = defaultdict(list)
     repeated = {}
-    authorities = defaultdict(list)
-    normalized = {}
     line_words = {}
     scopes = _claim_scopes(lines)
     # ADR-0046. A single input may drive several systems. Results still require exclusive evidence.
@@ -263,19 +261,34 @@ def verify_distinct_claims(mechanisms, lines, report=None):
                     owner, line, other = repeated.setdefault(key, (mechanism["id"], number, fact["id"]))
                     if owner != mechanism["id"] and not (shared and owner in grounded and line == number):
                         conflict(other, fact["id"], "The same original operation is repeated under competing mechanism IDs.")
-                if fact["kind"] != "constraint" or fact["quantity_id"] is None:
-                    continue
-                claims = authorities[(ref["source_id"], ref["line"])]
-                for old_start, old_end, quantity, other in claims:
-                    if start < old_end and old_start < end and quantity != fact["quantity_id"]:
-                        conflict(other, fact["id"], "One source authority cannot define competing quantity identities.")
-                claims.append((start, end, fact["quantity_id"], fact["id"]))
-                phrase = _authority_phrase(ref["excerpt"])
-                if phrase is not None:
-                    key = (ref["source_id"], scopes[ref["line"]], phrase)
-                    quantity, other = normalized.setdefault(key, (fact["quantity_id"], fact["id"]))
-                    if quantity != fact["quantity_id"]:
-                        conflict(other, fact["id"], "The same grounded value in one scope has competing quantity identities.")
+
+
+def quantity_warnings(facts, lines):
+    """Report conflicting identifiers without changing the model's values or rejecting a citation."""
+    authorities = defaultdict(list)
+    normalized = {}
+    scopes = _claim_scopes(lines)
+    affected = {}
+    for fact in facts:
+        quantity = fact["quantity_id"]
+        if fact["kind"] != "constraint" or quantity is None or fact["status"] != "explicit":
+            continue
+        for ref in fact["sources"]:
+            number, start, end = ref["line"], ref["start"], ref["end"]
+            claims = authorities[(ref["source_id"], number)]
+            for old_start, old_end, old_quantity, other in claims:
+                if start < old_end and old_start < end and old_quantity != quantity:
+                    affected.setdefault(other, None)
+                    affected.setdefault(fact["id"], None)
+            claims.append((start, end, quantity, fact["id"]))
+            phrase = _authority_phrase(ref["excerpt"])
+            if phrase is not None:
+                key = (ref["source_id"], scopes[number], phrase)
+                old_quantity, other = normalized.setdefault(key, (quantity, fact["id"]))
+                if old_quantity != quantity:
+                    affected.setdefault(other, None)
+                    affected.setdefault(fact["id"], None)
+    return list(affected)
 
 
 def _claim_scopes(lines):
