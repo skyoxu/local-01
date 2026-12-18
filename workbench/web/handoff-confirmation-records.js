@@ -220,7 +220,7 @@ function bindProjectProgress(document) {
     const h1 = receipt ? "项目最近签认 · v" + receipt.revision + " · " + receipt.confirmed_utc : savedProjectConfirmation(baseline) ? "项目最近签认 · v" + baseline.project_revision + " · " + baseline.confirmed_utc : "尚无 H1";
     const job = currentMechanicsJob(state, selected.id, draft);
     const stepLabel = id => id === "direction" && ux?.inherited && !uxBusy
-      ? "已完成 · 成果来自同一工作稿的早期修订，交付时需另行核对" : id === "mechanics" && progress[id] === "answer" && job?.state === "completed"
+      ? "已完成 · 沿用同一工作稿的早期修订成果，交付预审时核对一致性" : id === "mechanics" && progress[id] === "answer" && job?.state === "completed"
       ? "已提取，待核对" : labels[progress[id] || "waiting"];
     snapshot = valid && !historical || delivery ? { source, version:draft?.version_id, ux, uxBusy,
       needsMechanics, mechanic:mechanicsProgress(job), reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,

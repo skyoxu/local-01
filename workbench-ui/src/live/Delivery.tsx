@@ -21,7 +21,7 @@ import {label,describe,layers,guidance} from './deliveryLabels.ts'
 import './delivery.css'
 
 type FileRef={prototype?:Gate;pending_stage?:string|null;filename:string;native_name:string;version_id:string;group_id?:string;revision:number}
-type Option={id:string;files?:FileRef[];ids?:string[];task_id?:string;relation_id?:string}
+type Option={id:string;inheritance?:{origin:string;members:FileRef[]};files?:FileRef[];ids?:string[];task_id?:string;relation_id?:string}
 type Gap={location:string;expected:string;actual:string;action:string;files?:string[]
   detail?:{status?:string;mechanic_id?:string;fact_id?:string;reason?:string}}
 export type DeliveryView={prototype?:Gate;root_id:string|null;generation:number;workspace_id:string;project_id:string

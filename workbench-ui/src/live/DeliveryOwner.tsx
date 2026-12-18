@@ -1,3 +1,4 @@
+import {InheritedMaterials} from './ReviewMaterials.tsx'
 import {Identifier} from './Identifier.tsx'
 // AD-7/11/12, ADR-0031/32/35. An explicit action is the only writer.
 import {useState} from 'react'
@@ -141,6 +142,7 @@ export function DeliveryOwner({exporting,catalog,view,locked,confirm,open,downlo
   const before=changes(state.since_preflight),previous=changes(state.changes)
   return <fieldset id="delivery-owner" tabIndex={-1} disabled={locked}>
     <legend>{exporting?"核对签认快照后下载":"创作者签认 H1"}</legend>
+    {(!exporting||state.current)&&<InheritedMaterials view={view}/>}
     <Decisions items={state.decisions}/>
     {view.snapshot_id?<p role="status">{state.current?'只读快照 · 输入 @ 仅引用这次冻结的文字原件。':'快照原件无法核实，请返回项目目录。'}</p>:
       !exporting&&view.root_id&&<>

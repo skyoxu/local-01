@@ -4,7 +4,7 @@ import type {DeliveryView} from './Delivery.tsx'
 const short=(id:string)=>id?.slice(0,12)
 const words:Record<string,string>={
   conflicting_extractions:'有多份可用的提取结果，请选择一份',
-  gdd:'设计稿',brief:'简报',mechanics:'机制与规则',pillars:'支柱评审',narrative:'叙事设计',ux:'视觉与交互',
+  gdd:'设计稿',brief:'简报',supporting:'设计拆分与决定记录',mechanics:'机制与规则',pillars:'支柱评审',narrative:'叙事设计',ux:'视觉与交互',
   draft:'设计稿正文',direction:'视觉与交互',unverified:'所选版本',source:'引用来源',decision:'退回项',unavailable:'缺少可用版本',ambiguous:'有多版，请选一版',unselected:'待选',
   missing_members:'缺件或内容变化',selection_changed:'失效或组别不符',root_changed:'原稿失效',historical:'历史版本',
   loop:'核心循环',experience:'目标体验',incomplete:'未写全',verified_version:'本稿的有效材料',one_version:'一个版本',

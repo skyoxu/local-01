@@ -30,12 +30,31 @@ export function ExtractionNotice({view}:{view:DeliveryView}){
   </div>
 }
 
+// ADR-0052. Show the origin separately from the current GDD and its review.
+export function InheritedMaterials({view}:{view:DeliveryView}){
+  const groups=Object.values(view.pins??{}).filter(pin=>pin.inheritance)
+  if(!groups.length)return null
+  const reviewed=!!view.owner?.current||view.preflight?.status==='passed'
+  return <div data-inherited-materials="" className="delivery-file">
+    <strong>沿用同一工作稿的早期成果</strong>
+    <p>{reviewed?'以下材料已随本次 GDD 完成预审。':'本次预审将核对以下材料与当前 GDD 是否一致。'}</p>
+    {groups.map(pin=>{
+      const source=pin.inheritance!
+      const original=source.members.find(m=>m.version_id===source.origin)
+      return <div key={pin.id} data-inherited-group={pin.id}>
+        {pin.files?.map(f=>f.filename).join('、')}
+        <small>来源 · {original?.filename} <Identifier label="来源修订" value={source.origin}/></small>
+      </div>
+    })}
+  </div>
+}
+
 export function DeliveryScope({view}:{view:DeliveryView}){
   const pairs=view.options?.ux?.length||0
-  return <p className="ls-delivery-scope">已选 {view.members.length} 份材料，签认后仅导出所选原件、引用附件与本次核验资料。
+  return <><p className="ls-delivery-scope">已选 {view.members.length} 份材料，签认后仅导出所选原件、引用附件与本次核验资料。
     {view.pins.ux?'已包含视觉设计与交互体验。':pairs?
       '另有 '+pairs+' 组视觉与交互文件未选入，可在「关联材料」中选择。':
-      '本次未选入独立的视觉与交互文件。'}</p>
+      '本次未选入独立的视觉与交互文件。'}</p><InheritedMaterials view={view}/></>
 }
 
 export function ReviewMaterials({view,locked,update,label,describe}:Props){
@@ -56,6 +75,7 @@ export function ReviewMaterials({view,locked,update,label,describe}:Props){
         .map(item=><div key={item.id}><button type="button" data-option={item.id} aria-pressed={!confirm&&pin?.id===item.id}
           disabled={locked||(!confirm&&pin?.id===item.id)} onClick={()=>void update({action:'select',kind,id:item.id})}>
           {confirm?'确认采用':pin?.id===item.id?'已选':'选择'} · 候选 {options.indexOf(item)+1} {item.relation_id?'已核实复用':''}
+          {item.inheritance&&<small>同一工作稿 · 早期修订</small>}
           {item.files?.map(file=><small key={file.version_id}>{file.filename}</small>)}
           {item.ids&&<small>{item.ids.join('、')}</small>}
         </button>
