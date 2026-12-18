@@ -116,7 +116,7 @@ def _mechanics(db, scope, source, document, pins, options, gaps, match, view, pa
     return projection, reports.get(reviewed["id"]) if reviewed else None, analyses[selected["id"]]
 
 
-def _materials(db, scope, items, root, source, docs, narrative, pins, gaps, match):
+def _materials(db, scope, items, root, source, docs, narrative, pins, gaps, match, first_prepare=False):
     portfolio = design_portfolio.bound_evidence(db, scope, evidence._pillar_source(source), docs)
     fixed, options, pairs, damaged = delivery_tree.graph(db, scope, items, root, portfolio, narrative)
     chosen = _resolve("brief", options["brief"], pins, gaps, True, match)
@@ -142,7 +142,9 @@ def _materials(db, scope, items, root, source, docs, narrative, pins, gaps, matc
                 gaps.extend(gap("ux", group, "missing_members", "prepare_ux", files=missing)
                             for group, missing in damaged_pairs)
                 continue
-        current = _resolve(kind, allowed, pins, gaps, needed, match, db=db, scope=scope)
+        # Include one complete same-branch pair on first preparation only. Never undo a later opt-out.
+        include = needed or (kind == "ux" and first_prepare and match and len(allowed) == 1)
+        current = _resolve(kind, allowed, pins, gaps, include, match, db=db, scope=scope)
         if current:
             members.update((ref["version_id"], ref) for ref in current["files"])
             if kind == "ux":
@@ -230,7 +232,8 @@ def stage_map(db, scope, project, only=None, *, diagnostics=None, path=None):
     return result
 
 
-def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_pins=None, choosing=False):
+def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_pins=None, choosing=False,
+             first_prepare=False):
     """Reconstruct the exact combination inside the caller's observation or write transaction."""
     items, _ = artifact_revisions.history(db, scope, project)
     roots = delivery_tree.roots(scope, items)
@@ -257,7 +260,8 @@ def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_
     for field in sorted({"loop", "mechanics", "experience"} - body.keys()):
         gaps.append(gap("gdd", field, "incomplete", "complete_stage"))
     narrative = project_options.choices(db, project, scope)["choices"]["narrative"]
-    files, members, options, direction = _materials(db, scope, items, root, source, docs, narrative, pins, gaps, match)
+    files, members, options, direction = _materials(
+        db, scope, items, root, source, docs, narrative, pins, gaps, match, first_prepare)
     view.update(files=list(files.values()), members=list(members.values()), narrative=narrative,
                 direction={key: not any(b["code"] == key + "_evidence_required" for b in
                                       evidence._direction_blockers(direction["gdd"], direction["ux"]))

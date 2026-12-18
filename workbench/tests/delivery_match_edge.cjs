@@ -60,12 +60,16 @@ async function run(){
       assert.equal(await at('[data-option="'+data.blocked+'"]').count(),0);
       // Reopen an existing tree without a mechanics selection, as saved by the previous release.
       await materials();
+      assert.equal(report.pins.ux.id,data.ux[0]);
+      assert.equal(await at('[data-option="'+data.ux[0]+'"]').getAttribute("aria-pressed"),"true");
+      await choose(modal.getByRole("button",{name:"取消选择视觉与交互"}));
       const cleared=await choose(modal.getByRole("button",{name:"取消选择机制与规则"}));
       assert.equal(cleared.match_mechanics,true);
       assert.equal(cleared.pins.mechanics,undefined);
       await close();
       report=await choose(at("#flow-summary [data-action=review]"));
       assert.equal(report.mechanics_auto,true);
+      assert.equal(report.pins.ux,undefined);
       assert.equal(report.pins.mechanics.id,data.mechanics);
       assert.equal(report.eligible,true);
       await modal.locator('[data-mechanics-auto]:visible').waitFor();

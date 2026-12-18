@@ -30,6 +30,14 @@ export function ExtractionNotice({view}:{view:DeliveryView}){
   </div>
 }
 
+export function DeliveryScope({view}:{view:DeliveryView}){
+  const pairs=view.options?.ux?.length||0
+  return <p className="ls-delivery-scope">已选 {view.members.length} 份材料，签认后仅导出所选原件、引用附件与本次核验资料。
+    {view.pins.ux?'已包含视觉设计与交互体验。':pairs?
+      '另有 '+pairs+' 组视觉与交互文件未选入，可在「关联材料」中选择。':
+      '本次未选入独立的视觉与交互文件。'}</p>
+}
+
 export function ReviewMaterials({view,locked,update,label,describe}:Props){
   const [query,search]=useState('')
   const matches=(value:string)=>value.toLowerCase().includes(query.trim().toLowerCase())

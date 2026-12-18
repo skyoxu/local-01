@@ -168,6 +168,7 @@ export function DeliveryOwner({exporting,catalog,view,locked,confirm,open,downlo
       </>}
     {state.current&&<p role="status">本组合已签认。导出须另行操作。</p>}
     {state.current&&<div id="delivery-export" tabIndex={-1} className="delivery-file">
+      <p>共 {state.current.members.length} 份签认原件。其他修订或未选材料不在此快照中。</p>
       <b>交付包 · 修订 {state.current.revision} <Identifier label="快照" value={state.current.snapshot_id}/></b>
       <button type="button" className="primary" disabled={!state.can_export} onClick={download}>导出此快照并下载</button>
       {!state.can_export&&<small>请重新登录并核对这份签认快照。</small>}

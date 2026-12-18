@@ -156,6 +156,7 @@ def evidence(db, scope, project, path, worker, body):
 
 def _update(db, scope, project, path, state, body):
     action = body["action"]
+    previous = None
     root, pins = state["root_id"], dict(state["pins"])
     if action == "snapshot":
         key = body["snapshot_id"]
@@ -193,6 +194,7 @@ def _update(db, scope, project, path, state, body):
                 del pins["pillars"]
             pins[kind] = option
     view, _ = delivery_match.evaluate(db, scope, project, path, root, pins, match=action in ("match", "prepare"),
+                                      first_prepare=action == "prepare" and not previous,
                                       choosing=action == "select" and body["kind"] == "mechanics")
     if action in ("root", "prepare") and not view.get("root"):
         _changed()

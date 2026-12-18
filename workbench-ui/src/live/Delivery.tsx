@@ -10,7 +10,7 @@ import {refused,useDeliveryReadback} from './useDeliveryReadback.ts'
 import {pendingConfirmation,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
 import {exportFailure,exportNotice,type ExportNotice} from './exportFeedback.ts'
 import {ReviewRepair,repairing,type Repair} from './ReviewRepair.tsx'
-import {ReviewMaterials,ExtractionNotice} from './ReviewMaterials.tsx'
+import {ReviewMaterials,ExtractionNotice,DeliveryScope} from './ReviewMaterials.tsx'
 import {ReviewRevision} from './ReviewRevision.tsx'
 import type {Reference} from './artifacts.ts'
 import {ReviewItem,type EvidenceView} from './ReviewItem.tsx'
@@ -370,7 +370,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
             {!view.eligible&&view.prototype?.state!=='choice'&&<button type="button" disabled={locked||!view.root}
               onClick={()=>void update({action:'match'})}>重新匹配关联产物</button>}
             {view.eligible&&<div className="delivery-matched" data-eligible="true">
-              <b>请核对本次材料</b>
+              <b>请核对本次材料</b><DeliveryScope view={view}/>
               {view.members.map(f=><small key={f.version_id}>{f.filename} <Identifier label="版本" value={f.version_id}/></small>)}
               {['mechanics','pillars'].map(k=>view.pins[k]&&<small key={k}>{label(k)} <Identifier label="版本" value={view.pins[k].id}/></small>)}
             </div>}
