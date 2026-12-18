@@ -129,35 +129,35 @@ function Grill({session:s,root,submit}:{session:Interview;root:string;submit:Sub
   return <section aria-label="预审访谈">
     {['offered','declined'].includes(s.status)&&<>
       <small>{s.status==='declined'?'已跳过。':'预审前可针对本次材料访谈。'}访谈会单独请求追问，不改稿、不启动预审。</small>
-      <button type="button" className={s.status==='offered'?'interview-accept':undefined} onClick={()=>ask('accept',{version_id:root})}>{s.status==='declined'?'重开预审访谈':'接受预审访谈'}</button>
-      {s.status==='offered'&&<button type="button" className="interview-skip" onClick={()=>ask('decline')}>跳过预审访谈</button>}
+      <button type="button" data-interview-action="continue" onClick={()=>ask('accept',{version_id:root})}>{s.status==='declined'?'重开预审访谈':'接受预审访谈'}</button>
+      {s.status==='offered'&&<button type="button" data-interview-action="end" onClick={()=>ask('decline')}>跳过预审访谈</button>}
     </>}
     {s.asked?.filter(i=>i.status!=='awaiting_answer').map(i=>
       <p key={i.id}>{i.decision}{i.answer&&<small>已回答 · {i.answer}</small>}</p>)}
-    {s.status==='paused'&&<button type="button" onClick={()=>ask('resume')}>继续预审访谈</button>}
+    {s.status==='paused'&&<button type="button" data-interview-action="continue" onClick={()=>ask('resume')}>继续预审访谈</button>}
     {active&&<>
       {q?<>
         <InterviewChoices question={q} answer={answer=>ask('answer',{question_id:q.id,answer})}/>
         <label>你的决定<textarea placeholder="点击选项直接回答，或在这里写自己的想法" value={text}
           onChange={e=>write(e.target.value)}/></label>
-        {text.trim()&&<button type="button" disabled={!validAnswer(text)}
+        {text.trim()&&<button type="button" data-interview-action="continue" disabled={!validAnswer(text)}
           onClick={()=>ask('answer',{question_id:q.id,answer:text})}>记录回答</button>}</>:
         !flight||['invalid_result','failed','unavailable'].includes(flight.status)?
-        <button type="button" onClick={next}>请求本轮追问</button>:<p>追问任务 · {flight.diagnostic||flight.status}</p>}
+        <button type="button" data-interview-action="continue" onClick={next}>请求本轮追问</button>:<p>追问任务 · {flight.diagnostic||flight.status}</p>}
       {flight?.status==='paused'&&flight.owned&&(flight.retry_allowed?
-        <button type="button" onClick={()=>submit({route:'grill-recovery',body:{...recovery,action:'retry_dispatch'}})}>
+        <button type="button" data-interview-action="continue" onClick={()=>submit({route:'grill-recovery',body:{...recovery,action:'retry_dispatch'}})}>
           已确认未发送，重试原追问</button>:<>
           <small>追问结果未确认。核对原回执不会重新发送。关闭后如需新追问，请另行请求。</small>
-          {flight.operation_id&&<button type="button" onClick={()=>submit({route:'reconcile',body:{
+          {flight.operation_id&&<button type="button" data-interview-action="continue" onClick={()=>submit({route:'reconcile',body:{
             action:'reconcile',operation_id:flight.operation_id,task_id:flight.task_id,generation:flight.generation}})}>
             核对追问回执</button>}
           <label>关闭原因<textarea maxLength={1000} value={reason} onChange={e=>explain(e.target.value)}/></label>
-          <button type="button" disabled={!reason.trim()} onClick={()=>submit({route:'grill-recovery',body:{
+          <button type="button" data-interview-action="end" disabled={!reason.trim()} onClick={()=>submit({route:'grill-recovery',body:{
             ...recovery,action:'close_attempt',reason}})}>关闭本次追问</button>
         </>)}
-      <button type="button" onClick={()=>ask('pause')}>暂停并返回预审</button>
+      <button type="button" data-interview-action="pause" onClick={()=>ask('pause')}>暂停并返回预审</button>
     </>}
-    {['active','paused','completed'].includes(s.status)&&<button type="button" onClick={()=>ask('end')}>结束访谈，返回预审</button>}
+    {['active','paused','completed'].includes(s.status)&&<button type="button" data-interview-action="end" onClick={()=>ask('end')}>结束访谈，返回预审</button>}
     {s.status==='ended'&&<small>已回到预审。回答已留存，原稿未改动。</small>}
   </section>
 }

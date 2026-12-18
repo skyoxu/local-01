@@ -129,14 +129,17 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-r
 .ls .ls-review-dialog #delivery-preflight .checkpoint-answers button{margin:0;border-radius:9px}
 .ls .ls-review-dialog #delivery-preflight .checkpoint-answers button:enabled:hover{
   border-color:#08764c;box-shadow:0 0 0 1px #08764c;filter:none}
-#delivery-preflight .interview-accept{--choice-bg:#08764f;--choice-hover:#065d40}
-#delivery-preflight .interview-skip{--choice-bg:#b4232f;--choice-hover:#941c27}
-.ls #delivery-preflight button:is(.interview-accept,.interview-skip){
-  background:var(--choice-bg);border-color:var(--choice-bg);color:#fff}
-.ls #delivery-preflight button:is(.interview-accept,.interview-skip):enabled:is(:hover,:focus-visible){
-  background:var(--choice-hover);border-color:var(--choice-hover);color:#fff;filter:none}
-.ls #delivery-preflight button:is(.interview-accept,.interview-skip):focus-visible{
-  outline:2px solid var(--choice-bg);outline-offset:2px}
+#delivery-preflight [data-interview-action=continue]{--choice-bg:#08764f;--choice-hover:#065d40}
+#delivery-preflight [data-interview-action=end]{--choice-bg:#b4232f;--choice-hover:#941c27}
+#delivery-preflight [data-interview-action=pause]{
+  --choice-bg:#fff;--choice-hover:#f1f5f9;--choice-color:#1e293b;--choice-border:#94a3b8}
+.ls #delivery-preflight button[data-interview-action]{
+  background:var(--choice-bg);border:1px solid var(--choice-border,var(--choice-bg));color:var(--choice-color,#fff);
+  font-weight:600;padding:8px 13px;border-radius:9px;align-items:center;justify-content:center}
+.ls #delivery-preflight button[data-interview-action]:enabled:is(:hover,:focus-visible){
+  background:var(--choice-hover);border-color:var(--choice-border,var(--choice-hover));color:var(--choice-color,#fff);filter:none}
+.ls #delivery-preflight button[data-interview-action]:focus-visible{
+  outline:2px solid var(--choice-color,var(--choice-bg));outline-offset:2px}
 .ls .ls-review-dialog #delivery-preflight textarea{display:block}
 .ls .ls-review-dialog .delivery-options button[aria-pressed]{padding:10px}
 @media(max-width:680px){body.ls dialog.ls-review-dialog{width:96vw;height:92dvh}}

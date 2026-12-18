@@ -84,26 +84,31 @@ async function run(){
     await dialog.waitFor();
     assert.ok(await dialog.evaluate(el=>el.matches(":modal")&&el.contains(document.activeElement)));
     assert.deepEqual(writes,["prepare","select","select"]);
-    async function verifyChoice(name,normal,highlight){
+    const green=["rgb(8, 118, 79)","rgb(6, 93, 64)"];
+    const red=["rgb(180, 35, 47)","rgb(148, 28, 39)"];
+    const white=["rgb(255, 255, 255)","rgb(241, 245, 249)","rgb(30, 41, 59)"];
+    async function verifyChoice(name,[normal,highlight,ink="rgb(255, 255, 255)"]){
+      await page.mouse.move(0,0);
       const el=await button(name).elementHandle();
-      const colors=async background=>page.waitForFunction(({el,background})=>{
+      const colors=async background=>page.waitForFunction(({el,background,ink})=>{
         const style=getComputedStyle(el);
-        return style.backgroundColor===background&&style.color==="rgb(255, 255, 255)";
-      },{el,background});
+        return style.backgroundColor===background&&style.color===ink&&style.borderStyle==="solid";
+      },{el,background,ink});
       await colors(normal);
       await el.hover();
       await colors(highlight);
       await page.mouse.move(0,0);
       await colors(normal);
     }
-    await verifyChoice("接受预审访谈","rgb(8, 118, 79)","rgb(6, 93, 64)");
-    await verifyChoice("跳过预审访谈","rgb(180, 35, 47)","rgb(148, 28, 39)");
+    await verifyChoice("接受预审访谈",green);
+    await verifyChoice("跳过预审访谈",red);
     await button("接受预审访谈").focus();
     await page.keyboard.press("Tab");
     assert.ok(await button("跳过预审访谈").evaluate(el=>el.matches(":focus-visible")&&getComputedStyle(el).outlineStyle==="solid"));
     await click("跳过预审访谈");
     await button("仅本地检查与复用").waitFor();
     await guide.filter({hasText:"预算"}).waitFor();
+    await verifyChoice("重开预审访谈",green);
     await next("ready");
     await review.getByRole("checkbox").check();
     let starts=0;
@@ -133,18 +138,23 @@ async function run(){
     await reopen();
     await next("conflict");
     await click("接受预审访谈");
+    await verifyChoice("请求本轮追问",green);
     await click("请求本轮追问");
+    await verifyChoice("已确认未发送，重试原追问",green);
     await click("已确认未发送，重试原追问");
     await button("核对追问回执").waitFor();
+    await verifyChoice("核对追问回执",green);
     assert.equal(await button("已确认未发送，重试原追问").count(),0);
     const checked=page.waitForResponse(r=>r.url().endsWith("/execution/control"));
     await click("核对追问回执");
     assert.ok((await checked).ok());
     assert.ok(await button("关闭本次追问").isDisabled());
     await review.getByLabel("关闭原因").fill("Unknown outcome verified, close this attempt.");
+    await verifyChoice("关闭本次追问",red);
     await click("关闭本次追问");
     await click("请求本轮追问");
     await review.getByLabel("你的决定").waitFor();
+    await verifyChoice("暂停并返回预审",white);
     const answers=review.getByRole("group",{name:"预审访谈回答"});
     const preferred=answers.locator("button.recommended-answer");
     await answers.waitFor();
@@ -156,6 +166,7 @@ async function run(){
     if(sample.modelAnswers)assert.match(savedOptions,/战役保留单人，在线演示采用双人/);
     await click("暂停并返回预审");
     await button("继续预审访谈").waitFor();
+    await verifyChoice("继续预审访谈",green);
     await page.reload();
     await ready();
     assert.equal(await dialog.count(),0);
@@ -165,12 +176,14 @@ async function run(){
     assert.equal(await answers.innerText(),savedOptions);
     const custom="Campaign and online demo use different modes.";
     await review.getByLabel("你的决定").fill(custom);
+    await verifyChoice("记录回答",green);
     if(sample.modelAnswers)await preferred.click();
     else await click("记录回答");
     const recorded=review.getByText(/已回答/);
     await recorded.waitFor();
     assert.equal(await recorded.innerText(),"已回答 · "+(sample.modelAnswers?"战役保留单人，在线演示采用双人。":custom));
     assert.equal(await answers.count(),0);
+    await verifyChoice("结束访谈，返回预审",red);
     await click("结束访谈，返回预审");
     await review.getByText(/已回到预审/).waitFor();
     await conflict.locator("summary").click();
