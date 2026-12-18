@@ -20,7 +20,8 @@ HAN_RULES = {**TRIGGER_RULES, "identifiers": "han-1"}
 ADVISORY_RULES = {**HAN_RULES, "quantity_conflicts": "advisory-1"}
 EXCERPT_RULES = {**ADVISORY_RULES, "explicit": "verified-excerpts-1"}
 FRAGMENT_RULES = {**EXCERPT_RULES, "fragments": "scoped-1"}
-MECHANICS_RULES = FRAGMENT_RULES.copy()
+BLOCK_RULES = {**FRAGMENT_RULES, "revision_blocks": "structural-1"}
+MECHANICS_RULES = BLOCK_RULES.copy()
 _outbox = ContextVar("evidence_outbox", default=None)
 
 
@@ -32,9 +33,9 @@ def digest(value):
 def compatible_mechanics(contract):
     # ADR-0046. Previously accepted claims satisfy the relaxed rules without rewriting their pins.
     return contract == rules("mechanics") or (
-        MECHANICS_RULES == FRAGMENT_RULES and
+        MECHANICS_RULES == BLOCK_RULES and
         contract in (digest(CADENCE_RULES), digest(TRIGGER_RULES), digest(HAN_RULES), digest(ADVISORY_RULES),
-                     digest(EXCERPT_RULES)))
+                     digest(EXCERPT_RULES),digest(FRAGMENT_RULES)))
 
 
 def readable_rules(job):

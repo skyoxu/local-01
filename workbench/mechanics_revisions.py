@@ -107,6 +107,10 @@ def _rebase(projection, anchors):
     needs_review = [fact for item in mechanisms for fact in item["facts"]
                     if fact.get("review_reason") and fact["review_reason"] not in _WITHDRAWALS | {"creator_discarded"}]
     affected_lines = [ref["line"] for fact in needs_review for ref in remapped[fact["id"]]]
+    affected_ids = {fact["id"] for fact in needs_review}
+    previous_lines = [ref["line"] for item in projection["mechanisms"] for fact in item["facts"]
+                      if fact["id"] in affected_ids for ref in fact["sources"]]
+    affected_lines.extend(anchors.review_candidates(previous_lines))
     pending = anchors.carry_pending(projection.get("pending_spans", ()))
     review_lines = (anchors.changed | anchors.carry(projection.get("review_lines", []))
                     | anchors.new.expand(affected_lines) | {number for number, _ in pending})

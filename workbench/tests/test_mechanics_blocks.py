@@ -41,3 +41,39 @@ class Structure(TestCase):
         self.assertNotIn('"fragments":',fixed)
         with self.assertRaisesRegex(ProjectError,"128 KiB"):
             source("x"*131072).prompt("")
+
+
+class Revision(TestCase):
+    def rebase(self, text):
+        from dataclasses import replace
+        from workbench.mechanics_anchors import AnchorMap
+        from workbench.mechanics_revisions import _rebase
+        from workbench.tests.test_mechanics import TASK
+        from workbench.tests.test_mechanics_feedback import fact
+        old = source("## Rules\n- gain\n- spend\n- announce\n- independent")
+        new = replace(source(text),revision=old.revision+1,source_id="9"*64)
+        raw = dict(mechanisms=[dict(id="m",title="Rules",facts=[
+            fact("gain","trigger",2,"gain"),fact("spend","result",3,"spend","gain"),
+            fact("announce","feedback",4,"announce","spend"),fact("other","condition",5,"independent")
+        ])],quantities=[])
+        result = _rebase(old.project(TASK,json.dumps(raw)),AnchorMap(old,new))
+        return result["mechanisms"][0]["facts"], result["review_lines"]
+
+    def test_changed_list_element_and_its_consumers_only(self):
+        rows, lines = self.rebase("## Rules\n- new\n- gain\n- changed\n- announce\n- independent")
+        self.assertEqual(rows[0]["sources"][0]["line"],3)
+        self.assertEqual(rows[0]["sources"][0]["source_id"],"9"*64)
+        self.assertEqual(rows[1]["review_reason"],"anchor_changed")
+        self.assertEqual(rows[2]["review_dependency"],"spend")
+        self.assertNotIn("review_reason",rows[3])
+        self.assertIn(5,lines)
+        self.assertNotIn(6,lines)
+
+    def test_duplicated_deleted_or_recontextualized_evidence_never_rebinds(self):
+        rows,lines = self.rebase("## Rules\n- gain\n- gain\n- announce\n- independent")
+        self.assertEqual(rows[0]["review_reason"],"anchor_ambiguous")
+        self.assertTrue({2,3}.issubset(lines))
+        self.assertFalse(rows[1]["sources"])
+        rows,lines = self.rebase("## Other\n- gain\n- spend\n- announce\n- independent")
+        self.assertTrue(all(not row["sources"] for row in rows))
+        self.assertIn(5,lines)

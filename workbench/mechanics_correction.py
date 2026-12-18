@@ -113,7 +113,7 @@ def after_failure(runtime, work):
     """Only a live, definitively rejected turn may start another attempt. Never resume on page load."""
     from .mechanics_revalidation import validate
     store, task = work.store, work.task
-    if (ledger.MECHANICS_RULES != ledger.FRAGMENT_RULES or work.stop.is_set() or work.recovered
+    if (ledger.MECHANICS_RULES != ledger.BLOCK_RULES or work.stop.is_set() or work.recovered
             or not work.mechanics or work.prompt or work.mechanics.review
             or task["status"] != "invalid_result" or task["diagnostic"] != "invalid_mechanics_result"):
         return

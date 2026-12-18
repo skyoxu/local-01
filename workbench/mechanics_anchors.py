@@ -103,10 +103,29 @@ class _DocumentAnchors:
         return {entry for n in numbers for entry in self.blocks.get(n, ()) if entry != self.title}
 
 
+class _RevisionAnchors(_DocumentAnchors):
+    """ADR-0047. Keep the original handoff passage IDs independent of extraction granularity."""
+    def __init__(self, source):
+        from .mechanics_blocks import structure
+        self.metadata = source.metadata
+        self.lines = list(source.lines())
+        self.text = [text for _, text, _ in self.lines]
+        first = next((n for n, line in enumerate(self.text, 1) if line.strip()), 0)
+        self.title = first if first and self.text[first - 1].lstrip().startswith("# ") else 0
+        self.table_headers = table_line_headers(self.lines)
+        self.keys, self.blocks = {}, {}
+        for block in structure(self.lines):
+            for n in block.numbers:
+                self.keys[n] = (block.context, block.key, n - block.numbers.start)
+                self.blocks[n] = block.numbers
+        self.counts = Counter(self.keys.values())
+        self.numbers = {key:n for n,key in self.keys.items() if self.counts[key] == 1}
+
+
 class AnchorMap:
     def __init__(self, old, new):
-        self.old = _DocumentAnchors(old)
-        self.new = _DocumentAnchors(new)
+        self.old = _RevisionAnchors(old)
+        self.new = _RevisionAnchors(new)
         self.removed = set()
         self.changed = set()
         self.pending = {}
@@ -149,6 +168,13 @@ class AnchorMap:
                         self.pending[number] = spans
         self.changed = self.new.expand(self.changed)
         self.no_rule_text = not any(text.strip() and not _HEADING.match(text) for text in self.new.text)
+
+    def review_candidates(self, previous_lines):
+        # A changed heading or a duplicated block can invalidate an unchanged physical line.
+        # Offer it for explicit recheck only. Never use this alignment to bind a fact.
+        keys = {self.old.keys.get(n) for n in previous_lines}
+        aligned = {self.retained[n] for n in previous_lines if n in self.retained}
+        return self.new.expand(aligned | {n for n,key in self.new.keys.items() if key in keys})
 
     def carry(self, previous_lines):
         mapped = set()
