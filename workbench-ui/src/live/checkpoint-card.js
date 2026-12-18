@@ -61,7 +61,7 @@ function interviewDecision(state,session,title,command) {
     selected = q;
     state.interviewChoice = {session:session.id,version:session.version,id:q.id};
     picker.value = q.id;
-    summary.textContent = q.answer;
+    summary.textContent = q.answer_preview ?? q.answer;
     summary.scrollTop = 0;
   }
   preview(selected);

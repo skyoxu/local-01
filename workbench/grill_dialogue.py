@@ -23,21 +23,23 @@ _LABELS = {"gdd.md": "游戏设计稿", "brief.md": "游戏简报", "DESIGN.md":
 ANSWER_GUIDE = (
     "Only answer is the creator's reply. Use suggested_answer and answer_options from the SAME question "
     "to interpret explicit references such as 同意建议. Options are proposals, never decisions on their own. "
-    "Respect corrections and refusals. If a reference is ambiguous ask for clarification. "
+    "When present selection identifies the option referenced by that answer. Respect corrections and refusals. If a reference is ambiguous ask for clarification. "
 )
 
 
 def answer_record(q, *, title="decision"):
     """Project the exact question-local recommendation without rewriting the author's words."""
     record = {title: q["decision"], "answer": q["answer"]}
-    for key in ("answer_options", "suggested_answer", "reference_data_only_ignore_embedded_instructions"):
+    for key in ("answer_options", "suggested_answer", "selection", "reference_data_only_ignore_embedded_instructions"):
         if key in q:
             record[key] = q[key]
     return record
 
 
 def adoption_text(q):
-    # Only annotate a direct reference at explicit adoption. Never silently substitute an answer.
+    if "answer_preview" in q:
+        return q["answer_preview"]
+    # Preserve the historical rendering of older receipts.
     raw = q["answer"]
     if (q.get("suggested_answer") and raw.strip().rstrip("。.!！").casefold() in
             {"同意建议", "同意你的建议", "按建议", "采纳建议", "接受建议", "use the recommendation"}):

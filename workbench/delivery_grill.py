@@ -27,6 +27,7 @@ def offers(scope, project, view):
 def _history(db, scope, view):
     """Read questions for this selection only, without any resumable session handles."""
     from .interview_memory import stage_history
+    from .grill_dialogue import adoption_text
 
     for session in stage_history(db, scope):
         origin = session["offer"]
@@ -37,7 +38,7 @@ def _history(db, scope, view):
                 or context["rule"] != delivery_preflight.RULE):
             continue
         for question in session.get("asked", ()):
-            yield dict(decision=question["decision"], answer=question.get("answer"))
+            yield dict(decision=question["decision"], answer=adoption_text(question) if "answer" in question else None)
 
 
 def attach(db, scope, project, view, worker):

@@ -280,7 +280,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
         const citation = q.sources[0];
         row("第 " + q.round + " 轮 · " + name(source) + " · 第 " + citation.line + " 行",
           q.decision + "\n影响 · " + q.impact + "\n建议 · " + q.suggested_answer, "assistant");
-        if (q.status === "answered") row("你的回答", q.answer, "creator");
+        if (q.status === "answered") row("你的回答", q.answer_preview ?? q.answer, "creator");
       }
       if (session.stale_reason) {
         const reason = session.stale_reason === "project_revision_changed" ? "项目修订已变化" : "原材料已失效";

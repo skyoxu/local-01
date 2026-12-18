@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 
-from . import answer_options, grill_dialogue, interviews
+from . import answer_options, grill_dialogue, interview_decision, interviews
 from .design_projection import _object, _result_id
 from .interview_evidence import collect
 from .interview_decisions import confirmed, validate_related
@@ -380,7 +380,7 @@ def reply(connection, scope, project_path, session, body):
         if not isinstance(body["answer"], str) or not 1 <= len(body["answer"].strip()) <= 2000:
             raise ProjectError("invalid_request", "Provide your design decision in up to 2000 characters.")
         related = validate_related(body.get("related", []), candidates, candidate_id(pending))
-        saved = {**pending, "status": "answered", "answer": body["answer"], "related_decisions": related,
+        saved = {**interview_decision.capture(pending, body["answer"]), "status": "answered", "related_decisions": related,
                  "answer_operation_id": body["operation_id"], "answered_utc": datetime.now(timezone.utc).isoformat()}
     else:
         saved = {**pending, "status": "deferred"}
