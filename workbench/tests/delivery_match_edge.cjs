@@ -45,19 +45,30 @@ async function run(){
     assert.equal(await at(".ls-artifacts:visible").count(),0);
     assert.equal(await at("[data-root-choice]").count(),0);
     assert.equal(report.root_id,data.root);
+    assert.equal(report.eligible,data===sample.a);
+    assert.equal(report.mechanics_auto,true);
+    assert.equal(report.pins.mechanics.id,data.mechanics);
+    assert.equal(report.pins.pillars.id,data.pillars);
+    assert.notEqual(report.prototype.state,"choice");
+    await modal.locator('[data-mechanics-auto]:visible').filter({hasText:"已自动采用本版唯一可用"}).waitFor();
+    assert.equal(await modal.getByRole("button",{name:"选择机制提取依据"}).count(),0);
     if(data.blocked){
-      assert.equal(report.eligible,false);
-      assert.equal(report.prototype.state,"choice");
-      assert.equal(report.pins.mechanics,undefined);
       const warning=modal.locator('[data-extraction-conflict]:visible');
-      await warning.filter({hasText:"循环无法退出"}).waitFor();
+      await warning.locator('summary').click();
+      assert.match(await warning.innerText(),/循环无法退出/);
       assert.match(await warning.innerText(),/必要目标不可达/);
-      await modal.getByRole("button",{name:"选择机制提取依据"}).click();
       assert.equal(await at('[data-option="'+data.blocked+'"]').count(),0);
-      report=await choose(modal.getByRole("button",{name:/确认采用 · 候选/}));
+      // Reopen an existing tree without a mechanics selection, as saved by the previous release.
+      await materials();
+      const cleared=await choose(modal.getByRole("button",{name:"取消选择机制与规则"}));
+      assert.equal(cleared.match_mechanics,true);
+      assert.equal(cleared.pins.mechanics,undefined);
+      await close();
+      report=await choose(at("#flow-summary [data-action=review]"));
+      assert.equal(report.mechanics_auto,true);
       assert.equal(report.pins.mechanics.id,data.mechanics);
       assert.equal(report.eligible,true);
-      await status();
+      await modal.locator('[data-mechanics-auto]:visible').waitFor();
     }
     const actual=await at("[data-file]").evaluateAll(nodes=>nodes.map(n=>n.dataset.file).sort());
     assert.deepEqual(actual,Object.keys(data.files).sort());

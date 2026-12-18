@@ -11,7 +11,7 @@ import './prototype.css'
 
 type Problem={code:string;reason?:string;lines?:number[];facts?:string[];fact_ids?:string[];fact_id?:string;mechanic_id?:string;
   path?:string[];truncated?:boolean;values?:Record<string,string|number>;check?:string}
-export type Gate={state:string;layers:Record<string,string>;blockers:number;warnings:number;source_id?:string
+export type Gate={state:string;usable_extractions?:number;layers:Record<string,string>;blockers:number;warnings:number;source_id?:string
   analysis?:Explanations & {checks:Record<string,string>;scope:string;pending:string[];issues:Problem[];findings:Problem[]}}
 type Ref={name:string;sha256:string;line:number;excerpt:string}
 type Layers=Record<string,{status:string;applicability?:string;findings?:{status:string;code:string;sources?:Ref[]}[]}>

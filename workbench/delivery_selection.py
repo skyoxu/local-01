@@ -188,9 +188,8 @@ def _update(db, scope, project, path, state, body):
             option = next((o for o in view["options"].get(kind, []) if o["id"] == body["id"]), None)
             if not option:
                 _changed()
-            # A stale extraction and its dependent review are replaced in one explicit selection.
-            if (kind == "mechanics" and view.get("can_reselect_mechanics")
-                    and pins.get("pillars", {}).get("mechanics") == pins["mechanics"]["id"]):
+            # A review is bound to exactly one extraction, including after an explicit change.
+            if kind == "mechanics" and "pillars" in pins and pins["pillars"]["mechanics"] != option["id"]:
                 del pins["pillars"]
             pins[kind] = option
     view, _ = delivery_match.evaluate(db, scope, project, path, root, pins, match=action in ("match", "prepare"),

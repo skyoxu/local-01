@@ -26,27 +26,61 @@ class GateTests(DeliveryFixture, unittest.TestCase):
         return delivery_selection.request(self.store, delivery_selection.CHANGE, dict(
             self.address, generation=generation, action=action, operation_id="pick-"+str(generation), **fields))
 
-    def test_conflicting_outcomes_require_confirmation_before_matching(self):
+    def test_only_usable_extraction_wins_over_blocked_alternatives(self):
         self.ready()
         blocked = add_blocked_alternative(self)
         directory = delivery_selection.request(self.store, delivery_selection.READ, self.address)
-        self.assertEqual(directory["roots"][0]["prototype"]["state"], "choice")
-        self.change(0, "prepare", version_id=self.root_id)
-        view = self.change(1, "match")
-        self.assertFalse(view["eligible"])
-        self.assertNotIn("mechanics", view["pins"])
-        self.assertEqual(view["prototype"]["state"], "choice")
+        gate = directory["roots"][0]["prototype"]
+        self.assertIn(gate["state"], ("ready", "warning"))
+        self.assertEqual(gate["usable_extractions"], 1)
+        view = self.change(0, "prepare", version_id=self.root_id)
+        self.assertTrue(view["eligible"], view["gaps"])
+        self.assertTrue(view["mechanics_auto"])
+        self.assertEqual(view["pins"]["mechanics"], view["options"]["mechanics"][0])
+        self.assertEqual(view["pins"]["pillars"]["mechanics"],view["pins"]["mechanics"]["id"])
         self.assertEqual(view["conflicts"][0]["id"], blocked)
         self.assertEqual(set(view["conflicts"][0]["codes"]), {"B2","B4"})
         with self.assertRaises(ProjectError):
-            self.change(2, "select", kind="mechanics", id=blocked)
-        pick = view["options"]["mechanics"][0]["id"]
-        accepted = self.change(2, "select", kind="mechanics", id=pick)
-        self.assertTrue(accepted["eligible"], accepted["gaps"])
-        self.change(3, "directory")
-        self.assertTrue(self.change(4, "prepare", version_id=self.root_id)["eligible"])
-        self.change(5, "clear", kind="mechanics")
-        self.assertFalse(self.change(6, "match")["eligible"])
+            self.change(1, "select", kind="mechanics", id=blocked)
+        cleared = self.change(1, "clear", kind="mechanics")
+        self.assertTrue(cleared["match_mechanics"])
+        self.assertNotIn("mechanics",cleared["pins"])
+        self.assertTrue(self.change(2, "match")["eligible"])
+
+    def test_two_usable_extractions_need_choice_even_without_a_blocked_one(self):
+        self.ready()
+        first = self.change(0, "prepare", version_id=self.root_id)
+        other = self.save_mechanics("other")["result_id"]
+        self.save_pillars("other-review")
+        view = self.change(1, "match")
+        self.assertFalse(view["eligible"])
+        self.assertEqual(view["prototype"]["state"], "choice")
+        self.assertEqual(len(view["options"]["mechanics"]), 2)
+        self.assertNotEqual(first["pins"]["mechanics"]["id"], other)
+        approved = self.change(2, "select", kind="mechanics", id=other)
+        self.assertTrue(approved["eligible"],approved["gaps"])
+        self.assertEqual(approved["pins"]["pillars"]["mechanics"], other)
+        self.assertFalse(approved.get("mechanics_auto"))
+        add_blocked_alternative(self)
+        again = self.change(3, "match")
+        self.assertTrue(again["eligible"],again["gaps"])
+        self.assertEqual(again["pins"], approved["pins"])
+        self.change(4, "clear", kind="mechanics")
+        fresh = self.change(5,"match")
+        self.assertEqual(fresh["prototype"]["state"],"choice")
+        self.assertNotIn("mechanics",fresh["pins"])
+
+    def test_blocked_only_is_never_auto_selected(self):
+        self.ready()
+        old = self.change(0,"prepare",version_id=self.root_id)["pins"]["mechanics"]
+        self.store.discard_mechanics(dict(self.address,task_id=old["task_id"],operation_id="discard-only",
+            result_id=old["id"],source_id=self.source["id"],fact_id="reveal",reason="No longer usable"))
+        self.change(1,"clear",kind="mechanics")
+        view = self.change(2,"match")
+        self.assertFalse(view["eligible"])
+        self.assertFalse(view["options"]["mechanics"])
+        self.assertNotIn("mechanics",view["pins"])
+        self.assertFalse(view.get("mechanics_auto"))
 
     def stale_selection(self, linked=True):
         self.ready()
@@ -77,6 +111,16 @@ class GateTests(DeliveryFixture, unittest.TestCase):
         self.assertTrue(view["can_reselect_mechanics"])
         self.assertFalse(fixed.get("can_reselect_mechanics"))
 
+    def test_rematch_replaces_blocked_pin_and_only_its_linked_review(self):
+        before, alt = self.stale_selection()
+        view = delivery_selection.request(self.store,delivery_selection.READ,self.address)
+        self.assertTrue(view["match_mechanics"])
+        self.assertEqual(view["pins"],before["pins"])
+        fresh = self.change(1,"match")
+        self.assertTrue(fresh["mechanics_auto"])
+        self.assertTrue(fresh["eligible"],fresh["gaps"])
+        self.assertEqual(fresh["pins"]["pillars"]["mechanics"],alt)
+
     def test_replacement_without_linked_review_cannot_reuse_an_old_review(self):
         _, alt = self.stale_selection(linked=False)
         view = self.change(1, "select", kind="mechanics", id=alt)
@@ -90,11 +134,13 @@ class GateTests(DeliveryFixture, unittest.TestCase):
         chosen = ready["pins"]["mechanics"]["id"]
         add_blocked_alternative(self)
         after = delivery_selection.request(self.store, delivery_selection.READ, self.address)
-        self.assertFalse(after["eligible"])
-        self.assertEqual(after["prototype"]["state"], "choice")
+        self.assertTrue(after["eligible"],after["gaps"])
+        self.assertTrue(after["mechanics_auto"])
+        self.assertEqual(after["combination_id"], ready["combination_id"])
         self.assertEqual(after["pins"], ready["pins"])
         confirmed = self.change(1, "select", kind="mechanics", id=chosen)
         self.assertTrue(confirmed["eligible"])
+        self.assertFalse(confirmed.get("mechanics_auto"))
         self.assertEqual(confirmed["combination_id"], ready["combination_id"])
 
     def test_existing_explicit_selection_is_preserved(self):

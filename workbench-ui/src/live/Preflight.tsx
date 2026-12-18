@@ -38,7 +38,7 @@ export function reviewGuide(view:DeliveryView){
   const s=view.preflight,g=view.interview
   if(!view.eligible){
     const gaps=view.gaps
-    if(gaps.some(i=>i.actual==='conflicting_extractions'))return ['请确认机制提取依据','核对受阻原因后，再选择本次采用的结果。尚未启动预审。']
+    if(gaps.some(i=>i.actual==='conflicting_extractions'))return ['请确认机制提取依据','有多份可用结果，请选择本次采用的一份。尚未启动预审。']
     const facts=gaps.filter(i=>i.actual==='mechanic_fact_pending').length
     const stages=gaps.filter(i=>/^G[1-4]$/.test(i.location)).map(i=>i.location)
     if(gaps.some(i=>i.actual==='ambiguous'))return ['请选择材料版本','在下方选择标有「有多版」的材料。选齐后再核对是否可以启动预审。']

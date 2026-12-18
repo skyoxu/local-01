@@ -62,12 +62,24 @@ def _mechanics(db, scope, source, document, pins, options, gaps, match, view, pa
                  for key, issues in details.items() if not any(i["code"] == "full_extraction_required" for i in issues)]
     if conflicts and extractions:
         view["conflicts"] = conflicts
-        pin = pins.get("mechanics")
-        if (not pin or pin == options["mechanics"].get(pin["id"])) and not (
-                choosing or chose_mechanics(db, scope, view["root_id"], path.name, pin)):
-            gaps.append(gap("mechanics", "one_version", "conflicting_extractions", "select"))
-            return None, None, None
+    pin = pins.get("mechanics")
+    valid = bool(pin and pin == options["mechanics"].get(pin["id"]))
+    blocked = bool(pin and any(c["id"] == pin["id"] for c in conflicts))
+    explicit = choosing or (valid and chose_mechanics(db, scope, view["root_id"], path.name, pin))
+    # ADR-0046. Count only usable whole-document results. A read never changes stored selections.
+    if len(extractions) > 1 and not explicit and (not pin or valid or blocked):
+        gaps.append(gap("mechanics", "one_version", "conflicting_extractions", "select"))
+        return None, None, None
+    if len(extractions) == 1 and (not pin or blocked):
+        if not match:
+            view["match_mechanics"] = True
+        elif blocked:
+            del pins["mechanics"]
+            if pins.get("pillars", {}).get("mechanics") == pin["id"]:
+                del pins["pillars"]
     selected = _resolve("mechanics", options["mechanics"], pins, gaps, True, match)
+    if selected and not explicit:
+        view["mechanics_auto"] = True
     if not selected:
         for key, issues in details.items():
             if not options["mechanics"] or key == pins.get("mechanics", {}).get("id"):
@@ -100,7 +112,7 @@ def _mechanics(db, scope, source, document, pins, options, gaps, match, view, pa
         reports[key] = report
         options["pillars"][key] = dict(id=key, task_id=report["task_id"], mechanics=selected["id"],
                                        digest=save_evidence.digest(report["evaluation"]))
-    reviewed = _resolve("pillars", options["pillars"], pins, gaps, True, match or (choosing and bool(conflicts)))
+    reviewed = _resolve("pillars", options["pillars"], pins, gaps, True, match or choosing)
     return projection, reports.get(reviewed["id"]) if reviewed else None, analyses[selected["id"]]
 
 
@@ -175,7 +187,8 @@ def pending_stage(db, scope, items, root, narrative, current, diagnostics=None, 
         reports = [prototype_gate.classify(r, source, docs[0])[1] for r in reversed(results)]
         analysis = next((a for a in reports if not a["issues"]), reports[0])
         gate = prototype_gate.describe(rules["layers"], rules["receipt"], analysis)
-        if gate["state"] in ("ready", "warning") and any(a["issues"] for a in reports):
+        gate["usable_extractions"] = sum(not a["issues"] for a in reports)
+        if gate["state"] in ("ready", "warning") and gate["usable_extractions"] > 1:
             gate["state"] = "choice"
         diagnostics[root["version_id"]] = {**gate, "source_id": identity}
         diagnostics[root["version_id"]].pop("analysis")

@@ -10,16 +10,23 @@ type Props={
 }
 
 const checks:Record<string,string>={B1:'初始操作不可用',B2:'循环无法退出',B3:'规则冲突',B4:'必要目标不可达',
+  mechanic_prerequisite_pending:'前置规则仍待确认',mechanic_evidence_required:'缺少机制原文依据',
   B5:'无后续操作',B6:'必要资源不足',core_action_missing:'核心操作或结果缺失'}
 export function ExtractionNotice({view}:{view:DeliveryView}){
-  if(!view.conflicts?.length)return null
-  return <div role="status" data-extraction-conflict="">
-    <b>同一份 GDD 的机制提取结论不同</b>
-    {view.conflicts.map(row=><div key={row.id}>受阻 · {[...new Set(row.codes.map(c=>checks[c]||'机制依据不足'))].join('、')}
-      <Identifier label="版本" value={row.id}/></div>)}
-    {view.gaps.some(g=>g.actual==='conflicting_extractions')?
-      <p>已暂停自动匹配。请核对并明确选择一份可用的提取结果，或返回核验修订原稿。</p>:
-      <p>保留本版所选依据。受阻结果未参与本次预审。</p>}
+  const auto=view.mechanics_auto&&view.pins.mechanics
+  if(!auto&&!view.conflicts?.length)return null
+  return <div role="status">
+    {auto&&<div data-mechanics-auto="">
+      <strong>已自动采用本版唯一可用的机制提取结果</strong>
+      {auto.ids&&<span> · {auto.ids.length} 个机制</span>}
+      <Identifier label="版本" value={auto.id}/>
+    </div>}
+    {!!view.conflicts?.length&&<details data-extraction-conflict="">
+      <summary>已排除 {view.conflicts.length} 份受阻结果，查看原因</summary>
+      {view.conflicts.map(row=><div key={row.id}>
+        {[...new Set(row.codes.map(c=>checks[c]||'机制依据不足'))].join('、')}
+        <Identifier label="版本" value={row.id}/></div>)}
+    </details>}
   </div>
 }
 

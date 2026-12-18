@@ -42,3 +42,19 @@ test('historical, cross-project and unrelated checks cannot change a pinned deci
   assert.equal(reviewEntry(pinned,live).text,'查看阻塞问题 · 3')
   assert.equal(reviewEntry({...pinned,snapshot_id:'signed'},live),undefined)
 })
+
+test('the current draft can use a single eligible extraction despite another blocked result',()=>{
+  const draft=root('draft','warning')
+  draft.prototype.usable_extractions=1
+  assert.equal(reviewEntry(tree(draft),live).gate,'warning')
+  draft.prototype.usable_extractions=0
+  assert.equal(reviewEntry(tree(draft),live).gate,'blocked')
+})
+
+test('a saved blocked extraction can be rematched only when the document checks allow it',()=>{
+  const layers={G1:'pass',G2:'warning',G3:'pass',G4:'not_applicable'}
+  const saved={...tree(),root_id:'draft',match_mechanics:true,prototype:{...blocked.prototype,layers}}
+  assert.match(reviewEntry(saved).hint,/自动采用/)
+  layers.G3='issue'
+  assert.equal(reviewEntry(saved).gate,'blocked')
+})
