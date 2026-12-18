@@ -55,6 +55,11 @@ def _inspect(source, plan):
         for ref in row["source_refs"] if isinstance(row["source_refs"], list) else ():
             if isinstance(ref, dict) and ref.get("source_id",source.source_id) != source.source_id:
                 return None
+    # Match patch diagnosis on this isolated copy only. Keep incoming dependency links intact.
+    for i in bad:
+        links = rows[i]["depends_on"]
+        if not isinstance(links,list) or len(links)>24:
+            rows[i]["depends_on"] = []
     rules._normalize_ids(raw)
     lines = list(source.lines())
     citations = rules.Citations(source, lines, range(1,len(lines)+1))

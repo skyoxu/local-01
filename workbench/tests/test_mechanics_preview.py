@@ -26,3 +26,15 @@ class Preview(TestCase):
         self.assertIsNone(preview(source(),json.dumps(raw)))
         self.assertIsNone(preview(source(),"{"))
         self.assertIsNone(preview(source(),json.dumps(fixture())))
+
+
+    def test_bad_edge_shape_does_not_drop_independent_evidence(self):
+        for links in (None,"tick",["tick"]*25):
+            with self.subTest(links=links):
+                raw = fixture()
+                raw["mechanisms"][0]["facts"][2]["depends_on"] = links
+                report = preview(source(),json.dumps(raw))
+                self.assertEqual(report["isolated"],3)
+                excerpts = [ref["excerpt"] for row in report["verified"] for ref in row["sources"]]
+                self.assertEqual(excerpts,["每回合","抽牌","每回合","恢复能量"])
+                self.assertEqual(raw["mechanisms"][0]["facts"][2]["depends_on"],links)
