@@ -27,6 +27,7 @@ export type DeliveryView={prototype?:Gate;root_id:string|null;generation:number;
   can_reselect_mechanics?:boolean;match_mechanics?:boolean;mechanics_auto?:boolean
   conflicts?:{id:string;codes:string[]}[]
   repair?:Repair;owner?:Owner;snapshot_id?:string;preflight?:Report;combination_id?:string;interview?:Interview
+  preflight_history?:{decision:string;answer:string|null}[]
   root?:FileRef&Reference;roots:FileRef[];files:FileRef[];members:FileRef[];eligible:boolean;gaps:Gap[]
   options:Record<string,Option[]>;pins:Record<string,Option>;layers?:Record<string,string>
   source?:{id:string};operation_id?:string;applied_generation?:number}
@@ -353,7 +354,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
               <ReviewRepair key={view.root_id} view={view} disabled={locked} submit={()=>void update(undefined,
                 {route:'preflight',body:{action:'revise',root_id:view.root_id,budget:true,interview:'skip'}})}/>
               {view.owner?.can_confirm&&view.preflight?.review_id&&!view.owner.current&&
-                <button type="button" className="primary" disabled={locked} onClick={()=>{
+                <button type="button" className="primary ls-sign-next" disabled={locked} onClick={()=>{
                   review.current?.close()
                   document.getElementById('delivery-owner')?.focus()
                 }}>前往创作者签认</button>}
@@ -376,8 +377,9 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
               {view.members.map(f=><small key={f.version_id}>{f.filename} <Identifier label="版本" value={f.version_id}/></small>)}
               {['mechanics','pillars'].map(k=>view.pins[k]&&<small key={k}>{label(k)} <Identifier label="版本" value={view.pins[k].id}/></small>)}
             </div>}
-            <Preflight key={view.generation+'-'+view.combination_id+'-'+view.preflight?.operation_id}
-              view={view} locked={locked} submit={command=>void update(undefined,command)}/>
+            {(requested||view.preflight?.status!=='passed')&&
+              <Preflight key={view.generation+'-'+view.combination_id+'-'+view.preflight?.operation_id}
+                view={view} locked={locked} submit={command=>void update(undefined,command)}/>}
             {view.pins.brief&&!view.gaps.some(g=>['gdd','brief'].includes(g.location))&&<>
               {view.gaps.some(g=>g.location==='ux'&&['prepare_ux','complete_stage','replace_or_clear'].includes(g.action))&&
                 <button type="button" disabled={locked} onClick={()=>prepare('核对视觉与交互')}>准备补齐本稿的视觉与交互</button>}

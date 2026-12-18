@@ -165,6 +165,7 @@ export function Preflight({view,locked,submit}:{view:DeliveryView;locked:boolean
   const [budget,confirm]=useState(false)
   const s=view.preflight,g=view.interview
   if(!s||!view.eligible&&!s.issues?.some(i=>i.location.includes('/')))return null
+  const passed=s.status==='passed',history=view.preflight_history
   const needs=s.covered<s.pairs
   function review(){
     confirm(false)
@@ -181,10 +182,15 @@ export function Preflight({view,locked,submit}:{view:DeliveryView;locked:boolean
       {s.findings.filter(i=>i.finding!=='consistent').map(i=><FindingCard key={i.id} item={i} submit={submit}/>)}
       {s.findings.some(i=>i.finding==='consistent')&&<details><summary>查看一致项与原文</summary>
         {s.findings.filter(i=>i.finding==='consistent').map(i=><FindingCard key={i.id} item={i} submit={submit}/>)}</details>}
-      {g&&<Grill key={g.id+g.version} session={g} root={view.root_id!} submit={submit}/>}
-      {s.reconcile&&<button type="button" onClick={()=>submit({route:'reconcile',body:{task_id:s.task_id,
+      {passed&&!!history?.length&&<details className="ls-preflight-history">
+        <summary>预审访谈记录 · {history.length} 条</summary>
+        {history.map((item,index)=><p key={index}>{item.decision}
+          <small>{item.answer?'已回答 · '+item.answer:'未回答'}</small></p>)}
+      </details>}
+      {!passed&&g&&<Grill key={g.id+g.version} session={g} root={view.root_id!} submit={submit}/>}
+      {!passed&&s.reconcile&&<button type="button" onClick={()=>submit({route:'reconcile',body:{task_id:s.task_id,
         operation_id:s.operation_id,action:'reconcile',generation:0}})}>核对原回执</button>}
-      {s.status!=='running'&&!s.reconcile&&(!g||!['offered','active'].includes(g.status))&&<>
+      {!passed&&s.status!=='running'&&!s.reconcile&&(!g||!['offered','active'].includes(g.status))&&<>
         {needs&&<label><input type="checkbox" checked={budget} onChange={e=>confirm(e.target.checked)}/>
           我已核实可用预算，允许本次最多一次 OpenCode 合并核对</label>}
         <button className="primary" type="button" onClick={review}>

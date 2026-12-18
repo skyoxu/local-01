@@ -143,6 +143,7 @@ class ServiceTests(ServiceFixture, unittest.TestCase):
         self.assertEqual(self.run_review("short", budget=False)["reason"], "budget")
         self.assertFalse(self.calls)
         first = self.run_review("approved")
+        self.assertNotIn("preflight_history", self.get())
         self.assertEqual(first["status"], "passed", first)
         self.assertEqual(self.run_review("approved"), first)
         again = self.run_review("check", budget=False)
@@ -304,7 +305,23 @@ class ServiceTests(ServiceFixture, unittest.TestCase):
         with self.assertRaises(ProjectError):
             act(done, "adopt", version_id=self.root_id, question_id=question["id"])
         self.assertEqual(act(done, "end")["status"], "ended")
-        self.assertEqual(self.get()["combination_id"], original["combination_id"])
+        tree = self.get()
+        self.assertEqual(tree["combination_id"], original["combination_id"])
+        issue = next(i for i in tree["preflight"]["findings"] if i["finding"] == "conflict")
+        self.run_review("exclude", action="exclude", id=issue["id"], side="left",
+                        quote=issue["left"]["excerpt"], reason="Different modes")
+        self.assertEqual(self.run_review("again", budget=False)["status"], "passed")
+        passed = self.get()
+        self.assertNotIn("interview", passed)
+        self.assertEqual(passed["preflight_history"], [dict(decision=question["decision"], answer="Different modes")])
+        self.change(2, "directory")
+        self.change(3, "root", version_id=self.root_id)
+        self.assertEqual(self.run_review("new-selection", budget=False)["status"], "conflict")
+        self.assertEqual(self.get()["interview"]["status"], "offered")
+        self.run_review("new-exclusion", action="exclude", id=issue["id"], side="left",
+                        quote=issue["left"]["excerpt"], reason="Different modes")
+        self.assertEqual(self.run_review("new-review", budget=False)["status"], "passed")
+        self.assertNotIn("preflight_history", self.get())
         self.assertEqual(len(self.calls), 2)
 
     def test_real_brief_revision_rechecks_only_its_two_associations(self):

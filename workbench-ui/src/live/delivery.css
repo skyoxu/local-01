@@ -129,6 +129,11 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-r
 .ls .ls-review-dialog #delivery-preflight .checkpoint-answers button{margin:0;border-radius:9px}
 .ls .ls-review-dialog #delivery-preflight .checkpoint-answers button:enabled:hover{
   border-color:#08764c;box-shadow:0 0 0 1px #08764c;filter:none}
+.ls .ls-delivery .ls-review-dialog button.ls-sign-next.primary{background:#08764f;border:1px solid #08764f}
+.ls .ls-delivery .ls-review-dialog button.ls-sign-next.primary:enabled:is(:hover,:focus-visible){
+  background:#065d40;border-color:#065d40}
+#delivery-preflight .ls-preflight-history{margin-top:10px;overflow-wrap:anywhere}
+#delivery-preflight .ls-preflight-history small{display:block;white-space:pre-wrap}
 #delivery-preflight [data-interview-action=continue]{--choice-bg:#08764f;--choice-hover:#065d40}
 #delivery-preflight [data-interview-action=end]{--choice-bg:#b4232f;--choice-hover:#941c27}
 #delivery-preflight [data-interview-action=pause]{

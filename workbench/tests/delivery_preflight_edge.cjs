@@ -192,8 +192,20 @@ async function run(){
     await click("记录依据，稍后复审");
     await state("incomplete");
     if(await button("跳过预审访谈").count())await click("跳过预审访谈");
+    async function passedReview(){
+      await state("passed");
+      assert.equal(await review.locator("section[aria-label=预审访谈],button[data-interview-action],button.primary,textarea").count(),0);
+      const history=review.locator("details.ls-preflight-history");
+      const title=history.locator("summary");
+      assert.equal(await title.innerText(),"预审访谈记录 · 1 条");
+      assert.equal(await history.evaluate(e=>e.open),false);
+      await title.click();
+      assert.equal(await history.locator("small").innerText(),"已回答 · "+(sample.modelAnswers?"战役保留单人，在线演示采用双人。":custom));
+      assert.equal(await history.locator("button,input,textarea").count(),0);
+      await verifyChoice("前往创作者签认",green);
+    }
     await click("手动复审 · 复用有效证据");
-    await state("passed");
+    await passedReview();
     assert.deepEqual(await lights(),["rgb(22, 134, 76)",gray,gray]);
     await guide.filter({hasText:"签认"}).waitFor();
     await click("前往创作者签认");
@@ -207,11 +219,14 @@ async function run(){
     await at(".ls-summary-tip").filter({hasText:/签认/}).waitFor();
     assert.ok(await button("确认所见版本并签认 H1").isDisabled());
     assert.equal(await at("#delivery-owner").getByRole("checkbox").isChecked(),false);
+    await reopen();
+    await passedReview();
+    await close();
     await next("passed");
     await page.reload();
     await ready();
     await reopen();
-    await state("passed");
+    await passedReview();
     assert.equal(await at('#project-flow [data-step="review"]').getAttribute("data-status"),"done");
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({browser:context.browser().version(),skipped:true,conflict:original,returned:true,

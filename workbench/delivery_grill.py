@@ -23,10 +23,30 @@ def offer(scope, project, view):
                 materials=[{k: root[k] for k in ("native_name","filename","version_id","sha256")}])
 
 
+def _history(db, scope, view):
+    """Read questions for this selection only, without any resumable session handles."""
+    from .interview_memory import stage_history
+
+    for session in stage_history(db, scope):
+        origin = session["offer"]
+        if origin.get("moment") != "preflight" or origin["input_id"] != view["root_id"]:
+            continue
+        context = origin["context"]
+        if (context["generation"] != view["generation"] or origin["result_id"] != view["combination_id"]
+                or context["rule"] != delivery_preflight.RULE):
+            continue
+        for question in session.get("asked", ()):
+            yield dict(decision=question["decision"], answer=question.get("answer"))
+
+
 def attach(db, scope, project, view, worker):
     invitation = offer(scope, project, view)
     if invitation:
         view["interview"] = guided_grill._view(db, scope, project, invitation, worker)
+    elif view["preflight"]["status"] == "passed":
+        history = list(_history(db, scope, view))
+        if history:
+            view["preflight_history"] = history
     return view
 
 
