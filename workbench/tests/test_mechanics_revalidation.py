@@ -22,6 +22,13 @@ class Revalidate(EvidenceService, TestCase):
         for group in raw["mechanisms"]:
             for fact in group["facts"]:
                 fact["source_refs"][0]["source_id"] = work.mechanics.source_id
+        if "facts" in work.output_schema["properties"]:
+            data = json.loads(work.model_prompt.split("\n",1)[1])
+            if "draw" in data["issues"]:
+                change = raw["mechanisms"][0]["facts"][1]
+            else:
+                change = dict(raw["mechanisms"][0]["facts"][2], depends_on=[])
+            raw = dict(facts=[change], quantities=[])
         return {"text": json.dumps(raw)}
 
     def reject(self, contract=save_evidence.PREVIOUS_MECHANICS_RULES):
@@ -75,9 +82,60 @@ class Revalidate(EvidenceService, TestCase):
         self.wait_for(lambda jobs: len(jobs)==3 and all(j["state"]=="completed" for j in jobs))
         self.assertIn("Circular mechanics dependency", prompts[0])
         self.assertIn("shuffle", prompts[0])
+        self.assertNotIn("Return the entire corrected", prompts[0])
+        self.assertEqual(self.report(self.rows()[1])["save_evidence"]["mechanics"]["verified_fact_count"], 7)
         with self.assertRaises(ProjectError):
             self.api.request("POST", evidence_runtime.RETRY, dict(self.request, confirm_correction=True))
         self.assertEqual(self.sent, ["extraction", "extraction", "review"])
+
+    def test_automatic_delta_keeps_the_first_fix_and_rechecks_the_complete_result(self):
+        attempts = []
+
+        def partial(work, directory):
+            reply = self.respond(work, directory)
+            if not work.mechanics:
+                return reply
+            raw = json.loads(reply["text"])
+            if "mechanisms" in raw:
+                rows = raw["mechanisms"][0]["facts"]
+                rows[1]["depends_on"] = ["draw"]
+                rows[2]["source_refs"] = []
+                return {"text":json.dumps(raw)}
+            data = json.loads(work.model_prompt.split("\n",1)[1])
+            attempts.append(set(data["issues"]))
+            return reply
+
+        self.server.execution.adapters["opencode"] = partial
+        self.save(TEXT)
+        rows = self.wait_for(lambda j: len(j)==3 and all(i["state"]=="completed" for i in j))
+        self.assertEqual(attempts, [{"after","draw"},{"after"}])
+        self.assertEqual(rows[1]["dispatches"], 3)
+        self.assertEqual(self.sent, ["extraction"] * 3 + ["review"])
+        self.server.execution.worker_id = "restart"
+        result = self.report(rows[1])["save_evidence"]["mechanics"]
+        self.assertEqual(result["verified_fact_count"], 7)
+        self.assertEqual(result["mechanisms"][0]["facts"][1]["depends_on"], ["tick"])
+
+    def test_malformed_delta_cannot_expand_permissions_or_exceed_five_corrections(self):
+        attempts = []
+
+        def refuse(work, directory):
+            reply = self.respond(work, directory)
+            raw = json.loads(reply["text"])
+            if "mechanisms" in raw:
+                raw["mechanisms"][0]["facts"][1]["depends_on"] = ["draw"]
+                return {"text":json.dumps(raw)}
+            data = json.loads(work.model_prompt.split("\n",1)[1])
+            attempts.append((set(data["issues"]), len(data["errors"])))
+            return {"text":"{}"}
+
+        self.server.execution.adapters["opencode"] = refuse
+        self.save(TEXT)
+        jobs = self.wait_for(lambda j: len(j) >= 2 and j[1]["state"]=="failed" and not self.server.execution.running)
+        self.assertEqual(attempts, [({"draw"}, n) for n in range(1,6)])
+        self.assertEqual(jobs[1]["dispatches"], 6)
+        self.assertIsNone(jobs[1]["result_id"])
+        self.assertEqual(self.sent, ["extraction"]*6)
 
     def test_failed_reparse_preserves_original_ledger(self):
         self.reject()

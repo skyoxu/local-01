@@ -39,6 +39,7 @@ class NativeTask:
     chat_prompt: str | None = None
     review_prompt: str | None = None
     design_context: dict | None = None
+    mechanics_feedback: dict | None = None
 
     def transition(self, status, diagnostic=None, *, session_id=None):
         self.task = self.store.transition(self.task, status, diagnostic, session_id=session_id)
@@ -128,7 +129,7 @@ class NativeTask:
             return self.design_flow.prompt(self.prompt)
         if self.mechanics is not None:
             from .mechanics_correction import prompt
-            return prompt(self, self.mechanics.prompt(self.prompt))
+            return prompt(self)
         if self.pillars is not None:
             return self.pillars.prompt()
         if self.interview is not None:
@@ -154,6 +155,9 @@ class NativeTask:
         if self.design_flow is not None:
             return self.design_flow.schema
         if self.mechanics is not None:
+            if self.mechanics_feedback and self.mechanics_feedback.get("patch"):
+                from .mechanics_patch import SCHEMA
+                return SCHEMA
             return MECHANICS_SCHEMA
         if self.pillars is not None:
             return PILLAR_SCHEMA

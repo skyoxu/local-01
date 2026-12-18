@@ -356,7 +356,9 @@ class ExecutionRuntime:
         if work.task["role"] == DESIGN_FLOW_ROLE:
             work.design_flow = work.store.load_design_flow(work.task, self.gds.routes())
         if work.task["role"] == MECHANICS_ROLE:
+            from . import mechanics_correction
             work.mechanics = work.store.load_mechanics(work.task)
+            mechanics_correction.configure(work)
         if work.task["role"] == PILLAR_ROLE:
             work.pillars = work.store.load_pillars(work.task)
         if work.task["role"] == interviews.COMMAND:
@@ -372,7 +374,9 @@ class ExecutionRuntime:
         elif work.design_flow is not None:
             self._finish_delegation(work, text)
         elif work.mechanics is not None:
-            work.store.complete(work.task, work.mechanics.project(work.task, text, work.prompt), recovered=work.recovered)
+            from . import mechanics_patch
+            merged = mechanics_patch.merge(work.mechanics, (work.mechanics_feedback or {}).get("patch"), text)
+            work.store.complete(work.task, work.mechanics.project(work.task, merged, work.prompt), recovered=work.recovered)
         elif work.pillars is not None:
             work.store.complete(work.task, work.pillars.project(work.task, text), recovered=work.recovered)
         elif work.interview is not None:

@@ -76,13 +76,16 @@ def recheck(runtime, store, request):
         with store.index.project_observation(store.name, store.project_id) as (db, project, *_):
             job = evidence_runtime._find(db, store, request["event_id"])
             _, current, source = validate(db, project, store, store._task(db, job["task_id"]), request)
+            from .mechanics_correction import previous
+            plan = previous(db, store.scope, job["task_id"]).get("patch")
         body = {key:request[key] for key in identity}
         task, _ = execution_runs.control(store, dict(body, action="reconcile"), inspect_only=True)
         with execution_results.inspect(store, task) as original:
             if original.difference or not original.payload or original.prompt != "":
                 raise ProjectError("evidence_changed", "The original extraction could not be verified.")
             try:
-                projection = source.project(task, original.payload.get("text"))
+                from .mechanics_patch import merge
+                projection = source.project(task, merge(source, plan, original.payload.get("text")))
             except NativeOutcome as error:
                 if correction:
                     from .mechanics_correction import schedule
