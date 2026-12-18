@@ -79,5 +79,10 @@ def explain_cycles(prior, edges, certain, known, exits, closed, trapped, reverse
             kind = "self" if len(region) == 1 else "multi"
             # Repeated variable valuations can produce identical cited loops.
             summary = (kind,states,status,tuple(refs))
-            result[summary] = dict(kind=kind, states=list(states), exit=status, facts=list(refs))
+            item = result.setdefault(summary,dict(kind=kind, states=list(states), exit=status, facts=list(refs)))
+            # Show a bounded sample from reachable joint nodes, never inferred values.
+            if first[1]:
+                samples = item.setdefault("observations",[])
+                for state, values in region[:3-len(samples)]:
+                    samples.append(dict(state=state,values=dict(values)))
     return list(result.values())

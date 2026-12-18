@@ -49,4 +49,16 @@ class Explanations(TestCase):
         raw = model(step("begin","pick","begin","coin=0","coin+=1"),
                     step("begin","spend","begin","coin=1","coin-=1"))
         item, = inspect(raw,{"trigger"},explain=True)["cycles"]
+        self.assertEqual([row["values"]["coin"] for row in item.pop("observations")],[0,1])
         self.assertEqual(item,dict(kind="multi",exit="no_exit",states=["begin"],facts=["trigger"]))
+
+    def test_wait_exit_depends_on_observed_balance(self):
+        raw = model(step("begin","pick","room",update="coin=1"),step("begin","skip","room"),
+                    step("room","wait","room"),step("room","pay","done","coin=1"))
+        rows = inspect(raw,{"trigger"},explain=True)["cycles"]
+        self.assertEqual({item["exit"]:item["observations"] for item in rows},{
+            "no_exit":[dict(state="room",values={"coin":0})],
+            "reachable":[dict(state="room",values={"coin":1})]})
+        raw["steps"] = [step("begin","wait","begin"),step("begin","gain","begin","coin<10","coin+=1")]
+        row, = inspect(raw,{"trigger"},explain=True)["cycles"]
+        self.assertEqual(len(row["observations"]),3)

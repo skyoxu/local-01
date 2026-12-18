@@ -5,7 +5,8 @@ export type Explanations={
   coverage?:{id:string;kind:string;first:number;last:number;status:'cited'|'partial'|'context'|'uncovered';
     pending:number[];excerpt:string}[]
   boundary_hints?:{mechanism:string;normal:string[];boundary:string[];persistent:string[]}[]
-  cycles?:{kind:'self'|'multi';states:string[];exit:'reachable'|'no_exit'|'unknown';facts:string[]}[]
+  cycles?:{kind:'self'|'multi';states:string[];exit:'reachable'|'no_exit'|'unknown';facts:string[]
+    observations?:{state:string;values:Record<string,string|number>}[]}[]
   impacts?:{variable:string;writers:string[];readers:string[]}[]
 }
 type Props={graph:Explanations;byId:Map<string,RuleRow>;locate?:(row:RuleRow)=>void;show?:(lines:number[],issue:string)=>void}
@@ -42,7 +43,10 @@ export function RuleObservations({graph,byId,locate,show}:Props){
       <p>按可达状态和变量值区分循环。有出口时仍需核对实际玩法能否走到出口。</p>
       {graph.cycles.map((cycle,i)=><div key={i}>
         <strong>{cycle.kind==='self'?'自环':'多节点循环'} · {exits[cycle.exit]}</strong>
-        <div>涉及状态 · {cycle.states.join('、')}</div>{links(cycle.facts)}
+        <div>涉及状态 · {cycle.states.join('、')}</div>
+        {cycle.observations?.map((item,j)=><div key={j}>可达示例 · {item.state} · {
+          Object.entries(item.values).map(([name,value])=>name+'='+value).join(' · ')}</div>)}
+        {links(cycle.facts)}
       </div>)}
     </details>}
     {!!graph.coverage?.length&&<details data-source-coverage="">
