@@ -48,7 +48,9 @@ def sample(server, counts):
             sends[source] += 1
             body = work.mechanics.document.text
             if "11 件" in body and sends[source] == 1:
-                return {"text":"{}"}
+                # Malformed JSON now starts automatic correction. A provider failure still offers manual retry.
+                from workbench.native import NativeOutcome
+                raise NativeOutcome("unavailable", "model_call_failed")
             limit = next(value for value in ("10", "11", "12", "13") if value + " 件" in body)
             value = json.dumps(native_result(source), ensure_ascii=False).replace("10 件", limit + " 件")
             return {"text":value}

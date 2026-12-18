@@ -1,4 +1,5 @@
 // ADR-0031. Re-parent the real controls, retaining their listeners, drafts and recovery state.
+import {MechanicsConfirmation} from './ConfirmRefresh.tsx'
 import { EvidenceRefresh,useEvidenceRefresh } from './EvidenceRefresh.tsx'
 import { SummaryTips,useSummaryTips } from './SummaryTips.tsx'
 import { useContext,useEffect,useLayoutEffect,useRef,useState } from 'react'
@@ -235,6 +236,7 @@ function Studio(){
   const detail=child?<Slot node={chat('-children')}/>:<Summary activity={activity} close={hideRight} view={evidence.view} delivery={delivery}/>
   return <SummaryTips.Provider value={tips.signal}><EvidenceRefresh.Provider value={refreshing}>
     {tips.layer}
+    <MechanicsConfirmation/>
     <Group orientation="horizontal" className="ls-frame" onLayoutChanged={menu.save}>
       {!narrow&&<Panel id="nav" panelRef={left} collapsible defaultSize={menu.width} collapsedSize={54} minSize={menu.min}
         maxSize={menu.max} groupResizeBehavior="preserve-pixel-size" onResize={s=>collapse(s.inPixels<125)}>{nav}</Panel>}

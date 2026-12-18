@@ -307,6 +307,7 @@ async function run(){
     assert.equal(await at("#rule-check-form:visible,.ls-artifacts:visible").count(),0);
     assert.ok(await recheck.isVisible() && await recheck.isEnabled(),"Recheck must remain available for the selected GDD");
     await retry.click();
+    await page.locator("[data-mechanics-prompt] button.primary").click();
     const edited=await next("edited");
     await displayed(edited);
     await answer(3);

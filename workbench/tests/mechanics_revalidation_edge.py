@@ -1,5 +1,6 @@
 """Pair isolated Edge to the real workbench with a staged legacy extraction."""
 from pathlib import Path
+from threading import Event
 from unittest.mock import patch
 
 from workbench import save_evidence
@@ -33,7 +34,18 @@ def run(repair=False):
                 patch("workbench.tests.test_mechanics_revalidation.fixture", return_value=rejected), \
                 patch.dict(save_evidence.LAYER_RULES, G3="rt-1" if repair else "rt-2"):
             case.reject(save_evidence.TRIGGER_RULES)
+        release = Event()
+
+        def coordinate(expect, send):
+            if repair:
+                try:
+                    expect("correcting")
+                finally:
+                    release.set()
+
         def respond(work, directory):
+            if work.mechanics and repair:
+                assert release.wait(35)
             if work.mechanics or work.pillars:
                 return case.respond(work, directory)
             work.transition("session_ready", session_id="ses_" + work.task["task_id"])
@@ -41,7 +53,7 @@ def run(repair=False):
             return reply("每回合抽牌")
         case.server.execution.adapters["opencode"] = respond
         case.server.execution.worker_id = "restart"
-        result = harness(case.server, "revalidate", case.workspace.path / "profile", lambda *_: None,
+        result = harness(case.server, "revalidate", case.workspace.path / "profile", coordinate,
                          script=Path(__file__).with_suffix(".cjs"), task=case.job["task_id"], repair=repair)
         assert case.sent == ["extraction"] * (1 + repair) + ["review"], case.sent
         assert case.rows()[1]["dispatches"] == 1 + repair

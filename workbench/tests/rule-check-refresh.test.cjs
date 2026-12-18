@@ -43,6 +43,13 @@ async function panel(view, inputs=[source], storage=new Map()) {
   return {...h,button,submit:()=>form.trigger("submit"),last,storage,controller};
 }
 
+test("a synchronous assessment lock blocks another submission before the first read",async()=>{
+  const h=await panel(current);
+  h.get("rule-checks").beginRefresh=()=>false;
+  await h.submit();
+  assert.deepEqual(h.requests.map(call=>call.route),[read]);
+});
+
 test("switching conversations selects their own GDD without a write or another thread's pin",async()=>{
   const a={...source,id:"A",thread_id:"one"}, b={...source,id:"B",thread_id:"two"};
   const h=await panel({...current,source:b},[a,b]);

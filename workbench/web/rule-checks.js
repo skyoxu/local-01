@@ -46,26 +46,88 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     globalThis.sessionStorage?.setItem(key(), value);
   };
   panel.pillarReview = (job, list) => renderEvidenceReview(document, panel, job, list, api, openRequest, isCurrent, load);
+  // Keep the same confirmation and admission boundary for the task panel and the inspector.
+  panel.confirmMechanics = async (title, description, confirm) => {
+    if (panel.assessmentBusy?.()) return false;
+    if (panel.askMechanics) return panel.askMechanics(title, description, confirm);
+    // The classic workspace has no React root.
+    const dialog = document.createElement("dialog");
+    dialog.className = "ls-prompt ls-refresh-prompt";
+    const heading = document.createElement("h3"), text = document.createElement("p");
+    heading.textContent = title+"？";
+    text.textContent = description;
+    const cancel = document.createElement("button"), accept = document.createElement("button");
+    cancel.textContent = "取消";
+    accept.textContent = confirm;
+    cancel.onclick = () => dialog.close();
+    accept.onclick = () => dialog.close("yes");
+    dialog.append(heading,text,cancel,accept);
+    document.body.append(dialog);
+    return new Promise(resolve=>{
+      dialog.onclose = () => {dialog.remove();resolve(dialog.returnValue==="yes");};
+      dialog.showModal();
+    });
+  };
+  const inFlight = new Set();
+  panel.runMechanics = async (request, source_id, perform) => {
+    if (!isCurrent(request) || source_id!==picker.value || inFlight.has(source_id) || panel.assessmentBusy?.())
+      throw new Error("请核对当前会话，等待本次操作完成。");
+    const finish = panel.beginRefresh?.("mechanics",{project_id:request.projectId,source_id});
+    if (finish===false) throw new Error("当前操作尚未结束。");
+    const scope = controller;
+    inFlight.add(source_id);
+    document.querySelector?.("dialog.ls-inspection[open]")?.close();
+    try {
+      const result = await perform();
+      const view = isCurrent(request) && scope===controller && await load({force:true});
+      finish?.(view ? {} : {error:"暂时无法核对提取进度，请查看原任务。"},view);
+      return result;
+    } catch (error) {
+      finish?.({error:"机制提取未能确认，请查看本版任务。"});
+      throw error;
+    } finally {
+      inFlight.delete(source_id);
+    }
+  };
   panel.repeatMechanics = async task => {
     const request = openRequest();
     const { source_id, version_id, event_id, attempt } = task.new_extraction;
-    const job = panel.evidence?.save_evidence?.jobs.find(j => j.kind === "mechanics" && j.event_id === event_id);
+    const job = panel.evidence?.save_evidence?.jobs?.find(j => j.kind === "mechanics" && j.event_id === event_id);
     if (!request || !isCurrent(request) || request.projectId !== task.project_id || !job ||
         job.task_id !== task.task_id || job.source_id !== source_id || job.version_id !== version_id ||
         job.attempt !== attempt || picker.value !== source_id || job.state !== "unknown") {
       throw new Error("请核对当前版本的机制任务。");
     }
-    const receipt = await api("/api/projects/execution/retry-evidence", {
-      name: request.name, project_id: request.projectId, source_id, version_id, event_id, attempt,
-      task_id: task.task_id, operation_id: task.operation_id, generation: task.run.generation, confirm_new_extraction: true,
+    return panel.runMechanics(request,source_id,async()=>{
+      const receipt = await api("/api/projects/execution/retry-evidence", {
+        name: request.name, project_id: request.projectId, source_id, version_id, event_id, attempt,
+        task_id: task.task_id, operation_id: task.operation_id, generation: task.run.generation, confirm_new_extraction:true,
+      });
+      if (receipt.project_id !== request.projectId || receipt.event_id !== event_id ||
+          typeof receipt.recovered !== "boolean") throw new Error("回执不匹配。");
+      return receipt.recovered;
     });
-    if (receipt.project_id !== request.projectId || receipt.event_id !== event_id ||
-        typeof receipt.recovered !== "boolean") throw new Error("回执不匹配。");
-    if (isCurrent(request)) await load({force:true});
-    return receipt.recovered;
   };
   panel.retryEvidence = async job => {
     const request = openRequest();
+    if (job.kind==="mechanics") {
+      const scope = controller;
+      const details = job.can_recheck
+        ? job.can_correct ? "先核对已保存的结果，通过后直接复用。如仍有错误，AI 最多修正 5 次。修正和支柱评审会使用模型额度，原稿不变。"
+          : "先核对已保存的结果，不重新提取。核验成功后将使用模型额度评审支柱。"
+        : "按当前 GDD 重新提取机制。若校验失败，AI 最多修正 5 次。提取、修正和支柱评审会使用模型额度，原稿不变。";
+      if (!await panel.confirmMechanics(job.can_recheck?"核验已保存的机制提取结果":"重新提取机制",
+          details,job.can_recheck?"确认核验":"确认提取")) return;
+      const latest = panel.evidence?.save_evidence?.jobs?.find(j=>j.event_id===job.event_id);
+      if (controller!==scope || !latest || latest.task_id!==job.task_id || latest.attempt!==job.attempt ||
+          latest.state!==job.state || latest.can_recheck!==job.can_recheck || latest.can_correct!==job.can_correct)
+        throw new Error("任务已变化，请核对最新结果。");
+      return panel.runMechanics(request,job.source_id,()=>retry(request,latest));
+    }
+    await retry(request,job);
+    if (isCurrent(request)) await load({force:true});
+  };
+  async function retry(request,job) {
     if (!request || !isCurrent(request) || !panel.evidence?.save_evidence.jobs.includes(job) ||
         job.source_id !== picker.value || !(job.retry || job.can_recheck)) throw new Error("重新核对所选版本。");
     const { source_id, version_id, event_id, attempt } = job;
@@ -80,15 +142,13 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       const correcting = job.can_correct && checked.correction === 1 && checked.prior_task === task_id &&
         checked.task?.task_id && checked.task.task_id !== task_id;
       if (checked.project_id !== request.projectId || !(reused || correcting)) throw new Error("原结果核验未确认。");
-      if (isCurrent(request)) await load({ force:true });
       return;
     }
     const receipt = await api("/api/projects/execution/retry-evidence", {
       name: request.name, project_id: request.projectId, source_id, version_id, event_id, attempt,
     });
     if (receipt.project_id !== request.projectId || receipt.event_id !== event_id) throw new Error("回执不匹配。");
-    if (isCurrent(request)) await load({ force:true });
-  };
+  }
   // AD-8, ADR-0032. Only a missing receipt or changed rule evidence warrants a new record.
   // A returned passage requires editing the source, not repeating the same check.
   function action(view) {
@@ -156,7 +216,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       summary(undefined, options.get(picker.value));
     }
     const loading = controller;
-    if (!force && (loading.pending || (request.checkingGdd && !changed))) return;
+    if (!force && (loading.pending || (request.checkingGdd===picker.value && !changed))) return;
     const turn = ++loading.turn;
     loading.pending = true;
     const selected = () => isCurrent(request) && loading === controller &&
@@ -168,10 +228,11 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       if (!matches(request, parameters, result) || result.project_revision < revision) {
         throw new Error("所选修订与核验记录不匹配。");
       }
-      const {prototype_focus, save_evidence, ...checks} = result;
+      const {prototype_focus, save_evidence, active_evidence, ...checks} = result;
       const view = JSON.stringify(checks);
       if (loading.view === view) {
-        if (JSON.stringify(prototype_focus) !== JSON.stringify(panel.evidence?.prototype_focus) ||
+        if (JSON.stringify(active_evidence) !== JSON.stringify(panel.evidence?.active_evidence) ||
+            JSON.stringify(prototype_focus) !== JSON.stringify(panel.evidence?.prototype_focus) ||
             JSON.stringify(save_evidence) !== JSON.stringify(panel.evidence?.save_evidence)) summary(result);
         return result;
       }
@@ -262,14 +323,14 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
         picker.value = [...options.keys()].find(id => active.has(id));
       }
     }
-    submit.disabled = Boolean(request.checkingGdd) || !active.has(picker.value);
+    submit.disabled = request.checkingGdd===picker.value || !active.has(picker.value);
     load();
   }
 
   // AD-8. Reveal the requested current design without submitting the check form.
   panel.selectSource = id => {
     const request = openRequest();
-    if (!request || request !== displayed || !isCurrent(request) || request.checkingGdd || !options.get(id)?.current)
+    if (!request || request !== displayed || !isCurrent(request) || request.checkingGdd===picker.value || !options.get(id)?.current)
       return false;
     choose(id);
     update();
@@ -307,9 +368,11 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     const selected = () => isCurrent(request) && scope === controller && picker.value === parameters.source_id;
     const key = "local01.ruleCheck." + request.projectId + "." + base + "." + parameters.source_id;
     // ADR-0045. Only the questions shortcut supplies a submitter. Track the accepted task, not a timer.
+    if (inFlight.has(parameters.source_id)) return;
     const finish = panel.beginRefresh?.(event.submitter === submit ? "focus" : "check", parameters);
+    if (finish===false) return;
     let outcome, observed;
-    request.checkingGdd = true;
+    request.checkingGdd = parameters.source_id;
     update();
     try {
       status(event.submitter === submit ? "正在刷新原型三问…" : "正在重新核验 G1–G4…");
@@ -356,7 +419,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       outcome = {error:error.message};
     } finally {
       finish?.(outcome || {error:note.textContent || "暂时无法确认刷新结果。"}, selected() ? observed : undefined, displayedView);
-      request.checkingGdd = false;
+      if (request.checkingGdd===parameters.source_id) request.checkingGdd = false;
       if (isCurrent(request)) update();
     }
   });

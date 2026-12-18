@@ -71,12 +71,13 @@ async function run(){
     assert.ok((await request.response()).ok());
     assert.deepEqual(writes,["/api/projects/execution/control"]);
     const repeat=task.getByRole("button",{name:"重新提取机制",exact:true});
-    page.once("dialog",dialog=>dialog.dismiss());
+    const prompt=page.locator("[data-mechanics-prompt]");
     await repeat.click();
+    await prompt.getByRole("button",{name:"取消",exact:true}).click();
     assert.deepEqual(writes,["/api/projects/execution/control"]);
     const sent=page.waitForRequest(r=>new URL(r.url()).pathname.endsWith("/execution/retry-evidence"));
-    page.once("dialog",dialog=>dialog.accept());
     await repeat.click();
+    await prompt.locator("button.primary").click();
     const retry=await sent;
     assert.equal(retry.postDataJSON().confirm_new_extraction,true);
     assert.equal(retry.postDataJSON().task_id,sample.task);
@@ -85,9 +86,9 @@ async function run(){
     const fresh=await response.json();
     assert.notEqual(fresh.task.task_id,sample.task);
     await at("#mechanics-agent-"+fresh.task.task_id+"[data-status=completed]").waitFor();
-    // The fixture contains an inferred fact. A completed extraction still needs human review.
-    await at("#project-flow [data-step=mechanics][data-status=answer]").waitFor();
-    assert.match(await at("#project-flow [data-step=mechanics]").getAttribute("title"),/已提取，待核对/);
+    // ADR-0046. Inferred details are advisory when the core action and result are verified.
+    await at("#project-flow [data-step=mechanics][data-status=done]").waitFor();
+    assert.equal(await at(".chat-actions").getByRole("button",{name:"查看待核对机制"}).count(),0);
     await at("#project-chat-guide-text").filter({hasText:"下一步 · 核对视觉与交互"}).waitFor();
     await primary.filter({hasText:"核对视觉与交互"}).waitFor();
     // AD-8/10, ADR-0035. A green next step must not imply completion or dispatch.
@@ -99,7 +100,6 @@ async function run(){
     assert.equal(await ux.locator(".flow-title").evaluate(el=>getComputedStyle(el).textDecorationLine),"none");
     assert.equal(await light(at("#project-flow [data-step=mechanics]")),green);
     assert.equal(await at("#project-flow [data-step=review]").getAttribute("data-status"),"waiting");
-    await at(".chat-actions").getByRole("button",{name:"查看待核对机制"}).click();
     const agent=at("#mechanics-agent-"+fresh.task.task_id);
     await agent.waitFor();
     for(const title of ["查看机制与出处","查看本版核验"]){
@@ -121,7 +121,7 @@ async function run(){
     assert.equal(await bottom.evaluate(el=>el.open),false);
     assert.deepEqual(writes,["/api/projects/execution/control","/api/projects/execution/retry-evidence"]);
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),exactTask:true,checks:1,dismissed:1,confirmed:1,extracted:true,awaitingReview:true,uxAvailable:true,green}));
+    console.log(JSON.stringify({edge:browser.version(),exactTask:true,checks:1,dismissed:1,confirmed:1,extracted:true,advisory:true,uxAvailable:true,green}));
   }catch(e){
     console.error(await page.evaluate(()=>({
       layout:document.getElementById("project-chat")?.dataset.right,

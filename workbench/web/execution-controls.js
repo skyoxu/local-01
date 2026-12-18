@@ -255,14 +255,18 @@ function bindExecutionResultRecovery(document, api, request, isCurrent, redraw) 
     task = next;
     if (offer && (!sameAttempt(offer, task) || !canReview(task) || task.diagnostic !== "outcome_unknown")) offer = null;
     repeat.hidden = !offer;
-    repeat.disabled = pending;
+    const retryingMechanics = task.mechanics && (canRetryStoppedTask(task) || canRetryOpenCodeAuth(task));
+    const locked = !!((offer || retryingMechanics) && document.getElementById("rule-checks")?.assessmentBusy?.());
+    repeat.setAttribute("data-mechanics-submit", offer && !pending ? "true" : "false");
+    check.setAttribute("data-mechanics-submit", retryingMechanics && !pending ? "true" : "false");
+    repeat.disabled = pending || locked;
     cancel.hidden = !canCancel(task);
     cancel.disabled = pending;
     check.hidden = !canReview(task);
     check.textContent = canRetryStoppedTask(task) || canRetryOpenCodeAuth(task)
       ? (task.diagnostic?.endsWith("_login_required") ? "登录后重试原任务" : "重试原任务") : "核对原结果";
     if (task.diagnostic === "chat_context_changed") check.textContent = "核对并重试原消息";
-    check.disabled = pending;
+    check.disabled = pending || (Boolean(retryingMechanics) && locked);
     difference.hidden = !task.write_review;
     difference.replaceChildren(...(task.write_review ? resultReviewDetails(document, task.write_review) : []));
   }
@@ -271,8 +275,12 @@ function bindExecutionResultRecovery(document, api, request, isCurrent, redraw) 
   cancel.addEventListener("click", () => control(true));
   repeat.addEventListener("click", async () => {
     if (!offer || pending || !isCurrent(request) || !canReview(task) || !sameAttempt(offer, task)) return;
-    if (!globalThis.confirm("保留原任务，使用这版 GDD 重新提取一次机制？这会使用模型额度，成功后会自动评审设计支柱。")) return;
     const target = offer;
+    const assessment = document.getElementById("rule-checks");
+    if (!await assessment.confirmMechanics("重新提取机制",
+        "保留原任务，先核对原回执。仍未完成时才使用模型额度重新提取，最多自动修正 5 次，成功后评审设计支柱。",
+        "确认提取")) return;
+    if (offer!==target || pending || !isCurrent(request) || !canReview(task) || !sameAttempt(target,task)) return;
     offer = null;
     pending = true;
     update(task);
@@ -294,16 +302,24 @@ function bindExecutionResultRecovery(document, api, request, isCurrent, redraw) 
     if (!isCurrent(request) || pending || !(cancelling ? canCancel(task) : canReview(task))) return;
     const target = task;
     const retry = !cancelling && (canRetryStoppedTask(target) || canRetryOpenCodeAuth(target));
+    const assessment = retry && target.mechanics && document.getElementById("rule-checks");
+    if (assessment) {
+      if (!await assessment.confirmMechanics("重试机制提取",
+          "按原任务重新提取本版机制。提取、自动修正和支柱评审会使用模型额度，原稿不变。","确认提取")) return;
+      if (!isCurrent(request) || pending || !sameAttempt(task,target) || !canReview(task)) return;
+    }
     pending = true;
     offer = null;
     repeat.hidden = true;
     cancel.disabled = check.disabled = true;
+    check.setAttribute("data-mechanics-submit","false");
     message(cancelling ? "正在取消未发送的消息…" : retry ? "正在重试原任务…" : "正在核对原结果…");
     try {
-      const result = await api("/api/projects/execution/control", {
+      const send = () => api("/api/projects/execution/control", {
         ...executionScope(request), task_id: target.task_id, operation_id: target.operation_id,
         generation: target.run.generation, action: cancelling ? "cancel_unsent" : retry ? "retry_unsent" : "reconcile",
       });
+      const result = await (assessment ? assessment.runMechanics(request,target.mechanics.source_id,send) : send());
       if (!isCurrent(request)) return;
       const latest = request.tasks.get(target.task_id);
       if (!sameAttempt(latest, target)) return;

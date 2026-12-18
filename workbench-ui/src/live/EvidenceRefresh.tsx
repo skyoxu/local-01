@@ -1,13 +1,13 @@
 // ADR-0032/36/45. Follow the receipt, then the exact focus task and its dependent review.
-import {createContext,useLayoutEffect,useState} from 'react'
+import {createContext,useCallback,useLayoutEffect,useRef,useState} from 'react'
 import type {Snapshot} from './Evidence.tsx'
 import type {SummaryTips} from './SummaryTips.tsx'
 import {current} from './navigation.ts'
 
-type Kind='focus'|'check'
+type Kind='focus'|'check'|'mechanics'
 type Result={error?:string;receipt_id?:string;task_id?:string;readOnly?:boolean}
 type Request={kind:Kind;project_id:string;source_id:string;result?:Result}
-type Begin=(kind:Kind,source:Pick<Request,'project_id'|'source_id'>)=>(result:Result,observed?:Snapshot,before?:Snapshot)=>void
+type Begin=(kind:Kind,source:Pick<Request,'project_id'|'source_id'>)=>false|((result:Result,observed?:Snapshot,before?:Snapshot)=>void)
 type LocalRun={project:string;source:string;receipt:string;time:string;unchanged:boolean}
 export const EvidenceRefresh=createContext<{kind?:Kind;last?:LocalRun}>({})
 
@@ -42,37 +42,91 @@ function completion(kind:Kind,result:Result,view:Snapshot){
   return success(kind==='focus'?'原型三问与支柱评审已刷新':'GDD 核验、原型三问与支柱评审已刷新')
 }
 
+type LockPanel=HTMLElement & {beginRefresh?:Begin;evidence?:Snapshot;assessmentBusy?:()=>boolean}
+const active=(state?:string)=>state==='pending'||state==='running'
+function extracting(view?:Snapshot){
+  return view?.active_evidence?.includes('mechanics')||view?.save_evidence?.jobs?.some(j=>j.kind==='mechanics'&&active(j.state))
+}
+export function refreshing(view?:Snapshot){
+  return !!(view?.active_evidence?.length||view?.prototype_focus?.state==='running'||view?.save_evidence?.jobs?.some(j=>active(j.state)))
+}
+function matches(item:Request,view?:Snapshot){
+  return item.project_id===current().active&&item.project_id===view?.project_id&&item.source_id===view.source?.id
+}
+const extractionText=(view?:Snapshot)=>{
+  const job=view?.save_evidence?.jobs?.find(j=>j.kind==='mechanics')
+  return job?.correction&&active(job.state)?'正在修正机制提取结果 · '+job.correction+' / '+job.correction_limit+'…':'正在提取并核对机制…'
+}
+
 export function useEvidenceRefresh(view:Snapshot|undefined,signal:React.ContextType<typeof SummaryTips>){
   const [request,track]=useState<Request>()
+  const lock=useRef<Request|undefined>(undefined)
   const [last,record]=useState<LocalRun>()
+  const lastSignal=useRef<{text:string;signal:typeof signal}|undefined>(undefined)
+  const show=useCallback((text:string,tone:'running'|'success'|'error'='running')=>{
+    if(tone==='running'&&lastSignal.current?.signal===signal&&lastSignal.current.text===text)return
+    lastSignal.current=tone==='running'?{text,signal}:undefined
+    signal('evidence',text||undefined,tone)
+  },[signal])
   useLayoutEffect(()=>{
-    const panel=document.getElementById('rule-checks') as HTMLElement & {beginRefresh?:Begin}
+    const panel=document.getElementById('rule-checks') as LockPanel
+    panel.assessmentBusy=()=>!!(lock.current&&matches(lock.current,panel.evidence))||refreshing(panel.evidence)
     panel.beginRefresh=(kind,{project_id,source_id})=>{
       const item={kind,project_id,source_id}
+      if(!matches(item,panel.evidence)||panel.assessmentBusy?.())return false
+      lock.current=item
       track(item)
       if(kind==='check')record(undefined)
-      signal('evidence',kind==='focus'?'正在刷新原型三问与支柱评审…':'正在刷新 GDD 核验，复算 G1–G4…','running')
+      show(kind==='mechanics'?extractionText() :kind==='focus'?'正在刷新原型三问与支柱评审…':'正在刷新 GDD 核验，复算 G1–G4…')
       return (result,observed,before)=>{
+        if(lock.current!==item)return
         if(kind==='check')record(checked(item,observed,before))
         track(old=>old===item?{...item,result}:old)
       }
     }
-    return ()=>{delete panel.beginRefresh}
-  },[signal])
+    return ()=>{delete panel.beginRefresh;delete panel.assessmentBusy}
+  },[show])
   useLayoutEffect(()=>{
-    if(!request)return
-    if(request.project_id!==current().active||view?.source&&request.source_id!==view.source.id){
-      signal('evidence')
-      track(undefined)
+    if(!request){
+      if(view?.source_status==='current'&&view.source&&extracting(view)){
+        const item:Request={kind:'mechanics',project_id:view.project_id,source_id:view.source.id,result:{}}
+        lock.current=item
+        track(item)
+        show(extractionText(view))
+      }
+      return
+    }
+    const end=()=>{lock.current=undefined;track(undefined)}
+    if(request.project_id!==current().active||view&&!matches(request,view)){
+      show('')
+      end()
+      return
+    }
+    if(request.kind==='mechanics'){
+      if(!request.result||extracting(view)){
+        show(extractionText(view))
+        return
+      }
+      if(!view?.source&&!request.result.error)return
+      const job=view?.save_evidence?.jobs?.find(j=>j.kind==='mechanics')
+      const success=!request.result.error&&(job?.state==='completed'||request.result.readOnly)
+      show(success?'机制提取已完成，请查看机制与出处。':request.result.error||
+        (job?.state==='unknown'?'机制提取结果待核对，请查看原任务。':'机制提取未完成，请查看摘要中的原因。'),success?'success':'error')
+      end()
       return
     }
     if(!request.result)return
     const result=view?.source?completion(request.kind,request.result,view):
       {text:request.result.error||'暂时无法读取刷新结果，请稍后核对。',tone:'error' as const}
     if(!result)return
-    signal('evidence',result.text,result.tone)
-    track(undefined)
-  },[request,view,signal])
+    show(result.text,result.tone)
+    end()
+  },[request,view,show])
+  // The child task controls also live outside the React tree.
+  const busy=!!request||refreshing(view)
+  useLayoutEffect(()=>{
+    document.querySelectorAll<HTMLButtonElement>('[data-mechanics-submit="true"]').forEach(button=>{button.disabled=busy})
+  },[busy,view])
   const visible=last&&view?.project_id===last.project&&view.source?.id===last.source&&
     view.history?.[0]?.result_id===last.receipt&&view.source_status==='current'
   return {kind:request?.kind,last:visible?last:undefined}

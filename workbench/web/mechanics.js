@@ -180,9 +180,15 @@ function bindMechanicsControls(document, api, selectedProject, currentRequest, i
     }
   }
   source.addEventListener("change", update);
-  form.addEventListener("submit", event => {
+  form.addEventListener("submit", async event => {
     event.preventDefault();
-    dispatch(currentRequest(), { source_id: source.value, focus: focus.value.trim() });
+    const request = currentRequest();
+    const selection = {source_id:source.value, focus:focus.value.trim()};
+    const assessment = document.getElementById("rule-checks");
+    if (assessment?.confirmMechanics && !await assessment.confirmMechanics("提取机制",
+        "使用模型额度从所选 GDD 提取机制并核对出处，原稿不变。","确认提取")) return;
+    if (source.value!==selection.source_id || assessment?.assessmentBusy?.()) return;
+    await dispatch(request,selection);
   });
   return { update, review: (request, result, taskId) => dispatch(request, {
     source_id: result.source.source_id, review_task_id: taskId,

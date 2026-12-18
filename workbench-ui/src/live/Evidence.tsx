@@ -4,7 +4,7 @@ import {PrototypeCheck,type Gate} from './PrototypeCheck.tsx'
 import {Identifier} from './Identifier.tsx'
 // AD-8/10, ADR-0031/35. Only scoped readback and explicit retries reach the paired controller.
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import {EvidenceRefresh} from './EvidenceRefresh.tsx'
+import {EvidenceRefresh,refreshing} from './EvidenceRefresh.tsx'
 import {ConfirmRefresh} from './ConfirmRefresh.tsx'
 import { current } from './navigation.ts'
 import { chat, id } from './native.ts'
@@ -22,7 +22,7 @@ type Evidence = {version_id:string; prototype?:Gate; jobs:Job[]
 type Answers = Record<'experience'|'decision'|'minimum',string>
 type Focus = {receipt_id:string;task_id?:string;state:'idle'|'running'|'completed'|'failed'
   questions:Answers;answers?:Answers;diagnostic?:string}
-export type Snapshot = {source_status?:'current'|'historical';prototype_focus?:Focus;project_id:string; source?:{id:string;filename:string;sha256:string}; counts:{passed:number;applicable:number;unknown:number}
+export type Snapshot = {active_evidence?:string[];source_status?:'current'|'historical';prototype_focus?:Focus;project_id:string; source?:{id:string;filename:string;sha256:string}; counts:{passed:number;applicable:number;unknown:number}
   history?:{result_id:string;operation_id:string;project_revision:number;layers:Snapshot['layers']}[]
   layers?:Record<string,{status:string}>;save_evidence?:Evidence}
 type Panel = HTMLDetailsElement & {selectSource:(id:string)=>boolean; evidence?:Snapshot; pillarReview:(job:Job, list:HTMLOListElement)=>void
@@ -50,10 +50,6 @@ function matches(tree:DeliveryView|undefined, view?:Snapshot){
 }
 
 // ADR-0045. Only the review pinned to this exact answer can complete the refresh.
-function refreshing(view:Snapshot){
-  return view.prototype_focus?.state==='running'||view.save_evidence?.jobs.some(j=>
-    (j.kind==='layers'||j.kind==='pillars')&&['pending','running'].includes(j.state))===true
-}
 function linkedReview(view:Snapshot,focus:Focus){
   if(focus.state!=='completed'||!focus.task_id)return ''
   const jobs=view.save_evidence?.jobs??[]
@@ -77,7 +73,7 @@ export function PrototypeQuestions({tree,view}:{tree?:DeliveryView;view?:Snapsho
   return <section className="ls-prototype" aria-label="原型三问" data-prototype-focus="" data-state={state}>
     <div><h3>原型三问</h3><span data-hint={view.source?.filename}>{view.source?.filename}</span>
       {refresh&&<ConfirmRefresh key={receipt_id} kind="focus" label="刷新原型三问" file={view.source?.filename} disabled={refreshing(view)}
-        hint={refreshing(view)?'正在核验或更新三问与支柱评审':'刷新原型三问\n同步更新支柱评审，会使用模型额度。'}
+        hint={refreshing(view)?'正在提取机制、核验或更新三问与支柱评审':'刷新原型三问\n同步更新支柱评审，会使用模型额度。'}
         description="AI 将重新回答原型三问，并用本版已有机制更新支柱评审。两项都会使用模型额度。不会重新提取机制，原稿不会被修改。" onConfirm={()=>refresh(receipt_id)}/>}
     </div>
     {note&&<p role="status">{note}</p>}
@@ -204,13 +200,10 @@ function Advice({job}:{job:Job}){
 
 function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
   const [busy,wait]=useState(false),[error,fail]=useState('')
+  const {kind}=useContext(EvidenceRefresh)
+  const locked=busy||!!kind||refreshing(read())
   const title={layers:'阶段核验',mechanics:'机制提取',pillars:'支柱评审'}[job.kind]
   async function retry(){
-    if(job.can_recheck&&!window.confirm(job.can_correct?
-      '先用新版规则核验已保存的结果。能通过就直接复用。仍有错误时，AI 最多自动修正 5 次。修正和后续支柱评审会使用模型额度，原稿不变。是否继续？':
-      '用新版规则核验已保存的回包？不会重新提取，核验成功后会使用模型额度评审支柱。'))return
-    if(!job.can_recheck&&job.kind==='mechanics'&&job.state==='failed'&&
-        !window.confirm('重新提取本版机制？若结果未通过校验，AI 最多自动修正 5 次。会使用模型额度，原稿不变。'))return
     wait(true);fail('')
     try{await panel().retryEvidence!(job)}
     catch{fail('重试未确认，请核对当前版本、操作权与原任务。')}
@@ -227,8 +220,8 @@ function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
       {job.review&&<Advice job={job}/>}
     </>}
     {job.diagnostic&&<div>{reasons[job.diagnostic]??job.diagnostic}</div>}
-    {job.can_recheck&&<button type="button" disabled={busy} onClick={retry}>重新核验已保存的回包</button>}
-    {job.retry&&!job.can_recheck&&<button type="button" disabled={busy} onClick={retry}>仅重试{title}</button>}
+    {job.can_recheck&&<button type="button" disabled={locked} onClick={retry}>重新核验已保存的回包</button>}
+    {job.retry&&!job.can_recheck&&<button type="button" disabled={locked} onClick={retry}>仅重试{title}</button>}
     {error&&<p role="alert">{error}</p>}
     <details><summary>任务依据</summary>
       {job.kind==='layers'&&<div>已派工 {job.dispatches} 次</div>}
@@ -343,7 +336,7 @@ function CheckHeading({view,inspection,dismiss}:{view:Snapshot;inspection?:React
     if(submit.disabled)dismiss?.()
     else show('尚未启动核验，请核对当前稿件与工作台连接。')
   }
-  const hint=view.source_status==='historical'?'历史版本仅供查看':running?'正在核验或更新三问与支柱评审':
+  const hint=view.source_status==='historical'?'历史版本仅供查看':running?'正在提取机制、核验或更新三问与支柱评审':
     !available?'暂时无法重新核验':'重新核验\n文档结构与引用通过后，将使用模型额度更新原型三问及支柱评审。'
   const action=<ConfirmRefresh key={view.source?.id} inline={!!inspection} kind="check" label="重新核验" hint={hint}
     disabled={!available} file={view.source?.filename} onConfirm={recheck}

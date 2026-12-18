@@ -16,8 +16,9 @@ test("the workbench serves the recovery controls before building the task histor
   assert.match(read("web/execution-history.js"), /bindExecutionResultRecovery\(document, api, current/);
 });
 
-function setup() {
+function setup(assessment) {
   const document = {
+    getElementById: id=>id==="rule-checks" ? assessment : undefined,
     createElement(tag) {
       const node = new Element(tag);
       node.setAttribute = () => {};
@@ -41,6 +42,32 @@ function setup() {
   const [button, note, difference] = view.panel.children;
   return { request, attempt, view, sent, button, note, difference };
 }
+
+test("an unsent mechanism retry uses the shared lock and confirmation, unlike a receipt read",async()=>{
+  let busy=true,accept=false,dispatches=0;
+  const h=setup({
+    assessmentBusy:()=>busy,
+    confirmMechanics:async()=>accept,
+    runMechanics:(request,source,send)=>{assert.equal(source,"draft");dispatches++;return send()},
+  });
+  const task={...h.attempt,mechanics:{source_id:"draft"},diagnostic:"dispatch_not_sent",
+    run:{...h.attempt.run,dispatch_state:"not_sent"}};
+  h.request.tasks.set("task",task);
+  h.view.update(task);
+  assert.equal(h.button.disabled,true);
+  busy=false;
+  h.view.update(task);
+  assert.equal(h.button.disabled,false);
+  await h.button.trigger("click");
+  assert.equal(dispatches,0);
+  accept=true;
+  const pending=h.button.trigger("click");
+  await new Promise(setImmediate);
+  assert.equal(dispatches,1);
+  assert.equal(h.sent[0].body.action,"retry_unsent");
+  h.sent[0].resolve(task);
+  await pending;
+});
 
 test("a paused uncertain result uses the original recovery control once and shows receipt completion", async () => {
   const h = setup();

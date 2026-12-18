@@ -1,6 +1,6 @@
 // ADR-0031/32/36. Only explicit user refreshes need consent. Background reads stay independent.
 import {EvidenceRefresh} from './EvidenceRefresh.tsx'
-import {useContext,useRef,useState} from 'react'
+import {useContext,useLayoutEffect,useRef,useState} from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import {RefreshCw,X} from 'lucide-react'
 
@@ -14,7 +14,6 @@ export function ConfirmRefresh({inline,kind,label,hint,disabled,file,description
   const [open,setOpen]=useState(false)
   const trigger=useRef<HTMLButtonElement>(null)
   const pending=useRef(false)
-  const cancel=useRef<HTMLButtonElement>(null)
   function change(next:boolean){
     pending.current=next
     setOpen(next)
@@ -31,24 +30,64 @@ export function ConfirmRefresh({inline,kind,label,hint,disabled,file,description
       <RefreshCw aria-hidden="true"/>{inline&&(busy?"核验刷新中…":label)}
     </Dialog.Trigger>
     {/* Keep confirmation in the native dialog's top layer. */}
-    <Dialog.Portal container={inline?trigger.current?.closest('dialog'):undefined}>
+    <RefreshDialog title={inline?'确认重新核验':label} description={<>{file&&<strong>{file}</strong>}{description}</>}
+      accept="确认刷新" onAccept={confirm} disabled={locked} container={inline?trigger.current?.closest('dialog'):undefined}/>
+  </Dialog.Root>
+}
+// The same Radix surface is available to the summary, the top-layer inspector and the child task.
+type Question={title:string;description:string;confirm:string;container?:HTMLElement;resolve:(value:boolean)=>void}
+type Ask=(title:string,description:string,confirm:string)=>Promise<boolean>
+export function MechanicsConfirmation(){
+  const [question,set]=useState<Question>()
+  const pending=useRef<Question|undefined>(undefined)
+  const busy=useContext(EvidenceRefresh).kind
+  useLayoutEffect(()=>{
+    const panel=document.getElementById('rule-checks') as HTMLElement & {askMechanics?:Ask;assessmentBusy?:()=>boolean}
+    panel.askMechanics=(title,description,confirm)=>new Promise(resolve=>{
+      if(pending.current||panel.assessmentBusy?.())return resolve(false)
+      const container=document.querySelector<HTMLElement>('dialog.ls-inspection[open]')??undefined
+      pending.current={title,description,confirm,resolve,container}
+      set(pending.current)
+    })
+    return ()=>{delete panel.askMechanics;pending.current?.resolve(false);pending.current=undefined}
+  },[])
+  function finish(accepted:boolean){
+    if(!question||pending.current!==question)return
+    pending.current=undefined
+    set(undefined)
+    question.resolve(accepted)
+  }
+  if(!question)return null
+  return <Dialog.Root open onOpenChange={value=>{if(!value)finish(false)}}>
+    <RefreshDialog title={question.title} description={question.description} container={question.container}
+      accept={question.confirm} onAccept={()=>finish(true)} disabled={!!busy} mechanics/>
+  </Dialog.Root>
+}
+
+function RefreshDialog({title,description,container,accept,onAccept,disabled,mechanics}:{
+  title:string;description:React.ReactNode;container?:HTMLElement|null;accept:string
+  onAccept:()=>void;disabled?:boolean;mechanics?:boolean
+}){
+  const cancel=useRef<HTMLButtonElement>(null)
+  return (
+    <Dialog.Portal container={container}>
       <Dialog.Overlay className="ls-shade"/>
-      <Dialog.Content className="ls-prompt ls-refresh-prompt" onOpenAutoFocus={event=>{
+      <Dialog.Content className="ls-prompt ls-refresh-prompt" data-mechanics-prompt={mechanics?"":undefined} onOpenAutoFocus={event=>{
         event.preventDefault()
         cancel.current?.focus()
       }}>
         <div className="ls-row">
-          <Dialog.Title>{inline?'确认重新核验':label}？</Dialog.Title>
+          <Dialog.Title>{title}？</Dialog.Title>
           <Dialog.Close aria-label="关闭" type="button"><X aria-hidden="true"/></Dialog.Close>
         </div>
-        <Dialog.Description>{file&&<strong>{file}</strong>}{description}
-          {inline&&'确认后将关闭本版核验，进度和结果会在页面顶部显示。'}
+        <Dialog.Description>{description}
+          {container&&'确认后将关闭本版核验，进度和结果会在页面顶部显示。'}
         </Dialog.Description>
         <div className="ls-row">
           <Dialog.Close type="button" ref={cancel}>取消</Dialog.Close>
-          <button type="button" className="primary" onClick={confirm} disabled={locked}>确认刷新</button>
+          <button type="button" className="primary" onClick={onAccept} disabled={disabled}>{accept}</button>
         </div>
       </Dialog.Content>
     </Dialog.Portal>
-  </Dialog.Root>
+  )
 }
