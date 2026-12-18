@@ -36,6 +36,23 @@ class BehaviorChecks(unittest.TestCase):
         self.assertEqual("收取", findings["unexpected_rt_branch"]["action"])
         self.assertTrue(findings["rt_fallback_match"]["fallback"])
 
+    def test_discrete_alternatives_preserve_branch_identity_and_exclude_gaps(self):
+        rows = [
+            "| 战斗 | win | 分支 | 生命=0，且场次=1 或 3 | 奖励 | | |",
+            "| 战斗 | end | 分支 | 生命=0，且场次=2 | 通关 | | |",
+            "| 战斗 | more | 兜底 | 否则 | 继续 | | |",
+            "| 战斗 | a | 场景 | | | 生命=0，场次=1 | win |",
+            "| 战斗 | b | 场景 | | | 生命=0，场次=3 | win |",
+            "| 战斗 | c | 场景 | | | 生命=0，场次=2 | end |",
+            "| 战斗 | d | 场景 | | | 生命=1，场次=3 | more |",
+        ]
+        self.assertEqual(check(rows)["status"], "pass")
+        for condition in ("生命=0 或 场次=3", "生命>1 或 3", "生命=0 且 场次=1 或 未定"):
+            with self.subTest(condition=condition):
+                self.assertEqual(check([rows[0].replace("生命=0，且场次=1 或 3", condition)])["status"], "pending")
+        shadow = check([*rows[:1], rows[1].replace("场次=2", "场次=3"), *rows[2:]])
+        self.assertIn("rt_branch_shadowed", [f["code"] for f in shadow["findings"]])
+
     def test_direct_match_and_default_use_initial_inputs(self):
         report = check([
             "| 背包 | full | 分支 | 剩余容量 = 0 | 提示已满 | | |",

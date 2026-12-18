@@ -10,7 +10,7 @@ from .paths import ProjectError
 
 
 # Bump the affected contract on a change to its parser, semantics or grounding rules.
-LAYER_RULES = {"G1": "structure-1", "G2": "dbt-1", "G3": "rt-1", "G4": "led-1"}
+LAYER_RULES = {"G1": "structure-1", "G2": "dbt-1", "G3": "rt-2", "G4": "led-1"}
 PREVIOUS_PILLAR_RULES = {"mechanics": "effective-facts-2", "citations": "spine-3"}
 PILLAR_RULES = {**PREVIOUS_PILLAR_RULES, "citations": "spine-4"}
 PREVIOUS_MECHANICS_RULES = {"extraction": "complete-gdd-1", "anchors": "exact-3"}

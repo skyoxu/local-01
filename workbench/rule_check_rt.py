@@ -18,7 +18,7 @@ _COLUMNS = column_aliases(
 )
 _SECTIONS = ("rt", "rule table", "rule tables", "ordered rules", "规则表", "路由表", "决策表", "有序分支")
 _COMPARISON = re.compile(r"([^\s<>=≤≥]+(?:[ ][^\s<>=≤≥]+)*)\s*(<=|>=|==|≤|≥|=|<|>)\s*([^\s]+)")
-_AND = re.compile(r"\s*(?:&&|且|;|；)\s*|\s+and\s+", re.I)
+_AND = re.compile(r"\s*(?:&&|[，,]?\s*且|;|；|，)\s*|\s+and\s+", re.I)
 _DEFAULTS = {"default", "otherwise", "else", "兜底", "否则", "默认"}
 _ROLES = {"branch": "branch", "分支": "branch", "scenario": "scenario", "场景": "scenario",
           "default": "default", "兜底": "default", "默认": "default", "domain": "domain", "数值域": "domain"}
@@ -37,6 +37,23 @@ def _conditions(text):
         name, comparator, value = match.groups()
         conditions.append((normalized(name), _CANONICAL.get(comparator, comparator), decimal(value)))
     return conditions
+
+
+def _alternatives(text):
+    """A short numeric list on one equality is a union, never a continuous range."""
+    if "或" not in text:
+        return [_conditions(text)]
+    parts = _AND.split(text)
+    candidates = [i for i, part in enumerate(parts) if "或" in part]
+    if len(candidates) != 1:
+        raise ValueError("Ambiguous alternatives.")
+    index, = candidates
+    first, *rest = parts[index].split("或")
+    name, op, value = _conditions(first)[0]
+    if op != "=" or len(rest) > 15:
+        raise ValueError("Expected a short list of equality values.")
+    others = [test for i, part in enumerate(parts) if i != index for test in _conditions(part)]
+    return [others + [(name, op, n)] for n in dict.fromkeys([value, *map(decimal, rest)])]
 
 
 def _state(text):
@@ -82,9 +99,9 @@ def _record(row):
         role == "default" and not data.get("condition"))
     if not data.get("action") or role == "default" and not default:
         raise ValueError("A branch must declare its action and an explicit condition or fallback.")
-    conditions = [] if default else _conditions(data.get("condition", ""))
+    options = [[]] if default else _alternatives(data.get("condition", ""))
     return {**data, "identifier": identifier, "route": route, "role": "branch", "default": default,
-            "conditions": conditions, "intervals": _intervals(conditions)}
+            "options": options, "boxes": [_intervals(option) for option in options]}
 
 
 def _branches(route, rows, domain):
@@ -93,21 +110,24 @@ def _branches(route, rows, domain):
     shadowed = set()
     proven_fallbacks = set()
     bound, domain_refs = (domain[0]["intervals"], [domain[1]]) if domain else (UNBOUNDED, [])
-    boxes = [branch["intervals"] for branch, _ in rows]
+    boxes, owners = [], []
     for index, (branch, source) in enumerate(rows):
         identifier = branch["identifier"]
         if identifier in ids:
             findings.append(finding("duplicate_rt_branch", "pending", target=identifier, route=route, sources=[source]))
         ids.add(identifier)
-        target = intersect(boxes[index], bound)
-        if target is None:
+        targets = [t for box in branch["boxes"] if (t := intersect(box, bound)) is not None]
+        proofs = [covering_indices(t, boxes) for t in targets]
+        boxes.extend(branch["boxes"])
+        owners.extend([index] * len(branch["boxes"]))
+        if not targets:
             findings.append(finding("rt_branch_outside_domain", "issue", target=identifier, route=route,
                                     sources=[*domain_refs, source]))
             shadowed.add(identifier)
             continue
-        prior = covering_indices(target, boxes[:index])
-        if not prior:
+        if not all(proofs):
             continue
+        prior = sorted({owners[p] for proof in proofs for p in proof})
         refs = [*domain_refs, *(rows[position][1] for position in prior), source]
         proof = [rows[position][0]["identifier"] for position in prior]
         if branch["default"]:
@@ -140,10 +160,14 @@ def _replay(route, branches, scenario, source, domain):
         if not all(_TESTS[op](state[field], value) for field, op, value in rule["conditions"]):
             return finding("rt_initial_state_outside_domain", "issue", sources=refs, **detail)
     for branch, reference in branches:
-        tests = [_TESTS[op](state[name], value) if name in state else None
-                 for name, op, value in branch["conditions"]]
+        status = "false"
+        for option in branch["options"]:
+            tests = [_TESTS[op](state[name], value) if name in state else None for name, op, value in option]
+            if False not in tests:
+                status = "unknown" if None in tests else "match"
+                if status == "match":
+                    break
         refs.append(reference)
-        status = "false" if False in tests else "unknown" if None in tests else "match"
         detail["path"].append({"branch": branch["identifier"], "condition": branch.get("condition") or "default",
                                "status": status})
         if status == "false":
@@ -199,7 +223,8 @@ def inspect_rt(documents):
                              if branch["identifier"] not in covered | proven_fallbacks]
         if not fallbacks:
             box, refs = (domain[0]["intervals"], [domain[1]]) if domain else (UNBOUNDED, [])
-            proof = covering_indices(box, [branch["intervals"] for branch, _ in branches])
+            indexed = [(i, guard) for i, (branch, _) in enumerate(branches) for guard in branch["boxes"]]
+            proof = sorted({indexed[i][0] for i in covering_indices(box, [guard for _, guard in indexed])})
             if proof:
                 findings.append(finding("rt_no_unmatched_state", "pass", route=route,
                                         coverage=[branches[i][0]["identifier"] for i in proof],
