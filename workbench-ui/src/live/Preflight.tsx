@@ -9,8 +9,10 @@ type Finding={id:string;finding:string;decision:string;reason:string;action:stri
 export type Report={status:string;reason?:string;pairs:number;covered:number;requested?:number;reused?:number
   findings:Finding[];review_id?:string;operation_id?:string;task_id?:string;reconcile?:boolean
   issues?:{filename:string;version_id:string;location:string;actual:string;action:string}[]}
+type InterviewQuestion={id:string;decision:string;impact?:string;suggested_answer:string;answer?:string;status:string
+  choices?:string[];answer_options?:{answers:string[];recommended:number}}
 export type Interview={id:string;version:number;project_revision:number;status:string;offer:{task_id:string}
-  asked?:{id:string;decision:string;suggested_answer:string;answer?:string;status:string}[]
+  asked?:InterviewQuestion[]
   in_flight?:{status:string;diagnostic?:string;owned:boolean;retry_allowed:boolean;operation_id?:string
     task_id:string;generation:number}}
 export type Change={route:'preflight'|'grill'|'question'|'grill-recovery'|'reconcile';body:Record<string,unknown>}
@@ -88,6 +90,32 @@ export function FindingCard({item,submit}:{item:Finding;submit?:Submit}){
   </article>
 }
 
+const validAnswer=(text:string)=>!!text.trim()&&!/^(c|continue|继续)$/i.test(text.trim())
+
+function InterviewChoices({question:q,answer}:{question:InterviewQuestion;answer:(value:string)=>void}){
+  // ADR-0043. Keep the saved recommendation paired with its original option set.
+  const group=q.answer_options
+  const useModel=group&&group.answers.length>=2&&group.answers.every(validAnswer)&&
+    Number.isInteger(group.recommended)&&group.recommended>=1&&group.recommended<=group.answers.length
+  const options=useModel?group.answers:q.choices??[]
+  const preferred=useModel?group.recommended-1:options.indexOf(q.suggested_answer)
+  return <>
+    <strong>{q.decision}</strong>
+    {q.impact&&<small>{q.impact}</small>}
+    {options.length>=2&&preferred>=0?<div className="checkpoint-answers" role="group" aria-label="预审访谈回答">
+      {options.map((value,index)=>{
+        const recommended=index===preferred
+        return <button type="button" key={value} className={recommended?'recommended-answer':undefined}
+          aria-label={value} aria-description={recommended?'模型建议':undefined}
+          onClick={()=>answer(value)}>
+          {recommended&&<strong className="checkpoint-recommended">建议</strong>}
+          <span>{value}</span>
+        </button>
+      })}
+    </div>:<p>建议 · {q.suggested_answer}</p>}
+  </>
+}
+
 function Grill({session:s,root,submit}:{session:Interview;root:string;submit:Submit}){
   const [text,write]=useState('')
   const [reason,explain]=useState('')
@@ -104,12 +132,16 @@ function Grill({session:s,root,submit}:{session:Interview;root:string;submit:Sub
       <button type="button" className={s.status==='offered'?'interview-accept':undefined} onClick={()=>ask('accept',{version_id:root})}>{s.status==='declined'?'重开预审访谈':'接受预审访谈'}</button>
       {s.status==='offered'&&<button type="button" className="interview-skip" onClick={()=>ask('decline')}>跳过预审访谈</button>}
     </>}
-    {s.asked?.map(i=><p key={i.id}>{i.decision}<br/>建议 · {i.suggested_answer}{i.answer&&<small>已回答 · {i.answer}</small>}</p>)}
+    {s.asked?.filter(i=>i.status!=='awaiting_answer').map(i=>
+      <p key={i.id}>{i.decision}{i.answer&&<small>已回答 · {i.answer}</small>}</p>)}
     {s.status==='paused'&&<button type="button" onClick={()=>ask('resume')}>继续预审访谈</button>}
     {active&&<>
-      {q?<><label>你的决定<textarea value={text} onChange={e=>write(e.target.value)}/></label>
-        <button type="button" disabled={!text.trim()||/^(c|continue|继续)$/i.test(text.trim())}
-          onClick={()=>ask('answer',{question_id:q.id,answer:text})}>记录回答</button></>:
+      {q?<>
+        <InterviewChoices question={q} answer={answer=>ask('answer',{question_id:q.id,answer})}/>
+        <label>你的决定<textarea placeholder="点击选项直接回答，或在这里写自己的想法" value={text}
+          onChange={e=>write(e.target.value)}/></label>
+        {text.trim()&&<button type="button" disabled={!validAnswer(text)}
+          onClick={()=>ask('answer',{question_id:q.id,answer:text})}>记录回答</button>}</>:
         !flight||['invalid_result','failed','unavailable'].includes(flight.status)?
         <button type="button" onClick={next}>请求本轮追问</button>:<p>追问任务 · {flight.diagnostic||flight.status}</p>}
       {flight?.status==='paused'&&flight.owned&&(flight.retry_allowed?

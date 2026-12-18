@@ -18,6 +18,7 @@ from workbench.tests.test_project_chat import ChatFixtureRegistry
 
 
 class PairedPreflight(DeliveryFixture, unittest.TestCase):
+    model_answers = True
     gdd = DeliveryFixture.gdd + "Demo route. " * 56 + "Online demo only: mandatory two-player online matching.\r\n"
 
     def runTest(self):
@@ -62,7 +63,10 @@ class PairedPreflight(DeliveryFixture, unittest.TestCase):
                     raise NativeOutcome("paused", "outcome_unknown")
                 question, = work.interview["candidates"]
                 self.assertEqual(len(question["sources"]), 2)
-                return {"text": json.dumps({"recommendations": [dict(candidate_id=question["id"], recommendation="second")]})}
+                recommendation = dict(candidate_id=question["id"], recommendation="second")
+                if self.model_answers:
+                    recommendation["answers"] = ["只保留单人战役。", "战役保留单人，在线演示采用双人。"]
+                return {"text": json.dumps({"recommendations": [recommendation]})}
             if work.task["role"] == delivery_preflight.ROLE:
                 return answer(work, change=dispute)
             return {"text": "Synthetic anchor"}
@@ -97,7 +101,7 @@ class PairedPreflight(DeliveryFixture, unittest.TestCase):
 
         result = harness(self.server, "preflight", self.root / "profile", sync,
                          script=Path(__file__).with_suffix(".cjs"), root=self.root_id, anchor=anchor,
-                         empty=empty["version_id"], brief=first["version_id"])
+                         empty=empty["version_id"], brief=first["version_id"], modelAnswers=self.model_answers)
         self.assertEqual(len({s["combination"] for s in snapshots}), 1)
         with self.index.project_observation(**self.address) as (db, *_):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM delivery_preflight").fetchone()[0], 3)
@@ -120,6 +124,10 @@ class PairedPreflight(DeliveryFixture, unittest.TestCase):
         path.parent.mkdir(exist_ok=True, parents=True)
         path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
         print(path.relative_to(ROOT))
+
+
+class LegacyPreflight(PairedPreflight):
+    model_answers = False
 
 
 if __name__ == "__main__":
