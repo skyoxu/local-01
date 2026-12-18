@@ -88,6 +88,24 @@ class FocusedRevisionTests(unittest.TestCase):
         self.assertEqual(merged["review_lines"], [])
         self.assertTrue(merged["review_progress"])
 
+    def test_only_a_verified_replacement_updates_the_mechanism_title(self):
+        # ADR-0047. A proposal is not authority to relabel an unaffected mechanism.
+        first, revision = self.revise_period()
+        update = self.start(revision, 2, "retitle-period", review_task_id=first["task_id"])
+        doc = self.store.load_mechanics(update)
+        raw = json.loads(self.scoped_list(revision, "夜晚", full=False))
+        partial = deepcopy(raw)
+        partial["mechanisms"][0]["facts"] = partial["mechanisms"][0]["facts"][:1]
+        preview = doc.project(update, json.dumps(partial))
+        self.assertEqual(preview["mechanisms"][0]["title"], "白天效果")
+        self.assertTrue(preview["review_lines"])
+        self.store.complete(update, doc.project(update, json.dumps(raw)))
+        saved = self.result(update)
+        self.assertEqual([(g["id"],g["title"]) for g in saved["mechanisms"]],
+                         [("phase","夜晚效果"),("map","地图")])
+        self.assertEqual(saved["review_lines"], [])
+        self.assertEqual(self.result(first)["mechanisms"][0]["title"], "白天效果")
+
     def test_list_recheck_persists_only_changed_rule_and_retains_sibling(self):
         # ADR-0047. Exercise registration, frozen prompt, merge and readback together.
         def extraction(identity, value, full):

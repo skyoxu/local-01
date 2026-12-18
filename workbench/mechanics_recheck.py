@@ -105,6 +105,10 @@ class ReviewInput:
                     target["facts"].append(fact)
                 else:
                     target["facts"][earlier[1]] = fact
+                    # ADR-0047. Keep the ID and archived title. Only an accepted, cited
+                    # replacement can carry a new display name into this revision.
+                    if fact["status"] == "explicit" and fact["sources"]:
+                        target["title"] = proposal["title"]
         for identity, label in quantities.items():
             if identity in inherited_quantities and inherited_quantities[identity] != label:
                 raise ValueError("A targeted revision cannot silently rename an existing quantity identity.")
