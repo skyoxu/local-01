@@ -53,6 +53,41 @@ class FocusedRevisionTests(unittest.TestCase):
     def result(self, task):
         return self.store.parent_history({**self.scope, "task_id": task["task_id"]})["history"][0]
 
+    def scoped_list(self, identity, period, *, full):
+        def entry(key, kind, line, quote, *links):
+            return dict(id=key, kind=kind, status="explicit", detail=None, quantity_id=None,
+                        depends_on=list(links), source_refs=[reference(line, quote, identity)])
+        effects = [entry("gain", "result", 2, "恢复能量"), entry("draw", "result", 3, "抽牌")]
+        if not full:
+            effects.insert(0, entry("time", "condition", 1, period))
+        groups = [dict(id="phase", title=period+"效果", facts=effects)]
+        if full:
+            groups.append(dict(id="map", title="地图", facts=[entry("map_view", "result", 5, "查看地图")]))
+        return json.dumps(dict(mechanisms=groups, quantities=[]))
+
+    def revise_period(self):
+        # ADR-0047. Preserve an independent sibling section in the persisted revision.
+        text = "白天：\n- 恢复能量\n- 抽牌\n探索：\n- 查看地图"
+        identity = self.edit(text, 0)
+        first = self.start(identity, 1, "extract-period")
+        doc = self.store.load_mechanics(first)
+        self.store.complete(first, doc.project(first, self.scoped_list(identity, "白天", full=True)))
+        revision = self.edit(text.replace("白天", "夜晚"), 1)
+        return first, revision
+
+    def test_intro_change_reopens_the_list_but_not_the_next_section(self):
+        first, revision = self.revise_period()
+        revised = self.result(first)
+        states = {f["id"]: f["evidence_status"] for m in revised["mechanisms"] for f in m["facts"]}
+        self.assertEqual(states, {"gain":"needs_review", "draw":"needs_review", "map_view":"verified"})
+        update = self.start(revision, 2, "revise-period", review_task_id=first["task_id"])
+        doc = self.store.load_mechanics(update)
+        data = json.loads(doc.prompt("").split("\n", 1)[1])
+        self.assertEqual(data["lines"], [[1,"夜晚："],[2,"- 恢复能量"],[3,"- 抽牌"]])
+        merged = doc.project(update, self.scoped_list(revision, "夜晚", full=False))
+        self.assertEqual(merged["review_lines"], [])
+        self.assertTrue(merged["review_progress"])
+
     def test_list_recheck_persists_only_changed_rule_and_retains_sibling(self):
         # ADR-0047. Exercise registration, frozen prompt, merge and readback together.
         def extraction(identity, value, full):

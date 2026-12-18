@@ -122,3 +122,14 @@ class NestedList(TestCase):
         self.assertEqual(renamed._number(4),(4,None))
         duplicate = AnchorMap(old,source(text.replace("unchanged","恢复能量")))
         self.assertEqual(duplicate._number(2),(2,None))
+
+    def test_prose_intro_is_scoped_to_its_list(self):
+        from workbench.mechanics_anchors import AnchorMap
+        for lead in ("Day:", "白天：", "**白天：**"):
+            before = lead+"\n\n1. grant\n  - extra\n2. draw\n\n## Menu\n- help"
+            anchors = AnchorMap(source(before),source(before.replace(lead,"Night:")))
+            for number in (3,4,5):
+                self.assertEqual(anchors._number(number), (None,"anchor_changed"))
+            self.assertEqual(anchors._number(8),(8,None))
+        before = "Note.\n- keep"
+        self.assertEqual(AnchorMap(source(before),source("Other.\n- keep"))._number(2),(2,None))

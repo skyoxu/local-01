@@ -30,6 +30,7 @@ def structure(lines):
     headers = table_line_headers(lines)
     path = {}
     ancestors = []
+    intro = ()
     title = next((i for i, (_, line, _) in enumerate(lines, 1) if line.strip()), None)
     n, header = 1, None
 
@@ -44,6 +45,12 @@ def structure(lines):
         if i in headers or text.lstrip().startswith("|"):
             return "table"
         return "list" if _LIST.match(text) else "paragraph"
+
+    def introduces_list(line):
+        return line.rstrip().rstrip("*_").rstrip().endswith((":", "："))
+
+    def indentation(line):
+        return len(line[:len(line)-len(line.lstrip())].expandtabs(4))
 
     while n <= len(lines):
         kind = classify(n)
@@ -67,13 +74,18 @@ def structure(lines):
                     break
         elif kind in ("paragraph","list"):
             while after <= len(lines) and classify(after) == "paragraph":
+                # A sibling lead-in starts a new scope, even without a blank separator.
+                following = lines[after-1][1]
+                if kind == "list" and introduces_list(following) and indentation(following) <= indentation(text):
+                    break
                 after += 1
         elif kind == "table":
             header = headers.get(n,header or text)
         content = [line for _,line,_ in lines[n-1:after-1]]
         context = (*path.values(), *((header,) if header else ()))
         if kind == "list":
-            indent = len(text[:len(text)-len(text.lstrip())].expandtabs(4))
+            context += intro
+            indent = indentation(text)
             while ancestors and ancestors[-1][0] >= indent:
                 ancestors.pop()
             context += tuple(parent for _,parent in ancestors)
@@ -81,6 +93,9 @@ def structure(lines):
         else:
             ancestors.clear()
         key = sha256(json.dumps([kind,context,content],ensure_ascii=False).encode()).hexdigest()
+        if kind != "list":
+            # Use the whole lead-in's key, keeping original line offsets and block ownership.
+            intro = (("intro", key),) if kind == "paragraph" and introduces_list(content[-1]) else ()
         yield Block(kind, range(n,after), context, key)
         n = after
 
