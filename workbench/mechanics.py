@@ -103,6 +103,9 @@ _INSTRUCTIONS = (
     "feedback, constraint, applicable scope, exceptions and links to pillars or core loop individually when present. "
     "For an explicit pillar link cite both its design principle and the linked rule when documented. "
     "Do not infer mandatory links or create missing-link questions for unrelated mechanics. "
+    "At most 64 mechanisms, 1-128 facts per mechanism, 512 total facts, 128 quantities, 5 quotes and 24 links per fact. "
+    "Declare every referenced quantity exactly once. Do not assign overlapping constraint quotes to different quantities. "
+    "Do not make prerequisites circular; distinguish a following turn from a prerequisite. "
     "Use a globally unique fact ID. Each explicit fact has null detail and one or more short, contiguous, "
     "exact quotes occurring once in their specified source line. Inferred statements need cited grounds and "
     "must be labeled inferred. Keep unanswered consequential details as open questions without assumed values. "
@@ -387,7 +390,7 @@ def _label(value, *, maximum=120):
     return value
 
 
-def _verify_dependencies(facts):
+def _verify_dependencies(facts, report=None):
     feedback = feedback_edges(facts)
     resolved = set()
     active = {}
@@ -395,6 +398,9 @@ def _verify_dependencies(facts):
     def visit(identity):
         if identity in active:
             cycle = list(active)[active[identity]:]
+            if report is not None:
+                report(cycle, "Circular mechanics dependency: separate next-turn events from prerequisites.")
+                return
             error = ValueError("Circular mechanics dependency: " + " -> ".join([*cycle, identity]))
             error.evidence = [{"id": key, "kind": facts[key]["kind"], "depends_on": facts[key]["depends_on"],
                                "lines": [s["line"] for s in facts[key]["sources"]]} for key in cycle[:32]]

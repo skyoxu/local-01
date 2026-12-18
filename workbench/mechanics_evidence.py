@@ -226,7 +226,12 @@ def _verify_mode_transition(references, start, end, words, event, complete):
             raise ValueError("The mode transition needs a separate input event and state conditions.")
 
 
-def verify_distinct_claims(mechanisms, lines):
+def verify_distinct_claims(mechanisms, lines, report=None):
+    def conflict(left, right, reason):
+        if report is None:
+            raise ValueError(reason)
+        report([left, right], reason)
+
     ownership = defaultdict(list)
     repeated = {}
     authorities = defaultdict(list)
@@ -245,31 +250,32 @@ def verify_distinct_claims(mechanisms, lines):
                 if fact["kind"] in _ACTION_FACTS:
                     claims = ownership[(fact["kind"], ref["source_id"], ref["line"])]
                     shared = fact["kind"] == "trigger" and mechanism["id"] in grounded
-                    if any(start < old_end and old_start < end and owner != mechanism["id"]
-                           and not (shared and owner in grounded)
-                           for old_start, old_end, owner in claims):
-                        raise ValueError("Overlapping action evidence belongs to more than one mechanism.")
-                    claims.append((start, end, mechanism["id"]))
+                    for old_start, old_end, owner, other in claims:
+                        if (start < old_end and old_start < end and owner != mechanism["id"]
+                                and not (shared and owner in grounded)):
+                            conflict(other, fact["id"], "Overlapping action evidence belongs to more than one mechanism.")
+                    claims.append((start, end, mechanism["id"], fact["id"]))
                     number = ref["line"]
                     if number not in line_words:
                         line_words[number] = _normalized(lines[number - 1][1])
                     key = (fact["kind"], ref["source_id"], scopes[number], line_words[number],
                            _normalized(ref["excerpt"]))
-                    owner, line = repeated.setdefault(key, (mechanism["id"], number))
+                    owner, line, other = repeated.setdefault(key, (mechanism["id"], number, fact["id"]))
                     if owner != mechanism["id"] and not (shared and owner in grounded and line == number):
-                        raise ValueError("The same original operation is repeated under competing mechanism IDs.")
+                        conflict(other, fact["id"], "The same original operation is repeated under competing mechanism IDs.")
                 if fact["kind"] != "constraint" or fact["quantity_id"] is None:
                     continue
                 claims = authorities[(ref["source_id"], ref["line"])]
-                if any(start < old_end and old_start < end and quantity != fact["quantity_id"]
-                       for old_start, old_end, quantity in claims):
-                    raise ValueError("One source authority cannot define competing quantity identities.")
-                claims.append((start, end, fact["quantity_id"]))
+                for old_start, old_end, quantity, other in claims:
+                    if start < old_end and old_start < end and quantity != fact["quantity_id"]:
+                        conflict(other, fact["id"], "One source authority cannot define competing quantity identities.")
+                claims.append((start, end, fact["quantity_id"], fact["id"]))
                 phrase = _authority_phrase(ref["excerpt"])
                 if phrase is not None:
                     key = (ref["source_id"], scopes[ref["line"]], phrase)
-                    if normalized.setdefault(key, fact["quantity_id"]) != fact["quantity_id"]:
-                        raise ValueError("The same grounded value in one scope has competing quantity identities.")
+                    quantity, other = normalized.setdefault(key, (fact["quantity_id"], fact["id"]))
+                    if quantity != fact["quantity_id"]:
+                        conflict(other, fact["id"], "The same grounded value in one scope has competing quantity identities.")
 
 
 def _claim_scopes(lines):
