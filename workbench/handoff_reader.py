@@ -280,7 +280,7 @@ def _inspect(archive, member):
     _check_entries(archive)
     from . import delivery_package
     manifest = _json(archive, package.MANIFEST, "manifest")
-    if manifest.get("version") == delivery_package.VERSION:
+    if manifest.get("version") in (2, delivery_package.VERSION):
         return delivery_package.inspect(archive, manifest, member)
     manifest = _manifest(archive, manifest)
     members = manifest["members"]

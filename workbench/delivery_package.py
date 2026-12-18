@@ -1,11 +1,10 @@
-"""Portable local01.delivery/1 evidence, archive v2. AD-6/12, ADR-0032/35."""
+"""Portable local01.delivery/1 evidence, archive v2/v3. AD-6/12, ADR-0032/35."""
 
 from base64 import b64encode
 import json
 from datetime import datetime, timedelta
 from hashlib import sha256
-from io import BytesIO
-from zipfile import ZipFile, ZipInfo
+from . import delivery_flat
 
 from . import handoff_package as package, handoff_reader as reader, rule_check_documents as documents
 from .artifact_lineage import validation_digest
@@ -15,7 +14,7 @@ from .execution_intent import _json
 from .save_evidence import digest
 
 
-VERSION = 2
+VERSION = 3
 MANIFEST = package.MANIFEST
 DECISION = package.DECISION
 PORTFOLIO = package.PORTFOLIO
@@ -302,7 +301,7 @@ def _validate(receipt, record):
     return _inventory(receipt, record)
 
 
-def validate(snapshot, raw):
+def validate(snapshot, raw, *, version=VERSION):
     """Check transfer eligibility without generating an archive or recording an export."""
     # Use the exact representation frozen.save will persist (including scope arrays).
     record = json.loads(_json(snapshot))
@@ -315,6 +314,8 @@ def validate(snapshot, raw):
         ux.pop("session_id", None)
         receipt["portable_binding_sha256"] = _portable_binding(receipt, evidence)
     files, paths = _validate(receipt, record)
+    if version == VERSION:
+        paths = delivery_flat.layout(files, receipt["root_id"])
     for key, path in paths.items():
         item = files[key]
         data = raw.get(key)
@@ -324,33 +325,26 @@ def validate(snapshot, raw):
     return receipt, record, files, paths, links
 
 
-def build(snapshot, raw):
-    receipt, record, files, paths, links = validate(snapshot, raw)
+def build(snapshot, raw, *, version=VERSION):
+    _require(version in (2, VERSION), MANIFEST, "unknown delivery archive version")
+    receipt, record, files, paths, links = validate(snapshot, raw, version=version)
     payloads = {DECISION: package.json_bytes(receipt), PORTFOLIO: package.json_bytes(record)}
     members = {path: package.describe(role, "utf-8", payloads[path])
                for path, role in ((DECISION,"decision"), (PORTFOLIO,"portfolio"))}
     for key, path in paths.items():
         payloads[path] = raw[key]
-        members[path] = _description(files[key])
-    payloads[MANIFEST] = package.json_bytes(_manifest(receipt, record, members, links))
-    output = BytesIO()
-    with ZipFile(output, "w") as archive:
-        for path in [*sorted(members), MANIFEST]:
-            info = ZipInfo(path)
-            info.create_system = 3
-            info.external_attr = 0o100644 << 16
-            archive.writestr(info, payloads[path])
-    return output.getvalue()
+        members[path] = delivery_flat.description(files[key])
+    if version == VERSION:
+        for name, data in delivery_flat.views(receipt, record, files, paths, links).items():
+            payloads[name] = data
+            members[name] = package.describe("guide", "utf-8", data)
+    payloads[MANIFEST] = package.json_bytes(_manifest(receipt, record, members, links, version))
+    return delivery_flat.archive_bytes(payloads)
 
 
-def _description(item):
-    return dict(role=item["kind"], version_id=item["version_id"], original_name=item["filename"],
-                encoding=item["encoding"], size_bytes=item["size_bytes"], sha256=item["sha256"])
-
-
-def _manifest(receipt, record, members, links):
+def _manifest(receipt, record, members, links, version):
     # The original evidence digest remains the receipt's. A UX session is private.
-    return dict(version=VERSION, confirmation_id=receipt["confirmation_id"], snapshot_id=receipt["snapshot_id"],
+    return dict(version=version, confirmation_id=receipt["confirmation_id"], snapshot_id=receipt["snapshot_id"],
                 decision_sha256=digest(receipt), portable_evidence_sha256=digest(record["evidence"]),
                 members=members, relative_links=links)
 
@@ -372,7 +366,12 @@ def inspect(archive, manifest, member):
     receipt = reader._json(archive, DECISION, "decision")
     record = reader._json(archive, PORTFOLIO, "portfolio")
     files, paths = _validate(receipt, record)
+    version = manifest["version"]
+    if version == VERSION:
+        paths = delivery_flat.layout(files, receipt["root_id"])
     expected = {DECISION, PORTFOLIO, *paths.values()}
+    if version == VERSION:
+        expected.update(delivery_flat.GUIDES)
     unexpected = (set(members) | (set(archive.namelist()) - {MANIFEST})) - expected
     if unexpected:
         _require(False, min(unexpected), "unexpected member")
@@ -381,11 +380,15 @@ def inspect(archive, manifest, member):
         item = files[key]
         if path not in members:
             raise reader._missing(path, item["kind"])
-        _require(members[path] == _description(item), path, "wrong version or digest")
+        _require(members[path] == delivery_flat.description(item), path, "wrong version or digest")
         reader._verify_member(archive, path, members[path])
         raw[key] = archive.read(path)
     primary, sources, links, text = _links(receipt, record["evidence"], files, paths, raw)
-    _require(manifest == _manifest(receipt, record, members, links), MANIFEST, "incorrect identity or relative links")
+    if version == VERSION:
+        for name, data in delivery_flat.views(receipt, record, files, paths, links).items():
+            _require(members.get(name) == package.describe("guide", "utf-8", data), name, "incorrect guide")
+            reader._verify_member(archive, name, members[name])
+    _require(manifest == _manifest(receipt, record, members, links, version), MANIFEST, "incorrect identity or relative links")
     if member is not None:
         package.validate_member_path(member)
         entry = members.get(member, {"role": "manifest"} if member == MANIFEST else None)

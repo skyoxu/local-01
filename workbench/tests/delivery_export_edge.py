@@ -33,6 +33,11 @@ class PairedExport(OwnerFixture, unittest.TestCase):
         self.assertEqual(result["relative_links"][0]["target"], "assets/海图.png")
         with ZipFile(path) as archive:
             self.assertEqual(archive.namelist()[-1], "manifest.json")
+            self.assertTrue(all(not f.is_dir() and "/" not in f.filename for f in archive.infolist()))
+            self.assertEqual(json.loads(archive.read("manifest.json"))["version"], 3)
+            self.assertIn("海图.png", archive.read("README.md").decode())
+            for name in ("mechanics.md", "pillars.md", "verification.md"):
+                self.assertTrue(archive.read(name).decode().startswith("# "))
             for key, original in raw.items():
                 member = result["source_members"][key]
                 self.assertEqual(archive.read(member), original)

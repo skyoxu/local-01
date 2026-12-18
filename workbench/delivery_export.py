@@ -63,7 +63,9 @@ def _download(db, scope, body, operation):
     try:
         snapshot, raw = delivery_frozen.read(db, scope, key)
         receipt = snapshot["receipt"]
-        payload = delivery_package.build(snapshot, raw)
+        # Original operation IDs replay the exact bytes, including pre-v3 archives.
+        version = previous.get("package_version", 2) if previous else delivery_package.VERSION
+        payload = delivery_package.build(snapshot, raw, version=version)
     except (AttributeError, IndexError, KeyError, TypeError, ValueError, RecursionError) as error:
         raise ProjectError("invalid_confirmation_snapshot", "The frozen portfolio is malformed.") from error
     row = dict(status="generated", workspace_id=scope[0], project_id=scope[1], operation_id=operation,
@@ -74,6 +76,7 @@ def _download(db, scope, body, operation):
         if not row.items() <= previous.items():
             raise ProjectError("delivery_unverified", "This package differs from the recorded export.")
     else:
+        row["package_version"] = version
         row["generated_utc"] = datetime.now(timezone.utc).isoformat()
         fields = [*scope, row["root_id"], key, operation, _json(row)]
         db.execute(_TABLE)

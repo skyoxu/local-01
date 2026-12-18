@@ -15,6 +15,16 @@ from workbench.tests.test_delivery_owner import OwnerFixture
 class PackageTests(OwnerFixture, unittest.TestCase):
     gdd = OwnerFixture.gdd.replace("assets/map.png", "assets/海图.png")
 
+    def test_flat_names_preserve_every_collision_and_protect_guides(self):
+        from workbench import delivery_flat
+        names = ["README.MD", "docs/readme.md", "nested/file.txt", "file.TXT", "MANIFEST.json", "mechanics.md"]
+        files = {str(i): {"filename": name} for i, name in enumerate(names)}
+        paths = delivery_flat.layout(files, "0")
+        self.assertEqual(paths, delivery_flat.layout(dict(reversed(list(files.items()))), "0"))
+        self.assertEqual(len(set(n.casefold() for n in paths.values())), len(names))
+        self.assertTrue(all("/" not in n for n in paths.values()))
+        self.assertTrue(set(n.casefold() for n in paths.values()).isdisjoint({"manifest.json","readme.md","mechanics.md"}))
+
     def test_import_name_can_also_be_an_attachment_directory(self):
         ref = "design.txt/assets/appendix.txt"
         appendix = "# Archive\r\nPlayer must confirm the cost.\r\n".encode("utf-16")
@@ -189,19 +199,33 @@ class PackageTests(OwnerFixture, unittest.TestCase):
         self.assertEqual(result["decision"]["members"], receipt["members"])
         self.assertEqual(result["design"]["text"], self.gdd)
         link, = result["relative_links"]
-        attachment = "originals/assets/海图.png"
+        attachment = "海图.png"
+        legacy = package.build(snapshot, raw, version=2)
+        old = handoff_reader.run(SimpleNamespace(path=BytesIO(legacy), member=None))
+        self.assertEqual(old["relative_links"][0]["member"], "originals/assets/海图.png")
         self.assertEqual(link["member"], attachment)
         with ZipFile(BytesIO(data)) as archive:
             contents = {p:archive.read(p) for p in archive.namelist()}
             self.assertEqual(archive.namelist()[-1], "manifest.json")
             for key, original in raw.items():
                 self.assertEqual(contents[result["source_members"][key]], original)
-        for fault in ("missing", "unfinished", "unknown", "version", "digest", "link", "extra"):
+        self.assertTrue(all("/" not in name and "\\" not in name for name in contents))
+        for name in ("README.md", "mechanics.md", "pillars.md", "verification.md"):
+            self.assertTrue(contents[name].decode().startswith("# "))
+        guide = contents["README.md"].decode()
+        for name in ("manifest.json", "decision.json", "portfolio.json", attachment):
+            self.assertIn(name, guide)
+        for fault in ("guide", "missing", "unfinished", "unknown", "version", "digest", "link", "extra"):
             with self.subTest(fault=fault):
                 copy = dict(contents)
                 manifest = json.loads(copy.pop("manifest.json"))
                 bad = attachment
-                if fault == "missing":
+                if fault == "guide":
+                    from workbench import handoff_package
+                    bad = "README.md"
+                    copy[bad] = b"modified"
+                    manifest["members"][bad] = handoff_package.describe("guide", "utf-8", copy[bad])
+                elif fault == "missing":
                     del copy[attachment]
                 elif fault == "digest":
                     copy[attachment] += b"changed"
