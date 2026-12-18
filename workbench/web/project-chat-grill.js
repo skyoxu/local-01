@@ -106,7 +106,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     }
   }
 
-  function answer(state, turn, entry, input, button = false) {
+  function answer(state, turn, entry, input, button = false, questionView) {
     const session = stageInterview(state, turn);
     const question = stageQuestion(state, turn);
     if (!question || entry.checkpoint !== question.id || entry.attachment || (!button && entry.text !== input.value) ||
@@ -118,6 +118,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
     }
     entry.note = "";
     return change(state, session, "answer", {question_id:question.id, answer:input.value,
+      ...(questionView ? {question_view:questionView} : {}),
       view_guard:childGuard(state, turn, entry, question.id, button)}, entry, input);
   }
 
@@ -279,7 +280,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       for (const q of asked) {
         const citation = q.sources[0];
         row("第 " + q.round + " 轮 · " + name(source) + " · 第 " + citation.line + " 行",
-          q.decision + "\n影响 · " + q.impact + "\n建议 · " + q.suggested_answer, "assistant");
+          q.decision + "\n影响 · " + q.impact + (q.suggested_answer ? "\n建议 · " + q.suggested_answer : ""), "assistant");
         if (q.status === "answered") row("你的回答", q.answer_preview ?? q.answer, "creator");
       }
       if (session.stale_reason) {

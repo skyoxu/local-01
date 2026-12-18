@@ -296,7 +296,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     }
   }
 
-  async function sendReply(isRetry, direct, answer) {
+  async function sendReply(isRetry, direct, answer, questionView) {
     const state = current();
     const turn = direct || state && projectChatSkillTurn(state);
     if (!turn || !active(state) || state.record?.dispatch?.checking || !direct && (isRetry ? retry.disabled : send.disabled)) return;
@@ -306,7 +306,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
     const unchanged = watchChildDraft(state, entry, active, direct);
     if (state.record && !await childDraftReady(state, entry, active, direct ? () => {} : render, unchanged)) return;
     if (!isRetry && (direct || !state.discussion) && stageQuestion(state, turn)) {
-      return (direct ? mainGrill : grill).answer(state, turn, entry, direct ? {value:answer ?? entry.text} : input, answer !== undefined);
+      return (direct ? mainGrill : grill).answer(state, turn, entry, direct ? {value:answer ?? entry.text} : input, answer !== undefined, questionView);
     }
     const target = !direct && state.discussion ? null : projectChildCheckpoint(turn);
     const saved = savedReply(entry, target);
@@ -391,7 +391,7 @@ function bindProjectChildChat(document, api, current, active, scope, activity, r
   });
   retry.addEventListener("click", () => sendReply(true));
 
-  return { render, confirm, mainGrill, submitPoint:(turn,answer)=>sendReply(false,turn,answer), sendMain:(state, turn, field, note, choice) =>
+  return { render, confirm, mainGrill, submitPoint:(turn,answer,view)=>sendReply(false,turn,answer,view), sendMain:(state, turn, field, note, choice) =>
     sendMainPoint(state, turn, field, sendReply, active, redraw, note, choice), focus() {
     if (input.disabled) title.focus();
     else input.focus();

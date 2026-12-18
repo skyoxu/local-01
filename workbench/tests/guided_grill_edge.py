@@ -1,4 +1,4 @@
-"""AD-6/8/9, ADR-0031/35. Paired Windows Edge and isolated synthetic model replies."""
+"""AD-6/8/9, ADR-0031/35/48. Paired Windows Edge and isolated synthetic model replies."""
 
 from collections import Counter
 from contextlib import ExitStack
@@ -18,7 +18,7 @@ from workbench.tests.resume_edge import ROOT, service, snapshot
 from workbench.tests.test_guide_brief import DATA, envelope, review
 
 
-def run_sample(stack, server, counts, defer=None):
+def run_sample(stack, server, counts, defer=None, supplement=False):
     calls, briefs = [], {}
 
     def respond(work, _):
@@ -42,13 +42,17 @@ def run_sample(stack, server, counts, defer=None):
                 return {"text":"DEFER"}
             assert work.prompt == "Still unsure" and "换组提问" in work.model_prompt
             return {"text":"OK.\n换组提问：Another topic?｜【建议】One turn｜Two turns"}
+        if supplement and role == "project-chat" and work.prompt.startswith("请为当前创作问题"):
+            assert "Which returning players?" in work.prompt
+            return {"text": "【建议】Puzzle veterans｜Casual players"}
         if role == "project-chat" and work.prompt.startswith("只判断访谈答复"):
-            assert "Which returning players?" in work.prompt and "Puzzle veterans" in work.prompt
+            assert "Which returning players?" in work.prompt and "Puzzle veterans" in work.prompt and "同意建议" in work.prompt
             return {"text":"ANSWER"}
         if role == "project-chat" and work.prompt == "Focus on returning players":
             context = json.loads(work.model_prompt.rsplit("\n", 1)[1])["requested_child_context"]
             assert context["can_propose"] and context["interview"] and "哪类玩家" in context["question"]
-            return {"text": "Let's narrow it down.\n更新问题：Which returning players?｜【建议】Puzzle veterans｜Casual players"}
+            suffix = "" if supplement else "｜【建议】Puzzle veterans｜Casual players"
+            return {"text": "Let's narrow it down.\n更新问题：Which returning players?" + suffix}
         if role == "project-chat":
             return {"text": "A separate design discussion.", "messages": [
                 {"type": "idle", "id": "msg_" + work.task["operation_id"], "outcome": "succeeded"}]}
@@ -56,6 +60,10 @@ def run_sample(stack, server, counts, defer=None):
         question, = work.interview["candidates"]
         assert question["sources"][0]["excerpt"] in work.model_prompt
         from workbench.tests.dialogue_fixture import response
+        if work.interview["round"] == 2 and not defer:
+            prior = json.loads(work.model_prompt.rsplit("\n", 1)[1])[0]["prior_decisions"][0]
+            assert prior["decision"] == "Which returning players?" and prior["answer"] == "同意建议"
+            assert prior["selection"]["text"] == prior["suggested_answer"] == "Puzzle veterans"
         return response(work, answers=["Learn by exploring", "Start with one guided turn"], recommended=2, finish=work.interview["round"] == 3 and not defer)
 
     api = server.instance
@@ -142,7 +150,10 @@ def run_sample(stack, server, counts, defer=None):
     first_state = before["sessions"][first]
     assert first_state["status"] == "paused" and first_state["round"] == 2
     answered, pending = first_state["asked"]
-    assert answered["answer"] == "Puzzle veterans" and pending["status"] == "awaiting_answer"
+    assert answered["answer"] == "同意建议" and pending["status"] == "awaiting_answer"
+    assert answered["decision"] == "Which returning players?"
+    assert answered["answer_options"] == dict(answers=["Puzzle veterans", "Casual players"], recommended=1)
+    assert answered["selection"]["text"] == "Puzzle veterans"
     assert before["sessions"][second]["status"] == "declined"
     assert before["projects"]["Harbor"]["cursor"] == view["cursor"]
     items = api.request("POST", artifact_catalog.LIST_ROUTE, scope)["artifacts"]
@@ -153,7 +164,10 @@ def run_sample(stack, server, counts, defer=None):
         original = api.request("POST", artifact_catalog.READ_ROUTE, dict(**scope, version_id=version))["artifact"]
         if item["publication"] == "manual":
             assert item["parent"]["version_id"] == first_state["offer"]["materials"][0]["version_id"]
-            assert "Puzzle veterans" in original["markdown"] and "Retry hint" not in original["markdown"]
+            decision = original["markdown"].split("## 访谈决定")[-1]
+            assert answered["decision"] in decision and answered["answer_preview"] in decision
+            assert "同意建议" in decision and "Puzzle veterans" in decision
+            assert not any(x in decision for x in ("Retry hint", "Casual players", "Start with one guided turn"))
             assert original["markdown"].startswith(review(briefs[first]))
         else:
             assert original["markdown"] == review(briefs[item["task_id"]])
@@ -162,12 +176,15 @@ def run_sample(stack, server, counts, defer=None):
     assert state["adoption"]["question_id"] == answered["id"]
     assert state["asked"][1]["answer"] == "Retry hint"
     assert all(counts[key] == len(calls) for key in ("dispatches", "publication_hooks", "result_writes"))
-    assert calls.count(interviews.COMMAND) == 3 and calls.count("project-chat") == 3 and len(calls) == 12
+    assert bool(answered.get("question_supplement")) == supplement
+    assert calls.count(interviews.COMMAND) == 3 and calls.count("project-chat") == 3 + supplement
+    assert len(calls) == 12 + supplement
     return dict(browser=view, originals=originals, adoption=state["adoption"], counts=dict(counts),
+                saved_decision=decision, supplement=supplement, selected_index=answered["selection"]["index"],
                 controlled_requests=dict(Counter(calls)), same_workspace_new_service=True, reload={**measurements, "delta": delta})
 
 
-def main(defer=None):
+def main(defer=None, supplement=False):
     run = uuid4().hex
     counts = Counter()
     with TemporaryDirectory(dir=ROOT / "logs", prefix="guided-grill-edge-") as tmp:
@@ -176,7 +193,7 @@ def main(defer=None):
         private.mkdir()
         with ExitStack() as stack:
             server = stack.enter_context(service(Workspace(root, run, private / "service.json"), counts))
-            evidence = run_sample(stack, server, counts, defer)
+            evidence = run_sample(stack, server, counts, defer, supplement)
     if defer:
         print("PASS Edge: interview", defer, evidence)
         return
@@ -192,4 +209,7 @@ def main(defer=None):
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--supplement", action="store_true", help="Answer immediately after automatic option generation.")
+    main(supplement=parser.parse_args().supplement)

@@ -259,6 +259,8 @@ def request(db, project, path, scope, body, worker_id):
             keys.update(("question_id", "answer"))
             if "view_guard" in body:
                 keys.add("view_guard")
+                if "question_view" in body:
+                    keys.add("question_view")
         _check_request(body, keys)
         operation = _operation(body)
         fingerprint = interviews.pack(body)
@@ -296,6 +298,8 @@ def request(db, project, path, scope, body, worker_id):
             or type(body["revision"]) is not int or body["revision"] != project["revision"]):
         raise ProjectError("interview_changed", "Reload the original stage and interview.")
     interviews._initialize(db)
+    if "question_view" in body and not current.get("dialogue"):
+        raise ProjectError("interview_changed", "Review the original interview.")
     updated = _change(db, scope, path, project, current, body)
     guard = {}
     if "view_guard" in body:

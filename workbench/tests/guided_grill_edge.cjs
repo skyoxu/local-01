@@ -201,7 +201,9 @@ async function run() {
     // ADR-0041. Interview feedback belongs to one active question, even on a finished brief.
     await send("Focus on returning players");
     await chat("-checkpoint").getByText("Which returning players?").waitFor();
-    await chat("-checkpoint").locator("textarea").fill("Puzzle veterans");
+    await answers.getByRole("button",{name:"Puzzle veterans"}).waitFor();
+    assert.match(await answers.locator(".recommended-answer").innerText(),/Puzzle veterans/);
+    await chat("-checkpoint").locator("textarea").fill("同意建议");
     await chat("-checkpoint").getByRole("button",{name:"提交答复"}).click();
     await question(/Puzzle veterans/);
     stage="second round";
@@ -285,15 +287,17 @@ async function run() {
     assert.equal(await chat("-timeline").getByRole("button",{name:/^采纳/}).count(),0);
     assert.equal(await actions.getByRole("button",{name:"不采纳",exact:true}).count(),1);
     const select=actions.getByRole("combobox",{name:"选择要采纳的访谈回答"});
+    await select.locator("option").nth(1).waitFor({state:"attached"});
     assert.equal(await select.locator("option").count(),2);
     assert.equal(await actions.locator(".interview-decision span").innerText(),"Retry hint");
     await select.selectOption({index:0});
-    assert.equal(await actions.locator(".interview-decision span").innerText(),"Puzzle veterans");
+    assert.match(await select.locator("option").first().innerText(),/Which returning players/);
+    assert.match(await actions.locator(".interview-decision span").innerText(),/同意建议.*Puzzle veterans/);
     await adopt.click();
     await question(/已保存新修订/);
     await draft("Separate discussion");
     assert.deepEqual(errors,[]);
-    process.stdout.write(JSON.stringify({cursor,restoreRequests,operations:calls.length,emptyReply:true,closed:true,switchedProject:true,discussionSent:true,reconnected:true}));
+    process.stdout.write(JSON.stringify({edge:browser.browser()?.version(),cursor,restoreRequests,operations:calls.length,emptyReply:true,closed:true,switchedProject:true,discussionSent:true,reconnected:true}));
   } catch(error) {
     const details=await Promise.all(["-actions","-note","-guide-note","-child-note","-child-timeline","-timeline"].map(
       id=>chat(id).textContent({timeout:500}).catch(()=>"")));
