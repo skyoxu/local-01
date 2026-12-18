@@ -42,6 +42,7 @@ async function run(){
       assert.ok((await impact.locator('button:enabled').count())>=2);
       const cycles=await inspect('data-play-cycles',/自环 · 有可达出口/);
       assert.match(await cycles.innerText(),/active/);
+      assert.match(await cycles.innerText(),/可达示例 · active · energy=1/);
       assert.equal(await modal.locator('[data-mechanics-preview]').count(),0);
       const coverage=await inspect('data-source-coverage',/部分引用[\s\S]*未覆盖/);
       const hints=await inspect('data-boundary-hints',/试玩核对建议 · 2 个机制/);
