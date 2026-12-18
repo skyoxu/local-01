@@ -90,6 +90,19 @@ class TransportBudget(TestCase):
         self.assertNotIn(key, restrict(prompt, raw))
         self.assertIn('"ref"', json.dumps(task(source("test")).output_schema))
 
+    def test_reconnect_requires_the_issued_index_and_matching_receipt(self):
+        from hashlib import sha256
+        from workbench.mechanics_fragments import recover_result
+        from workbench.opencode_receipts import Pending
+        prompt = task(source("line")).model_prompt
+        receipt = Pending(sha256(prompt.encode()).hexdigest())
+        text = json.dumps(dict(facts=[dict(source_refs=[dict(line=1,ref="abc")])]))
+        result = dict(text=text,messages=[dict(type="user",content=[dict(type="text",text=prompt)])])
+        self.assertEqual(recover_result(result, receipt)["text"], text)
+        self.assertNotIn("abc",recover_result(result,Pending("other"))["text"])
+        self.assertNotIn("abc",recover_result(dict(text=text),receipt)["text"])
+        self.assertEqual(recover_result(dict(text="{}"),receipt)["text"],"{}")
+
     def test_any_extra_text_is_checked_before_the_prompt_intent(self):
         work = task(source("a"))
         work.replacement_memory = {"data": "测"*90000}

@@ -95,12 +95,15 @@ def literal_schema(patch):
 
 
 def has_index(prompt):
-    return bool(json.loads(prompt.split("\n", 2)[1]).get("fragments"))
+    try:
+        return bool(json.loads(prompt.split("\n", 2)[1]).get("fragments"))
+    except (ValueError, IndexError, AttributeError, RecursionError):
+        return False
 
 
 def restrict(prompt, text):
     """Reject unissued shorthand per row without losing the remaining evidence."""
-    if has_index(prompt):
+    if prompt and has_index(prompt):
         return text
     from . import mechanics_patch as patch
     try:
@@ -115,3 +118,20 @@ def restrict(prompt, text):
         return patch.encode(data) if changed else text
     except patch._INVALID:
         return text
+
+
+def recover_result(result, receipt):
+    """A reconnect must use the signed original envelope, never a newly expanded budget."""
+    digest = getattr(receipt, "digest", None)
+    prompt = None
+    for message in result.get("messages", ()):
+        if message.get("type") != "user":
+            continue
+        body = message.get("content")
+        if isinstance(body, list):
+            parts = [part.get("text") for part in body if isinstance(part, dict) and part.get("type") == "text"]
+            body = "".join(parts) if all(isinstance(t, str) for t in parts) else None
+        for candidate in (message.get("text"), body):
+            if isinstance(candidate, str) and sha256(candidate.encode()).hexdigest() == digest:
+                prompt = candidate
+    return dict(result, text=restrict(prompt, result["text"]))

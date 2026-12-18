@@ -72,6 +72,9 @@ def reconcile(runtime, store, task):
                     return offer(store, task)
                 if result is None:
                     return task
+                if work.mechanics:
+                    from .mechanics_fragments import recover_result
+                    result = recover_result(result, prompt_id)
                 execution_results.stage(work, directory, result)
                 return None
     except NativeOutcome as error:

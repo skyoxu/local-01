@@ -117,7 +117,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       const details = job.can_recheck
         ? job.can_correct && remaining ? "先核对已保存的结果，通过后直接复用。如仍有错误，AI 最多修正 "+remaining+" 次。修正和支柱评审会使用模型额度，原稿不变。"
           : "先核对已保存的结果，不重新提取。核验成功后将使用模型额度评审支柱。"
-        : "按当前 GDD 重新提取机制。若校验失败，AI 最多修正 5 次。提取、修正和支柱评审会使用模型额度，原稿不变。";
+        : "按当前 GDD 重新提取机制。长稿可能分段发送，每段单独使用模型额度。若校验失败，AI 最多修正 5 次。提取、修正和支柱评审会使用模型额度，原稿不变。";
       if (!await panel.confirmMechanics(job.can_recheck?"核验已保存的机制提取结果":"重新提取机制",
           details,job.can_recheck?"确认核验":"确认提取")) return;
       if (verify) await verify();
