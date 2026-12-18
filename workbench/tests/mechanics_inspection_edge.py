@@ -1,0 +1,81 @@
+"""ADR-0047. Real Edge against isolated services with deterministic model replies."""
+import json
+from pathlib import Path
+from unittest import TestCase
+
+from workbench.tests.evidence_service import EvidenceService
+from workbench.tests.pillar_fixtures import insufficient
+from workbench.tests.studio_workflow_edge import harness
+from workbench.tests.test_mechanics_feedback import TEXT, fixture
+from workbench.tests.test_rule_check_lineage import _TEXT
+
+
+def transitions():
+    def step(origin, event, dest, fact, guards=(), updates=()):
+        return dict(origin=origin, event=event, destination=dest, facts=[fact],
+                    guards=list(guards), updates=list(updates), mode="deterministic")
+    end = [dict(state="end", fact="play")]
+    return dict(initial="turn", initial_fact="tick", complete=True, values=["energy=0"],
+                resources=["energy"], targets=end, exits=end, steps=[
+                    step("turn", "recover", "active", "fill", updates=["energy=1"]),
+                    step("active", "draw", "active", "draw"),
+                    step("active", "play", "end", "play", ["energy>=1"], ["energy-=1"])])
+
+
+class Example(EvidenceService, TestCase):
+    def respond(self, work, _):
+        work.transition("session_ready", session_id="ses_"+work.task["task_id"])
+        work.before_send(running=True)
+        if work.pillars:
+            self.sent.append("pillars")
+            return {"text": json.dumps(insufficient())}
+        self.sent.append("mechanics")
+        raw = fixture()
+        for group in raw["mechanisms"]:
+            for fact in group["facts"]:
+                fact["source_refs"][0]["source_id"] = work.mechanics.source_id
+        raw["playability"] = transitions()
+        cards = raw["mechanisms"][0]["facts"]
+        cards[0]["detail"] = "UNTRUSTED_DETAIL"
+        if self.partial:
+            broken = cards[2]
+            broken["source_refs"][0]["quote"] = "REJECTED_CLAIM_"+str(len(self.sent))
+            if "facts" in work.output_schema["properties"]:
+                raw = dict(facts=[broken], quantities=[])
+        return {"text": json.dumps(raw)}
+
+
+def run(partial):
+    case = Example()
+    try:
+        case.setUp()
+        case.partial = partial
+        case.save(TEXT+"\n\n能量初始为零。每次恢复到一点，出牌消耗一点后结束。\n\n"+_TEXT)
+        expected = ["mechanics"]*6 if partial else ["mechanics","pillars"]
+        jobs = case.wait_for(lambda rows: len(rows) >= 2 and case.sent == expected and
+                             not case.server.execution.running)
+        assert jobs[1]["dispatches"] == expected.count("mechanics")
+        assert jobs[1]["state"] == ("failed" if partial else "completed")
+        assert bool(jobs[1]["result_id"]) != partial
+        snapshot = case.report(jobs[1])["save_evidence"]
+        if partial:
+            assert not snapshot.get("mechanics") and not snapshot.get("mechanics_ready")
+            assert not snapshot.get("analysis") and len(jobs) == 2
+            payload = json.dumps(snapshot)
+            assert "UNTRUSTED_DETAIL" not in payload and "REJECTED_CLAIM" not in payload
+        else:
+            assert snapshot["mechanics"]["verified_fact_count"] == 7
+        result = harness(case.server, "mechanics-proof", case.workspace.path / "profile",
+                         lambda expect, send: None, script=Path(__file__).with_suffix(".cjs"), partial=partial)
+        assert case.sent == expected
+        print(result)
+    finally:
+        case.doCleanups()
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv)==1 or sys.argv[1]=="partial":
+        run(True)
+    if len(sys.argv)==1 or sys.argv[1]=="complete":
+        run(False)
