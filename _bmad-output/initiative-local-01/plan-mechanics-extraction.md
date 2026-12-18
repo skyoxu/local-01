@@ -3,14 +3,14 @@ title: Local 01 可核对的机制提取
 type: refactor
 ticket: ''
 created: '2026-12-18'
-status: in-progress
+status: built
 baseline_revision: '00cb0153c1093b0dfde0f637dfc506846a44ee81'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 context: ['AGENTS.md','docs/adr/ADR-0047-local01-mechanics-extraction.md','_bmad-output/initiative-local-01/mechanics/SPEC.md','_bmad-output/initiative-local-01/mechanics/stories.md']
 ---
@@ -75,7 +75,7 @@ Windows 本地 runtime/venv 和 Edge 158.0.4370.45。根目录及 workbench/test
 
 ```text
 python -B -m unittest test_mechanics_patch test_mechanics_revalidation test_prototype_gate test_mechanics_recovery_scale test_mechanics_excerpts test_mechanics_preview test_mechanics_blocks test_mechanics_coverage test_mechanics_projection test_mechanics_feedback test_playable_model test_playable_explanations test_mechanics_revision_review test_mechanics_focused_review
-python -B -m workbench.tests.mechanics_a2z_replay
+python -B -m workbench.tests.mechanics_a2z_replay --compare
 npm.cmd --prefix workbench-ui run build
 python -B -m workbench.tests.mechanics_inspection_edge
 python -B -m workbench.tests.mechanics_revalidation_edge
@@ -88,6 +88,27 @@ python -B -m workbench.tests.mechanics_revalidation_edge
 ## Review Triage Log
 
 七阶段审核（SPEC、架构，基线 00cb015）。ME-2 高风险为残缺结果被正式选材。只在独立失败视图展示，并验证错误依赖闭包和无结果 ID。ME-3 分批限同请求，单个任务代次无第二个合法回执。ME-4 既有可达性判定必须保留，不能将依赖环直接作为阻塞。按以上约束进入实施。
+
+BMAD Build Quick 逐项复核，候选 5bb1a32。以下逐条记录实际影响和处置。
+
+1. medium · patch · ME-3b。父项未计入嵌套结构键，单改父条件可使子句被误复用。9f01c9b 纳入父项，覆盖相邻及嵌套变化。
+2. medium · defer · ME-3b。既有自动保存入口 register_native 没有 review_task_id，始终走整稿提取。定向复用经「复查修订内容」触发，不能用同一数据声称自动保存节省派工。d8266c3 实测登记、冻结请求仅含变更行、局部答复合并与回读。沿用既有两种任务合同，自动整稿是否改用定向复查单列。
+3. medium · patch · ME-2。原始坏依赖数组再次交给 _normalize_ids 会丢失独立引文。bf3b530 仅修正诊断副本中已隔离的异常边，保留依赖传播。
+4. medium · patch · ME-1a。新合同使旧 Codex 拒绝回执失去显式复核入口。9014e24 沿用相同的所有者、执行器和代次校验，验证身份不匹配拒绝与同任务回读。
+5. medium · patch · ME-2。旧回执已有修正时，页面写死第一轮且手动第五轮失败未展示预览。280c1ad 按原轮次验收下一次修正，并核对耗尽预览与同源绑定。
+6. medium · patch · ME-4b。同一状态有不同变量值时，原视图无法解释相反的出口。3f329c2 按组显示至多三条实际可达的状态取值，保留原门槛。
+7. medium · patch · ME-5b。84693b1 加入可复现的 --compare 参数，校验固定的旧版投影模块 SHA-256 后在内存比较。仅本机的 logs/local01/mechanics-evaluation/replay_227.py 对同一冻结文档逐轮核对原生回执，旧版 5 次拒绝，新版 3 次还原 227 条，2 次拒绝。执行前将 PYTHONPATH 设为仓库根目录，使用 runtime/venv 的 python -B。原任务状态改变时本地脚本明确报证据不可用。
+
+### 修补后复核
+
+固定实现和测试 dc7e6e1。以上同一组 Python 模块执行 91 项，另以 node --test workbench/tests/rule-check-refresh.test.cjs 运行 14 项。均通过，无跳过。类型检查及构建通过，生成物无差异。Edge 158.0.4370.45 在本机临时项目逐条通过以下路径，均有刷新后回读。
+
+- 五次修正仍失败时，坏引用及依赖隔离，无选材或派工入口。
+- 完整结果可打开原文、覆盖、试玩提示、状态写入与读取、循环出口。5825c70 断言实际可达值 energy=1。
+- 原回执直接重核、从第零轮进入首轮修正、从第一轮进入第二轮修正，均只提交一次并等待支柱评审。后者见 dc7e6e1。280c1ad 的耗尽重核另经受控服务和浏览器夹具验证，无第六轮请求。未把夹具计作 Edge。
+- 固定 61 条公开样本再次比对，正常及附说明均还原，错行和错稿均拒绝。历史五轮核验结论不变。未调整实际会话、订阅、API 或正式服务。
+
+七阶段外审的实施与验收检查覆盖了引用发布边界、错误隔离、修订重用、循环可证性和界面消费。保留 [自动整稿与定向复查的差别](deferred-work.md)。本记录仅说明本地代码及受控证据，不代表真实模型质量验收、发版或创作者 H1。
 
 ## Verification
 
