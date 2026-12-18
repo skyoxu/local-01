@@ -12,6 +12,34 @@ from workbench import rule_check_documents, rule_checks
 
 
 class RuleEvidenceObservationTests(unittest.TestCase):
+    def test_refresh_recomputes_all_layers_and_only_replaces_an_obsolete_check(self):
+        from workbench import save_evidence
+        from contextlib import ExitStack
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Harbor").mkdir()
+            (root / "Harbor/gdd.md").write_text("# Harbor\nTurn a dial.", encoding="utf-8")
+            index = ProjectIndex(root, "workspace")
+            project = index.open("Harbor")["project"]
+            source, = project["design_inputs"]
+            scope = ("workspace", project["id"])
+            request = dict(name="Harbor", project_id=project["id"], source_id=source["id"],
+                           source_revision=source["revision"])
+            with patch.dict(save_evidence.LAYER_RULES, G3="rt-1"):
+                first = rule_checks.run(index, scope, dict(request, operation_id="old", base_revision=1))
+            with ExitStack() as stack:
+                checks = [stack.enter_context(patch.object(rule_checks, key, wraps=getattr(rule_checks, key)))
+                          for key in ("inspect_structure", "inspect_dbt", "inspect_rt", "inspect_led")]
+                observed = rule_checks.view(index, scope, request)
+                self.assertEqual([f.call_count for f in checks], [1]*4)
+            self.assertEqual(observed["layers"]["G3"]["status"], "stale")
+            self.assertEqual(observed["history"], [first])
+            current = rule_checks.run(index, scope, dict(request, operation_id="renew", base_revision=1))
+            for _ in range(2):
+                refreshed = rule_checks.view(index, scope, request)
+                self.assertEqual(refreshed["history"], [current, first])
+                self.assertNotEqual(refreshed["layers"]["G3"]["status"], "stale")
+
     def test_comparison_and_private_originals_use_one_capture_per_attachment(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)

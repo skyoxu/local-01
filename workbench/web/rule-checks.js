@@ -93,7 +93,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
         view.save_evidence?.jobs?.some(job => job.kind === "layers" && ["pending","running"].includes(job.state)))
       return "refresh";
     if (!view.history.length) return "initial";
-    return Object.values(view.layers).some(layer => layer.status === "stale" && !layer.observed_status)
+    return Object.values(view.layers).some(layer => layer.status === "stale" && !layer.returned_passage_ids?.length)
       ? "changed" : "refresh";
   }
   function summary(view, pendingSource, failure = "") {
@@ -309,7 +309,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     request.checkingGdd = true;
     update();
     try {
-      status("正在刷新核验回执…");
+      status(event.submitter === submit ? "正在刷新原型三问…" : "正在重新核验 G1–G4…");
       const live = observed = await load({force:true});
       if (!live || !selected()) return;
       const pending = sessionStorage.getItem(key);
@@ -330,7 +330,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
             ![displayedView.prototype_focus.state, live.prototype_focus.state].includes("running")) {
           outcome = await refreshPrototype(parameters, live.prototype_focus.receipt_id, selected);
         } else {
-          status("核验回执已刷新，未新增记录。");
+          status("G1–G4 已重新核验，回执已刷新，未新增记录。");
           outcome = {readOnly:true};
         }
         return;

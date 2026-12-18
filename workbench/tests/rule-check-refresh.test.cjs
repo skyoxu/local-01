@@ -191,7 +191,8 @@ test("a stale observation during a refresh needs a separate explicit check befor
   assert.match(h.get("rule-check-note").textContent,/变更/);
 });
 
-for(const [label,view] of [["首次核验 GDD",missing],["重新核验变更",changed]]){
+const upgraded={...current,layers:{...current.layers,G3:{...report("stale"),observed_status:"pass"}}};
+for(const [label,view] of [["首次核验 GDD",missing],["重新核验变更",changed],["重新核验变更",upgraded]]){
   test(label+" checks the latest observation first, records once and returns to refresh",async()=>{
     const h=await panel(view);
     assert.equal(h.button.textContent,label);

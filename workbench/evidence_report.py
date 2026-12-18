@@ -96,6 +96,12 @@ def project(db, scope, source, docs, current, prior, worker, interrupted):
                 or job["input_hash"] != ledger.inputs(docs)):
             card.update(state="historical", retry=False)
             continue
+        # Show a new explicit check in place of an obsolete automatic layer card.
+        # Keep the original dispatch and its immutable receipt in the ledger.
+        if (job["kind"] == "layers" and card["state"] == "stale" and prior and prior.get("result_id")
+                and prior.get("source") == source and prior.get("rule_versions") == ledger.layer_rules()):
+            card.update(state="completed", diagnostic=None, retry=False, result_id=prior["result_id"],
+                        operation_id=prior["operation_id"], rule_hash=ledger.rules("layers"))
         if card["state"] != "completed":
             continue
         if job["kind"] == "layers":
