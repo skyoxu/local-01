@@ -27,17 +27,30 @@ def _rows(value):
         yield from group["facts"]
 
 
+def isolate_shape(row):
+    """Quarantine a malformed row with a stable address, retaining its original in the receipt."""
+    if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+        raise ValueError("A row without an identity cannot be repaired locally.")
+    links = row.get("depends_on")
+    bad_links = not isinstance(links, list) or len(links) > 24 or not all(isinstance(k, str) for k in links)
+    if (row.keys() != rules._FACT_SCHEMA["properties"].keys() or bad_links
+            or row.get("quantity_id") is not None and not isinstance(row["quantity_id"], str)):
+        # Never turn missing fields into valid defaults, even when another patch changes the graph.
+        safe = {key:row.get(key) for key in rules._FACT_SCHEMA["properties"]}
+        safe.update(kind=None, quantity_id=None, depends_on=[])
+        row.clear()
+        row.update(safe)
+
+
 def diagnose(source, text):
     """Only structurally addressable extractions can be patched by stable ID."""
     try:
         raw = _read(text)
         raw.setdefault("playability", None)
         rules._fields(raw, rules.MECHANICS_SCHEMA)
+        for row in _rows(raw):
+            isolate_shape(row)
         normalized = deepcopy(raw)
-        for row in _rows(normalized):
-            # A broken citation or edge must not prevent diagnosis of independent records.
-            if not isinstance(row.get("depends_on"), list) or len(row["depends_on"]) > 24:
-                row["depends_on"] = []
         rules._normalize_ids(normalized)
         return _collect(source, raw, normalized)
     except _INVALID:
@@ -67,6 +80,9 @@ def _collect(source, raw, normalized):
         for row in group["facts"]:
             key = row["id"]
             quantity = row["quantity_id"]
+            if row["kind"] is None:
+                report([key], "Replace this malformed fact with a complete record using the same ID.")
+                continue
             if quantity is not None:
                 used.setdefault(quantity, []).append(key)
                 if quantity not in existing:

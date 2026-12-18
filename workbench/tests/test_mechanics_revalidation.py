@@ -110,6 +110,22 @@ class Revalidate(EvidenceService, TestCase):
                 rows[2]["source_refs"] = []
                 return {"text":json.dumps(raw)}
             data = json.loads(work.model_prompt.split("\n",1)[1])
+            from workbench import mechanics_preview
+            with self.server.project_index().project_observation(**self.scope) as (db, *_, identity):
+                scope = (self.workspace.id, identity)
+                job = save_evidence.rows(db, scope)[1]
+                card = evidence_runtime.summary(db, scope, job, self.server.execution.worker_id)
+                self.assertEqual(card["state"], "running")
+                self.assertFalse(card["result_id"])
+                mechanics_preview.attach(db, scope, job, card, work.mechanics.document)
+                # Before fixing draw the shared trigger has no independent effect.
+                if "draw" not in data["issues"]:
+                    partial_view = card["preview"]
+                    self.assertTrue(partial_view["prior"])
+                    self.assertEqual([row["number"] for row in partial_view["verified"]], [1,2,6,7])
+                    self.assertEqual([row["number"] for row in partial_view["excluded"]], [3,4,5])
+                else:
+                    self.assertNotIn("preview", card)
             attempts.append(set(data["issues"]))
             return reply
 

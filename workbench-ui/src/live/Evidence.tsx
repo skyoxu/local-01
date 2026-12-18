@@ -1,3 +1,4 @@
+import {MechanicsPreview} from './MechanicsPreview.tsx'
 import {Landmark} from 'lucide-react'
 import {useInspectionSession} from './useInspectionSession.ts'
 import {PrototypeCheck,type Gate} from './PrototypeCheck.tsx'
@@ -207,12 +208,7 @@ function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
       {job.review&&<Advice job={job}/>}
     </>}
     {job.diagnostic&&<div>{reasons[job.diagnostic]??job.diagnostic}</div>}
-    {job.state==='failed'&&job.preview&&<details data-mechanics-preview="">
-      <summary>只读预览 · 已核实原文 {job.preview.verified.length} 条 · 隔离 {job.preview.isolated} 条</summary>
-      <p>提取未通过。以下仅供核对，不能用于选材、签认或导出。</p>
-      <ol>{job.preview.verified.map((row,i)=><li key={i}>{row.sources.map((ref,j)=>
-        <div key={j}>第 {ref.line} 行 · {ref.excerpt}</div>)}</li>)}</ol>
-    </details>}
+    {job.preview&&<MechanicsPreview view={job.preview}/>}
     {job.can_recheck&&<button type="button" disabled={locked} onClick={retry}>重新核验已保存的回包</button>}
     {job.retry&&!oversized(job)&&!job.can_recheck&&<button type="button" disabled={locked} onClick={retry}>仅重试{title}</button>}
     {error&&<p role="alert">{error}</p>}
@@ -344,7 +340,7 @@ function CheckHeading({view,inspection,dismiss}:{view:Snapshot;inspection?:React
       </div>}
     {inspection&&view.source_status==='current'&&!kind&&!available&&
       <div role="status" className="ls-check-message">{hint}，请稍后再试。</div>}
-    {saved&&!kind&&!running&&<JobCard job={saved} key={saved.event_id}/>}
+    {saved&&((!kind&&!running)||saved.preview)&&<JobCard job={saved} key={saved.event_id}/>}
     {last&&<div className="ls-check-message" role="status" data-local-recheck="">
       <strong>{last.time} · G1–G4 已复算{last.unchanged?' · 结果未变':''}</strong>
       <div>{['G1','G2','G3','G4'].map(k=>{

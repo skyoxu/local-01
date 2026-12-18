@@ -133,6 +133,8 @@ def combine(prompts, replies):
             rules._fields(raw, rules.MECHANICS_SCHEMA)
             if raw["playability"] is not None:
                 raise ValueError
+            for row in patch._rows(raw):
+                patch.isolate_shape(row)
             rules._normalize_ids(raw)
             def local(key):
                 key = rules._key(key)

@@ -37,15 +37,18 @@ def remember(db, scope, job, prior, source, raw, *, automatic):
 
 def attach(db, scope, job, card, doc):
     from . import mechanics_correction, mechanics_state, save_evidence
-    if (card.get("correction") != mechanics_correction.LIMIT or job["state"] != "failed"
-            or job["diagnostic"] != "invalid_mechanics_result" or job["result_id"] or not job["last_sent"]
+    if (not card.get("correction") or job["result_id"] or not job["task_id"]
             or card.get("generation") != job["last_generation"]):
+        return
+    active = card["state"] in ("running", "pending")
+    rejected = (job["state"] == "failed" and job["diagnostic"] == "invalid_mechanics_result" and job["last_sent"])
+    if not active and not rejected:
         return
     saved = mechanics_state.load(db, scope, job["task_id"])
     if (saved.document != doc or saved.review
             or (saved.source_id,saved.revision) != (job["source_id"],job["source_revision"])):
         return
-    if card["state"] == "stale" and card.get("can_recheck"):
+    if card["state"] == "stale" and card.get("can_recheck") and card.get("correction") == mechanics_correction.LIMIT:
         from . import evidence_runtime, gds_sources
         if (not gds_sources._present(db,"mechanics_recheck_preview")
                 or evidence_runtime.native_state(db,scope,job,None)["state"] != "failed"):
@@ -57,12 +60,18 @@ def attach(db, scope, job, card, doc):
         if row and (view := preview(saved,row[0])):
             card.update(state="failed",diagnostic=job["diagnostic"],preview=view,can_recheck=False,
                         can_correct=False,retry=False)
-    elif card["state"] == "failed" and job["rule_hash"] == save_evidence.rules("mechanics"):
+    elif (active or card["state"] == "failed") and job["rule_hash"] == save_evidence.rules("mechanics"):
         context = mechanics_correction.previous(db,scope,job["task_id"])
-        if saved.metadata == context.get("diagnostic_source"):
-            view = preview(saved,context.get("diagnostic_base"))
+        if not active and saved.metadata == context.get("diagnostic_source"):
+            view = preview(saved, context.get("diagnostic_base"))
+        elif (plan := context.get("patch")) and plan.get("source") == saved.metadata:
+            view = preview(saved, patch.encode(plan["base"]))
             if view:
-                card["preview"] = view
+                view["prior"] = True
+        else:
+            return
+        if view:
+            card["preview"] = view
 
 
 def preview(source, text):
@@ -115,6 +124,20 @@ def _inspect(source, plan):
         rules.verify_distinct_claims(retained, lines, isolate)
         if not any(f.get("review_reason") for f in facts.values()):
             break
-    verified = [dict(sources=[dict(line=r["line"],excerpt=r["excerpt"]) for r in f["sources"]])
-                for f in facts.values()]
-    return dict(verified=verified, isolated=len(rows)-len(verified))
+    verified, isolated = [], []
+    original = list(patch._rows(plan["base"]))
+    for i, row in enumerate(rows):
+        if row["id"] in facts:
+            verified.append(dict(number=i+1, sources=[dict(line=r["line"], excerpt=r["excerpt"]) for r in row["sources"]]))
+            continue
+        if i in bad:
+            messages = " ".join(plan["issues"][original[i]["id"]]).lower()
+            reason = next((code for code, keys in (
+                ("shape", ("malformed",)), ("overlap", ("overlap", "duplicate claim")),
+                ("link", ("dependenc", "cycle")), ("quantity", ("quantity",)),
+                ("citation", ("source", "quote", "quotation", "citation", "line")),
+            ) if any(key in messages for key in keys)), "invalid")
+        else:
+            reason = "not_explicit" if row["status"] != "explicit" else "affected"
+        isolated.append(dict(number=i+1, reason=reason))
+    return dict(verified=verified, isolated=len(isolated), excluded=isolated)

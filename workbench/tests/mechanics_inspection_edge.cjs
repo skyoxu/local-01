@@ -35,6 +35,9 @@ async function run(){
       if(!(await preview.evaluate(el=>el.open)))await preview.locator('summary').click();
       const shown=await preview.innerText();
       assert.match(shown,/恢复能量/);
+      assert.match(shown,/隔离明细/);
+      assert.equal(await preview.locator('[data-isolated-rows] li').count(),3);
+      assert.equal(await preview.locator('[data-isolated-rows] li').first().getAttribute('value'),'3');
       assert.doesNotMatch(shown,/REJECTED_CLAIM|UNTRUSTED_DETAIL|弃牌洗回|出牌/);
       assert.equal(await preview.locator('button,a,input').count(),0);
     }else{
