@@ -201,8 +201,12 @@ def stage_map(db, scope, project, only=None, *, diagnostics=None, path=None):
     roots = delivery_tree.roots(scope, items)
     current = {(i["id"], i["revision"]) for i in gds_sources.current_design_inputs(db, scope[1], scope[0])}
     narrative = project_options.choices(db, project, scope)["choices"]["narrative"]
+    from .gdd_editions import archived
+    hidden = archived(items) if only is None else set()
     result = {}
     for key, root in roots.items():
+        if key in hidden:
+            continue
         if only is not None and key != only:
             continue
         try:
@@ -216,9 +220,11 @@ def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_
     """Reconstruct the exact combination inside the caller's observation or write transaction."""
     items, _ = artifact_revisions.history(db, scope, project)
     roots = delivery_tree.roots(scope, items)
+    from .gdd_editions import archived
+    hidden = archived(items) if not root_id else set()
     pins = dict(saved)
     view = dict(root_id=root_id, pins=pins, eligible=False, files=[], members=[], options={}, gaps=[],
-                roots=[] if root_id else [delivery_tree.member(i) for i in roots.values()])
+                roots=[] if root_id else [delivery_tree.member(i) for k, i in roots.items() if k not in hidden])
     gaps = view["gaps"]
     if root_id not in roots:
         gaps.append(gap("gdd", root_id or "saved_version", "root_changed" if root_id else "unselected", "choose_root"))

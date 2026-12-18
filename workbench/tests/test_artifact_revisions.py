@@ -192,6 +192,54 @@ class RevisionTests(CatalogFixture):
             prior, = db.execute("SELECT digest FROM artifact_publication WHERE operation_id='revise'").fetchone()
         self.assertEqual(prior, digest)
 
+    def test_gdd_updates_one_edition_per_thread_and_rejects_stale_writers(self):
+        from workbench import delivery_match, delivery_selection, project_chat
+        self.release("gdd", "gds-gdd", brief_version=self.left["version_id"])
+        root = next(i for i in self.items() if i["native_name"] == "gdd.md")
+        scope = self.workspace.id, self.harbor["id"]
+        first, second = "a" * 32, "b" * 32
+        with self.index.project_transaction("Harbor", scope[1]) as (db, _):
+            project_chat._initialize(db)
+            for thread in (first, second):
+                db.execute("INSERT INTO project_chat_thread (workspace_id, project_id, thread_id) VALUES (?,?,?)",
+                           (*scope, thread))
+            delivery_selection.record(db, scope, delivery_selection.active(db, scope), "pin", "test",
+                                      {"root_id": root["version_id"], "pins": {}})
+        one = dict(self.edit(root), thread_id=first)
+        saved = self.save(**one)
+        self.assertEqual(saved["filename"], root["filename"])
+        self.assertEqual(saved["thread_id"], first)
+        with self.index.project_observation("Harbor", scope[1]) as (db, *_):
+            self.assertIsNone(delivery_selection.active(db, scope)["root_id"])
+        with self.assertRaises(ProjectError) as stale:
+            self.save(**dict(one, operation_id="stale"))
+        self.assertEqual(stale.exception.code, "artifact_changed")
+        with self.assertRaises(ProjectError) as foreign:
+            self.save(**self.edit(saved, "other"), thread_id="f" * 32)
+        self.assertEqual(foreign.exception.code, "unknown_chat_thread")
+        branch = self.save(**dict(self.edit(saved, "branch"), thread_id=second, markdown="Independent design"))
+        self.assertEqual(branch["thread_id"], second)
+        self.assertNotEqual(branch["filename"], saved["filename"])
+        with self.assertRaises(ProjectError) as occupied:
+            self.save(**self.edit(saved, "conflict"), thread_id=second)
+        self.assertEqual(occupied.exception.code, "gdd_thread_occupied")
+        latest = self.save(**dict(self.edit(saved, "again"), thread_id=first, markdown="Updated original"))
+        self.assertEqual(latest["filename"], root["filename"])
+        self.api.close()
+        self.start(ready=True)
+        self.assertEqual(self.save(**one), saved)
+        self.assertEqual(self.original(branch)["markdown"], "Independent design")
+        self.assertEqual(self.original(saved)["markdown"], one["markdown"])
+        self.assertEqual(self.original(latest)["markdown"], "Updated original")
+        entries = [i for i in self.items() if i["native_name"] == "gdd.md"]
+        heads = {i["edition_id"]: i["edition_head"] for i in entries}
+        self.assertEqual(heads, {root["version_id"]: latest["version_id"], branch["version_id"]: branch["version_id"]})
+        with self.index.project_observation("Harbor", scope[1]) as (db, project, path, _):
+            view, _ = delivery_match.evaluate(db, scope, project, path, None, {})
+            self.assertCountEqual([i["version_id"] for i in view["roots"]], heads.values())
+        inputs = self.request(EVENTS_ROUTE)["design_inputs"]
+        self.assertEqual(sum(not i.get("edit_blocked") for i in inputs), 2)
+
     def test_reopen_orders_equal_revision_gdd_edits_by_commit_not_version_hash(self):
         from workbench.gds_sources import _source_id
         self.release("gdd", "gds-gdd", brief_version=self.left["version_id"])
@@ -203,7 +251,7 @@ class RevisionTests(CatalogFixture):
         for number in range(3):
             body = self.edit(parent)
             body["markdown"] += f"Revision {number}"
-            fingerprint = revisions._fingerprint(scope, parent, None, revisions._text_digest(body["markdown"]))
+            fingerprint = revisions._fingerprint(scope, parent, None, revisions._text_digest(body["markdown"]), "")
             for i in range(256):
                 body["operation_id"] = f"save-{number}-{i}"
                 key = revisions._digest([*scope, body["operation_id"], fingerprint])
@@ -228,7 +276,8 @@ class RevisionTests(CatalogFixture):
         inputs = self.request(EVENTS_ROUTE)["design_inputs"]
         draft = self.save(**self.edit(original))
         current = self.request(EVENTS_ROUTE)["design_inputs"]
-        self.assertEqual(current[:1], inputs)
+        self.assertEqual(current[:1], [dict(inputs[0], edit_blocked=True)])
+        self.assertEqual(draft["filename"], original["filename"])
         self.assertEqual(len(current), 2)
         self.assertNotEqual(current[0]["id"], current[1]["id"])
         self.assertEqual(draft["publication"], "manual")

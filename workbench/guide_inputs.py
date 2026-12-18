@@ -13,8 +13,12 @@ def choices(db, scope, project, *, interview_worker=None):
     from .portfolio_excerpts import direction
 
     items, _ = history(db, scope, project)
+    from .gdd_editions import archived
+    hidden = archived(items)
     rows = {}
     for i in items.values():
+        if i["version_id"] in hidden:
+            continue
         key = i.get("design_id")
         if i["native_name"] == "gdd.md" and i["publication"] == "manual":
             key = gds_sources._source_id(scope[1], "generated", i["version_id"])

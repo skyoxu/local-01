@@ -142,7 +142,7 @@ def _download(items, body):
 def query(store, body, route):
     from .artifact_revisions import history
 
-    from . import artifact_mentions, delivery_frozen
+    from . import artifact_mentions, delivery_frozen, gdd_editions
     if route == artifact_mentions.ROUTE:
         return artifact_mentions.query(store, body)
     fields = {"name", "project_id"}
@@ -158,6 +158,8 @@ def query(store, body, route):
         if route == DOWNLOAD_ROUTE:
             return {**result, **_download(items, body)}
         delivery_frozen.mark_signed(db, store.scope, items)
+        for key, (edition, head) in gdd_editions.editions(items).items():
+            items[key].update(edition_id=edition, edition_head=head)
         if route == READ_ROUTE:
             item = exact(items, body["version_id"])
             item["lineage"] = artifact_lineage.inspect(db, store.scope, items, item)

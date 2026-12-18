@@ -170,7 +170,7 @@ def publish(work, result):
         draft = {}
         if candidate:
             body = dict(artifact_revisions._ref(item), operation_id="repair-"+row["task_id"], markdown=candidate)
-            draft = artifact_revisions.append_revision(db, store.scope, project, body)["artifact"]
+            draft = artifact_revisions.append_revision(db, store.scope, project, body, repairing=True)["artifact"]
         db.execute("""UPDATE delivery_repair SET phase=?,version_id=?,filename=?,note=?
             WHERE workspace_id=? AND project_id=? AND task_id=?""",
             ("checking" if draft else "question", draft.get("version_id"), draft.get("filename"), note,

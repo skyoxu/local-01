@@ -125,14 +125,18 @@ def manual_drafts(db, scope, published):
             yield source, item, (doc,), [brief_reference(item)]
 
 
-def _candidate_inputs(connection, project_id, workspace_id):
+def _candidate_inputs(connection, project_id, workspace_id, *, catalog=None):
     from .gds_publications import verified_groups
 
     published = {}
     scope = workspace_id, project_id
     for task, _, _, source in verified_groups(connection, scope, gdd_only=True, originals=published):
         yield task, *source
+    if catalog is not None:
+        catalog.update(published)
     for source, item, documents, _ in manual_drafts(connection, scope, published):
+        if catalog is not None:
+            catalog[item["version_id"]] = item
         yield item, source, documents
 
 
@@ -212,9 +216,9 @@ def _txt_boundary(connection, revision):
     ).fetchone()[0]
 
 
-def _verified_inputs(connection, project_id, workspace_id):
+def _verified_inputs(connection, project_id, workspace_id, *, catalog=None):
     inputs = [info for info, documents, *_ in fixed_snapshots(connection, project_id) if documents]
-    for task, identity, _ in _candidate_inputs(connection, project_id, workspace_id):
+    for task, identity, _ in _candidate_inputs(connection, project_id, workspace_id, catalog=catalog):
         inputs.append({"id": identity, "kind": "generated", "revision": task["base_revision"],
                        "filename": task["filename"] if "filename" in task.keys() else "gdd.md",
                        "task_id": task["task_id"]})
@@ -222,12 +226,15 @@ def _verified_inputs(connection, project_id, workspace_id):
 
 
 def list_design_inputs(connection: Connection, project_id: str, workspace_id: str | None = None) -> list[dict]:
-    inputs = _verified_inputs(connection, project_id, workspace_id)
+    from .gdd_editions import archived
+    catalog = {}
+    inputs = _verified_inputs(connection, project_id, workspace_id, catalog=catalog)
+    history = {_source_id(project_id, "generated", key) for key in archived(catalog)}
     # Keep every readable original. Send the same edit decision used by intake, mechanics and pillars.
     accepted, generated = eligible_edits(connection, inputs, None)
     eligible = {item["id"] for item in (*accepted, *generated)}
     for item in inputs:
-        if item["id"] not in eligible:
+        if item["id"] not in eligible or item["id"] in history:
             item["edit_blocked"] = True
     return inputs
 
