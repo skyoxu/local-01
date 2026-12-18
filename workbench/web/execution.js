@@ -106,6 +106,7 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
     codex_scope_unverified: "无法确认 Codex 的工具和输入范围。",
     invalid_design_result: "执行器返回的设计记录无法验证，可用同一任务重试。",
     invalid_gds_result: "GDS 返回的步骤或候选材料无法验证。",
+    mechanics_input_too_large: "机制提取请求超过 128 KiB 上限，原稿已保留。请精简正文或合并过多的短行，保存后再提取。",
     invalid_mechanics_result: "提取回包无法按原文核对。",
     invalid_pillar_result: "支柱评审回包无法按原文核对。",
     gds_research_search_unavailable: "当前未取得可核对的公开搜索结果。",

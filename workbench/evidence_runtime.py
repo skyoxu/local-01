@@ -217,7 +217,9 @@ def summary(db, scope, job, worker=None, interrupted=()):
         except ProjectError as error:
             item.update(state="blocked", diagnostic=error.code)
         else:
-            item["retry"] = item["state"] != "pending" and item["diagnostic"] != "pillar_source_too_large"
+            # ADR-0047. An unchanged frozen input will exceed the same budget on retry.
+            item["retry"] = item["state"] != "pending" and item["diagnostic"] not in (
+                "pillar_source_too_large", "mechanics_input_too_large")
             if item["retry"] and job["kind"] in ("pillars", "mechanics"):
                 executor = json.loads(db.execute("SELECT options FROM project WHERE singleton=1").fetchone()[0])
                 if executor.get("executor", DEFAULT_EXECUTOR) != job["executor"]:

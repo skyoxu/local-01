@@ -38,6 +38,18 @@ function flow(){
   return {list,view,row,next,progress,draft,checks,narrative,job};
 }
 
+test("oversized mechanics explains the saved source instead of offering a retry",()=>{
+  const {list,job,next}=flow();
+  Object.assign(job,{state:"failed",diagnostic:"mechanics_input_too_large",retry:true,task_id:null});
+  list.observe({});
+  assert.match(next().reason,/128 KiB.*精简/);
+  assert.doesNotMatch(next().reason,/重试/);
+  assert.equal(next().job.retry,false);
+  Object.assign(job,{diagnostic:"model_call_failed",retry:true});
+  list.observe({});
+  assert.match(next().reason,/手动重试/);
+});
+
 test("a reviewed or reviewable extraction lights UX only as available until work actually starts",()=>{
   const {row,view,progress,list,next,checks,draft}=flow();
   assert.equal(next().id,"direction");

@@ -12,13 +12,24 @@ async function run(){
   try{
     await page.goto(sample.bootstrap,{waitUntil:"commit"});
     await page.locator('.ls-folder button[title=Harbor]').click();
-    const status=sample.partial?'failed':'completed';
+    const status=sample.partial||sample.oversized?'failed':'completed';
     const job=page.locator('.ls-evidence [data-job=mechanics][data-state='+status+']');
     await job.waitFor();
     await page.reload();
     await job.waitFor();
     assert.doesNotMatch(await page.locator('body').textContent(),/UNTRUSTED_DETAIL|REJECTED_CLAIM/);
-    if(sample.partial){
+    if(sample.oversized){
+      async function checkNotice(card){
+        await card.waitFor();
+        const text=await card.innerText();
+        assert.match(text,/128 KiB[\s\S]*精简/);
+        assert.doesNotMatch(text,/mechanics_input_too_large/);
+        assert.equal(await card.getByRole('button',{name:/重试|重新提取/}).count(),0);
+      }
+      await checkNotice(job);
+      await page.getByRole('button',{name:'查看核验',exact:true}).click();
+      await checkNotice(page.locator('dialog.ls-inspection[open] [data-job=mechanics]'));
+    }else if(sample.partial){
       const preview=job.locator('details[data-mechanics-preview]');
       await preview.waitFor();
       if(!(await preview.evaluate(el=>el.open)))await preview.locator('summary').click();

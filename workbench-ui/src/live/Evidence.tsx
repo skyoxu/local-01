@@ -11,11 +11,7 @@ import { chat, id } from './native.ts'
 import {InspectionRepair,InspectionReselect} from './InspectionRoute.tsx'
 import type { useDelivery, DeliveryView } from './Delivery.tsx'
 import './evidence.css'
-type Job = {kind:'layers'|'mechanics'|'pillars'; mechanics_result_id?:string; focus_task_id?:string
-  review?:{result_id:string;dispositions:unknown[]}; state:string; dispatches:number; retry?:boolean; can_recheck?:boolean
-  preview?:{isolated:number;verified:{sources:{line:number;excerpt:string}[]}[]}
-  can_correct?:boolean; correction?:number; correction_limit?:number
-  event_id:string; diagnostic?:string; task_id?:string; rule_hash:string; input_hash:string}
+import {type Job,states,reasons,stages,verdicts,oversized,inspectionJob} from './evidenceJob.ts'
 import type {MechanicReport} from './mechanicRows.ts'
 type Evidence = {version_id:string; prototype?:Gate; jobs:Job[]
   comparison?:{changed?:string[];reused?:Record<string,{inputs:string;rule:string}>;parent_version?:string}
@@ -31,16 +27,6 @@ type Panel = HTMLDetailsElement & {selectSource:(id:string)=>boolean; evidence?:
    refreshPrototype?:(receipt:string)=>void;retryEvidence?:(job:Job)=>Promise<void>}
 const panel=()=>id('rule-checks') as Panel
 const read=()=>panel()?.evidence
-const states:Record<string,string>={pending:'待检查',running:'进行中',completed:'已完成',unsent:'确认未派工',
-  cancelled:'已取消',cancelled_unknown:'已停止，结果待核对',unknown:'结果待核对',failed:'失败',
-  blocked:'原授权无效',historical:'历史记录',stale:'规约变化，待复查'}
-const reasons:Record<string,string>={invalid_prototype_focus:'回答内容或原文依据未通过核对',invalid_pillar_result:'评审内容或出处无法核实',evidence_changed:'原机制或依据已变化',
-  pillar_source_too_large:'原稿和机制超出评审输入上限',invalid_executor:'原执行器不可用',
-  executor_unavailable:'执行器不可用',assessment_failed:'核验未完成',invalid_mechanics_result:'提取结果无法按原文核实',
-  provider_free_limit:'免费额度已达上限',model_call_failed:'模型调用失败',outcome_unknown:'请先核对原任务回执',
-  rules_changed:'核验规则已更新',save_interrupted:'保存后检查中断',access_expired:'原操作授权已失效'}
-
-
 // AD-10/11. Pin visible details to the same project, source and version as the delivery tree.
 function matches(tree:DeliveryView|undefined, view?:Snapshot){
   if(!tree||tree.snapshot_id)return false
@@ -228,7 +214,7 @@ function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
         <div key={j}>第 {ref.line} 行 · {ref.excerpt}</div>)}</li>)}</ol>
     </details>}
     {job.can_recheck&&<button type="button" disabled={locked} onClick={retry}>重新核验已保存的回包</button>}
-    {job.retry&&!job.can_recheck&&<button type="button" disabled={locked} onClick={retry}>仅重试{title}</button>}
+    {job.retry&&!oversized(job)&&!job.can_recheck&&<button type="button" disabled={locked} onClick={retry}>仅重试{title}</button>}
     {error&&<p role="alert">{error}</p>}
     <details><summary>任务依据</summary>
       {job.kind==='layers'&&<div>已派工 {job.dispatches} 次</div>}
@@ -293,8 +279,6 @@ export function VersionInspection({view:live,delivery}:{view?:Snapshot;delivery:
   </dialog>
 }
 
-const stages:Record<string,string>={G1:'文档结构与引用',G2:'数值与单位一致性',G3:'规则分支与场景',G4:'数值叠加与复算'}
-
 function EvidenceMeta({version,hash}:{version:string;hash:string}){
   const [showVersion,setVersion]=useState(false),[showHash,setHash]=useState(false)
   return <div className="ls-identifier ls-check-meta">
@@ -307,7 +291,6 @@ function EvidenceMeta({version,hash}:{version:string;hash:string}){
   </div>
 }
 
-const verdicts:Record<string,string>={waiting:'需重新核验',warning:'待验证',pass:'通过',issue:'有问题',pending:'待判定',stale:'待复查',not_applicable:'不适用'}
 // ADR-0032/36. Keep the current receipt action available even when delivery locks the picker.
 function inspectVersion(view:Snapshot,layer?:string){
   document.dispatchEvent(new CustomEvent('local01-inspect-version',{cancelable:true,
@@ -348,7 +331,7 @@ function CheckHeading({view,inspection,dismiss}:{view:Snapshot;inspection?:React
   const action=<ConfirmRefresh key={view.source?.id} inline={!!inspection} kind="check" label="重新核验" hint={hint}
     disabled={!available} file={view.source?.filename} onConfirm={recheck}
     description="将按原文重新计算 G1–G4。核验依据未变时保留原回执。文档结构与引用通过后，AI 会使用模型额度更新原型三问，再用本版已有机制更新支柱评审。不会重新提取机制。"/>
-  const saved=inspection&&view.source_status==='current'&&view.save_evidence?.jobs.find(j=>j.kind==='mechanics'&&(j.can_recheck||j.state!=='completed'&&(j.retry||j.correction)))
+  const saved=inspection&&view.source_status==='current'&&view.save_evidence?.jobs.find(inspectionJob)
   return <>
     {inspection?<div className="ls-inspection-heading">{inspection}{view.source_status==='current'&&action}</div>:
       <div className="ls-check-heading">

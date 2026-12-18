@@ -55,7 +55,7 @@ function bindAgentTabs(document,api,active,get,open,redraw,shown) {
   }
   panel.openMechanics = (state,draft,job) => {
     if (!active(state) || !state.loaded || draft.source_id!==state.guideSource) return;
-    const tab = state.mechanismTab = {task:job?.task, source:draft.source_id, version:draft.version_id,
+    const tab = state.mechanismTab = {task:job?.task, notice:job?.notice, source:draft.source_id, version:draft.version_id,
       filename:draft.filename};
     showMechanism(state,tab);
   };
@@ -79,7 +79,7 @@ function bindAgentTabs(document,api,active,get,open,redraw,shown) {
     });
     mechanismPanel.replaceChildren(heading,file,note,summary);
     if (!tab.task) {
-      note.textContent="暂未读到本版机制任务。记录加载后会在此显示。未发起新的提取。";
+      note.textContent=tab.notice||"暂未读到本版机制任务。记录加载后会在此显示。未发起新的提取。";
       return;
     }
     const history = document.getElementById("execution-tasks");

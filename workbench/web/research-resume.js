@@ -310,6 +310,13 @@ function currentMechanicsJob(state, projectId, draft) {
     check.save_evidence.jobs.find(j=>j.kind==="mechanics") : undefined;
 }
 
+// ADR-0047. The same frozen source cannot be made smaller by retrying its job.
+function mechanicsProgress(job) {
+  if (!job) return job;
+  const notice = job.diagnostic==="mechanics_input_too_large" ? "机制提取请求超过 128 KiB 上限，原稿已保留。请精简正文或合并过多的短行，保存后再提取。" : "";
+  return {state:job.state,task:job.task_id,retry:!!job.retry&&!notice,notice};
+}
+
 // The same version-bound projection drives the flow, the next-step explanation and its primary action.
 function designStep(progress, draft) {
   if (!draft || draftStage(draft)!=="ready" || progress?.version!==draft.version_id) return;
@@ -324,6 +331,7 @@ function designStep(progress, draft) {
   const job = step.id==="mechanics" ? progress.mechanic : undefined;
   const reason = step.id==="mechanics" ?
     job?.state==="running" || step.status==="active" ? "机制正在提取，可查看进度，无需重复提交。" :
+    job?.notice ? job.notice :
     job?.retry ? "机制尚未提取完成，可在本版记录中核对后手动重试。" :
     ["unknown","cancelled_unknown"].includes(job?.state) ? "上次机制提取的结果待核对。请在右侧子智能体中点击「核对原结果」，不会重新发送。" :
     job?.state==="completed" ? "已提取，请核对本版机制的原文依据与未决项。打开右侧任务，点击「查看本版核验」。" : "请先核对本版设计稿中的玩家操作、规则和反馈。" :

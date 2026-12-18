@@ -384,7 +384,7 @@ function bindProjectProgress(document) {
       ? "已完成 · 成果来自同一工作稿的早期修订，交付时需另行核对" : id === "mechanics" && progress[id] === "answer" && job?.state === "completed"
       ? "已提取，待核对" : labels[progress[id] || "waiting"];
     snapshot = valid && !historical || delivery ? { source, version:draft?.version_id, ux, uxBusy,
-      mechanic:job && {state:job.state,task:job.task_id,retry:!!job.retry}, reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,
+      mechanic:mechanicsProgress(job), reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,
       steps:steps.map(([id,title]) => ({id,title,status:progress[id] || "waiting",label:stepLabel(id)})) } : undefined;
     if (!delivery && draft && draft.version_id === state.draftVersion && draft.source_id === state.designSource &&
         !progress.direction && designStep(snapshot, draft)?.id === "direction") {

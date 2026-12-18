@@ -73,8 +73,25 @@ def run(partial):
         case.doCleanups()
 
 
+def oversized():
+    from workbench.tests.test_mechanics_recovery_scale import OversizedExtraction
+    case = OversizedExtraction()
+    try:
+        case.setUp()
+        case.oversized_job()
+        result = harness(case.server, "mechanics-proof", case.workspace.path / "profile",
+                         lambda expect, send: None, script=Path(__file__).with_suffix(".cjs"),
+                         oversized=True)
+        assert case.sent == []
+        print(result)
+    finally:
+        case.doCleanups()
+
+
 if __name__ == "__main__":
     import sys
+    if len(sys.argv)==1 or sys.argv[1]=="oversized":
+        oversized()
     if len(sys.argv)==1 or sys.argv[1]=="partial":
         run(True)
     if len(sys.argv)==1 or sys.argv[1]=="complete":

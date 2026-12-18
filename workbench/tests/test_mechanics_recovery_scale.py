@@ -49,3 +49,33 @@ class CorrectionAtScale(EvidenceService, TestCase):
             self.assertEqual((ref["line"], ref["excerpt"]), (n+3, "Rule scope "+str(n)))
         self.assertNotIn("EXTRA_TEXT_MUST_NOT_BE_PUBLISHED", json.dumps(report))
         self.assertEqual(self.sent, ["initial","patch","review"])
+
+
+class OversizedExtraction(EvidenceService, TestCase):
+    """ADR-0047. Serialized lines can exceed the request limit even for a small file."""
+
+    def respond(self, work, _):
+        self.sent.append("unexpected")
+        raise AssertionError("An oversized extraction reached the adapter.")
+
+    def oversized_job(self):
+        text = "# Test\n" + "- wait\n"*8800
+        self.assertLess(len(text.encode()), 64*1024)
+        self.save(text)
+        jobs = self.wait_for(lambda rows: len(rows) >= 2 and rows[1]["state"] == "failed")
+        job = self.report(jobs[1])["save_evidence"]["jobs"][1]
+        self.assertEqual((job["diagnostic"],job["dispatches"],job["task_id"]),
+                         ("mechanics_input_too_large",0,None))
+        return job
+
+    def test_reject_unchanged_retry_without_another_attempt(self):
+        from workbench.paths import ProjectError
+        job = self.oversized_job()
+        self.assertFalse(job["retry"])
+        with self.assertRaises(ProjectError) as stopped:
+            self.retry(job)
+        self.assertEqual(stopped.exception.code, "operation_conflict")
+        again = self.report(job)["save_evidence"]["jobs"][1]
+        self.assertEqual(again["attempt"],job["attempt"])
+        self.assertEqual(again["dispatches"],0)
+        self.assertEqual(self.sent,[])

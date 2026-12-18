@@ -173,7 +173,9 @@ function bindMechanicsControls(document, api, selectedProject, currentRequest, i
     } catch (error) {
       const rejected = error.code && error.status >= 400 && error.status < 500;
       if (rejected) sessionStorage.removeItem(key);
-      if (isCurrent(request)) show(rejected ? error.message : "提取结果待核对。可再次提交相同任务核对回执。");
+      if (isCurrent(request)) show(error.code === "mechanics_input_too_large"
+        ? "机制提取请求超过 128 KiB 上限，原稿已保留。请精简正文或合并过多的短行，保存后再提取。"
+        : rejected ? error.message : "提取结果待核对。可再次提交相同任务核对回执。");
     } finally {
       request.submittingMechanics = false;
       if (isCurrent(request)) update();
