@@ -201,6 +201,7 @@ def summary(db, scope, job, worker=None, interrupted=()):
         from .mechanics_revalidation import eligible
         if eligible(job):
             item["can_recheck"] = True
+            item["can_correct"] = True
     if job["kind"] == "pillars":
         try:
             snapshot, _ = pillar_feedback.verify(db, scope, job)

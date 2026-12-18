@@ -74,9 +74,12 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       const checked = await api("/api/projects/execution/retry-evidence", {
         name: request.name, project_id: request.projectId, source_id, version_id, event_id, attempt,
         task_id, operation_id, generation, confirm_recheck:true,
+        ...(job.can_correct ? {confirm_correction:true} : {}),
       });
-      if (checked.project_id !== request.projectId || checked.task?.task_id !== task_id ||
-          checked.task.status !== "completed") throw new Error("原结果核验未确认。");
+      const reused = checked.task?.task_id === task_id && checked.task.status === "completed";
+      const correcting = job.can_correct && checked.correction === 1 && checked.prior_task === task_id &&
+        checked.task?.task_id && checked.task.task_id !== task_id;
+      if (checked.project_id !== request.projectId || !(reused || correcting)) throw new Error("原结果核验未确认。");
       if (isCurrent(request)) await load({ force:true });
       return;
     }

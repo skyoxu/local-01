@@ -13,6 +13,7 @@ import type { useDelivery, DeliveryView } from './Delivery.tsx'
 import './evidence.css'
 type Job = {kind:'layers'|'mechanics'|'pillars'; mechanics_result_id?:string; focus_task_id?:string
   review?:{result_id:string;dispositions:unknown[]}; state:string; dispatches:number; retry?:boolean; can_recheck?:boolean
+  can_correct?:boolean; correction?:number; correction_limit?:number
   event_id:string; diagnostic?:string; task_id?:string; rule_hash:string; input_hash:string}
 import type {MechanicReport} from './mechanicRows.ts'
 type Evidence = {version_id:string; prototype?:Gate; jobs:Job[]
@@ -205,7 +206,11 @@ function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
   const [busy,wait]=useState(false),[error,fail]=useState('')
   const title={layers:'阶段核验',mechanics:'机制提取',pillars:'支柱评审'}[job.kind]
   async function retry(){
-    if(job.can_recheck&&!window.confirm('用新版规则核验已保存的回包？不会重新提取，核验成功后会使用模型额度评审支柱。'))return
+    if(job.can_recheck&&!window.confirm(job.can_correct?
+      '先用新版规则核验已保存的结果。能通过就直接复用。仍有错误时，AI 最多自动修正 5 次。修正和后续支柱评审会使用模型额度，原稿不变。是否继续？':
+      '用新版规则核验已保存的回包？不会重新提取，核验成功后会使用模型额度评审支柱。'))return
+    if(!job.can_recheck&&job.kind==='mechanics'&&job.state==='failed'&&
+        !window.confirm('重新提取本版机制？若结果未通过校验，AI 最多自动修正 5 次。会使用模型额度，原稿不变。'))return
     wait(true);fail('')
     try{await panel().retryEvidence!(job)}
     catch{fail('重试未确认，请核对当前版本、操作权与原任务。')}
@@ -214,6 +219,8 @@ function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
   return <div data-job={job.kind} data-state={job.state}>
     <b>{title}</b> · {job.kind==='layers'&&job.state==='completed'?'检查结束':states[job.state]??job.state}
     {job.kind==='layers'?children:<span> · 已派工 {job.dispatches} 次</span>}
+    {!!job.correction&&<div data-correction={job.correction}>自动修正 · {job.correction} / {job.correction_limit}
+      {job.state==='failed'&&job.correction===job.correction_limit&&' · 已达到上限，未继续派工'}</div>}
     {job.kind==='pillars'&&<>
       {job.mechanics_result_id&&<Identifier label="对应机制" value={job.mechanics_result_id}/>}
       {!job.review&&job.state!=='historical'&&<div>本次评审未完成</div>}
@@ -341,7 +348,7 @@ function CheckHeading({view,inspection,dismiss}:{view:Snapshot;inspection?:React
   const action=<ConfirmRefresh key={view.source?.id} inline={!!inspection} kind="check" label="重新核验" hint={hint}
     disabled={!available} file={view.source?.filename} onConfirm={recheck}
     description="将按原文重新计算 G1–G4。核验依据未变时保留原回执。文档结构与引用通过后，AI 会使用模型额度更新原型三问，再用本版已有机制更新支柱评审。不会重新提取机制。"/>
-  const saved=inspection&&view.source_status==='current'&&view.save_evidence?.jobs.find(j=>j.kind==='mechanics'&&j.can_recheck)
+  const saved=inspection&&view.source_status==='current'&&view.save_evidence?.jobs.find(j=>j.kind==='mechanics'&&(j.can_recheck||j.state!=='completed'&&(j.retry||j.correction)))
   return <>
     {inspection?<div className="ls-inspection-heading">{inspection}{view.source_status==='current'&&action}</div>:
       <div className="ls-check-heading">
