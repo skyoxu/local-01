@@ -155,6 +155,7 @@ def merge(source, plan, text):
 
 
 _INSTRUCTIONS = (
+    "Without a top-level fragments index use only {source_id,line,quote}. Never invent ref or part. "
     "Correct only the listed errors in the previous rejected extraction. Return JSON {facts,quantities}. "
     "Return only changed facts in full with their exact existing IDs. Never return mechanisms or unchanged facts. "
     "For a conflict or cycle change only the entries necessary to resolve it. Correct as many listed errors together as possible. "

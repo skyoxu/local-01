@@ -31,14 +31,14 @@ def encode_prompt(source, instructions, data, limit):
     def encode():
         return instructions + "\n" + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
-    basic = encode()
+    basic = instructions.replace(GUIDE, "") + "\n" + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     if len(basic.encode()) > limit:
         return basic
     # The optional index must never displace a source line, correction or review context.
     data["fragments"] = list(fragments(source, data["lines"]))
     indexed = encode()
     del data["fragments"]
-    return indexed if len(indexed.encode()) <= limit else basic
+    return indexed if data["lines"] and len(indexed.encode()) <= limit else basic
 
 
 class Citations:
@@ -70,3 +70,43 @@ class Citations:
                 quote = line[start:end]
             ref = dict(source_id=self.source.source_id, line=number, quote=quote)
         return gds_reference(self.documents, ref)
+
+
+def response_schema(work):
+    """Only the top-level index in the actual source envelope authorizes short references."""
+    from copy import deepcopy
+    from . import mechanics, mechanics_patch
+    patch = (work.mechanics_feedback or {}).get("patch")
+    schema = mechanics_patch.SCHEMA if patch else mechanics.MECHANICS_SCHEMA
+    if has_index(work._scoped_prompt()):
+        return schema
+    literal = deepcopy(schema)
+    fields = literal["properties"]
+    if not patch:
+        fields = fields["mechanisms"]["items"]["properties"]
+    refs = fields["facts"]["items"]["properties"]["source_refs"]
+    refs["items"] = refs["items"]["anyOf"][0]
+    return literal
+
+
+def has_index(prompt):
+    return bool(json.loads(prompt.split("\n", 2)[1]).get("fragments"))
+
+
+def restrict(prompt, text):
+    """Reject unissued shorthand per row without losing the remaining evidence."""
+    if has_index(prompt):
+        return text
+    from . import mechanics_patch as patch
+    try:
+        data = patch._read(text)
+        changed = False
+        for row in (data["facts"] if "facts" in data else patch._rows(data)):
+            refs = row.get("source_refs")
+            for ref in refs if isinstance(refs, list) else ():
+                if isinstance(ref, dict) and ("ref" in ref or "part" in ref):
+                    ref["ref"] = "index_not_supplied"
+                    changed = True
+        return patch.encode(data) if changed else text
+    except patch._INVALID:
+        return text

@@ -130,7 +130,9 @@ class NativeTask:
         if self.mechanics is not None:
             from .mechanics_correction import prompt
             from .opencode_prompt import mechanics_budget
-            return prompt(self, budget=mechanics_budget(self.task["executor"], self.output_schema))
+            from .mechanics_patch import SCHEMA
+            schema = SCHEMA if (self.mechanics_feedback or {}).get("patch") else MECHANICS_SCHEMA
+            return prompt(self, budget=mechanics_budget(self.task["executor"], schema))
         if self.pillars is not None:
             return self.pillars.prompt()
         if self.interview is not None:
@@ -156,10 +158,8 @@ class NativeTask:
         if self.design_flow is not None:
             return self.design_flow.schema
         if self.mechanics is not None:
-            if self.mechanics_feedback and self.mechanics_feedback.get("patch"):
-                from .mechanics_patch import SCHEMA
-                return SCHEMA
-            return MECHANICS_SCHEMA
+            from .mechanics_fragments import response_schema
+            return response_schema(self)
         if self.pillars is not None:
             return PILLAR_SCHEMA
         if self.interview is not None:

@@ -76,6 +76,19 @@ class TransportBudget(TestCase):
         self.assertIn(draw["detail"], text)
         self.assertIn("每回合", text)
 
+    def test_missing_index_forbids_shorthand_even_for_guessable_keys(self):
+        from workbench.mechanics_fragments import fragments, restrict
+        doc = source("test\n"*7000)
+        work = task(doc)
+        prompt = work.model_prompt
+        self.assertNotIn("Optional fragments", prompt)
+        self.assertNotIn("fragments", json.loads(prompt.split("\n")[1]))
+        self.assertNotIn('"ref"', json.dumps(work.output_schema))
+        key = next(fragments(doc, [(1,"test")]))[1]
+        raw = json.dumps(dict(facts=[dict(source_refs=[dict(line=1,ref=key)])]))
+        self.assertNotIn(key, restrict(prompt, raw))
+        self.assertIn('"ref"', json.dumps(task(source("test")).output_schema))
+
     def test_any_extra_text_is_checked_before_the_prompt_intent(self):
         work = task(source("a"))
         work.replacement_memory = {"data": "测"*44000}
@@ -90,7 +103,10 @@ class TransportBudget(TestCase):
         base = _INSTRUCTIONS+playable_model.PROMPT+"\n"+json.dumps(data,ensure_ascii=False,separators=(",",":"))
         suffix = dispatch(work)[len(work.model_prompt):]
         length = LIMIT-len((base+suffix).encode())
-        self.assertEqual(len(self.check_payload(task(source("x"*length))).encode()), LIMIT)
+        # The reserved indexed schema shrinks when only literal quotes fit.
+        boundary = self.check_payload(task(source("x"*length)))
+        self.assertLess(len(boundary.encode()), LIMIT)
+        self.assertNotIn('"ref"', boundary.split("response schema.")[-1])
         with self.assertRaisesRegex(ProjectError,"128 KiB"):
             _ = task(source("x"*(length+1))).model_prompt
         codex = task(source("x"*(LIMIT-len(base.encode()))),executor="codex")
