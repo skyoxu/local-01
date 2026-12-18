@@ -96,6 +96,27 @@ class FocusTests(EvidenceService, unittest.TestCase):
         self.assertEqual(failed["diagnostic"],"invalid_prototype_focus")
         self.assertEqual(len(self.report(job)["history"]),1)
 
+    def test_save_serializes_focus_before_extraction_even_when_focus_fails(self):
+        from unittest.mock import patch
+        from workbench import operation_access
+        order = []
+        def observe(work, directory):
+            order.append(work.task["role"])
+            return self.respond(work, directory)
+        self.server.execution.adapters["opencode"] = observe
+        self.bad = True
+        self.release.clear()
+        with patch.object(operation_access, "browser_action", return_value=True):
+            job = self.current()
+            self.assertTrue(self.entered.wait(4))
+            self.assertEqual(order, [focus.ROLE])
+            self.assertEqual(self.rows()[1]["state"], "pending")
+            self.assertEqual(self.report(job)["active_evidence"], ["focus"])
+            self.release.set()
+            self.wait_for(lambda rows: len(rows)==3 and all(j["state"]=="completed" for j in rows))
+            self.assertEqual(order,[focus.ROLE, "local01-extract-mechanics", "local01-review-pillars"])
+            self.assertFalse(self.server.execution.evidence_submissions)
+
     def test_browser_save_and_manual_check_each_dispatch_once_but_reads_and_replay_do_not(self):
         from unittest.mock import patch
         from workbench import operation_access
@@ -103,6 +124,7 @@ class FocusTests(EvidenceService, unittest.TestCase):
             job = self.current()
             self.assertTrue(self.entered.wait(4))
             self.until(job,"completed")
+            self.wait_for(lambda rows: len(rows)==3 and all(j["state"]=="completed" for j in rows))
             body = dict(self.scope, source_id=job["source_id"], source_revision=job["source_revision"],
                         base_revision=1, operation_id="manual-check")
             receipt = self.api.request("POST",rule_checks.CHECK_ROUTE, body)

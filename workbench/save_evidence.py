@@ -65,8 +65,8 @@ def publications(index, name):
         _outbox.reset(token)
     notify = getattr(index, "on_publication", None)
     if notify:
-        for project_id, key in pending:
-            notify(index, name, project_id, key)
+        for entry in pending:
+            notify(index, name, *entry)
 
 
 def _initialize(db):
@@ -94,12 +94,21 @@ def rows(db, scope, source=None):
 
 
 def register(db, scope, version, source, revision, documents, parent=None):
+    from . import operation_access
     fingerprint = inputs(documents)
+    events = []
     for kind in ("layers", "mechanics"):
-        enqueue(db, scope, version, source, revision, kind, fingerprint, parent)
+        enqueue(db, scope, version, source, revision, kind, fingerprint, parent, events=events)
+    pending = _outbox.get()
+    if pending is not None:
+        if len(events)==2 and operation_access.browser_action():
+            # Keep both durable receipts. Notify once, after commit, in dependency order.
+            pending.append((*events[0], (source, events[1][1])))
+        else:
+            pending.extend(events)
 
 
-def enqueue(db, scope, version, source, revision, kind, fingerprint, parent=None, *, executor=None):
+def enqueue(db, scope, version, source, revision, kind, fingerprint, parent=None, *, executor=None, events=None):
     from . import operation_access
     from .projects import DEFAULT_EXECUTOR
 
@@ -125,8 +134,9 @@ def enqueue(db, scope, version, source, revision, kind, fingerprint, parent=None
         WHERE workspace_id=? AND project_id=? AND event_id=?""", (*scope, event)).fetchone()
     if not observed or tuple(observed) != values:
         raise ProjectError("evidence_unavailable", "Could not verify the saved assessment request.")
-    if inserted.rowcount and _outbox.get() is not None:
-        _outbox.get().append((scope[1], event))
+    destination = events if events is not None else _outbox.get()
+    if inserted.rowcount and destination is not None:
+        destination.append((scope[1], event))
     return event
 
 

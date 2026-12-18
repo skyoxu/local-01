@@ -40,6 +40,7 @@ class ExecutionRuntime:
         self.running = {}
         self.running_lock = Lock()
         self.evidence_submissions = set()
+        self.saved_followups = {}
         self.recovery_lock = Lock()
         self.fork_lock = Lock()
         self.login = LoginWindow(workspace)
@@ -53,17 +54,50 @@ class ExecutionRuntime:
     def check_saved(self, index):
         self.interrupted_evidence = evidence_runtime.startup(index)
 
-    def saved(self, index, name, project_id, event):
+    def saved(self, index, name, project_id, event, sequence=None):
         if self.stop.is_set() or not operation_access.participation():
             return
         if evidence_runtime._restoring.get():
             self.interrupted_evidence[event] = "restored"
+            if sequence:
+                self.interrupted_evidence[sequence[1]] = "restored"
             return
         store = ExecutionStore(index, name, project_id, self.workspace.id, self.workspace.record.parent, self.worker_id)
         try:
-            self.pool.submit(copy_context().run, evidence_runtime.consume, self, store, event)
+            if sequence:
+                self.pool.submit(copy_context().run, self._saved_checks, store, event, *sequence)
+            else:
+                self.pool.submit(copy_context().run, evidence_runtime.consume, self, store, event)
         except RuntimeError:
             self.interrupted_evidence[event] = "interrupted"
+            if sequence:
+                self.interrupted_evidence[sequence[1]] = "interrupted"
+
+    def _saved_checks(self, store, event, source, extraction):
+        # Never wait in the worker pool for a model job submitted to the same pool.
+        key = (*store.scope, source)
+        with self.running_lock:
+            if key in self.evidence_submissions or self._active_evidence(store, source):
+                self.interrupted_evidence.update({event:"interrupted", extraction:"interrupted"})
+                return
+            self.evidence_submissions.add(key)
+        try:
+            evidence_runtime.consume(self, store, event)
+        finally:
+            with self.running_lock:
+                focus = next((work for work in self.running.values() if work.store.scope == store.scope
+                              and work.task["role"] == gdd_focus.ROLE and json.loads(work.prompt)["source_id"] == source), None)
+                if focus:
+                    self.saved_followups[focus.key] = (key, extraction)
+            if not focus:
+                self._saved_extraction(store, key, extraction)
+
+    def _saved_extraction(self, store, key, extraction):
+        try:
+            evidence_runtime.consume(self, store, extraction)
+        finally:
+            with self.running_lock:
+                self.evidence_submissions.discard(key)
 
     def dispatch(self, route, index, body):
         if any(not isinstance(body.get(field), str) for field in ("name", "project_id")):
@@ -76,8 +110,14 @@ class ExecutionRuntime:
         if (route not in (rule_checks.CHECK_ROUTE, gdd_focus.ROUTE, MECHANICS_ROUTE, evidence_runtime.RETRY)
                 or not isinstance(source, str) or not operation_access.browser_action()):
             return self._dispatch(route, index, body, store)
-        with self._assessment(store, source, body.get("operation_id")):
-            return self._dispatch(route, index, body, store)
+        try:
+            with self._assessment(store, source, body.get("operation_id")):
+                return self._dispatch(route, index, body, store)
+        except ProjectError as error:
+            if route != rule_checks.CHECK_ROUTE or error.code != "evidence_busy":
+                raise
+            # The follow-up focus task has its own ID. Only replay the committed receipt.
+            return rule_checks.run(index, store.scope, body, replay_only=True)
 
     @contextmanager
     def _assessment(self, store, source, replay=None):
@@ -294,6 +334,9 @@ class ExecutionRuntime:
         finally:
             with self.running_lock:
                 self.running.pop(key)
+                followup = self.saved_followups.pop(key, None)
+            if followup:
+                self._saved_extraction(work.store, *followup)
 
     def _execute(self, work):
         try:

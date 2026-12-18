@@ -82,7 +82,7 @@ def _evaluate(project_path, source, document_inputs, *, freeze=None, observe_inv
     return layers
 
 
-def run(index, scope, body, *, event=None, on_evaluate=None):
+def run(index, scope, body, *, event=None, on_evaluate=None, replay_only=False):
     _check_request(body, _SCOPE | {"operation_id", "base_revision"})
     operation, base = _operation(body), _revision(body)
     fingerprint = sha256(_json((CHECK_COMMAND, base, body["source_id"], body["source_revision"])).encode()).hexdigest()
@@ -96,6 +96,8 @@ def run(index, scope, body, *, event=None, on_evaluate=None):
             if earlier["fingerprint"] != fingerprint:
                 raise ProjectError("operation_conflict", "This operation ID already belongs to another check request.")
             return json.loads(earlier["payload"])
+        if replay_only:
+            raise ProjectError("evidence_busy", "本会话正在提取机制、核验 GDD 或刷新三问，请等待完成。")
         if project["revision"] != base:
             raise ProjectError("invalid_revision", "Reopen the project and use its current revision.")
         document_inputs, source = load_source(connection, scope, body)
