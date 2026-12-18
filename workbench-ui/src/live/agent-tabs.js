@@ -93,11 +93,11 @@ function bindAgentTabs(document,api,active,get,open,redraw,shown) {
         if (!selected() || !await flow.refreshDelivery?.() || !selected() || !await checks.readMechanics())
           throw new Error("暂时无法核对预审状态，未发起提取。");
         const latest = current();
-        if (["event_id","task_id","attempt","generation","state","result_id","diagnostic","retry","can_recheck"]
+        if (["event_id","task_id","attempt","generation","state","result_id","diagnostic","retry","can_recheck","correction","correction_limit"]
             .some(k=>latest?.[k]!==job?.[k]) || checks.assessmentBusy?.())
           throw new Error("当前任务已变化，请核对本版进度。");
       };
-      if (job?.retry || job?.can_recheck) {
+      if (job?.retry || mechanicsProgress(job)?.recheck) {
         if (!await checks.retryEvidence(job,verify)) return;
         const latest = checks.evidence?.save_evidence?.jobs?.find(j=>j.event_id===job.event_id);
         if (selected() && latest) panel.openMechanics(state,draft,mechanicsProgress(latest));

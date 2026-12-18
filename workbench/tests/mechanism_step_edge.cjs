@@ -16,11 +16,14 @@ async function run(){
     await page.goto(sample.bootstrap,{waitUntil:"commit"});
     await at('.ls-folder button[title=Harbor]').click();
     await at('#project-flow [data-step=draft][data-status=done]').waitFor();
-    if(sample.stage!=="missing")await at('#project-flow [data-step=mechanics][data-status=blocked]').waitFor();
+    if(["failed","mechanism"].includes(sample.stage))await at('#project-flow [data-step=mechanics][data-status=blocked]').waitFor();
     const ux=at('#project-flow [data-step=direction]');
     const light=el=>el.locator(".flow-icon").evaluate(node=>getComputedStyle(node).backgroundColor);
     assert.equal(await ux.getAttribute("data-status"),"waiting");
-    assert.equal(await light(ux),"rgb(168, 175, 185)");
+    await page.waitForFunction(()=>{
+      const icon=document.querySelector("#project-flow [data-step=direction] .flow-icon");
+      return icon && getComputedStyle(icon).backgroundColor==="rgb(168, 175, 185)";
+    });
     await at("#project-chat-mode-toggle").click();
     await at("#project-chat-mode-design").click();
     const primary=at(".chat-actions .action-go");
@@ -29,6 +32,7 @@ async function run(){
       const prompt=page.locator("[data-mechanics-prompt]");
       const path="/api/projects/execution/"+(sample.stage==="failed"?"retry-evidence":"extract-mechanics");
       await at("#project-chat-guide-text").filter({hasText:"交付预审缺少本版完整机制"}).waitFor();
+      if(sample.stage==="exhausted")assert.match(await at("#project-chat-guide-text").innerText(),/修正已用完/);
       await primary.click();
       await prompt.getByRole("button",{name:"取消",exact:true}).click();
       assert.deepEqual(writes,[]);

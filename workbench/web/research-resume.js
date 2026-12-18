@@ -314,7 +314,8 @@ function currentMechanicsJob(state, projectId, draft) {
 function mechanicsProgress(job) {
   if (!job) return job;
   const notice = job.diagnostic==="mechanics_input_too_large" ? "机制提取请求超过 128 KiB 上限，原稿已保留。请精简正文或合并过多的短行，保存后再提取。" : "";
-  return {state:job.state,task:job.task_id,retry:!!job.retry&&!notice,recheck:!!job.can_recheck,notice};
+  const exhausted = !!job.can_recheck && (job.correction??0)>=(job.correction_limit??5);
+  return {state:job.state,task:job.task_id,retry:!!job.retry&&!notice,recheck:!!job.can_recheck&&!exhausted,exhausted,notice};
 }
 
 // ADR-0046/47. Only an explicit gap for this exact GDD authorizes an offer to extract.
@@ -342,6 +343,7 @@ function designStep(progress, draft) {
   const reason = step.id==="mechanics" ?
     job?.state==="running" || step.status==="active" ? "机制正在提取，可查看进度，无需重复提交。" :
     job?.notice ? job.notice :
+    progress.needsMechanics && job?.exhausted ? "交付预审缺少本版完整机制。旧任务的自动修正已用完，可确认重新提取，原任务会保留。" :
     progress.needsMechanics && job?.recheck ? "交付预审缺少本版完整机制。先核验已保存的结果，可用时直接复用。" :
     progress.needsMechanics && (job?.retry || !job || ["stale","completed"].includes(job.state)) ?
       "交付预审缺少本版完整机制。点击后可确认重新提取，原稿不变。" :

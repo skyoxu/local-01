@@ -1,6 +1,6 @@
 """AD-10. Open the exact uncertain mechanism receipt without dispatching a second extraction."""
 from collections import Counter
-from contextlib import nullcontext
+from contextlib import ExitStack
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -27,6 +27,8 @@ def run(mode="unknown"):
         if work.mechanics and counts["attempts"] == 1 and mode == "failed":
             from workbench.native import NativeOutcome
             raise NativeOutcome("unavailable", "model_call_failed")
+        if work.mechanics and mode == "exhausted" and counts["attempts"] <= 6:
+            return {"text": "{}"}
         if work.pillars:
             counts["reviews"] += 1
             return {"text": json.dumps(insufficient())}
@@ -46,21 +48,31 @@ def run(mode="unknown"):
             scope = create(server, "Harbor")
             seed(server, scope)
             server.execution.adapters = {"opencode": respond}
-            with (patch.object(save_evidence, "register") if mode == "missing" else nullcontext()):
+            with ExitStack() as stack:
+                if mode == "missing":
+                    stack.enter_context(patch.object(save_evidence, "register"))
+                if mode == "exhausted":
+                    for name in ("MECHANICS_RULES", "BLOCK_RULES"):
+                        stack.enter_context(patch.object(save_evidence, name, save_evidence.FRAGMENT_RULES))
                 for operation, workflow in (("brief", "gds-create-game-brief"), ("draft", "gds-gdd")):
                     server.instance.request("POST", RUN_ROUTE, dict(scope, operation_id=operation, base_revision=0,
                                                                     workflow_id=workflow, prompt="Synthetic"))
                     until(lambda: not server.execution.running)
+                if mode == "exhausted":
+                    until(lambda: counts["attempts"] == 6 and not server.execution.running)
 
             if mode != "unknown":
                 if mode == "failed":
                     until(lambda: counts["attempts"] == 1 and not server.execution.running)
                 attempts = counts["attempts"]
-                assert attempts == int(mode == "failed")
+                assert attempts == {"failed": 1, "exhausted": 6, "missing": 0}[mode]
                 result = harness(server, mode, root / "profile", lambda *_: None,
                                  script=Path(__file__).with_suffix(".cjs"))
                 until(lambda: not server.execution.running)
                 assert counts["attempts"] == attempts + 1
+                if mode == "exhausted":
+                    with server.project_index().project_observation(**scope) as (db, *_):
+                        assert db.execute("SELECT count(*) FROM executor_task WHERE diagnostic='invalid_mechanics_result'").fetchone()[0] == 6
                 print(result)
                 return
 
@@ -83,5 +95,5 @@ def run(mode="unknown"):
 
 
 if __name__ == "__main__":
-    for scenario in ("failed", "missing", "unknown"):
+    for scenario in ("failed", "missing", "exhausted", "unknown"):
         run(scenario)
