@@ -12,7 +12,7 @@ from .paths import ProjectError
 
 _WORD = {"type": "string"}
 _FIELDS = dict(pair=_WORD, finding=dict(type="string", enum=["consistent", "conflict", "preference", "uncertain"]),
-               category=dict(type="string", enum=["design", "style", "pillar"]),
+               category=dict(type="string", enum=["design", "style", "pillar", "numeric"]),
                left=dict(type="integer"), right=dict(type="integer"), decision=_WORD, reason=_WORD, action=_WORD)
 _ROW = dict(type="object", properties=_FIELDS, additionalProperties=False, required=list(_FIELDS))
 SCHEMA = dict(type="object", properties=dict(checks=dict(type="array", items=_ROW)),
@@ -43,7 +43,9 @@ def prompt(plan, keys):
             "same text there; cite the local key on this side. For each pair give one supported consistent "
             "finding or list ALL contradictions or preferences separately. Cite both passages and explain "
             "the exact decision, reason and proposed action in the author's language. Style and pillar "
-            "advice are preferences only. Use uncertain if evidence does not cover the decision.\n"
+            "advice are preferences only. Classify tuning values and arithmetic differences as numeric preferences, "
+            "never as blocking design conflicts. A different gameplay mode, player count or incompatible outcome is "
+            "a design decision even when expressed with numbers. Use uncertain if evidence does not cover the decision.\n"
             + _json(dict(pairs=pairs, sources=sources)))
 
 
@@ -70,7 +72,7 @@ def parse(text, plan, keys):
                 identity = plan["pairs"][key][side]
                 if type(item[side]) is not int or item[side] not in plan["lines"][identity]:
                     raise ValueError
-            if item["category"] in ("style", "pillar") and item["finding"] == "conflict":
+            if item["category"] in ("style", "pillar", "numeric") and item["finding"] == "conflict":
                 item["finding"] = "preference"
             group = findings.setdefault(key, [])
             if item in group or (group and "consistent" in (item["finding"], group[0]["finding"])):

@@ -123,8 +123,8 @@ def apply(text, original, path, layers):
         doc = gds_sources.DesignInput("gdd.md",candidate.encode(),"utf-8",candidate)
         fresh = rule_checks._evaluate(path, {"id":"revision"}, [doc])
         for key, layer in fresh.items():
-            from .prototype_gate import caution
-            if caution(key, layer) and layers.get(key)=="pending":
+            from .prototype_gate import caution, numeric_only
+            if numeric_only(key, layer) or (caution(key, layer) and layers.get(key)=="pending"):
                 continue
             if layer["status"] not in ("pass","not_applicable") or (
                     layer["status"]=="not_applicable" and layers.get(key) in ("pass","issue")):

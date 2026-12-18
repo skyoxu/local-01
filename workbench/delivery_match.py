@@ -264,7 +264,8 @@ def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_
         if rules["receipt"] and prototype_gate.caution(issue["layer"], rules["layers"][issue["layer"]]):
             continue
         findings = [f for f in rules["layers"][issue["layer"]]["findings"]
-                    if f["status"] not in ("pass", "not_applicable")]
+                    if f["status"] not in ("pass", "not_applicable")
+                    and not prototype_gate.numeric(issue["layer"], f)]
         gaps.append(gap(issue["layer"], "applicable_pass_or_exclusion", issue["status"], "review_evidence",
                         detail=issue, findings=findings))
     for issue in report["combination"]["blockers"]:

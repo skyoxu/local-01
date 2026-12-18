@@ -27,6 +27,25 @@ class PreflightFixture(DeliveryFixture):
             return review.inspect(db, self.store.scope, project, view, combination)
 
 
+from workbench.tests.test_rule_check_lineage import _DBT
+from workbench.tests.test_rule_check_led import HEADER, CAPACITY
+
+
+class NumericWarnings(PreflightFixture, unittest.TestCase):
+    gdd = DeliveryFixture.gdd.replace("G2: not applicable - No shared values.", "").replace(
+        "G4: not applicable - No compound calculations.", "") + _DBT.replace("consumer | 2", "consumer | 9") + HEADER + CAPACITY
+
+    def test_warn_without_blocking_selection_and_preflight(self):
+        view = self.selected_tree()
+        self.assertTrue(view["eligible"], view["gaps"])
+        self.assertEqual(view["prototype"]["blockers"], 0)
+        for key in ("G2","G4"):
+            self.assertEqual(view["prototype"]["layers"][key], "warning")
+        issues, plan = self.local()
+        self.assertEqual(issues, [])
+        self.assertIsNotNone(plan)
+
+
 class LocalTests(PreflightFixture, unittest.TestCase):
     def test_only_members_not_other_ux_choices_and_no_authority(self):
         self.selected_tree()
@@ -140,6 +159,13 @@ class ServiceTests(ServiceFixture, unittest.TestCase):
             guard()
         self.assertEqual(self.run_review("back", budget=False)["status"], "passed")
         self.assertEqual(len(self.calls), 1)
+
+    def test_numeric_advice_is_not_a_design_conflict(self):
+        self.selected_tree()
+        self.provider = lambda work: answer(work, "conflict", "numeric")
+        report = self.run_review("numeric")
+        self.assertIn("preference", [i["finding"] for i in report["findings"]])
+        self.assertEqual(report["status"], "passed")
 
     def test_conflict_exclusion_recheck_and_preference_only(self):
         from workbench.paths import ProjectError

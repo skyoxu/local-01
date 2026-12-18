@@ -45,6 +45,13 @@ class PairTests(TestCase):
         unpaired = "## DBT\n" + "\n".join(proposal(GDD,6).splitlines()[:-1])
         self.assertEqual(assess_gdd("# Game\nRules", 0, unpaired, "G2")["issues"][0]["code"], "unverified_pair")
 
+    def test_mismatched_values_are_advisory_but_keep_both_rows(self):
+        migrated = "## DBT\n" + proposal(GDD, 6)
+        row = migrated.splitlines()[-1].replace("消费 | 4","消费 | 5")
+        result = assess_gdd(migrated,len(migrated.splitlines()),row)
+        self.assertEqual(result["issues"], [])
+        self.assertEqual(result["layers"]["G2"],"warning")
+
     def test_different_source_notes_do_not_mask_value_or_unit_conflicts(self):
         migrated = "## DBT\n" + proposal(GDD, 6)
         self.assertEqual(check(migrated)["status"], "pass")

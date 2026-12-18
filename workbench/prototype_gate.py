@@ -8,12 +8,27 @@ _SOFT = {"dbt_unit_ambiguous", "ambiguous_dbt_scope", "unresolved_dbt_entry",
          "unresolved_led_entry", "unresolved_native_supply"}
 
 
+_NUMERIC = {"G2": "dbt_value_conflict", "G4": "led_result_mismatch"}
+
+
+def numeric(key, finding):
+    return (key in _NUMERIC and finding.get("code")==_NUMERIC[key] and finding["status"]=="issue"
+            and bool(finding.get("sources")))
+
+
 def caution(key, layer):
     rows = layer.get("findings", [])
-    return (key in ("G2","G3","G4") and layer.get("applicability") == "applicable"
-            and layer.get("status") == "pending" and any(f["status"] == "pending" for f in rows)
-            and all(f["status"] == "pass" or (f["status"] == "pending" and f["code"] in _SOFT
-                                              and f.get("sources")) for f in rows))
+    if (key not in ("G2","G3","G4") or layer.get("applicability") != "applicable"
+            or layer.get("status") not in ("pending","issue")):
+        return False
+    return (any(f["status"] == layer["status"] for f in rows) and all(
+        f["status"] == "pass" or numeric(key, f) or
+        (f["status"] == "pending" and f["code"] in _SOFT and f.get("sources")) for f in rows))
+
+
+def numeric_only(key, layer):
+    return layer["status"]=="issue" and caution(key, layer) and all(
+        f["status"]=="pass" or numeric(key, f) for f in layer["findings"])
 
 
 def classify(result, source, doc):

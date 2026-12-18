@@ -2,13 +2,14 @@
 from collections import Counter
 import re
 
-from . import artifact_mentions, rule_checks
+from . import artifact_mentions, rule_checks, prototype_gate
 from .gds_sources import DesignInput
 from .paths import ProjectError
 
 
-def _problems(layer):
-    return [f for f in layer["findings"] if f["status"] not in ("pass", "not_applicable")]
+def _problems(key, layer):
+    return [f for f in layer["findings"] if f["status"] not in ("pass", "not_applicable")
+            and not prototype_gate.numeric(key, f)]
 
 
 def _on_line(finding, line, sha):
@@ -29,8 +30,9 @@ def assess(path, source, documents, line, candidate, stage=None, *, span=1):
     after = rule_checks._evaluate(path, source, [amended, *documents[1:]])
     issues = []
     for key, layer in after.items():
-        old = _problems(before[key])
-        new = _problems(layer)
+        soft = prototype_gate.numeric_only(key, layer)
+        old = _problems(key, before[key])
+        new = _problems(key, layer)
         counts = Counter(f["code"] for f in old)
         paired = key == "G2" and any(
             f["code"] in ("dbt_value_match", "missing_dbt_authority", "dbt_value_conflict", "dbt_unit_ambiguous")
@@ -42,19 +44,20 @@ def assess(path, source, documents, line, candidate, stage=None, *, span=1):
                 issues.append(dict(stage=key, code=f["code"], lines=refs[:3]))
                 break
         else:
-            if key == stage and layer["status"] not in ("pass", "not_applicable"):
+            if key == stage and not soft and layer["status"] not in ("pass", "not_applicable"):
                 issues.append(dict(stage=key, code="incomplete_stage", lines=[]))
             elif (key == stage == "G2" and layer["status"] == "pass"
                   and not any(f["code"] == "dbt_value_match" for f in layer["findings"])):
                 issues.append(dict(stage=key, code="unverified_pair", lines=[]))
             elif paired and not any(
-                    _on_line(f, line, amended.sha256) and f["code"] == "dbt_value_match"
+                    _on_line(f, line, amended.sha256) and (f["code"] == "dbt_value_match" or prototype_gate.numeric(key, f))
                     for f in layer["findings"]):
                 issues.append(dict(stage=key, code="unverified_pair", lines=[line]))
-            elif (before[key]["status"] in ("pass", "not_applicable")
+            elif (not soft and before[key]["status"] in ("pass", "not_applicable")
                   and layer["status"] not in ("pass", "not_applicable")):
                 issues.append(dict(stage=key, code="lost_check", lines=[]))
-    return dict(layers={k: v["status"] for k, v in after.items()}, issues=issues)
+    return dict(layers={k: "warning" if prototype_gate.numeric_only(k,v) else v["status"]
+                        for k, v in after.items()}, issues=issues)
 
 
 def verify(db, scope, path, item, line, candidate, stage, *, span=1):

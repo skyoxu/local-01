@@ -360,6 +360,7 @@ def _substantive_direction(excerpt):
 
 
 def _rule_blockers(rules):
+    from .prototype_gate import numeric_only
     blockers = []
     for layer, evidence in rules["layers"].items():
         state = evidence["applicability"], evidence["status"]
@@ -367,7 +368,7 @@ def _rule_blockers(rules):
         excluded = (layer != "G1" and state == ("excluded", "not_applicable") and evidence["reason"].strip()
                     and any(finding["code"] == "explicit_exclusion" and finding["status"] == "not_applicable"
                             and finding["sources"] for finding in evidence["findings"]))
-        if not rules["receipt"] or not (clean or excluded):
+        if not rules["receipt"] or not (clean or excluded or numeric_only(layer, evidence)):
             blockers.append({"code": "rule_evidence_required", "layer": layer, "status": evidence["status"],
                              "applicability": evidence["applicability"], "reason": evidence["reason"]})
     return blockers
