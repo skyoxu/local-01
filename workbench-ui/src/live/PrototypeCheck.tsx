@@ -21,6 +21,7 @@ const reasons:Record<string,string>={no_start:'初始状态无法执行操作',n
   conflict:'同一状态与事件对应互斥结果',unreachable:'声明的必要目标无法抵达',stuck:'可进入没有后续操作的非终点状态',
   starved:'当前资源不足，无法继续',mechanic_fact_pending:'机制依据待复核',core_action_missing:'缺少可核实的核心操作或结果',
   mechanic_evidence_required:'机制缺少当前依据',mechanic_outcome_required:'结果缺少当前依据',
+  quantity_conflict:'数值提醒 · 同一出处对应多个数值编号，不阻塞交付预审',
   mechanic_passage_pending:'相关原文段落仍待核对',mechanic_evidence_damaged:'原文引用已失效',
   mechanic_prerequisite_pending:'必要依赖尚未核实',dbt_value_conflict:'同一数值的定义与使用不一致',
   missing_rule_rows:'缺少对应规则表',led_result_mismatch:'复算结果与原稿不一致',rt_no_matching_branch:'场景没有可用分支',
@@ -52,7 +53,7 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
   function problem(p:Problem,i:number){
     const {facts,row,lines,related}=issueSources(p,rows,byId)
     const title=reasons[p.reason||p.code]||reasons[p.code]||'请核对这条规则'
-    return <div key={i} className="ls-rule-issue">
+    return <div key={i} className="ls-rule-issue" data-tone={p.code==='quantity_conflict'?'warning':undefined}>
       <button type="button" disabled={!current} onClick={()=>open({issue:row?title+' · '+row.title:title,lines,related})}>
         {title}{row?' · '+row.title:''}　查看原文{lines.length>1?' · '+lines.length+' 处':''}</button>
       {p.path&&<div>{p.reason==='unreachable'?'起点与不可达目标　'+p.path.join(' ⇏ '):p.path.join(' → ')}{p.truncated?' …':''}</div>}
@@ -67,15 +68,17 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
     {Object.entries(gate.layers).map(([key,status])=>{
       if(['pass','not_applicable','waiting'].includes(status))return null
       const problems=layers?.[key]?.findings?.filter(f=>!['pass','not_applicable'].includes(f.status))||[]
+      const numeric=(code:string)=>key==='G2'&&code==='dbt_value_conflict'||key==='G4'&&code==='led_result_mismatch'
+      const soft=status==='warning'&&problems.some(p=>numeric(p.code))
       const missing=status==='pending'&&layers?.[key]?.applicability==='unknown'&&!problems.length&&
         (key==='G2'||key==='G3'||key==='G4')?key:undefined
       return <div key={key} className="ls-rule-issue" data-tone={status}>
-        <b>{titles[key]} · {status==='warning'?'待验证':'需补齐'}</b>
+        <b>{titles[key]} · {soft?'数值提醒 · 不阻塞交付预审':status==='warning'?'待验证':'需补齐'}</b>
         {(problems.length?problems:[{code:'',sources:[]}]).map((p,i)=>{
           const refs=p.sources||[],lines=unique(refs.filter(r=>r.sha256===sha&&r.name===filename).map(r=>r.line))
           const external=refs.find(r=>r.sha256!==sha)
           const fix=fixes[p.code]
-          const issue=titles[key]+' · '+(fix?.label||reasons[p.code]||refs[0]?.excerpt?.slice(0,100)||'请补充规则或说明不适用的依据')
+          const issue=(!soft&&numeric(p.code)&&refs.length?'数值提醒 · ':'')+titles[key]+' · '+(fix?.label||reasons[p.code]||refs[0]?.excerpt?.slice(0,100)||'请补充规则或说明不适用的依据')
           return <button key={i} type="button" disabled={!current} onClick={()=>open({
             pair:p.code==="missing_dbt_authority",issue:fix?issue+'。'+fix.hint:issue,lines,external:external?.name,stage:missing})}>
             {missing?'补充规则或说明不适用 · 可用 AI 辅助':issue+'　'+(lines.length?'第 '+lines.join('、')+' 行':'查看原文')}</button>

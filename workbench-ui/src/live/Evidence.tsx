@@ -359,11 +359,15 @@ function CheckHeading({view,inspection,dismiss}:{view:Snapshot;inspection?:React
       <strong>{last.time} · G1–G4 已复算{last.unchanged?' · 结果未变':''}</strong>
       <div>{['G1','G2','G3','G4'].map(k=>{
         const status=view.save_evidence?.prototype?.layers[k]??view.layers?.[k]?.status
-        return k+' '+(status==='pending'?'需补齐':verdicts[status??'']??'待核对')
+        return k+' '+(status==='pending'?'需补齐':stageLabel(view,k,status)??'待核对')
       }).join(' · ')}</div>
     </div>}
     {message&&<div role="status" className="ls-check-message">{message}</div>}
   </>
+}
+function stageLabel(view:Snapshot,id:string,status?:string){
+  if(status==='warning'&&view.layers?.[id]?.status==='issue'&&(id==='G2'||id==='G4'))return '数值提醒'
+  return verdicts[status??'']
 }
 function EvidenceSummary({view}:{view?:Snapshot}){
   const data=view?.save_evidence
@@ -380,7 +384,7 @@ function EvidenceSummary({view}:{view?:Snapshot}){
       {job.kind==='layers'&&<div className="ls-stages">{Object.entries(stages).map(([id,title])=>{
         const status=data.prototype?.layers[id]||view.layers?.[id]?.status
         return <button key={id} type="button" data-check-stage={id} data-status={status} aria-haspopup="dialog"
-          onClick={()=>inspectVersion(view,id)}><span>{id}　{title}</span><b>{status?verdicts[status]??'待判定':'待检查'}</b></button>
+          onClick={()=>inspectVersion(view,id)}><span>{id}　{title}</span><b>{status?stageLabel(view,id,status)??'待判定':'待检查'}</b></button>
       })}</div>}
     </JobCard>)}
     {previous.length>0&&<details><summary>以往支柱评审 · {previous.length}</summary>

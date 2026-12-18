@@ -297,6 +297,10 @@ function ruleLayerRenderer(document, view, readOriginal) {
   function layers(container, reports) {
     for (const [id, report] of Object.entries(reports)) {
       const detail = document.createElement("details");
+      const numeric = f => f.status === "issue" && f.sources?.length &&
+        ((id === "G2" && f.code === "dbt_value_conflict") || (id === "G4" && f.code === "led_result_mismatch"));
+      const advisory = report.status === "issue" && report.applicability === "applicable" &&
+        report.findings.some(numeric) && report.findings.every(f => f.status === "pass" || numeric(f));
       detail.dataset.layer = id;
       detail.dataset.status = report.status;
       const explanations = {
@@ -308,11 +312,11 @@ function ruleLayerRenderer(document, view, readOriginal) {
       const reason = report.status === "not_applicable" ? report.reason :
         report.status === "stale" ? "依据已变更，需重新核验。" : explanations[id];
       const prefix = container.hasAttribute?.("data-stage-details") ? id + "　" : "";
-      detail.append(node("summary", prefix + (ruleStageNames[id] || id) + " · " + ruleCheckStatus[report.status]), node("p", reason));
+      detail.append(node("summary", prefix + (ruleStageNames[id] || id) + " · " + (advisory ? "数值提醒" : ruleCheckStatus[report.status])), node("p", reason));
       const applies = {applicable:"适用", excluded:"有依据地不适用", unknown:"适用性待核对"};
       const next = {pass:"保留核验依据", issue:"修订所示原文后再核验", pending:"补充规则或说明不适用的理由",
         not_applicable:"保留原文理由", stale:"按本版规则重新核验"};
-      detail.append(node("p", applies[report.applicability] + " · 下一步 · " + next[report.status]));
+      detail.append(node("p", applies[report.applicability] + " · 下一步 · " + (advisory ? "保留差异供试玩参考，不阻塞交付预审" : next[report.status])));
       const missing = {G2:"请在数值表里写明数值来源、使用位置、取值和单位。",
         G3:"请在规则表里写明初始状态、触发条件、分支顺序和预期结果。",
         G4:"请在计算表里写明起始值、叠加顺序、取整方式和预期结果。"};
@@ -332,7 +336,7 @@ function ruleLayerRenderer(document, view, readOriginal) {
       if (original) detail.append(original);
       const list = document.createElement("ul");
       for (const finding of report.findings) {
-        const item = node("li", ruleCheckStatus[finding.status] + " · " + (ruleFindingTitle[finding.code] || finding.code) +
+        const item = node("li", (numeric(finding) ? "数值提醒" : ruleCheckStatus[finding.status]) + " · " + (ruleFindingTitle[finding.code] || finding.code) +
           (finding.target ? " · " + finding.target : ""));
         item.dataset.finding = finding.code;
         if (finding.evidence_origin?.result_id) {

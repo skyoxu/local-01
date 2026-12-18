@@ -291,6 +291,10 @@ async function run(){
     const revision=(await body.inputValue()).replace("10 件","11 件").replace("10 | 件","11 | 件");
     await body.fill(revision);
     await button("保存修改").click();
+    stage="automatic focus before extraction";
+    await at('.ls-summary-tip[data-channel=evidence][data-tone=running]').filter({hasText:/正在自动刷新原型三问/}).waitFor();
+    assert.ok(await recheck.isDisabled());
+    await next("auto-focus");
     stage="targeted retry";
     // AD-10/11. A selected root must keep its evidence and retry, without exposing other versions.
     const retry = button("仅重试机制提取");
@@ -315,10 +319,13 @@ async function run(){
     assert.notEqual(edited.version_id, first.version_id);
     assert.match(await at(".ls-evidence").innerText(),/已派工 2 次/);
     assert.equal(await at("#rule-check-output > [data-layer=G4]").getAttribute("data-status"),"issue");
-    assert.match(await stageList.nth(3).innerText(),/G4.*数值叠加与复算[\s\S]*有问题/);
+    assert.match(await stageList.nth(3).innerText(),/G4.*数值叠加与复算[\s\S]*数值提醒/);
+    assert.equal(await stageList.nth(3).getAttribute('data-status'),'warning');
     await stageList.nth(3).click();
     await modal.locator("[data-layer=G4][data-status=issue][open]").waitFor();
     await modal.locator("[data-finding=led_result_mismatch]").first().waitFor();
+    assert.match(await modal.locator("[data-finding=led_result_mismatch]").first().innerText(),/数值提醒/);
+    assert.match(await modal.innerText(),/不阻塞交付预审/);
     await page.keyboard.press("Escape");
     await at(".ls-evidence summary").filter({hasText:"与上版"}).click();
     assert.match(await at(".ls-evidence").innerText(),/未变输入/);

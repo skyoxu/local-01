@@ -31,13 +31,15 @@ def sample(server, counts):
     sends = Counter()
     focus_sends = []
     # ADR-0045. Keep the linked review open until Edge acknowledges the in-progress UI.
-    release = [Event(), Event()]
+    release = [Event(), Event(), Event()]
 
     def adapter(work, _):
         work.transition("session_ready", session_id="ses_" + work.task["task_id"])
         work.before_send(running=True)
         if work.task["role"] == FOCUS_ROLE:
             focus_sends.append(work.task["task_id"])
+            if len(focus_sends) == 3:
+                assert release[2].wait(30)
             return focus_reply("背包最多放", len(focus_sends))
         if work.pillars:
             if len(focus_sends) in (1, 2):
@@ -119,6 +121,8 @@ def sample(server, counts):
             release[0].set()
             exchange({}, "review1")
             release[1].set()
+            exchange({}, "auto-focus")
+            release[2].set()
             exchange({}, "restore")
             from workbench import delivery_selection
             current = next(r for r in jobs() if r["kind"] == "mechanics" and r["version_id"] != initial["version_id"])

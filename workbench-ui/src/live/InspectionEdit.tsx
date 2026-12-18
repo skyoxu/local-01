@@ -10,7 +10,7 @@ type Props={revision:RevisionEvents;target:Target;project:string;version:string;
 type Check={layers:Record<string,string>;issues:{stage:string;code:string;lines:number[]}[]}
 const attempts=5
 type Preview={phase:string;attempt?:number;start?:number;append?:string;replacement?:string;note?:string;check?:Check}
-const labels:Record<string,string>={pass:'通过',not_applicable:'不适用',pending:'需补齐',issue:'有冲突'}
+const labels:Record<string,string>={pass:'通过',not_applicable:'不适用',pending:'需补齐',warning:'数值提醒（不阻塞）',issue:'有冲突'}
 const advice:Record<string,string>={
   missing_dbt_authority:'消费行找不到对应的权威定义，请对齐参数 ID 和作用域。',
   multiple_dbt_authorities:'同一参数和作用域只能有一条权威定义。',

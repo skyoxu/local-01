@@ -54,7 +54,13 @@ function matches(item:Request,view?:Snapshot){
   return item.project_id===current().active&&item.project_id===view?.project_id&&item.source_id===view.source?.id
 }
 const extractionText=(view?:Snapshot)=>{
-  const job=view?.save_evidence?.jobs?.find(j=>j.kind==='mechanics')
+  const jobs=view?.save_evidence?.jobs
+  const job=jobs?.find(j=>j.kind==='mechanics')
+  if(job?.state==='pending'){
+    if(view?.prototype_focus?.state==='running'||view?.active_evidence?.includes('focus'))
+      return '正在自动刷新原型三问，随后提取机制…'
+    if(jobs?.some(j=>j.kind==='layers'&&active(j.state)))return '正在核验 GDD，随后将处理三问与机制提取…'
+  }
   return job?.correction&&active(job.state)?'正在修正机制提取结果 · '+job.correction+' / '+job.correction_limit+'…':'正在提取并核对机制…'
 }
 
