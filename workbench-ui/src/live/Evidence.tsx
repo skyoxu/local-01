@@ -13,6 +13,7 @@ import type { useDelivery, DeliveryView } from './Delivery.tsx'
 import './evidence.css'
 type Job = {kind:'layers'|'mechanics'|'pillars'; mechanics_result_id?:string; focus_task_id?:string
   review?:{result_id:string;dispositions:unknown[]}; state:string; dispatches:number; retry?:boolean; can_recheck?:boolean
+  preview?:{isolated:number;verified:{sources:{line:number;excerpt:string}[]}[]}
   can_correct?:boolean; correction?:number; correction_limit?:number
   event_id:string; diagnostic?:string; task_id?:string; rule_hash:string; input_hash:string}
 import type {MechanicReport} from './mechanicRows.ts'
@@ -220,6 +221,12 @@ function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
       {job.review&&<Advice job={job}/>}
     </>}
     {job.diagnostic&&<div>{reasons[job.diagnostic]??job.diagnostic}</div>}
+    {job.state==='failed'&&job.preview&&<details data-mechanics-preview="">
+      <summary>只读预览 · 已核实原文 {job.preview.verified.length} 条 · 隔离 {job.preview.isolated} 条</summary>
+      <p>提取未通过。以下仅供核对，不能用于选材、签认或导出。</p>
+      <ol>{job.preview.verified.map((row,i)=><li key={i}>{row.sources.map((ref,j)=>
+        <div key={j}>第 {ref.line} 行 · {ref.excerpt}</div>)}</li>)}</ol>
+    </details>}
     {job.can_recheck&&<button type="button" disabled={locked} onClick={retry}>重新核验已保存的回包</button>}
     {job.retry&&!job.can_recheck&&<button type="button" disabled={locked} onClick={retry}>仅重试{title}</button>}
     {error&&<p role="alert">{error}</p>}

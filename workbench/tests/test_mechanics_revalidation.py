@@ -144,6 +144,17 @@ class Revalidate(EvidenceService, TestCase):
         self.assertEqual(jobs[1]["dispatches"], 6)
         self.assertIsNone(jobs[1]["result_id"])
         self.assertEqual(self.sent, ["extraction"]*6)
+        report = self.report(jobs[1])["save_evidence"]
+        self.assertNotIn("mechanics", report)
+        self.assertEqual(len(report["jobs"]), 2)
+        failed = report["jobs"][1]
+        self.assertEqual(failed["state"], "failed")
+        self.assertIsNone(failed["result_id"])
+        self.assertGreater(failed["preview"]["isolated"],0)
+        self.assertTrue(failed["preview"]["verified"])
+        self.server.execution.worker_id = "reopen"
+        self.assertEqual(self.report(jobs[1])["save_evidence"]["jobs"][1]["preview"],failed["preview"])
+        self.assertEqual(self.sent, ["extraction"]*6)
 
     def test_failed_reparse_preserves_original_ledger(self):
         self.reject()

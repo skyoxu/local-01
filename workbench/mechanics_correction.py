@@ -88,6 +88,9 @@ def schedule(runtime, store, task, request, raw, error, *, automatic=False):
             raise ProjectError("evidence_changed", "Open the current GDD.")
         prior = previous(db, store.scope, job["task_id"])
         if prior.get("round", 0) >= LIMIT:
+            if automatic:
+                from .mechanics_preview import remember
+                remember(db, store.scope, job["task_id"], prior, source, raw)
             return
         context = feedback(raw, error, prior, source)
         db.execute("""CREATE TABLE IF NOT EXISTS mechanics_correction (

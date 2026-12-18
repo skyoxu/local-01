@@ -103,6 +103,9 @@ def project(db, scope, source, docs, current, prior, worker, interrupted):
             card.update(state="completed", diagnostic=None, retry=False, result_id=prior["result_id"],
                         operation_id=prior["operation_id"], rule_hash=ledger.rules("layers"))
         if card["state"] != "completed":
+            if job["kind"] == "mechanics":
+                from .mechanics_preview import attach
+                attach(db, scope, job, card, docs[0])
             continue
         if job["kind"] == "layers":
             if prior and prior.get("result_id") == card["result_id"]:
