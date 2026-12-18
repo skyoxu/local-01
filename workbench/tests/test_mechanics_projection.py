@@ -72,7 +72,7 @@ class MechanicsProjectionTests(unittest.TestCase):
                 changed["mechanisms"][0]["facts"][0]["source_refs"][0].update(fields)
                 self.source().project(TASK, json.dumps(changed))
             self.assertEqual(raised.exception.diagnostic, "invalid_mechanics_result")
-        for changed in ({"detail": "Invented detail"}, {"depends_on": ["missing"]}, {"depends_on": ["trigger"]},
+        for changed in ({"detail": {"untrusted": "Invented detail"}}, {"depends_on": ["missing"]}, {"depends_on": ["trigger"]},
                         {"quantity_id": "unknown"}, {"source_refs": []}):
             with self.subTest(changed=changed), self.assertRaises(NativeOutcome):
                 broken = deepcopy(raw)
