@@ -272,8 +272,8 @@ def collect(connection, scope, project_path, interview, *, freeze=True):
             from . import mechanic_grill
             return mechanic_grill.questions(interview, text, _candidate)
         if interview["offer"].get("moment") == "preflight":
-            from . import delivery_grill
-            return delivery_grill.questions(connection, scope, project_path, interview, text, _candidate)
+            from .paths import ProjectError
+            raise ProjectError("interview_source_changed", "Read the current issue before starting a new interview.")
         return questions(interview, text, _candidate, ancestry), {"stage_end": "checked"}
     source = interview["source"]
     inputs = select_design_input(connection, scope[1], source["revision"], source["id"], scope[0])

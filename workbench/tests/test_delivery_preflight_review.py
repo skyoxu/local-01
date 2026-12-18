@@ -75,7 +75,10 @@ class ReviewTests(ServiceFixture, unittest.TestCase):
         import json
         from workbench import interviews, operation_access
         from workbench.tests.artifact_catalog_edge import until
-        state = self.selected_tree()["interview"]
+        self.selected_tree()
+        self.provider = lambda w: answer(w, "conflict")
+        self.run_review("find-conflict")
+        state, = self.get()["issue_interviews"].values()
         active = self.instance.request("POST", interviews.ROUTE, dict(self.address, operation_id="open",
             action="accept", stage_task=state["offer"]["task_id"], interview_id=state["id"], version=0,
             revision=state["project_revision"], version_id=self.root_id))
@@ -83,7 +86,8 @@ class ReviewTests(ServiceFixture, unittest.TestCase):
             if expire:
                 operation_access.participation().end()
             question, = work.interview["candidates"]
-            return {"text":json.dumps({"recommendations":[dict(candidate_id=question["id"], recommendation="first")]})}
+            from workbench.tests.dialogue_fixture import response
+            return response(work)
         self.provider = respond
         task = self.instance.request("POST", interviews.NEXT_ROUTE, dict(self.address, operation_id="ask",
             interview_id=state["id"], version=active["version"], base_revision=state["project_revision"]))
@@ -93,9 +97,9 @@ class ReviewTests(ServiceFixture, unittest.TestCase):
     def test_round_expiry(self):
         from workbench import interviews
         identity, control = self._grill_dispatch(expire=True)
-        fresh = self.get()["interview"]
-        self.assertNotEqual(fresh["id"], identity)
-        self.assertEqual(fresh["status"], "offered")
+        fresh = self.get()
+        self.assertNotIn("issue_interviews", fresh)
+        self.assertNotEqual(fresh["preflight"]["status"], "passed")
         result = self.instance.request("POST", execution_runs.CONTROL_ROUTE, control)
         self.assertNotEqual(result["status"], "completed")
         with self.index.project_observation(**self.address) as (db, *_):
@@ -109,8 +113,8 @@ class ReviewTests(ServiceFixture, unittest.TestCase):
             identity, control = self._grill_dispatch()
         result = self.instance.request("POST", execution_runs.CONTROL_ROUTE, control)
         self.assertEqual(result["status"], "completed")
-        restored = self.get()["interview"]
-        self.assertEqual((restored["id"], len(restored["asked"]), len(self.calls)), (identity, 1, 1))
+        restored, = self.get()["issue_interviews"].values()
+        self.assertEqual((restored["id"], len(restored["asked"]), len(self.calls)), (identity, 1, 2))
 
     def test_short_values_keep_their_heading_and_original_coordinates(self):
         import json

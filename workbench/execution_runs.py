@@ -163,7 +163,7 @@ def dispatch_boundary(store, task, *, running=False):
             window = interview_rounds.load(connection, store.scope, row)
             session = interview_recovery.interviews.lookup(connection, store.scope, window["interview_id"])
             if session and session.get("offer", {}).get("moment") == "preflight":
-                current = delivery_grill.current(connection, store.scope, project, path)
+                current = delivery_grill.current(connection, store.scope, project, path, session["offer"]["task_id"])
                 if not current or session["offer"] != current["offer"] or not interview_rounds.current(
                         connection, project, store.scope, window):
                     raise NativeOutcome("paused", "interview_superseded")

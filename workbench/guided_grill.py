@@ -210,7 +210,7 @@ def _change(db, scope, path, project, session, body):
     updates = {}
     if action == "accept" and status in ("offered", "declined"):
         source = _source(session["offer"], body["version_id"], project)
-        updates = {**initial(), "dialogue": session["offer"]["moment"] != "preflight", "source": source, "scope": [{"kind": session["offer"]["stage"]}],
+        updates = {**initial(), "dialogue": True, "source": source, "scope": [{"kind": session["offer"]["stage"]}],
                    "executor": json.loads(project["options"]).get("executor", DEFAULT_EXECUTOR),
                    "revision": project["revision"], "status": "active", "started_utc": timestamp}
     elif action == "decline" and status == "offered":
@@ -278,7 +278,7 @@ def request(db, project, path, scope, body, worker_id):
         observed = _view(db, scope, project, focused_offer(db, scope, project, items, body["focus"]), worker_id)
     elif body["stage_task"].startswith("delivery-"):
         from . import delivery_grill
-        observed = delivery_grill.current(db, scope, project, path, worker_id)
+        observed = delivery_grill.current(db, scope, project, path, body["stage_task"], worker_id)
         if (not observed or body["stage_task"] != observed["offer"]["task_id"]
                 or "view_guard" in body or body.get("action") == "adopt"):
             raise ProjectError("interview_source_changed", "Return to preflight without modifying the selected originals.")

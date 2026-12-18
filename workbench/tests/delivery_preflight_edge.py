@@ -47,7 +47,7 @@ class PairedPreflight(DeliveryFixture, unittest.TestCase):
             for side in ("left", "right"):
                 lines = payload["sources"][pair[side]]["lines"]
                 target[side], = [int(n) for n, text in lines.items() if "player" in text]
-            target.update(finding="conflict", decision="Player count", reason="Solo versus mandatory matching.",
+            target.update(finding="conflict", needs_creator_decision=True, decision="Player count", reason="Solo versus mandatory matching.",
                           action="Check whether campaign and demo refer to the same mode.")
 
         def reply(work, _):
@@ -63,10 +63,10 @@ class PairedPreflight(DeliveryFixture, unittest.TestCase):
                     raise NativeOutcome("paused", "outcome_unknown")
                 question, = work.interview["candidates"]
                 self.assertEqual(len(question["sources"]), 2)
-                recommendation = dict(candidate_id=question["id"], recommendation="second")
-                if self.model_answers:
-                    recommendation["answers"] = ["只保留单人战役。", "战役保留单人，在线演示采用双人。"]
-                return {"text": json.dumps({"recommendations": [recommendation]})}
+                from workbench.tests.dialogue_fixture import response
+                answers = ["只保留单人战役。", "战役保留单人，在线演示采用双人。"] if self.model_answers else ["Solo", "Separate modes"]
+                return response(work, question="战役与演示的人数是否相同？", answers=answers,
+                                recommended=2, finish=bool(work.interview["decisions"]))
             if work.task["role"] == delivery_preflight.ROLE:
                 return answer(work, change=dispute)
             return {"text": "Synthetic anchor"}
@@ -79,7 +79,7 @@ class PairedPreflight(DeliveryFixture, unittest.TestCase):
         snapshots = []
 
         def sync(expect, send):
-            for state, calls in [("ready", 0), ("conflict", 1), ("passed", 3)]:
+            for state, calls in [("ready", 0), ("conflict", 1), ("passed", 4)]:
                 expect(state)
                 tree = self.instance.request("POST", delivery_selection.READ, self.address)
                 report = tree["preflight"]
@@ -111,8 +111,9 @@ class PairedPreflight(DeliveryFixture, unittest.TestCase):
                 if db.execute("SELECT 1 FROM sqlite_schema WHERE name=?", (table,)).fetchone():
                     self.assertFalse(db.execute("SELECT 1 FROM " + table).fetchone())
             self.assertEqual([r[0] for r in db.execute("SELECT thread_id FROM project_chat_turn")], [anchor])
-        self.assertEqual(sum(counts.values()), 3)
-        original, retry, fresh = attempts
+        self.assertEqual(sum(counts.values()), 4)
+        original, retry, fresh, finished = attempts
+        self.assertNotEqual(fresh[0], finished[0])
         self.assertEqual(retry, (original[0], 1))
         self.assertNotEqual(fresh[0], original[0])
         report = dict(story="11.2", finished_utc=datetime.now(timezone.utc).isoformat(), states=snapshots,

@@ -257,12 +257,12 @@ def request(runtime, store, body):
         return delivery_repair.request(runtime, store, body)
     operation_access.check_write()
     fields = {"name","project_id","action","generation","combination_id","operation_id"}
-    if body.get("action") == "review" and type(body.get("budget")) is bool and body.get("interview") in ("skip","returned"):
-        _check_request(body, fields | {"budget","interview"})
+    if body.get("action") == "review" and type(body.get("budget")) is bool and body.get("interview", "skip") in ("skip","returned"):
+        _check_request(body, fields | {"budget"}, {"interview"})
     elif body.get("action") == "exclude":
         _check_request(body, fields | {"id","side","quote","reason"}, {"offset"})
     else:
-        raise ProjectError("invalid_request", "Choose an interview and explicitly confirm the review allowance.")
+        raise ProjectError("invalid_request", "Explicitly confirm the review allowance.")
     scope = store.scope
     with operation_access.commit(), ExitStack() as pins, store.index.project_transaction(
             store.name, store.project_id, include_path=True) as (db, project, path):

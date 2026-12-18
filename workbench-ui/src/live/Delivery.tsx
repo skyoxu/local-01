@@ -26,7 +26,7 @@ type Gap={location:string;expected:string;actual:string;action:string;files?:str
 export type DeliveryView={prototype?:Gate;root_id:string|null;generation:number;workspace_id:string;project_id:string
   can_reselect_mechanics?:boolean;match_mechanics?:boolean;mechanics_auto?:boolean
   conflicts?:{id:string;codes:string[]}[]
-  repair?:Repair;owner?:Owner;snapshot_id?:string;preflight?:Report;combination_id?:string;interview?:Interview
+  repair?:Repair;owner?:Owner;snapshot_id?:string;preflight?:Report;combination_id?:string;issue_interviews?:Record<string,Interview>
   preflight_history?:{decision:string;answer:string|null}[]
   root?:FileRef&Reference;roots:FileRef[];files:FileRef[];members:FileRef[];eligible:boolean;gaps:Gap[]
   options:Record<string,Option[]>;pins:Record<string,Option>;layers?:Record<string,string>
@@ -147,7 +147,17 @@ export function useDelivery(visible:boolean){
       if(command&&view){
         const authority=command.route==='preflight'?{generation:view.generation,...(command.body.action==='revise'?{}:{combination_id:view.combination_id})}:{}
         if(command.route==='confirm')await submitConfirmation(api,view,command,op)
-        else await api(command.route,{operation_id:op,...authority,...command.body})
+        else {
+          const saved=await api(command.route,{operation_id:op,...authority,...command.body})
+          if(command.route==='grill'&&['accept','answer'].includes(String(command.body.action))&&active()){
+            const s=saved as Interview
+            if(s.id!==command.body.interview_id||s.offer.task_id!==command.body.stage_task||
+              s.version!==Number(command.body.version)+1)throw new Error()
+            if(s.dialogue&&s.status==='active'&&!s.in_flight&&!s.asked?.some(q=>q.status==='awaiting_answer'))
+              await api('question',{operation_id:crypto.randomUUID(),interview_id:s.id,
+                base_revision:s.project_revision,version:s.version})
+          }
+        }
         if(!active())return
       }
       const data=fields?await api('select',{...fields,generation:view!.generation,operation_id:op}):await api('tree')
@@ -197,7 +207,7 @@ export function useDelivery(visible:boolean){
   },[owner])
   useEffect(()=>{if(visible)void update()},[visible])
   useEffect(()=>{
-    if(!repairing(view)&&view?.preflight?.status!=='running'&&!['queued','starting','session_ready','running','stopping'].includes(view?.interview?.in_flight?.status||''))return
+    if(!repairing(view)&&view?.preflight?.status!=='running'&&!Object.values(view?.issue_interviews??{}).some(s=>['queued','starting','session_ready','running','stopping'].includes(s.in_flight?.status||'')))return
     const timer=setInterval(()=>void update(),900)
     return ()=>clearInterval(timer)
   },[view,owner])
@@ -283,7 +293,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
   },[choosing,requested,view,busy,error])
   useLayoutEffect(()=>{
     if(review.current?.open)review.current.querySelector('.ls-inspection-body')?.scrollTo(0,0)
-  },[view?.generation,view?.preflight?.status,view?.interview?.status,error])
+  },[view?.generation,view?.preflight?.status,error])
   const locked=busy||!!error||repairing(view)
   useEffect(()=>note(''),[view])
   function inspect(tree:DeliveryView){

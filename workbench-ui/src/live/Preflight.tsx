@@ -20,7 +20,7 @@ const reasons:Record<string,string>={budget:'尚未确认可用预算。仅复�
   coverage:'需要核对的片段超出单次请求上限。请精简或拆分材料后再审。',
   local:'打开「交付预审」查看具体文件，补齐原件和核验证据。',opencode_required:'请先核对本项目的 OpenCode 设置。',
   preflight_unverified:'未能核实全部关联或原文位置。',recheck:'已记下排除依据，请手动复审。',
-  uncertain:'部分关联尚无确定结论。请核实原文或针对缺口访谈。',
+  uncertain:'部分关联尚无确定结论。请核实原文，再手动复审。',
   outcome_unknown:'原请求结果不明。请核对原回执，不要重发。',pending_receipt:'部分关联仍在核对原回执。',
   model_call_failed:'模型服务未能完成核对。',executor_unavailable:'模型服务不可用。',interrupted:'服务中断，请核对原回执。'}
 export function nextStep(state?:Report){
@@ -29,15 +29,15 @@ export function nextStep(state?:Report){
     case 'passed':return '交付预审通过。已登录的用户均可在摘要中核对所见版本并亲自签认 H1。'
     case 'conflict':{
       const f=state.findings.find(i=>i.finding==='conflict'&&!i.exclusion)!
-      return '交付预审发现矛盾 · '+f.decision+'。请核对 '+f.left.filename+' 第 '+f.left.line+' 行与 '+f.right.filename+' 第 '+f.right.line+' 行。打开「交付预审」核对原文，选择访谈、修订或有据排除。'
+      return '交付预审发现矛盾 · '+f.decision+'。请核对 '+f.left.filename+' 第 '+f.left.line+' 行与 '+f.right.filename+' 第 '+f.right.line+' 行。打开「交付预审」核对原文，修订或有据排除。'
     }
     case 'incomplete':return '交付预审未完成。'+(reasons[state.reason!]||'请检查原任务 · '+state.reason)
-    default:return '材料齐全，点击「交付预审」核对选材，接受或跳过访谈后手动启动交付预审。'
+    default:return '材料齐全，点击「交付预审」核对选材，确认预算后手动启动交付预审。'
   }
 }
 // ADR-0031/35. A read-only explanation of the same guards used by the service and controls.
 export function reviewGuide(view:DeliveryView){
-  const s=view.preflight,g=view.interview
+  const s=view.preflight
   if(!view.eligible){
     const gaps=view.gaps
     if(gaps.some(i=>i.actual==='conflicting_extractions'))return ['请确认机制提取依据','有多份可用结果，请选择本次采用的一份。尚未启动预审。']
@@ -57,16 +57,15 @@ export function reviewGuide(view:DeliveryView){
   if(s.status==='running')return ['正在核对交付材料','结果会自动更新。可以关闭窗口，稍后点击「交付预审」查看进度。']
   if(s.reconcile)return ['原结果待核实','请点击「核对原回执」查明上次请求结果，不要重复提交。']
   if(s.reason==='local')return ['原件或依据待补齐','请核对下方文件和位置，补充缺失内容或更换材料后再审。']
-  if(g?.status==='active')return ['预审访谈进行中','请回答当前问题或请求追问。可随时暂停或结束访谈，返回预审。']
   if(s.status==='conflict')return ['发现矛盾 · 尚未通过','对照下方两处原文。确有矛盾请修订，适用范围不同可记录排除依据，再手动复审。']
   if(s.status==='incomplete'&&s.reason!=='budget')return ['预审未完成',nextStep(s).replace('交付预审未完成。','')]
-  if(g?.status==='offered')return ['材料已匹配 · 尚未启动预审','先核对本次材料。需要澄清疑问可接受访谈，否则点击「跳过预审访谈」继续。']
+  if(s.status==='ready')return ['材料已匹配 · 尚未启动预审',s.covered<s.pairs?'核实预算并勾选授权后，点击「启动交付预审」。也可仅做本地检查与复用。':'点击「手动复审」核对已有证据。']
   return s.covered<s.pairs?
     ['有待核对的内容','核实预算并勾选授权后，点击「启动交付预审」。只做本地检查不会调用模型，未覆盖的内容仍需核对。']:
     ['材料已匹配','点击「手动复审」复用已有证据，核对当前组合。']
 }
 type Submit=(action:Change)=>void
-export function FindingCard({item,submit}:{item:Finding;submit?:Submit}){
+export function FindingCard({item,submit,children}:{item:Finding;submit?:Submit;children?:React.ReactNode}){
   const [side,choose]=useState<'left'|'right'>('left'),[reason,explain]=useState('')
   const [offset,move]=useState(0)
   const line=Array.from(item[side].excerpt),long=line.length>600
@@ -77,6 +76,7 @@ export function FindingCard({item,submit}:{item:Finding;submit?:Submit}){
     {[item.left,item.right].map((p,i)=><p key={i}><small>{p.filename} · 第 {p.line} 行 <Identifier label="版本" value={p.version_id}/>
       <Identifier label="机制编号" value={p.evidence}/></small>{p.excerpt}</p>)}
     <p>依据 · {item.reason}</p><p>处理 · {item.action}</p>
+    {children}
     {item.exclusion?<p>引文{item.exclusion.line&&` · 第 ${item.exclusion.line} 行第 ${(item.exclusion.offset||0)+1} 字起`}「{item.exclusion.quote}」 · {item.exclusion.reason}</p>:submit&&item.finding==='conflict'&&
       <details><summary>有据排除这项矛盾</summary>
         <label>依据原文<select value={side} onChange={e=>{choose(e.target.value as 'left'|'right');move(0)}}>
@@ -127,12 +127,10 @@ function Grill({session:s,root,submit}:{session:Interview;root:string;submit:Sub
   const recovery=flight&&{interview_id:s.id,base_revision:s.project_revision,version:s.version,
     task_id:flight.task_id,generation:flight.generation}
   return <section aria-label="预审访谈">
-    {['offered','declined'].includes(s.status)&&<>
-      <small>{s.status==='declined'?'已跳过。':'预审前可针对本次材料访谈。'}访谈会单独请求追问，不改稿、不启动预审。</small>
-      <button type="button" data-interview-action="continue" onClick={()=>ask('accept',{version_id:root})}>{s.status==='declined'?'重开预审访谈':'接受预审访谈'}</button>
-      {s.status==='offered'&&<button type="button" data-interview-action="end" onClick={()=>ask('decline')}>跳过预审访谈</button>}
-    </>}
-    {s.asked?.filter(i=>i.status!=='awaiting_answer').map(i=>
+    {s.status==='offered'&&<button type="button" data-interview-action="continue"
+      onClick={()=>ask('accept',{version_id:root})}>进入访谈</button>}
+    {s.stop_reason&&<small>{s.stop_reason}原稿未改动，仍需手动复审。</small>}
+    {s.status!=='ended'&&s.asked?.filter(i=>i.status!=='awaiting_answer').map(i=>
       <p key={i.id}>{i.decision}{i.answer&&<small>已回答 · {i.answer}</small>}</p>)}
     {s.status==='paused'&&<button type="button" data-interview-action="continue" onClick={()=>ask('resume')}>继续预审访谈</button>}
     {active&&<>
@@ -163,13 +161,15 @@ function Grill({session:s,root,submit}:{session:Interview;root:string;submit:Sub
 }
 export function Preflight({view,locked,submit}:{view:DeliveryView;locked:boolean;submit:Submit}){
   const [budget,confirm]=useState(false)
-  const s=view.preflight,g=view.interview
+  const s=view.preflight
   if(!s||!view.eligible&&!s.issues?.some(i=>i.location.includes('/')))return null
   const passed=s.status==='passed',history=view.preflight_history
+  const issues=view.issue_interviews??{}
+  const canInterview=!s.reconcile&&(s.status==='conflict'||s.status==='incomplete'&&s.reason==='uncertain')
   const needs=s.covered<s.pairs
   function review(){
     confirm(false)
-    submit({route:'preflight',body:{action:'review',budget:needs&&budget,interview:g?.status==='declined'?'skip':'returned'}})
+    submit({route:'preflight',body:{action:'review',budget:needs&&budget}})
   }
   return <fieldset id="delivery-preflight" disabled={locked||s.status==='running'} data-review={s.status} tabIndex={-1}>
     <legend>交付预审</legend>
@@ -179,18 +179,22 @@ export function Preflight({view,locked,submit}:{view:DeliveryView;locked:boolean
     </small>)}
     {view.eligible&&s.reason!=='local'&&<>
       <small>已核实 {s.covered} / {s.pairs} 个关联 · 本次复用 {s.reused||0} 个</small>
-      {s.findings.filter(i=>i.finding!=='consistent').map(i=><FindingCard key={i.id} item={i} submit={submit}/>)}
+      {s.findings.filter(i=>i.finding!=='consistent').map(i=>{
+        const g=canInterview&&!i.exclusion&&['conflict','uncertain'].includes(i.finding)&&issues[i.id]
+        return <FindingCard key={i.id} item={i} submit={submit}>
+          {g&&<Grill key={g.id+g.version} session={g} root={view.root_id!} submit={submit}/>}
+        </FindingCard>
+      })}
       {s.findings.some(i=>i.finding==='consistent')&&<details><summary>查看一致项与原文</summary>
         {s.findings.filter(i=>i.finding==='consistent').map(i=><FindingCard key={i.id} item={i} submit={submit}/>)}</details>}
-      {passed&&!!history?.length&&<details className="ls-preflight-history">
+      {!!history?.length&&<details className="ls-preflight-history">
         <summary>预审访谈记录 · {history.length} 条</summary>
         {history.map((item,index)=><p key={index}>{item.decision}
           <small>{item.answer?'已回答 · '+item.answer:'未回答'}</small></p>)}
       </details>}
-      {!passed&&g&&<Grill key={g.id+g.version} session={g} root={view.root_id!} submit={submit}/>}
       {!passed&&s.reconcile&&<button type="button" onClick={()=>submit({route:'reconcile',body:{task_id:s.task_id,
         operation_id:s.operation_id,action:'reconcile',generation:0}})}>核对原回执</button>}
-      {!passed&&s.status!=='running'&&!s.reconcile&&(!g||!['offered','active'].includes(g.status))&&<>
+      {!passed&&s.status!=='running'&&!s.reconcile&&!Object.values(issues).some(i=>i.status==='active')&&<>
         {needs&&<label><input type="checkbox" checked={budget} onChange={e=>confirm(e.target.checked)}/>
           我已核实可用预算，允许本次最多一次 OpenCode 合并核对</label>}
         <button className="primary" type="button" onClick={review}>

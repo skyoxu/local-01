@@ -96,6 +96,7 @@ def answer(work, finding="consistent", category="design", *, change=None):
         left, right = [int(next(iter(i["lines"]))) for i in (a, b)]
         checks.append(dict(pair=key, finding=finding if not checks else "consistent", category=category,
                            left=left, right=right, decision="Connectivity", reason="Compare play requirements",
+                           needs_creator_decision=finding in ("conflict", "uncertain") and not checks,
                            action="Verify offline or online play"))
     if change:
         change(checks, payload)
@@ -271,6 +272,26 @@ class ServiceTests(ServiceFixture, unittest.TestCase):
             self.assertEqual(self.run_review("blocked")["reason"], "dispatch_not_sent")
         self.assertEqual(len(self.calls), 1)
 
+    def test_only_live_user_decisions_have_distinct_sessions(self):
+        from workbench.delivery_grill import offers
+        self.selected_tree()
+        def classify(rows, payload):
+            rows[0].update(finding="conflict", needs_creator_decision=True)
+            rows[1].update(finding="uncertain", needs_creator_decision=True)
+            rows[2].update(finding="uncertain", needs_creator_decision=False)
+        self.provider = lambda w: answer(w, change=classify)
+        self.assertEqual(self.run_review("mixed")["reason"], "uncertain")
+        tree = self.get()
+        states = tree["issue_interviews"]
+        self.assertEqual(len(states), 2)
+        self.assertEqual(len({s["id"] for s in states.values()}), 2)
+        for key, state in states.items():
+            self.assertEqual(state["offer"]["context"]["issue"]["id"], key)
+        for issue in tree["preflight"]["findings"]:
+            if issue.get("needs_creator_decision"):
+                issue["exclusion"] = {"reason": "different modes"}
+        self.assertFalse(list(offers(self.store.scope, {}, tree)))
+
     def test_optional_checkpoint_and_targeted_interview_return_without_edit(self):
         import json
         from workbench import interviews
@@ -282,20 +303,17 @@ class ServiceTests(ServiceFixture, unittest.TestCase):
                 interview_id=session["id"], revision=session["project_revision"], version=session["version"],
                 operation_id=action + session["id"], action=action, **kwargs))
         original = self.get()
-        first = original["interview"]
-        self.assertEqual(act(first, "decline")["status"], "declined")
-        self.assertEqual(self.get()["interview"]["status"], "declined")
+        self.assertNotIn("issue_interviews", original)
         self.provider = lambda work: answer(work, "conflict")
         self.assertEqual(self.run_review("dispute")["status"], "conflict")
-        failed = self.get()["interview"]
-        self.assertNotEqual(first["id"], failed["id"])
+        failed, = self.get()["issue_interviews"].values()
         active = act(failed, "accept", version_id=self.root_id)
-        self.provider = lambda w: {"text": json.dumps({"recommendations": [
-            dict(candidate_id=c["id"], recommendation="first") for c in w.interview["candidates"]]})}
+        from workbench.tests.dialogue_fixture import response
+        self.provider = lambda w: response(w, question="Connectivity 适用于哪个模式？")
         self.instance.request("POST", interviews.NEXT_ROUTE, dict(self.address, operation_id="question",
             interview_id=active["id"], base_revision=active["project_revision"], version=active["version"]))
         until(lambda: not self.server.execution.running)
-        asked = self.get()["interview"]
+        asked, = self.get()["issue_interviews"].values()
         question, = asked["asked"]
         self.assertEqual(len(question["sources"]), 2)
         self.assertIn("Connectivity", question["decision"])
@@ -312,12 +330,12 @@ class ServiceTests(ServiceFixture, unittest.TestCase):
                         quote=issue["left"]["excerpt"], reason="Different modes")
         self.assertEqual(self.run_review("again", budget=False)["status"], "passed")
         passed = self.get()
-        self.assertNotIn("interview", passed)
+        self.assertNotIn("issue_interviews", passed)
         self.assertEqual(passed["preflight_history"], [dict(decision=question["decision"], answer="Different modes")])
         self.change(2, "directory")
         self.change(3, "root", version_id=self.root_id)
         self.assertEqual(self.run_review("new-selection", budget=False)["status"], "conflict")
-        self.assertEqual(self.get()["interview"]["status"], "offered")
+        self.assertEqual(next(iter(self.get()["issue_interviews"].values()))["status"], "offered")
         self.run_review("new-exclusion", action="exclude", id=issue["id"], side="left",
                         quote=issue["left"]["excerpt"], reason="Different modes")
         self.assertEqual(self.run_review("new-review", budget=False)["status"], "passed")
@@ -394,7 +412,7 @@ class ServiceTests(ServiceFixture, unittest.TestCase):
             with self.index.project_observation(**self.address) as (db, project, path, _):
                 state = selection.observed(db, self.store.scope, project, path)
                 self.assertEqual(state["preflight"], {"status":"passed"})
-                self.assertNotIn("interview", state)
+                self.assertNotIn("issue_interviews", state)
                 self.assertNotIn("owner", state)
                 with self.assertRaises(ProjectError) as blocked:
                     delivery_receipts.require_passed(db, self.store.scope, project, path, 2, tree["combination_id"],

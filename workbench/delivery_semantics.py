@@ -13,6 +13,7 @@ from .paths import ProjectError
 _WORD = {"type": "string"}
 _FIELDS = dict(pair=_WORD, finding=dict(type="string", enum=["consistent", "conflict", "preference", "uncertain"]),
                category=dict(type="string", enum=["design", "style", "pillar", "numeric"]),
+               needs_creator_decision=dict(type="boolean"),
                left=dict(type="integer"), right=dict(type="integer"), decision=_WORD, reason=_WORD, action=_WORD)
 _ROW = dict(type="object", properties=_FIELDS, additionalProperties=False, required=list(_FIELDS))
 SCHEMA = dict(type="object", properties=dict(checks=dict(type="array", items=_ROW)),
@@ -45,7 +46,10 @@ def prompt(plan, keys):
             "the exact decision, reason and proposed action in the author's language. Style and pillar "
             "advice are preferences only. Classify tuning values and arithmetic differences as numeric preferences, "
             "never as blocking design conflicts. A different gameplay mode, player count or incompatible outcome is "
-            "a design decision even when expressed with numbers. Use uncertain if evidence does not cover the decision.\n"
+            "a design decision even when expressed with numbers. Set needs_creator_decision=true ONLY for "
+            "a design conflict or unresolved choice where the creator must choose between plausible intentions. "
+            "Use false for absent evidence, technical errors, factual corrections, preferences and settled facts. "
+            "Use uncertain if evidence does not cover the decision.\n"
             + _json(dict(pairs=pairs, sources=sources)))
 
 
@@ -62,6 +66,11 @@ def parse(text, plan, keys):
             raise ValueError
         findings = {}
         for item in raw["checks"]:
+            # A receipt dispatched under the old contract grants no interview authority.
+            if isinstance(item, dict):
+                item.setdefault("needs_creator_decision", False)
+                if type(item["needs_creator_decision"]) is not bool:
+                    raise ValueError
             if (not isinstance(item, dict) or item.keys() != _FIELDS.keys() or item["pair"] not in keys
                     or item["finding"] not in _FIELDS["finding"]["enum"]
                     or item["category"] not in _FIELDS["category"]["enum"]

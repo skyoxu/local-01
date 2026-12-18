@@ -74,7 +74,7 @@ async function run(){
     await status.click();
     await state("ready");
     const reviewShortcut=summary.getByRole("button",{name:/交付预审/});
-    await guide.filter({hasText:"跳过预审访谈"}).waitFor();
+    await guide.filter({hasText:"尚未启动预审"}).waitFor();
     await close();
     await reviewShortcut.locator('svg[aria-hidden=true]').waitFor();
     const size=await reviewShortcut.boundingBox();
@@ -100,15 +100,9 @@ async function run(){
       await page.mouse.move(0,0);
       await colors(normal);
     }
-    await verifyChoice("接受预审访谈",green);
-    await verifyChoice("跳过预审访谈",red);
-    await button("接受预审访谈").focus();
-    await page.keyboard.press("Tab");
-    assert.ok(await button("跳过预审访谈").evaluate(el=>el.matches(":focus-visible")&&getComputedStyle(el).outlineStyle==="solid"));
-    await click("跳过预审访谈");
     await button("仅本地检查与复用").waitFor();
     await guide.filter({hasText:"预算"}).waitFor();
-    await verifyChoice("重开预审访谈",green);
+    assert.equal(await review.locator("button[data-interview-action]").count(),0);
     await next("ready");
     await review.getByRole("checkbox").check();
     let starts=0;
@@ -137,9 +131,8 @@ async function run(){
     await ask(/Player count/);
     await reopen();
     await next("conflict");
-    await click("接受预审访谈");
-    await verifyChoice("请求本轮追问",green);
-    await click("请求本轮追问");
+    await verifyChoice("进入访谈",green);
+    await conflict.getByRole("button",{name:"进入访谈"}).click();
     await verifyChoice("已确认未发送，重试原追问",green);
     await click("已确认未发送，重试原追问");
     await button("核对追问回执").waitFor();
@@ -179,7 +172,8 @@ async function run(){
     await verifyChoice("记录回答",green);
     if(sample.modelAnswers)await preferred.click();
     else await click("记录回答");
-    const recorded=review.getByText(/已回答/);
+    await review.getByText(/已明确本次原型/).waitFor();
+    const recorded=review.locator("section[aria-label=预审访谈]").getByText(/已回答/);
     await recorded.waitFor();
     assert.equal(await recorded.innerText(),"已回答 · "+(sample.modelAnswers?"战役保留单人，在线演示采用双人。":custom));
     assert.equal(await answers.count(),0);
@@ -191,7 +185,7 @@ async function run(){
     await conflict.getByLabel("说明排除理由").fill("The campaign rule explicitly excludes the separately scoped online demo.");
     await click("记录依据，稍后复审");
     await state("incomplete");
-    if(await button("跳过预审访谈").count())await click("跳过预审访谈");
+    assert.equal(await review.locator("button[data-interview-action]").count(),0);
     async function passedReview(){
       await state("passed");
       assert.equal(await review.locator("section[aria-label=预审访谈],button[data-interview-action],button.primary,textarea").count(),0);

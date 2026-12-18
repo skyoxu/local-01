@@ -25,7 +25,7 @@ def _eligible(project, view):
     if (not view.get("layers") or "brief" not in view["pins"] or view.get("snapshot_id")
             or view["root"].get("native_name") != "gdd.md" or view["layers"].get("G1") != "pass"
             or check.get("status") in ("passed", "running") or check.get("reconcile")
-            or view.get("interview", {}).get("status") in ("active", "paused")
+            or any(s["status"] in ("active", "paused") for s in view.get("issue_interviews", {}).values())
             or json.loads(project["options"]).get("executor", DEFAULT_EXECUTOR) != "opencode"):
         return False
     gaps = view["gaps"]

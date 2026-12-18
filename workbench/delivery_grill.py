@@ -5,22 +5,23 @@ from .paths import ProjectError
 from .save_evidence import digest
 
 
-def offer(scope, project, view):
+def offers(scope, project, view):
     status = view["preflight"]
-    if not view["eligible"] or status["status"] in ("running", "passed") or status.get("reason") == "recheck":
+    if (not view["eligible"] or status.get("reconcile") or not (status["status"] == "conflict" or
+            (status["status"] == "incomplete" and status.get("reason") == "uncertain"))):
         return
-    issues = [i for i in status.get("findings", []) if i["finding"] in ("conflict", "uncertain")
-              and not i.get("exclusion")]
-    root = view["root"]
-    context = dict(generation=view["generation"], combination=view["combination_id"], rule=delivery_preflight.RULE,
-                   gaps=[dict(id=i["id"], decision=i["decision"], left=i["left"], right=i["right"])
-                         for i in issues], reason=status.get("reason"))
     from .delivery_receipts import _actor
-    context["operator_round"] = _actor()
-    key = digest([scope, context, project["revision"]])[:32]
-    return dict(id=key, task_id="delivery-" + key, stage=delivery_preflight.ROLE, moment="preflight",
-                input_id=root["version_id"], result_id=view["combination_id"], context=context,
-                materials=[{k: root[k] for k in ("native_name","filename","version_id","sha256")}])
+    root = view["root"]
+    for item in status.get("findings", ()):
+        if (item["finding"] not in ("conflict", "uncertain") or item.get("exclusion")
+                or item.get("category") != "design" or item.get("needs_creator_decision") is not True):
+            continue
+        context = dict(generation=view["generation"], combination=view["combination_id"],
+                       rule=delivery_preflight.RULE, issue=item, operator_round=_actor())
+        key = digest([scope, context, project["revision"]])[:32]
+        yield item["id"], dict(id=key, task_id="delivery-"+key, stage=delivery_preflight.ROLE, moment="preflight",
+                               input_id=root["version_id"], result_id=view["combination_id"], context=context,
+                               materials=[{k: root[k] for k in ("native_name","filename","version_id","sha256")}])
 
 
 def _history(db, scope, view):
@@ -40,19 +41,20 @@ def _history(db, scope, view):
 
 
 def attach(db, scope, project, view, worker):
-    invitation = offer(scope, project, view)
-    if invitation:
-        view["interview"] = guided_grill._view(db, scope, project, invitation, worker)
-    elif view["preflight"]["status"] == "passed":
-        history = list(_history(db, scope, view))
-        if history:
-            view["preflight_history"] = history
+    available = {key: guided_grill._view(db, scope, project, invitation, worker)
+                 for key, invitation in offers(scope, project, view)}
+    if available:
+        view["issue_interviews"] = available
+    history = list(_history(db, scope, view))
+    if history:
+        view["preflight_history"] = history
     return view
 
 
-def current(db, scope, project, path, worker=None):
+def current(db, scope, project, path, task_id, worker=None):
     from .delivery_receipts import project_view
-    return project_view(db, scope, project, *delivery_selection.current(db, scope, project, path), worker).get("interview")
+    view = project_view(db, scope, project, *delivery_selection.current(db, scope, project, path), worker)
+    return next((s for s in view.get("issue_interviews", {}).values() if s["offer"]["task_id"] == task_id), None)
 
 
 def verify(db, scope, project, session):
@@ -66,37 +68,17 @@ def verify(db, scope, project, session):
         raise ProjectError("interview_source_changed", "Review only the current delivery tree.")
 
 
-def questions(db, scope, path, session, text, candidate):
-    from .stage_decisions import _citation
-
+def evidence(db, scope, path, session):
     project = db.execute("SELECT * FROM project WHERE singleton=1").fetchone()
-    live = current(db, scope, project, path)
-    if not live or live["offer"] != session["offer"]:
-        raise ProjectError("interview_source_changed", "Reopen the current preflight evidence.")
     offer = session["offer"]
-    source = session["source"]
-    issues = offer["context"]["gaps"]
-    result = []
-    for issue in issues:
-        refs = []
-        for side in ("left", "right"):
-            ref = issue[side]
-            refs.append(dict(name=ref["filename"], document_id=ref["version_id"], source_id=ref["version_id"],
-                             source_revision=ref["revision"], sha256=ref["sha256"], line=ref["line"],
-                             excerpt=ref["excerpt"]))
-        item = candidate("stage_end", "preflight_dispute", issue["id"], refs,
-                         (f'针对「{issue["decision"]}」，两处描述是否适用于同一场景？',
-                          "需要说明哪条规则适用，再核对原文。", "统一两处规则", "分别说明不同适用条件"))
-        item["stage_ancestry"] = [refs[0]["source_id"]]
-        result.append(item)
-    if not result:
-        ref = _citation(source, text, "循环|loop|机制|mechanic") or _citation(source, text, r"\S")
-        if ref:
-            reason = offer["context"]["reason"]
-            prefix = "预审尚缺核对依据。" if reason else "预审前，"
-            item = candidate("stage_end", "preflight_scope", offer["result_id"], [ref],
-                             (prefix + f'「{ref["excerpt"]}」与简报的玩法范围是否一致？',
-                              "找出需对照的玩法约束。", "保留相同约束", "补充适用例外"))
-            item["stage_ancestry"] = [source["id"]]
-            result.append(item)
-    return result, {"preflight": "checked"}
+    live = current(db, scope, project, path, offer["task_id"])
+    if not live or live["offer"] != offer:
+        raise ProjectError("interview_source_changed", "Reopen the current preflight evidence.")
+    issue = offer["context"]["issue"]
+    refs = []
+    for side in ("left", "right"):
+        ref = issue[side]
+        refs.append(dict(name=ref["filename"], document_id=ref["version_id"], source_id=ref["version_id"],
+                         source_revision=ref["revision"], sha256=ref["sha256"], line=ref["line"],
+                         excerpt=ref["excerpt"]))
+    return refs, {key: issue[key] for key in ("decision", "reason", "action")}
