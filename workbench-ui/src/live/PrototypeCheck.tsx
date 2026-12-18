@@ -94,7 +94,8 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
         <div key={key} data-tone={value}>{titles[key]}<b>{labels[value]}</b></div>)}</div>
       {graph.scope!=='complete'&&<p>{graph.scope==='limit'?'状态空间超出检查上限。':graph.scope==='partial'?'本版仅覆盖部分状态。':
         '本版缺少可核实的状态转移信息。'}相关路径留待试玩验证。</p>}
-      <RuleObservations graph={graph} byId={byId} locate={current?locate:undefined}/>
+      <RuleObservations graph={graph} byId={byId} locate={current?locate:undefined}
+        show={current?(lines,issue)=>open({lines,issue}):undefined}/>
       {graph.findings.filter((f:Problem&{status?:string})=>f.status==='warning').map(problem)}
       {!!graph.pending.length&&<details><summary>未决明细 · {graph.pending.length}　随包交付，留待试玩</summary>
         {graph.pending.map(id=>{const row=byId.get(id)

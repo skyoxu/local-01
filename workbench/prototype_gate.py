@@ -59,6 +59,10 @@ def classify(result, source, doc, *, explain=False):
         keys = quantity_warnings(verified.values(), list(MechanicSource(source["id"], source["revision"], doc).lines()))
         if keys:
             analysis["findings"].append(dict(code="quantity_conflict", status="warning", facts=keys))
+    if explain:
+        from .mechanics_coverage import coverage, hints
+        analysis["coverage"] = coverage(source,doc,verified)
+        analysis["boundary_hints"] = hints(projection["mechanisms"])
     analysis["pending"] = sorted(advisory)
     analysis["issues"] = hard
     return projection, analysis
