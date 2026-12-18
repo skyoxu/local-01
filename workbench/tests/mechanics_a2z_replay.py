@@ -109,10 +109,34 @@ def revise(source, fixture):
     return out
 
 
-def evaluate(name):
+def baseline_source():
+    """Replay only the pinned legacy source projection against the same public fixtures."""
+    import subprocess
+    import sys
+    import types
+
+    baseline = '00cb0153c1093b0dfde0f637dfc506846a44ee81'
+    code = subprocess.check_output(['git','show',baseline+':workbench/mechanics.py'],cwd=ROOT.parents[3])
+    if sha256(code).hexdigest() != '06dfc7e3f0c6ed9880da55048f17b66ab9cdf2ee5179d363d474e8f544acfc00':
+        raise RuntimeError('Unexpected baseline projection')
+    old = types.ModuleType('workbench.baseline_mechanics')
+    old.__package__ = 'workbench'
+    sys.modules[old.__name__] = old
+    try:
+        exec(compile(code,'baseline-mechanics.py','exec'),old.__dict__)
+        return old.MechanicSource
+    finally:
+        del sys.modules[old.__name__]
+
+
+def evaluate(name, legacy=None):
     source, fixture = read(name)
     n = len(fixture['mechanisms'])
-    result = dict(rules=n, prompt_bytes=len(source.prompt('').encode()), retained=revise(source,fixture), **compact(source,fixture))
+    if legacy:
+        source = legacy(source.source_id, source.revision, source.document)
+    result = dict(rules=n, prompt_bytes=len(source.prompt('').encode()))
+    if not legacy:
+        result.update(retained=revise(source,fixture), **compact(source,fixture))
     for case in ('exact','extra','wrong_line','wrong_project'):
         candidate = deepcopy(fixture)
         for group in candidate['mechanisms']:
@@ -144,6 +168,16 @@ def evaluate(name):
 
 
 if __name__=='__main__':
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--compare',action='store_true',help='Require the pinned Git baseline')
+    if parser.parse_args().compare:
+        baseline = baseline_source()
+        for game in SAMPLES:
+            stats = evaluate(game, baseline)
+            print('baseline',game,json.dumps(stats))
+            assert stats['exact']['accepted']==stats['rules']
+            assert all(stats[key]['accepted']==0 for key in ('extra','wrong_line','wrong_project'))
     for game in SAMPLES:
         stats = evaluate(game)
         print(game,json.dumps(stats))
