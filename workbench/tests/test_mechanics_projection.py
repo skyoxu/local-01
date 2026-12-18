@@ -38,6 +38,29 @@ class MechanicsProjectionTests(unittest.TestCase):
         self.assertEqual(facts["early"]["status"], "inferred")
         self.assertEqual(projection["records"], [])
 
+    def test_han_aliases_are_stable_preserve_labels_and_require_exact_references(self):
+        raw = native_result(SOURCE)
+        group = raw["mechanisms"][0]
+        group["id"] = "拾取"
+        group["facts"][2]["id"] = "物品上限"
+        group["facts"][3]["depends_on"] = ["物品上限"]
+        raw["quantities"][0]["id"] = "背包容量"
+        for item in group["facts"]:
+            if item["quantity_id"]:
+                item["quantity_id"] = "背包容量"
+        result = self.source().project(TASK, json.dumps(raw))
+        self.assertEqual(result, self.source().project(TASK, json.dumps(raw)))
+        quantity, = result["quantities"]
+        self.assertEqual(quantity["label"], "背包容量")
+        self.assertTrue(quantity["id"].startswith("qty_"))
+        facts = result["mechanisms"][0]["facts"]
+        self.assertEqual(facts[3]["depends_on"], [facts[2]["id"]])
+        self.assertEqual(facts[2]["quantity_id"], quantity["id"])
+        for bad in ("无此参数", quantity["id"], "capacity"):
+            group["facts"][2]["quantity_id"] = bad
+            with self.assertRaises(NativeOutcome):
+                self.source().project(TASK, json.dumps(raw))
+
     def test_ambiguous_invented_foreign_wrong_line_or_unverified_facts_are_rejected(self):
         raw = native_result(SOURCE)
         changes = (
