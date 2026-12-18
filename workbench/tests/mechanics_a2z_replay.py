@@ -56,10 +56,33 @@ def read(name):
     return source, dict(mechanisms=groups, quantities=[])
 
 
+def compact(source, fixture):
+    """Exercise the actual producer table. Long or nonunique excerpts use literal pins."""
+    prompt = json.loads(source.prompt('').split('\n',1)[1])
+    keys = {n:key for n,key,_ in prompt['fragments']}
+    sample = deepcopy(fixture)
+    shortened = 0
+    lines = source.document.text.splitlines()
+    for group in sample['mechanisms']:
+        fact = group['facts'][0]
+        refs = fact['source_refs']
+        line = refs[0]['line']
+        if len(refs)==1 and refs[0]['quote']==lines[line-1].strip() and line in keys:
+            fact['source_refs'] = [dict(line=line, ref=keys[line])]
+            shortened += 1
+    assert shortened
+    def encoded(data):
+        return json.dumps(data, ensure_ascii=False, separators=(',',':'))
+    full, short = encoded(fixture), encoded(sample)
+    assert source.project(TASK,full)==source.project(TASK,short)
+    assert len(short.encode()) < len(full.encode())
+    return dict(short_references=shortened, full_bytes=len(full.encode()), short_bytes=len(short.encode()))
+
+
 def evaluate(name):
     source, fixture = read(name)
     n = len(fixture['mechanisms'])
-    result = dict(rules=n, prompt_bytes=len(source.prompt('').encode()))
+    result = dict(rules=n, prompt_bytes=len(source.prompt('').encode()), **compact(source,fixture))
     for case in ('exact','extra','wrong_line','wrong_project'):
         candidate = deepcopy(fixture)
         for group in candidate['mechanisms']:
