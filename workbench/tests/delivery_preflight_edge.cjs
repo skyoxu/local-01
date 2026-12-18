@@ -84,6 +84,23 @@ async function run(){
     await dialog.waitFor();
     assert.ok(await dialog.evaluate(el=>el.matches(":modal")&&el.contains(document.activeElement)));
     assert.deepEqual(writes,["prepare","select","select"]);
+    async function verifyChoice(name,normal,highlight){
+      const el=await button(name).elementHandle();
+      const colors=async background=>page.waitForFunction(({el,background})=>{
+        const style=getComputedStyle(el);
+        return style.backgroundColor===background&&style.color==="rgb(255, 255, 255)";
+      },{el,background});
+      await colors(normal);
+      await el.hover();
+      await colors(highlight);
+      await page.mouse.move(0,0);
+      await colors(normal);
+    }
+    await verifyChoice("接受预审访谈","rgb(8, 118, 79)","rgb(6, 93, 64)");
+    await verifyChoice("跳过预审访谈","rgb(180, 35, 47)","rgb(148, 28, 39)");
+    await button("接受预审访谈").focus();
+    await page.keyboard.press("Tab");
+    assert.ok(await button("跳过预审访谈").evaluate(el=>el.matches(":focus-visible")&&getComputedStyle(el).outlineStyle==="solid"));
     await click("跳过预审访谈");
     await button("仅本地检查与复用").waitFor();
     await guide.filter({hasText:"预算"}).waitFor();

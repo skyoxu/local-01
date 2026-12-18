@@ -101,8 +101,8 @@ function Grill({session:s,root,submit}:{session:Interview;root:string;submit:Sub
   return <section aria-label="预审访谈">
     {['offered','declined'].includes(s.status)&&<>
       <small>{s.status==='declined'?'已跳过。':'预审前可针对本次材料访谈。'}访谈会单独请求追问，不改稿、不启动预审。</small>
-      <button type="button" onClick={()=>ask('accept',{version_id:root})}>{s.status==='declined'?'重开预审访谈':'接受预审访谈'}</button>
-      {s.status==='offered'&&<button type="button" onClick={()=>ask('decline')}>跳过预审访谈</button>}
+      <button type="button" className={s.status==='offered'?'interview-accept':undefined} onClick={()=>ask('accept',{version_id:root})}>{s.status==='declined'?'重开预审访谈':'接受预审访谈'}</button>
+      {s.status==='offered'&&<button type="button" className="interview-skip" onClick={()=>ask('decline')}>跳过预审访谈</button>}
     </>}
     {s.asked?.map(i=><p key={i.id}>{i.decision}<br/>建议 · {i.suggested_answer}{i.answer&&<small>已回答 · {i.answer}</small>}</p>)}
     {s.status==='paused'&&<button type="button" onClick={()=>ask('resume')}>继续预审访谈</button>}
