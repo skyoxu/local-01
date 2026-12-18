@@ -162,3 +162,25 @@ class Revalidate(EvidenceService, TestCase):
             self.api.request("POST", evidence_runtime.RETRY, self.request)
         self.assertEqual(self.sent, ["extraction"])
         self.assertEqual(self.rows()[1], self.job)
+
+
+    def test_codex_receipt_requires_original_owner_and_executor(self):
+        index = self.server.project_index()
+        index.set_executor(self.scope["name"],self.scope["project_id"],"codex")
+        self.server.execution.adapters = {"codex":self.respond}
+        self.reject(save_evidence.ADVISORY_RULES)
+        self.assertEqual(self.job["executor"],"codex")
+        self.assertTrue(self.report(self.job)["save_evidence"]["jobs"][1]["can_recheck"])
+        for changed in (dict(task_id="a"*32),dict(generation=2),dict(operation_id="different")):
+            with self.assertRaises(ProjectError):
+                self.api.request("POST",evidence_runtime.RETRY,{**self.request,**changed})
+        index.set_executor(self.scope["name"],self.scope["project_id"],"opencode")
+        with self.assertRaises(ProjectError) as wrong:
+            self.api.request("POST",evidence_runtime.RETRY,self.request)
+        self.assertEqual(wrong.exception.code,"invalid_executor")
+        self.assertEqual(self.rows()[1],self.job)
+        index.set_executor(self.scope["name"],self.scope["project_id"],"codex")
+        response = self.api.request("POST",evidence_runtime.RETRY,self.request)
+        self.assertEqual(response["task"]["task_id"],self.job["task_id"])
+        self.wait_for(lambda jobs:len(jobs)==3 and all(j["state"]=="completed" for j in jobs))
+        self.assertEqual(self.sent,["extraction","review"])

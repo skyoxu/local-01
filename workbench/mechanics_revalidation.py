@@ -8,7 +8,7 @@ from .paths import ProjectError
 
 
 def eligible(job):
-    return (job["kind"] == "mechanics" and job["executor"] == "opencode" and job["state"] == "failed"
+    return (job["kind"] == "mechanics" and job["executor"] in ("opencode","codex") and job["state"] == "failed"
             and job["diagnostic"] == "invalid_mechanics_result" and not job["result_id"] and job["last_sent"]
             and job["rule_hash"] in (ledger.digest(ledger.PREVIOUS_MECHANICS_RULES), ledger.digest(ledger.CADENCE_RULES),
                                      ledger.digest(ledger.TRIGGER_RULES), ledger.digest(ledger.HAN_RULES),
