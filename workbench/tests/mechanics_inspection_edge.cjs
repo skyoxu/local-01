@@ -31,6 +31,17 @@ async function run(){
       const modal=page.locator('dialog.ls-inspection[open]');
       await modal.waitFor();
       assert.match(await modal.innerText(),/原型可执行性/);
+      async function inspect(key,pattern){
+        const group=modal.locator('details['+key+']');
+        await group.waitFor();
+        if(!(await group.evaluate(el=>el.open)))await group.locator('summary').first().click();
+        assert.match(await group.innerText(),pattern);
+        return group;
+      }
+      const impact=await inspect('data-rule-impacts',/energy[\s\S]*写入[\s\S]*读取条件/);
+      assert.ok((await impact.locator('button:enabled').count())>=2);
+      const cycles=await inspect('data-play-cycles',/自环 · 有可达出口/);
+      assert.match(await cycles.innerText(),/active/);
       assert.equal(await modal.locator('[data-mechanics-preview]').count(),0);
     }
     assert.deepEqual(errors,[]);
