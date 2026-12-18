@@ -128,6 +128,14 @@ class FocusTests(EvidenceService, unittest.TestCase):
                 with self.subTest(route=route), self.assertRaises(ProjectError) as error:
                     self.api.request("POST", route, body)
                 self.assertEqual(error.exception.code, "evidence_busy")
+            from workbench import execution_runs
+            paused = dict(role=mechanics.MECHANICS_ROLE, status="paused", diagnostic=execution_runs.NOT_SENT,
+                          executor="opencode", run={"dispatch_state":"not_sent"}, mechanics={"source_id":job["source_id"]})
+            with patch.object(execution_runs, "control", return_value=(paused, None)) as control:
+                with self.assertRaises(ProjectError) as blocked:
+                    self.api.request("POST", execution_runs.CONTROL_ROUTE, dict(self.scope, action="retry_unsent"))
+                self.assertEqual(blocked.exception.code, "evidence_busy")
+                self.assertTrue(control.call_args.kwargs["inspect_only"])
             self.assertEqual(self.start(job, "hold")["state"], "running")
             self.release.set()
             self.wait_for(lambda _: not self.server.execution.running)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Lock
 from contextvars import copy_context
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import json
 
 from . import artifact_catalog, artifact_lineage, artifact_revisions, execution_answers, execution_results, execution_runs, interview_recovery, interview_rounds, interviews, rule_checks
@@ -76,13 +76,18 @@ class ExecutionRuntime:
         if (route not in (rule_checks.CHECK_ROUTE, gdd_focus.ROUTE, MECHANICS_ROUTE, evidence_runtime.RETRY)
                 or not isinstance(source, str) or not operation_access.browser_action()):
             return self._dispatch(route, index, body, store)
+        with self._assessment(store, source, body.get("operation_id")):
+            return self._dispatch(route, index, body, store)
+
+    @contextmanager
+    def _assessment(self, store, source, replay=None):
         key = (*store.scope, source)
         with self.running_lock:
-            if key in self.evidence_submissions or self._active_evidence(store, source, body.get("operation_id")):
+            if key in self.evidence_submissions or self._active_evidence(store, source, replay):
                 raise ProjectError("evidence_busy", "本会话正在提取机制、核验 GDD 或刷新三问，请等待完成。")
             self.evidence_submissions.add(key)
         try:
-            return self._dispatch(route, index, body, store)
+            yield
         finally:
             with self.running_lock:
                 self.evidence_submissions.discard(key)
@@ -206,13 +211,16 @@ class ExecutionRuntime:
         if run.get("process_state") in ("active", "unknown"):
             return task
         if execution_runs.can_retry_unsent(task):
-            with operation_access.commit(), execution_results.inspect(store, task) as observation:
-                if observation.difference is not None:
-                    return execution_results.review(store, task, observation.difference)
-                if body["action"] == "reconcile":
-                    return task
-                task, prompt = execution_runs.control(store, body)
-            return self._schedule(store, task, prompt) if prompt is not None else task
+            source = (task.get("mechanics") or {}).get("source_id")
+            extracting = source and body["action"] != "reconcile" and operation_access.browser_action()
+            with self._assessment(store, source) if extracting else nullcontext():
+                with operation_access.commit(), execution_results.inspect(store, task) as observation:
+                    if observation.difference is not None:
+                        return execution_results.review(store, task, observation.difference)
+                    if body["action"] == "reconcile":
+                        return task
+                    task, prompt = execution_runs.control(store, body)
+                return self._schedule(store, task, prompt) if prompt is not None else task
         if (task["status"] == "paused" and (task["diagnostic"] == execution_results.REVIEW or native_review or
                 (run.get("dispatch_state") != "not_sent" and task["diagnostic"] in ("outcome_unknown", "stopped_outcome_unknown")))):
             with operation_access.commit(), execution_results.inspect(store, task) as observation:
