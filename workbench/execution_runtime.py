@@ -360,7 +360,7 @@ class ExecutionRuntime:
                 with (directory / (operation + ".input.txt")).open("x", encoding="utf-8", newline="") as stream:
                     stream.write(work.prompt)
                 result = self.answers.run(adapter, work, directory)
-                if work.mechanics and isinstance(result, dict) and "text" in result:
+                if work.mechanics and not getattr(work, "segmented", False) and isinstance(result, dict) and "text" in result:
                     from .mechanics_fragments import restrict
                     result = dict(result, text=restrict(work._scoped_prompt(), result["text"]))
                 execution_results.stage(work, directory, result)

@@ -178,6 +178,9 @@ def dispatch_boundary(store, task, *, running=False):
             _require_research_choice(connection, store.scope, project, row)
         except ProjectError as error:
             raise NativeOutcome("paused", error.code if first_handoff else "outcome_unknown") from error
+        if not first_handoff and row["role"] == "local01-extract-mechanics":
+            from .evidence_runtime import before_send
+            before_send(connection, store.scope, project, row)
         if first_handoff:
             from .evidence_runtime import before_send, retry_revision
             before_send(connection, store.scope, project, row)

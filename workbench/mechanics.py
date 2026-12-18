@@ -25,7 +25,7 @@ from . import playable_model  # ADR-0046
 MECHANICS_COMMAND = "local01-extract-mechanics"
 MECHANICS_ROUTE = "/api/projects/execution/extract-mechanics"
 MECHANICS_ROLE = MECHANICS_COMMAND
-_MAX_PROMPT_BYTES = 128 * 1024
+_MAX_PROMPT_BYTES = 256 * 1024
 _MAX_RESULT_BYTES = 192 * 1024
 _SOURCE_ID = re.compile(r"[a-f0-9]{64}")
 _KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
@@ -122,7 +122,7 @@ class MechanicSource:
             if len(text.encode()) <= limit:
                 return text
         if len(prompt.encode("utf-8")) > budget:
-            raise ProjectError("mechanics_input_too_large", "The complete extraction request exceeds 128 KiB.")
+            raise ProjectError("mechanics_input_too_large", "The complete extraction request exceeds 256 KiB or the current model budget.")
         return prompt
 
     def input_scope(self, lines, focus):

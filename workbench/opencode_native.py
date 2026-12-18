@@ -342,13 +342,23 @@ def run_opencode(work, directory):
             if existing is not None:
                 _native_session(api, directory, existing)
             phase = "model_check"
+            from . import mechanics_native, mechanics_segments
+            available = mechanics_segments.model_probe(work, _available) if getattr(work, "mechanics", None) else _available
             session_id = opencode_research.select_chatgpt(
-                api, existing, work.stop, _available, NativeHTTPError, research=research, api_key=bool(endpoint),
+                api, existing, work.stop, available, NativeHTTPError, research=research, api_key=bool(endpoint),
                 expected=work.bound_model, previous=lambda: opencode_receipts.previous(work),
                 existing=existing is not None, create_session=lambda: _native_session(api, directory, None),
             )
             work.transition("session_ready", session_id=session_id)
             skill_body = _ready_scope(api, selected, work.stop)
+            if getattr(work, "mechanics", None):
+                limit = mechanics_segments.capacity(getattr(work, "mechanics_model", None), opencode_api.model_limits())
+                parts = mechanics_segments.prepare(work, limit)
+                if parts:
+                    if existing or selected or skill_body:
+                        raise NativeOutcome("paused", "executor_scope_unverified")
+                    phase = "prompt"
+                    return mechanics_native.opencode(work, directory, api, session_id, endpoint, parts)
             sources = None
             if research:
                 sources = (opencode_research.collect_public_sources(

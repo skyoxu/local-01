@@ -42,7 +42,7 @@ test("oversized mechanics explains the saved source instead of offering a retry"
   const {list,job,next}=flow();
   Object.assign(job,{state:"failed",diagnostic:"mechanics_input_too_large",retry:true,task_id:null});
   list.observe({});
-  assert.match(next().reason,/128 KiB.*精简/);
+  assert.match(next().reason,/256 KiB.*精简/);
   assert.doesNotMatch(next().reason,/重试/);
   assert.equal(next().job.retry,false);
   Object.assign(job,{diagnostic:"model_call_failed",retry:true});

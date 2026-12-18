@@ -190,7 +190,7 @@ def structure(lines):
 
 
 def batch_plan(lines, included, target=8192):
-    # A single large block stays intact. The hard 128 KiB limit applies to the whole request.
+    # A single large block stays intact. The hard 256 KiB limit applies to the whole request.
     available = set(included)
     scoped = [(offset, text if n in available else "", para)
               for n,(offset,text,para) in enumerate(lines,1)]

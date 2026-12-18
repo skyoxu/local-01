@@ -143,7 +143,7 @@ class FocusedRevisionTests(unittest.TestCase):
 
     def test_registration_uses_the_selected_executor_before_creating_a_task(self):
         # ADR-0047. Same body fits a separate schema file but not the OpenCode text.
-        identity = self.edit("x"*123000, 0)
+        identity = self.edit("x"*254072, 0)
         self.index.set_executor("Modes", self.pid, "opencode")
         with self.assertRaises(ProjectError) as too_large:
             self.start(identity, 1, "budget")

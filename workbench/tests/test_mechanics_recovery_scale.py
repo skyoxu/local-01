@@ -61,8 +61,12 @@ class OversizedExtraction(EvidenceService, TestCase):
     def oversized_job(self):
         text = "# Test\n" + "- wait\n"*8800
         self.assertLess(len(text.encode()), 64*1024)
-        self.save(text)
-        jobs = self.wait_for(lambda rows: len(rows) >= 2 and rows[1]["state"] == "failed")
+        from unittest.mock import patch
+        from workbench.mechanics_segments import too_large
+        # Force the registration failure independently of the new segment planner.
+        with patch("workbench.mechanics_segments.validate", side_effect=too_large()):
+            self.save(text)
+            jobs = self.wait_for(lambda rows: len(rows) >= 2 and rows[1]["state"] == "failed")
         job = self.report(jobs[1])["save_evidence"]["jobs"][1]
         self.assertEqual((job["diagnostic"],job["dispatches"],job["task_id"]),
                          ("mechanics_input_too_large",0,None))

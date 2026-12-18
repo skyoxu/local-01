@@ -12,6 +12,7 @@ from .paths import ProjectError, pin_directory, pin_project_file, plain_file
 
 CONFIG = Path(__file__).resolve().parents[1] / "runtime" / "openai.local.json"
 TEMPLATE = CONFIG.parent.parent / "openai.example.json"
+_LIMITS = ContextVar("model_limits", default=None)
 _SELECTION = ContextVar("opencode_selection", default=None)
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}")
 EFFORTS = ("default", "none", "minimal", "low", "medium", "high", "xhigh", "max")
@@ -80,7 +81,10 @@ def _load():
             seen.add(identity)
             names.add(name)
             if mode == "api" or entry["subscription"]:
-                models.append(dict(id=identity, name=name, reasoningEffort=effort))
+                limits = {k:entry[k] for k in ("contextWindow","maxInputTokens","maxOutputTokens") if k in entry}
+                if any(type(v) is not int or not 1 <= v <= 100000000 for v in limits.values()):
+                    raise ValueError
+                models.append(dict(id=identity, name=name, reasoningEffort=effort, **limits))
         if not models:
             raise ValueError
     except (ProjectError, OSError, ValueError, KeyError, AttributeError, TypeError, RecursionError):
@@ -127,7 +131,12 @@ def resolve():
     if item["reasoningEffort"] != "default":
         model["variant"] = item["reasoningEffort"]
     _SELECTION.set({"revision":catalog["revision"], "id":item["id"]})
+    _LIMITS.set({k:item[k] for k in ("contextWindow","maxInputTokens","maxOutputTokens") if k in item})
     return endpoint, model
+
+
+def model_limits():
+    return _LIMITS.get()
 
 
 def verified(model):

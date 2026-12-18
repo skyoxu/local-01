@@ -13,7 +13,7 @@ from workbench.native_task import NativeTask
 from workbench.paths import ProjectError
 from workbench.tests.test_mechanics_patch import TEXT, fixture, source
 
-LIMIT = 128 * 1024
+LIMIT = 256 * 1024
 
 
 def task(doc, context=None, executor="opencode"):
@@ -23,6 +23,7 @@ def task(doc, context=None, executor="opencode"):
 
 def dispatch(work):
     api = MagicMock()
+    work.mechanics_model = {"limit":{"context":400000}}
     api.request.side_effect = NativeOutcome("paused", "synthetic_stop")
     with patch.object(native.opencode_api, "resolve", return_value=(None,{})), \
             patch.object(native, "_server", return_value=nullcontext(api)), \
@@ -91,7 +92,7 @@ class TransportBudget(TestCase):
 
     def test_any_extra_text_is_checked_before_the_prompt_intent(self):
         work = task(source("a"))
-        work.replacement_memory = {"data": "测"*44000}
+        work.replacement_memory = {"data": "测"*90000}
         with self.assertRaises(NativeOutcome) as failure:
             dispatch(work)
         self.assertEqual(failure.exception.diagnostic, "mechanics_input_too_large")
@@ -107,7 +108,7 @@ class TransportBudget(TestCase):
         boundary = self.check_payload(task(source("x"*length)))
         self.assertLess(len(boundary.encode()), LIMIT)
         self.assertNotIn('"ref"', boundary.split("response schema.")[-1])
-        with self.assertRaisesRegex(ProjectError,"128 KiB"):
+        with self.assertRaisesRegex(ProjectError,"256 KiB"):
             _ = task(source("x"*(length+1))).model_prompt
         codex = task(source("x"*(LIMIT-len(base.encode()))),executor="codex")
         self.assertEqual(len(codex.model_prompt.encode()), LIMIT)

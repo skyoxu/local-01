@@ -74,13 +74,18 @@ class Citations:
 
 def response_schema(work):
     """Only the top-level index in the actual source envelope authorizes short references."""
-    from copy import deepcopy
     from . import mechanics, mechanics_patch
     patch = (work.mechanics_feedback or {}).get("patch")
     schema = mechanics_patch.SCHEMA if patch else mechanics.MECHANICS_SCHEMA
     if has_index(work._scoped_prompt()):
         return schema
-    literal = deepcopy(schema)
+    return literal_schema(bool(patch))
+
+
+def literal_schema(patch):
+    from copy import deepcopy
+    from . import mechanics, mechanics_patch
+    literal = deepcopy(mechanics_patch.SCHEMA if patch else mechanics.MECHANICS_SCHEMA)
     fields = literal["properties"]
     if not patch:
         fields = fields["mechanisms"]["items"]["properties"]

@@ -22,7 +22,7 @@ async function run(){
       async function checkNotice(card){
         await card.waitFor();
         const text=await card.innerText();
-        assert.match(text,/128 KiB[\s\S]*精简/);
+        assert.match(text,/256 KiB[\s\S]*精简/);
         assert.doesNotMatch(text,/mechanics_input_too_large/);
         assert.equal(await card.getByRole('button',{name:/重试|重新提取/}).count(),0);
       }

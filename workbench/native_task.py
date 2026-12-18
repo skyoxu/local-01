@@ -132,7 +132,11 @@ class NativeTask:
             from .opencode_prompt import mechanics_budget
             from .mechanics_patch import SCHEMA
             schema = SCHEMA if (self.mechanics_feedback or {}).get("patch") else MECHANICS_SCHEMA
-            return prompt(self, budget=mechanics_budget(self.task["executor"], schema))
+            budget = mechanics_budget(self.task["executor"], schema)
+            if hasattr(self, "mechanics_limit"):
+                from .opencode_prompt import schema_suffix
+                budget = min(budget, self.mechanics_limit - len(schema_suffix(schema).encode()))
+            return prompt(self, budget=budget)
         if self.pillars is not None:
             return self.pillars.prompt()
         if self.interview is not None:

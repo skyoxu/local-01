@@ -30,17 +30,17 @@ class Structure(TestCase):
         self.assertTrue(data["batches"])
 
     def test_index_never_displaces_correction_or_last_line(self):
-        doc = source("alpha;beta\n"*650+"x"*77000+"\nfinal")
+        doc = source("alpha;beta\n"*650+"x"*208072+"\nfinal")
         prompt = doc.prompt("")
         self.assertIn("fragments",json.loads(prompt.split("\n",1)[1]))
         context = dict(errors=["bad row"],candidate="y"*22000)
         fixed = mechanics_correction.prompt(SimpleNamespace(mechanics=doc,mechanics_feedback=context,prompt=""))
-        self.assertLessEqual(len(fixed.encode()),128*1024)
+        self.assertLessEqual(len(fixed.encode()),256*1024)
         self.assertIn("final",fixed)
         self.assertIn(context["candidate"],fixed)
         self.assertNotIn('"fragments":',fixed)
-        with self.assertRaisesRegex(ProjectError,"128 KiB"):
-            source("x"*131072).prompt("")
+        with self.assertRaisesRegex(ProjectError,"256 KiB"):
+            source("x"*262144).prompt("")
 
 
 class Revision(TestCase):
@@ -83,9 +83,9 @@ class BudgetFallback(TestCase):
     def test_many_small_rows_remain_one_request_even_with_long_feedback(self):
         text = "".join(f"- run {i}, if x=4 move north.\n" for i in range(1800))
         doc = source(text)
-        prompt = doc.prompt("")
+        prompt = doc.prompt("", budget=128*1024)
         data = json.loads(prompt.split("\n",1)[1])
-        self.assertLessEqual(len(prompt.encode()),128*1024)
+        self.assertLessEqual(len(prompt.encode()),256*1024)
         self.assertNotIn("blocks",data)
         self.assertEqual([n for a,b,_,_ in data["line_batches"] for n in range(a,b+1)],list(range(1,1801)))
         self.assertEqual([row[1] for row in data["lines"]],text.splitlines())
@@ -93,7 +93,7 @@ class BudgetFallback(TestCase):
         fixed = mechanics_correction.prompt(SimpleNamespace(mechanics=doc,mechanics_feedback=context,prompt=""))
         self.assertIn(context["candidate"],fixed)
         self.assertEqual(json.loads(fixed.split("\n")[1])["lines"],data["lines"])
-        self.assertLessEqual(len(fixed.encode()),128*1024)
+        self.assertLessEqual(len(fixed.encode()),256*1024)
 
     def test_last_legacy_byte_remains_usable(self):
         from workbench.mechanics import _example,_INSTRUCTIONS,playable_model
@@ -102,9 +102,9 @@ class BudgetFallback(TestCase):
                         lines=[[1,doc.document.text]])
             return len((_INSTRUCTIONS+playable_model.PROMPT+"\n"+json.dumps(
                 data,ensure_ascii=False,separators=(",",":"))).encode())
-        doc = source("x"*(128*1024-size(source(""))))
-        self.assertEqual(len(doc.prompt("").encode()),128*1024)
-        with self.assertRaisesRegex(ProjectError,"128 KiB"):
+        doc = source("x"*(256*1024-size(source(""))))
+        self.assertEqual(len(doc.prompt("").encode()),256*1024)
+        with self.assertRaisesRegex(ProjectError,"256 KiB"):
             source(doc.document.text+"!").prompt("")
 
 

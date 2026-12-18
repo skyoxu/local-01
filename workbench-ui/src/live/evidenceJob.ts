@@ -9,7 +9,7 @@ export const states:Record<string,string>={pending:'待检查',running:'进行�
   cancelled:'已取消',cancelled_unknown:'已停止，结果待核对',unknown:'结果待核对',failed:'失败',
   blocked:'原授权无效',historical:'历史记录',stale:'规约变化，待复查'}
 export const reasons:Record<string,string>={invalid_prototype_focus:'回答内容或原文依据未通过核对',invalid_pillar_result:'评审内容或出处无法核实',evidence_changed:'原机制或依据已变化',
-  mechanics_input_too_large:'机制提取请求超过 128 KiB 上限，原稿已保留。请精简正文或合并过多的短行，保存后再提取。',
+  mechanics_input_too_large:'自动分段后仍有内容超过单次 256 KiB 或所选模型的上下文预算。原稿已保留，请拆分过长的单行、精简修正内容或选择上下文更大的模型。',
   pillar_source_too_large:'原稿和机制超出评审输入上限',invalid_executor:'原执行器不可用',
   executor_unavailable:'执行器不可用',assessment_failed:'核验未完成',invalid_mechanics_result:'提取结果无法按原文核实',
   provider_free_limit:'免费额度已达上限',model_call_failed:'模型调用失败',outcome_unknown:'请先核对原任务回执',

@@ -313,7 +313,7 @@ function currentMechanicsJob(state, projectId, draft) {
 // ADR-0047. The same frozen source cannot be made smaller by retrying its job.
 function mechanicsProgress(job) {
   if (!job) return job;
-  const notice = job.diagnostic==="mechanics_input_too_large" ? "机制提取请求超过 128 KiB 上限，原稿已保留。请精简正文或合并过多的短行，保存后再提取。" : "";
+  const notice = job.diagnostic==="mechanics_input_too_large" ? "自动分段后仍有内容超过单次 256 KiB 或所选模型的上下文预算。原稿已保留，请拆分过长的单行、精简修正内容或选择上下文更大的模型。" : "";
   const exhausted = !!job.can_recheck && (job.correction??0)>=(job.correction_limit??5);
   return {state:job.state,task:job.task_id,retry:!!job.retry&&!notice,recheck:!!job.can_recheck&&!exhausted,exhausted,notice};
 }

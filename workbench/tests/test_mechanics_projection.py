@@ -82,8 +82,8 @@ class MechanicsProjectionTests(unittest.TestCase):
             self.source(GDD.replace("按 E", "按 E 或按 E")).project(TASK, json.dumps(raw))
         with self.assertRaises(NativeOutcome):
             self.source().project(TASK, '{"mechanisms":[],"mechanisms":[],"quantities":[]}')
-        with self.assertRaisesRegex(ProjectError, "128 KiB"):
-            self.source("x" * (129 * 1024)).prompt("")
+        with self.assertRaisesRegex(ProjectError, "256 KiB"):
+            self.source("x" * (257 * 1024)).prompt("")
 
     def test_inferred_amount_needs_a_matching_cited_claim(self):
         raw = native_result(SOURCE)

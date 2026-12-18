@@ -5,7 +5,7 @@ import json
 
 from . import mechanics_lineage, mechanics_revisions, save_evidence
 from .gds_sources import DesignInput, current_design_inputs, select_design_input
-from .mechanics import MECHANICS_ROLE, MECHANICS_SCHEMA, MechanicSource, _key, _label, parse_selection
+from .mechanics import MECHANICS_ROLE, MechanicSource, _key, _label, parse_selection
 from .mechanics_recheck import ReviewInput
 from .paths import ProjectError
 
@@ -64,8 +64,8 @@ def register(connection, scope, task_id, intent, executor):
             (*scope, task_id, review.task_id, json.dumps(review.basis, ensure_ascii=False)),
         )
     source = MechanicSource(reference["id"], reference["revision"], document, review)
-    from .opencode_prompt import mechanics_budget
-    source.prompt(intent.prompt, budget=mechanics_budget(executor, MECHANICS_SCHEMA))
+    from .mechanics_segments import validate
+    validate(source, intent.prompt, executor)
     connection.execute(
         """INSERT INTO executor_mechanics
            (workspace_id, project_id, task_id, source_id, revision, filename, original, encoding, text, rule_hash, event_id)

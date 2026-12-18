@@ -234,6 +234,17 @@ def _prepare_files(directory, work, skill_id=None):
 
 
 def run_codex(work, directory):
+    if getattr(work, "mechanics", None):
+        from . import mechanics_native, mechanics_segments
+        parts = mechanics_segments.prepare(work, mechanics_segments.capacity())
+        if parts:
+            if work.task["session_id"]:
+                raise NativeOutcome("paused", "executor_scope_unverified")
+            return mechanics_native.codex(work, directory, parts, _run)
+    return _run(work, directory)
+
+
+def _run(work, directory):
     env = _environment()
     workflow = work.workflow
     research = workflow is not None and workflow.research_search
