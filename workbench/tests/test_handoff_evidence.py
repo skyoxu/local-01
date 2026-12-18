@@ -44,6 +44,13 @@ def selected(source, identities, *mechanics, **extra):
 
 
 class HandoffEvidenceTests(unittest.TestCase):
+    def test_gdd_controls_section_requires_response_and_preserves_line(self):
+        for body, valid in [("玩家选择出牌，能量不足时说明原因。", True),
+                            ("待定", False), ("开放决策：设备和输入映射。", False)]:
+            text = f"## 游戏机制\n### 操作与输入\n\n{body}\n## 技术规格\n显示分辨率\n"
+            refs = direction({**document(text).metadata, "text": text})
+            self.assertEqual([r["line"] for r in refs["interaction"]], [4] if valid else [])
+
     def test_direction_requires_substantive_gdd_or_selected_ux_with_original_placeholders_intact(self):
         def excerpts(text, category=None):
             source = document(text)

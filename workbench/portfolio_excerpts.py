@@ -26,7 +26,7 @@ _VISUAL_BODY = re.compile(
 )
 _PLAIN_DIRECTION = re.compile(
     r"(?:视觉(?:方向|设计|表现)?|美术(?:方向|风格)?|画面风格|色彩方案|交互(?:方向|设计|流程|反馈)?|"
-    r"界面(?:设计)?|操作反馈|输入方式|用户体验|visual(?: direction| design| identity| style)?|"
+    r"界面(?:设计)?|操作反馈|操作与输入|输入方式|用户体验|visual(?: direction| design| identity| style)?|"
     rf"{_ART_DIRECTION}|{_MIXED_ART_DIRECTION}|"
     r"interaction(?: design| flow)?|ui|ux|controls|design direction|colors|layout(?: & spacing)?)", re.I,
 )
@@ -61,7 +61,7 @@ _NARRATIVE = {
 _NATIVE_CONTROLS = re.compile(r"^(?:[0-9]+[.、)]\s*)?(?:基础操作|组件行为|战斗反馈|状态与切换|信息架构)$")
 _CONTROL_RESPONSE = re.compile(
     r"显示|隐藏|提示|高亮|闪烁|闪动|弹出|跳转|返回|切换到|禁用|置灰|不可用|打开|关闭|"
-    r"可查看|不可点击|无法选中|取消选中|触发|播放|震动|振动|变为|更新为"
+    r"说明原因|结算后更新|可查看|不可点击|无法选中|取消选中|触发|播放|震动|振动|变为|更新为"
 )
 _MAX_EXCERPTS = 10
 
@@ -127,7 +127,8 @@ def direction(source, *, artifact_category=None):
             while sections and sections[-1][0] >= level:
                 sections.pop()
             active = _kinds(title)
-            if not active and artifact_category == "interaction" and _NATIVE_CONTROLS.fullmatch(title):
+            if not active and (title == "操作与输入" or (
+                    artifact_category == "interaction" and _NATIVE_CONTROLS.fullmatch(title))):
                 active = ("native_controls",)
             mixed = _MIXED_HEADING.search(title) is not None
             if not active and sections and level < 7 and not _OTHER_SECTION.fullmatch(title):
