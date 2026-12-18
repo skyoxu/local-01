@@ -112,6 +112,29 @@ class FocusTests(EvidenceService, unittest.TestCase):
             self.assertEqual(len(self.sent), 2)
             self.assertEqual(len(self.report(job)["history"]),2)
 
+    def test_browser_excludes_competing_evidence_actions_until_focus_finishes(self):
+        from unittest.mock import patch
+        from workbench import operation_access, mechanics, evidence_runtime
+        job = self.current()
+        self.wait_for(lambda _: not self.server.execution.running)
+        self.release.clear()
+        with patch.object(operation_access, "browser_action", return_value=True):
+            self.start(job, "hold")
+            self.assertTrue(self.entered.wait(4))
+            self.assertEqual(self.report(job)["active_evidence"], ["focus"])
+            body = dict(self.scope, source_id=job["source_id"], source_revision=job["source_revision"],
+                        base_revision=1, operation_id="competing")
+            for route in (rule_checks.CHECK_ROUTE, focus.ROUTE, mechanics.MECHANICS_ROUTE, evidence_runtime.RETRY):
+                with self.subTest(route=route), self.assertRaises(ProjectError) as error:
+                    self.api.request("POST", route, body)
+                self.assertEqual(error.exception.code, "evidence_busy")
+            self.assertEqual(self.start(job, "hold")["state"], "running")
+            self.release.set()
+            self.wait_for(lambda _: not self.server.execution.running)
+            self.assertNotIn("active_evidence", self.report(job))
+            self.api.request("POST", rule_checks.CHECK_ROUTE, body)
+            self.until(job, "completed")
+
     def test_issue_never_shows_or_dispatches(self):
         job = self.current(GDD + "\nSee [missing](absent.md)\n")
         self.assertEqual(self.report(job)["layers"]["G1"]["status"],"issue")

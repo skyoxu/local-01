@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Lock
 from contextvars import copy_context
 from contextlib import nullcontext
+import json
 
 from . import artifact_catalog, artifact_lineage, artifact_revisions, execution_answers, execution_results, execution_runs, interview_recovery, interview_rounds, interviews, rule_checks
 from . import delivery_owner, delivery_preflight, delivery_receipts, delivery_repair, delivery_selection, material_delegation, evidence_runtime, gdd_focus, operation_access, opencode_readback, project_chat, project_chat_branch, request_policy, session_replacement
@@ -38,6 +39,7 @@ class ExecutionRuntime:
         self.stop = Event()
         self.running = {}
         self.running_lock = Lock()
+        self.evidence_submissions = set()
         self.recovery_lock = Lock()
         self.fork_lock = Lock()
         self.login = LoginWindow(workspace)
@@ -68,6 +70,37 @@ class ExecutionRuntime:
             raise ProjectError("invalid_request", "Select an initialized project.")
         store = ExecutionStore(index, body["name"], body["project_id"], self.workspace.id,
                                self.workspace.record.parent, self.worker_id)
+        # Browser commands share a working GDD across the summary, inspector and child panel.
+        # Automatic follow-up jobs and read-only observations do not acquire a second lock.
+        source = body.get("source_id")
+        if (route not in (rule_checks.CHECK_ROUTE, gdd_focus.ROUTE, MECHANICS_ROUTE, evidence_runtime.RETRY)
+                or not isinstance(source, str) or not operation_access.browser_action()):
+            return self._dispatch(route, index, body, store)
+        key = (*store.scope, source)
+        with self.running_lock:
+            if key in self.evidence_submissions or self._active_evidence(store, source, body.get("operation_id")):
+                raise ProjectError("evidence_busy", "本会话正在提取机制、核验 GDD 或刷新三问，请等待完成。")
+            self.evidence_submissions.add(key)
+        try:
+            return self._dispatch(route, index, body, store)
+        finally:
+            with self.running_lock:
+                self.evidence_submissions.discard(key)
+
+    def _active_evidence(self, store, source, replay=None):
+        """Called under running_lock. Include handoff between a rejection and its correction."""
+        active = set()
+        for work in self.running.values():
+            if work.store.scope != store.scope or work.task["operation_id"] == replay:
+                continue
+            role = work.task["role"]
+            if role == MECHANICS_ROLE and (work.task.get("mechanics") or {}).get("source_id") == source:
+                active.add("mechanics")
+            if role == gdd_focus.ROLE and json.loads(work.prompt)["source_id"] == source:
+                active.add("focus")
+        return active
+
+    def _dispatch(self, route, index, body, store):
         if route in delivery_selection.ROUTES:
             return delivery_selection.request(store, route, body)
         if route == evidence_runtime.RETRY:
@@ -83,7 +116,13 @@ class ExecutionRuntime:
         if route == rule_checks.CHECK_ORIGINAL_ROUTE:
             return rule_checks.read_original(index, store.scope, body)
         if route == rule_checks.CHECK_VIEW_ROUTE:
-            return rule_checks.view(index, store.scope, body, worker=self.worker_id, interrupted=self.interrupted_evidence)
+            view = rule_checks.view(index, store.scope, body, worker=self.worker_id, interrupted=self.interrupted_evidence)
+            if operation_access.browser_action() and body.get("source_id"):
+                with self.running_lock:
+                    active = self._active_evidence(store, body["source_id"])
+                if active:
+                    view["active_evidence"] = sorted(active)
+            return view
         if route in (EVENTS_ROUTE, execution_answers.ROUTE):
             return store.read(body, self.answers) if route == EVENTS_ROUTE else self.answers.read(store, body)
         if route == execution_runs.CONTROL_ROUTE:
