@@ -43,6 +43,17 @@ async function run(){
       const cycles=await inspect('data-play-cycles',/自环 · 有可达出口/);
       assert.match(await cycles.innerText(),/active/);
       assert.equal(await modal.locator('[data-mechanics-preview]').count(),0);
+      const coverage=await inspect('data-source-coverage',/部分引用[\s\S]*未覆盖/);
+      const hints=await inspect('data-boundary-hints',/试玩核对建议 · 2 个机制/);
+      await hints.locator('details summary').filter({hasText:'能量'}).click();
+      assert.match(await hints.innerText(),/正常操作[\s\S]*边界与例外[\s\S]*暂无对应的已核实原文[\s\S]*持续后果/);
+      await coverage.locator('[data-coverage="uncovered"] button').first().click();
+      const source=page.getByRole('dialog',{name:'核对与修订原文'});
+      await source.locator('textarea,pre').first().waitFor();
+      const original=await source.locator('textarea,pre').first().evaluate(el=>el.value||el.textContent);
+      assert.match(original,/能量初始为零/);
+      await source.getByRole('button',{name:'关闭原文',exact:true}).click();
+      await source.waitFor({state:'hidden'});
     }
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({edge:browser.version(),status,reload:true}));
