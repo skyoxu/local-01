@@ -132,7 +132,7 @@ def inspect(model, verified, *, explain=False):
     """Bound the joint state space. Never treat an unexplored edge as impossible."""
     try:
         parsed = _parse(model, verified)
-        result = _check(*parsed, closed=model["complete"])
+        result = _check(*parsed, closed=model["complete"], explain=explain)
         if explain:
             result["impacts"] = _impacts(parsed[5])
         return result
@@ -185,7 +185,7 @@ def _cycle(paths, transitions, trapped):
     return node, trail[start:], [ref for group in facts[start:] for ref in group]
 
 
-def _check(start, targets, exits, initial, resources, steps, modes, closed):
+def _check(start, targets, exits, initial, resources, steps, modes, closed, explain):
     root = (start[0], tuple(sorted(initial.items())))
     prior = {root: None}
     queue = deque([root])
@@ -272,6 +272,7 @@ def _check(start, targets, exits, initial, resources, steps, modes, closed):
             add("B6", node, "starved", missing[node])
         if node != root and not any(f["code"]=="B5" for f in findings):
             add("B5", node, "stuck", [r for step in steps[node[0]] for r in step[2]])
+    trapped = set()
     if not exits:
         checks["B2"] = "not_applicable" if closed else "warning"
     else:
@@ -282,4 +283,8 @@ def _check(start, targets, exits, initial, resources, steps, modes, closed):
             node, trail, refs = cycle
             add("B2", node, "no_recovery", refs, trail[:16], proven=bool(proof))
             findings[-1]["truncated"] |= len(trail) > 16
-    return dict(scope="complete" if complete else "partial", checks=checks, findings=findings)
+    result = dict(scope="complete" if complete else "partial", checks=checks, findings=findings)
+    if explain:
+        from .playable_cycles import explain_cycles
+        result["cycles"] = explain_cycles(prior,edges,certain,known,exits,closed,trapped,_reverse)
+    return result

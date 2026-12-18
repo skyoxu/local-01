@@ -17,7 +17,36 @@ class Explanations(TestCase):
         ids = {"trigger","get","pay","wait"}
         result = inspect(raw,ids,explain=True)
         self.assertEqual(result.pop("impacts"),[dict(variable="coin",writers=["get"],readers=["pay","wait"])])
+        result.pop("cycles")
         self.assertEqual(result,inspect(raw,ids))
         self.assertEqual(raw,old)
         raw["steps"][0]["updates"] = []
         self.assertEqual(inspect(raw,ids,explain=True)["impacts"],[])
+
+
+    def test_joint_cycles_explain_but_do_not_change_reachability(self):
+        def cycles(*steps,**options):
+            raw = model(*steps,**options)
+            result = inspect(raw,{"trigger"},explain=True)
+            rows = result.pop("cycles",[])
+            result.pop("impacts",None)
+            self.assertEqual(result,inspect(raw,{"trigger"}))
+            return {(row["kind"],row["exit"]) for row in rows}
+        loop = step("begin","wait","begin")
+        end = step("begin","end","done")
+        back = [step("begin","go","a"),step("a","return","begin")]
+        self.assertEqual(cycles(loop,end,*back),{("self","reachable"),("multi","reachable")})
+        self.assertEqual(cycles(loop,*back),{("self","no_exit"),("multi","no_exit")})
+        self.assertEqual(cycles(loop,dict(end,mode="unknown")),{("self","unknown")})
+        self.assertEqual(cycles(dict(loop,mode="unknown")),{("self","unknown")})
+        self.assertEqual(cycles(loop,complete=False),{("self","unknown")})
+        self.assertEqual(cycles(loop,exits=[]),{("self","unknown")})
+        self.assertEqual(cycles(dict(loop,updates=["coin+=1"])),set())
+        self.assertEqual(cycles(dict(loop,guards=["coin=0"],updates=["coin+=1"])),set())
+        self.assertEqual(cycles(end,step("unreachable","trap","unreachable")),set())
+
+    def test_loop_with_changing_values_is_not_a_single_node(self):
+        raw = model(step("begin","pick","begin","coin=0","coin+=1"),
+                    step("begin","spend","begin","coin=1","coin-=1"))
+        item, = inspect(raw,{"trigger"},explain=True)["cycles"]
+        self.assertEqual(item,dict(kind="multi",exit="no_exit",states=["begin"],facts=["trigger"]))
