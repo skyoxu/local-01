@@ -29,6 +29,7 @@ def structure(lines):
     """Never attach a neighboring heading, table or list item to a prose paragraph."""
     headers = table_line_headers(lines)
     path = {}
+    ancestors = []
     title = next((i for i, (_, line, _) in enumerate(lines, 1) if line.strip()), None)
     n, header = 1, None
 
@@ -69,8 +70,16 @@ def structure(lines):
                 after += 1
         elif kind == "table":
             header = headers.get(n,header or text)
-        context = (*path.values(), *((header,) if header else ()))
         content = [line for _,line,_ in lines[n-1:after-1]]
+        context = (*path.values(), *((header,) if header else ()))
+        if kind == "list":
+            indent = len(text[:len(text)-len(text.lstrip())].expandtabs(4))
+            while ancestors and ancestors[-1][0] >= indent:
+                ancestors.pop()
+            context += tuple(parent for _,parent in ancestors)
+            ancestors.append((indent,tuple(content)))
+        else:
+            ancestors.clear()
         key = sha256(json.dumps([kind,context,content],ensure_ascii=False).encode()).hexdigest()
         yield Block(kind, range(n,after), context, key)
         n = after

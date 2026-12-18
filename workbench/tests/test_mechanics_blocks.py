@@ -106,3 +106,19 @@ class BudgetFallback(TestCase):
         self.assertEqual(len(doc.prompt("").encode()),128*1024)
         with self.assertRaisesRegex(ProjectError,"128 KiB"):
             source(doc.document.text+"!").prompt("")
+
+
+class NestedList(TestCase):
+    def test_parent_change_invalidates_descendants_only(self):
+        from workbench.mechanics_anchors import AnchorMap
+        text = "- 白天\n  - 恢复能量\n    - heal\n  - nearby\n- other\n  - unchanged"
+        old = source(text)
+        anchors = AnchorMap(old,source(text.replace("白天","夜晚")))
+        for line in (2,3,4):
+            self.assertEqual(anchors._number(line),(None,"anchor_changed"))
+        self.assertEqual(anchors._number(6),(6,None))
+        renamed = AnchorMap(old,source(text.replace("恢复能量","消耗能量")))
+        self.assertEqual(renamed._number(3),(None,"anchor_changed"))
+        self.assertEqual(renamed._number(4),(4,None))
+        duplicate = AnchorMap(old,source(text.replace("unchanged","恢复能量")))
+        self.assertEqual(duplicate._number(2),(2,None))
