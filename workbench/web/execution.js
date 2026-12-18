@@ -309,6 +309,12 @@ function bindTasks(document, api, selectedProject, selectionToken, gds, observeO
           current.base_revision !== scope.base_revision || receipt.base_revision !== scope.base_revision))) {
         throw new Error("GDD 来源已变化，请重新核对后提交。");
       }
+      if (!sessionStorage.getItem(key) && receipt.workflow_id === "gds-gdd" && receipt.mode !== "validate" &&
+          project.design_inputs?.some(item => item.kind === "generated") &&
+          !document.defaultView?.confirm?.("此项目已有 GDD。此操作将单独生成新版本，不会修改已有文档。确认创建吗？")) {
+        showStatus("已取消生成，未发送任务。");
+        return;
+      }
       retryKey = key;
       sessionStorage.setItem(retryKey, JSON.stringify(receipt));
       const endpoint = main ? "design-flow" : adapted ? "gds-adapter" : "run";

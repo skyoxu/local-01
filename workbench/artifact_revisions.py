@@ -164,7 +164,7 @@ def _previous(db, scope, operation):
 
 
 def save(store, body):
-    _check_request(body, {"name", "project_id", "operation_id", "markdown"}, _TARGET | {"new_filename", "thread_id"})
+    _check_request(body, {"name", "project_id", "operation_id", "markdown"}, _TARGET | {"new_filename", "thread_id", "confirm_new_version"})
     if not all(isinstance(body.get(field), str) and body[field].strip() for field in _TARGET):
         raise ProjectError("artifact_target_required", "Select the filename and exact version to revise.")
     name = body.get("new_filename")
@@ -202,8 +202,15 @@ def append_revision(db, scope, project, body, *, repairing=False):
         if earlier["fingerprint"] != fingerprint:
             raise ProjectError("operation_conflict", "This operation already belongs to another revision.")
         return {**response, "artifact": catalog.exact(items, earlier["version_id"])}
+    if parent["native_name"] == "gdd.md" and name is not None:
+        raise ProjectError("invalid_request", "A GDD can only branch into a different conversation.")
     if working is not None:
         gdd_editions.require_current(db, scope, items, parent, working)
+        fork = bool(parent["thread_id"] and working != parent["thread_id"])
+        if fork and body.get("confirm_new_version") is not True:
+            raise ProjectError("version_confirmation_required", "Confirm creation of an independent GDD.")
+        if not fork and "confirm_new_version" in body:
+            raise ProjectError("invalid_request", "This conversation updates its current GDD.")
     if name is not None:
         artifact_names.available(db, scope, name, items)
     version = _digest([*scope, operation, fingerprint])

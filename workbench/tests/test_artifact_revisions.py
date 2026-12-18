@@ -217,7 +217,16 @@ class RevisionTests(CatalogFixture):
         with self.assertRaises(ProjectError) as foreign:
             self.save(**self.edit(saved, "other"), thread_id="f" * 32)
         self.assertEqual(foreign.exception.code, "unknown_chat_thread")
-        branch = self.save(**dict(self.edit(saved, "branch"), thread_id=second, markdown="Independent design"))
+        create = dict(self.edit(saved, "branch"), thread_id=second, markdown="Independent design")
+        for choice in ({}, {"confirm_new_version": False}, {"confirm_new_version": 1}):
+            with self.assertRaises(ProjectError) as unconfirmed:
+                self.save(**create, **choice)
+            self.assertEqual(unconfirmed.exception.code, "version_confirmation_required")
+        with self.assertRaises(ProjectError):
+            self.save(**self.edit(saved, "rename"), new_filename="Other.md")
+        self.assertEqual(len([i for i in self.items() if i["native_name"] == "gdd.md"]), 2)
+        branch = self.save(**create, confirm_new_version=True)
+        self.assertEqual(self.save(**create, confirm_new_version=True), branch)
         self.assertEqual(branch["thread_id"], second)
         self.assertNotEqual(branch["filename"], saved["filename"])
         with self.assertRaises(ProjectError) as occupied:
@@ -238,7 +247,7 @@ class RevisionTests(CatalogFixture):
             view, _ = delivery_match.evaluate(db, scope, project, path, None, {})
             self.assertCountEqual([i["version_id"] for i in view["roots"]], heads.values())
         inputs = self.request(EVENTS_ROUTE)["design_inputs"]
-        self.assertEqual(sum(not i.get("edit_blocked") for i in inputs), 2)
+        self.assertCountEqual([i["thread_id"] for i in inputs if not i.get("edit_blocked")], [first, second])
 
     def test_reopen_orders_equal_revision_gdd_edits_by_commit_not_version_hash(self):
         from workbench.gds_sources import _source_id

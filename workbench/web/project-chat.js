@@ -102,6 +102,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
       }
     }
     state.threadId = turn.thread_id;
+    api.syncGddThread?.();
     if (state.receiptThread) restoreLoadingInput(state, api.cacheScope);
     if (state.isMain && !state.branch) state.mainThreadId = turn.thread_id;
     if (!state.turns.some(item => item.operation_id === turn.operation_id)) state.turns.push(turn);
@@ -152,6 +153,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
         state.isMain = Boolean(result.branch) || (result.main_thread_id === state.threadId) || state.isMain;
       }
       applyHistory(state, result);
+      api.syncGddThread?.();
       if (!state.loaded || state.record && state.threadId !== state.record.address.thread_id) {
         await drafts.load(state);
         if (!active(state)) return;

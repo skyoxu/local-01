@@ -43,6 +43,25 @@ async function panel(view, inputs=[source], storage=new Map()) {
   return {...h,button,submit:()=>form.trigger("submit"),last,storage,controller};
 }
 
+test("switching conversations selects their own GDD without a write or another thread's pin",async()=>{
+  const a={...source,id:"A",thread_id:"one"}, b={...source,id:"B",thread_id:"two"};
+  const h=await panel({...current,source:b},[a,b]);
+  h.api.gddThread=()=>"one";
+  h.api.syncGddThread();
+  assert.equal(h.last().body.source_id,"A");
+  h.last().resolve({...current,source:a});
+  await next();
+  h.api.gddThread=()=>"two";
+  h.api.syncGddThread();
+  assert.equal(h.last().body.source_id,"B");
+  h.last().resolve({...current,source:b});
+  await next();
+  h.api.gddThread=()=>"one";
+  h.api.syncGddThread();
+  assert.equal(h.last().body.source_id,"A");
+  assert.ok(h.requests.every(call=>call.route===read));
+});
+
 test("automatic saves follow commit order after reload while explicit source choices survive",async()=>{
   const inputs=[source];
   const first=await panel(current,inputs);

@@ -230,10 +230,14 @@ def list_design_inputs(connection: Connection, project_id: str, workspace_id: st
     catalog = {}
     inputs = _verified_inputs(connection, project_id, workspace_id, catalog=catalog)
     history = {_source_id(project_id, "generated", key) for key in archived(catalog)}
+    owners = {_source_id(project_id, "generated", key): item["thread_id"]
+              for key, item in catalog.items() if item["native_name"] == "gdd.md" and item["thread_id"]}
     # Keep every readable original. Send the same edit decision used by intake, mechanics and pillars.
     accepted, generated = eligible_edits(connection, inputs, None)
     eligible = {item["id"] for item in (*accepted, *generated)}
     for item in inputs:
+        if item["id"] in owners:
+            item["thread_id"] = owners[item["id"]]
         if item["id"] not in eligible or item["id"] in history:
             item["edit_blocked"] = True
     return inputs

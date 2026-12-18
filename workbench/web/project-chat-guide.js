@@ -393,6 +393,16 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
         if (state.guideInputs.briefs.length) chooseGuideFile(document,state,active,"brief");
         return;
       }
+      if (state.guideInputs.drafts?.length) {
+        const same = state.threadId && projectChatPanels.get(document)?.project()?.design_inputs?.some(
+          item => !item.edit_blocked && item.thread_id === state.threadId);
+        const prompt = same ? "将根据简报重新生成当前会话的 GDD，原内容保留在修订历史中。确定继续吗？" :
+          "项目已有 GDD。继续将在本会话创建独立版本，原会话的工作稿不变。确认创建吗？";
+        if (!document.defaultView?.confirm?.(prompt)) {
+          notice.textContent = "已取消生成，未发送任务。";
+          return;
+        }
+      }
       state.designSelection = {brief};
     } else if (kind === "design" && state.guideInputs && /叙事|视觉|交互|\bnarrative\b|\bux\b/i.test(text) &&
         !/头脑风暴|brainstorm|validate|\bprd\b/i.test(text)) {

@@ -392,6 +392,21 @@ test("GDD input uses one exact brief and keeps an explicit choice across refresh
   assert.equal(page.calls[0].body.design_selection.brief,b.version_id);
 });
 
+test("a further GDD generation needs consent before sending and cancellation keeps the prompt",async()=>{
+  const page=browser(), item={filename:"Tide.md",version_id:"a".repeat(64),ready:true};
+  page.chat.update();
+  await page.response({guide_inputs:{briefs:[item],drafts:[item]}});
+  choose(page,"design");
+  write(page,"生成 GDD");
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls.length,0);
+  assert.equal(page.get("-text").value,"生成 GDD");
+  page.approve();
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls.length,1);
+  assert.equal(page.calls[0].body.design_selection.brief,item.version_id);
+});
+
 test("Withdrawn displayed brief never silently switches to a different default", async () => {
   const page=browser(), a={filename:"One.md",version_id:"a"}, b={filename:"Two.md",version_id:"b"};
   page.chat.update();
@@ -435,6 +450,7 @@ test("The requested document takes priority over descriptive branch terms", asyn
     const page=browser(), input={filename:"Tide.md",version_id:"a".repeat(64),ready:true};
     page.chat.update();
     await page.response({guide_inputs:{briefs:[input],drafts:[input]}});
+    page.approve();
     choose(page,"design");
     write(page,text);
     page.get("-form").trigger("submit");

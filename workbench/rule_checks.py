@@ -6,7 +6,7 @@ import json
 import re
 
 from .execution_intent import _check_request, _json, _operation, _revision
-from .gds_sources import current_design_inputs, select_design_input
+from .gds_sources import list_design_inputs, select_design_input
 from .paths import ProjectError
 from . import rule_check_lineage, rule_check_originals
 from .rule_check_documents import inspect_structure
@@ -50,7 +50,7 @@ def _initialize(connection):
 
 
 def _current(connection, scope, source):
-    active = current_design_inputs(connection, scope[1], scope[0])
+    active = [i for i in list_design_inputs(connection, scope[1], scope[0]) if not i.get('edit_blocked')]
     if source is None:
         return not active
     return any(item["id"] == source["id"] and item["revision"] == source["revision"] for item in active)
@@ -114,7 +114,6 @@ def run(index, scope, body, *, event=None, on_evaluate=None):
             comparison = evidence_report.compare_layers(connection, scope, event, source, layers)
             receipt["comparison"] = comparison
             if comparison.get("parent_source"):
-                from .gds_sources import list_design_inputs
                 inputs = list_design_inputs(connection, scope[1], scope[0])
                 if any(item["id"] == source["id"] and item["kind"] == "intake" for item in inputs):
                     parent = next((item for item in inputs if item["id"] == comparison["parent_source"]), None)

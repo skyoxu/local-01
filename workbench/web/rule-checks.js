@@ -36,10 +36,11 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
   const note = document.getElementById("rule-check-note");
   const submit = form.querySelector("button");
   let options = new Map();
-  let displayed, fingerprint, activeInputs, controller, chosen;
+  let displayed, fingerprint, activeInputs, controller, chosen, thread;
   const awaiting = new Set();
   // Earlier caches mixed automatic defaults with explicit choices. Only pin deliberate selections.
-  const key = () => "local01.evidenceChoice." + displayed.projectId + (api.cacheScope || "");
+  const key = () => "local01.evidenceChoice." + displayed.projectId + (api.cacheScope || "") +
+    (thread ? "." + thread : "");
   const choose = value => {
     chosen = picker.value = value;
     globalThis.sessionStorage?.setItem(key(), value);
@@ -204,7 +205,9 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     const request = openRequest();
     const project = selectedProject();
     panel.hidden = !request || project?.status !== "ready";
-    if (request !== displayed) {
+    const nextThread = api.gddThread?.();
+    if (request !== displayed || thread !== nextThread) {
+      thread = nextThread;
       displayed = request;
       awaiting.clear();
       chosen = request && globalThis.sessionStorage?.getItem(key());
@@ -220,7 +223,8 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     if (!request || panel.hidden) return;
     const all = request.mechanicsInputs || project.design_inputs || [];
     const active = new Set(currentGddSources(all).map(item => item.id));
-    const signature = JSON.stringify(all.map(item => [item.id, active.has(item.id)]));
+    const signature = JSON.stringify(all.map(item => [item.id, active.has(item.id), item.thread_id]));
+    const own = thread && all.findLast(item => item.thread_id === thread && active.has(item.id));
     if (activeInputs !== signature) {
       const previous = picker.value;
       const browsingHistory = activeInputs !== undefined && options.get(chosen)?.current === false;
@@ -244,9 +248,11 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       } else if (added.length) {
         chosen = undefined;
         globalThis.sessionStorage?.removeItem(key());
-        picker.value = added[added.length - 1];
-      } else if (chosen && options.has(chosen)) {
+        picker.value = own?.id || added[added.length - 1];
+      } else if (chosen && options.has(chosen) && (active.has(chosen) || activeInputs && previous === chosen)) {
         picker.value = chosen;
+      } else if (own) {
+        picker.value = own.id;
       } else if (active.has(previous)) {
         picker.value = previous;
       } else if (active.size) {
@@ -351,6 +357,9 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       if (isCurrent(request)) update();
     }
   });
+  api.syncGddThread = () => {
+    if (thread !== api.gddThread?.()) update();
+  };
   return { update, refresh: () => load({ refresh: true }) };
 }
 
