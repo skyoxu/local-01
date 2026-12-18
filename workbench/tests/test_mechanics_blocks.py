@@ -77,3 +77,32 @@ class Revision(TestCase):
         rows,lines = self.rebase("## Other\n- gain\n- spend\n- announce\n- independent")
         self.assertTrue(all(not row["sources"] for row in rows))
         self.assertIn(5,lines)
+
+
+class BudgetFallback(TestCase):
+    def test_many_small_rows_remain_one_request_even_with_long_feedback(self):
+        text = "".join(f"- run {i}, if x=4 move north.\n" for i in range(1800))
+        doc = source(text)
+        prompt = doc.prompt("")
+        data = json.loads(prompt.split("\n",1)[1])
+        self.assertLessEqual(len(prompt.encode()),128*1024)
+        self.assertNotIn("blocks",data)
+        self.assertEqual([n for a,b,_,_ in data["line_batches"] for n in range(a,b+1)],list(range(1,1801)))
+        self.assertEqual([row[1] for row in data["lines"]],text.splitlines())
+        context = dict(errors=["wrong location"],candidate="x"*24500)
+        fixed = mechanics_correction.prompt(SimpleNamespace(mechanics=doc,mechanics_feedback=context,prompt=""))
+        self.assertIn(context["candidate"],fixed)
+        self.assertEqual(json.loads(fixed.split("\n")[1])["lines"],data["lines"])
+        self.assertLessEqual(len(fixed.encode()),128*1024)
+
+    def test_last_legacy_byte_remains_usable(self):
+        from workbench.mechanics import _example,_INSTRUCTIONS,playable_model
+        def size(doc):
+            data = dict(example=_example(),selection=doc.metadata,focus=None,input_scope={"kind":"complete_gdd"},
+                        lines=[[1,doc.document.text]])
+            return len((_INSTRUCTIONS+playable_model.PROMPT+"\n"+json.dumps(
+                data,ensure_ascii=False,separators=(",",":"))).encode())
+        doc = source("x"*(128*1024-size(source(""))))
+        self.assertEqual(len(doc.prompt("").encode()),128*1024)
+        with self.assertRaisesRegex(ProjectError,"128 KiB"):
+            source(doc.document.text+"!").prompt("")

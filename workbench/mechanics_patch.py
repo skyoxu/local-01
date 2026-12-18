@@ -185,4 +185,7 @@ def prompt(source, context):
         text = rules.encode_prompt(source, _INSTRUCTIONS.rstrip() + rules.GUIDE, data, rules._MAX_PROMPT_BYTES)
         if len(text.encode()) <= rules._MAX_PROMPT_BYTES:
             return text
+        basic = _INSTRUCTIONS + encode(data)
+        if len(basic.encode()) <= rules._MAX_PROMPT_BYTES:
+            return basic
     raise ProjectError("mechanics_input_too_large", "Correction feedback exceeds the input budget.")

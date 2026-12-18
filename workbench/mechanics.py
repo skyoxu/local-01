@@ -104,9 +104,23 @@ class MechanicSource:
                 "lines": [[n, lines[n - 1][1]] for n in included if lines[n - 1][1].strip()]}
         if self.review:
             data["prior"] = self.review.prompt_data()
-        data.update(mechanics_blocks.batch_plan(lines, included))
-        instructions = _INSTRUCTIONS + GUIDE + mechanics_blocks.GUIDE + playable_model.PROMPT
-        prompt = encode_prompt(self, instructions, data, _MAX_PROMPT_BYTES - reserve)
+        limit = _MAX_PROMPT_BYTES - reserve
+        # ADR-0047: charge the complete source and repair context before optional indexes.
+        original = _INSTRUCTIONS + playable_model.PROMPT + "\n" + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        prompt = original
+        if len(original.encode()) <= limit:
+            plan = mechanics_blocks.batch_plan(lines, included)
+            instructions = _INSTRUCTIONS + GUIDE + mechanics_blocks.GUIDE + playable_model.PROMPT
+            rich = encode_prompt(self, instructions, {**data, **plan}, limit)
+            if len(rich.encode()) <= limit:
+                return rich
+            compact = {**data, "line_batches": mechanics_blocks.line_batches(plan)}
+            guide = (" line_batches are [first line,last line,left context range,right context range]. "
+                     "Review the supplied primary lines once in one result. Never extract extra copies from context.")
+            text = _INSTRUCTIONS + guide + playable_model.PROMPT + "\n" + json.dumps(
+                compact,ensure_ascii=False,separators=(",",":"))
+            if len(text.encode()) <= limit:
+                return text
         if len(prompt.encode("utf-8")) > _MAX_PROMPT_BYTES:
             raise ProjectError("mechanics_input_too_large", "The complete extraction request exceeds 128 KiB.")
         return prompt

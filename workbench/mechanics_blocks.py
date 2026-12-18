@@ -98,3 +98,11 @@ def batch_plan(lines, included, target=8192):
         spans.append((start,len(blocks)))
     batches = [[a,b,a-1 if a>1 else None,b+1 if b<len(blocks) else None] for a,b in spans]
     return dict(blocks=blocks,batches=batches)
+
+
+def line_batches(plan):
+    """Offer just physical ranges under pressure. Keep all primary rows in the original request."""
+    blocks = plan["blocks"]
+    return [[blocks[a-1][2],blocks[b-1][3],
+             blocks[left-1][2:] if left else None,blocks[right-1][2:] if right else None]
+            for a,b,left,right in plan["batches"]]
