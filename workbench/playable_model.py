@@ -115,11 +115,27 @@ def _reverse(reached, incoming):
     return reached
 
 
-def inspect(model, verified):
+def _impacts(steps):
+    """ADR-0047. Group possible write/read links without materializing a quadratic graph."""
+    writers, readers = defaultdict(dict), defaultdict(dict)
+    for branches in steps.values():
+        for _, _, refs, guards, updates, _ in branches:
+            for key, _, _ in updates:
+                writers[key].update(dict.fromkeys(refs))
+            for key, _, _ in guards:
+                readers[key].update(dict.fromkeys(refs))
+    return [dict(variable=key, writers=list(writers[key]), readers=list(readers[key]))
+            for key in sorted(writers.keys() & readers.keys())]
+
+
+def inspect(model, verified, *, explain=False):
     """Bound the joint state space. Never treat an unexplored edge as impossible."""
     try:
         parsed = _parse(model, verified)
-        return _check(*parsed, closed=model["complete"])
+        result = _check(*parsed, closed=model["complete"])
+        if explain:
+            result["impacts"] = _impacts(parsed[5])
+        return result
     except (TypeError, KeyError, ValueError):
         return dict(scope="unavailable", checks={k: "warning" for k in _CODES}, findings=[])
 

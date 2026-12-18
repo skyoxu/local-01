@@ -119,7 +119,7 @@ def project(db, scope, source, docs, current, prior, worker, interrupted):
                 card.update(state="historical", retry=False)
                 continue
             from .prototype_gate import classify
-            _, analysis = classify({**report, "task_id": job["task_id"]}, source, docs[0])
+            _, analysis = classify({**report, "task_id": job["task_id"]}, source, docs[0], explain=True)
             result["analysis"] = analysis
             result["mechanics_ready"] = not analysis["issues"]
             result["mechanics"] = {key:report[key] for key in

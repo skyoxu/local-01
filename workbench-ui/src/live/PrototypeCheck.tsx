@@ -6,12 +6,13 @@ import {InspectionTabs} from './InspectionTabs.tsx'
 import {MechanicsTable} from './MechanicsTable.tsx'
 import {DependencyGraph} from './DependencyGraph.tsx'
 import {ruleRows,rowName,issueSources,type MechanicReport,type RuleRow} from './mechanicRows.ts'
+import {RuleObservations,type Explanations} from './RuleObservations.tsx'
 import './prototype.css'
 
 type Problem={code:string;reason?:string;lines?:number[];facts?:string[];fact_ids?:string[];fact_id?:string;mechanic_id?:string;
   path?:string[];truncated?:boolean;values?:Record<string,string|number>;check?:string}
 export type Gate={state:string;layers:Record<string,string>;blockers:number;warnings:number;source_id?:string
-  analysis?:{checks:Record<string,string>;scope:string;pending:string[];issues:Problem[];findings:Problem[]}}
+  analysis?:Explanations & {checks:Record<string,string>;scope:string;pending:string[];issues:Problem[];findings:Problem[]}}
 type Ref={name:string;sha256:string;line:number;excerpt:string}
 type Layers=Record<string,{status:string;applicability?:string;findings?:{status:string;code:string;sources?:Ref[]}[]}>
 const titles:Record<string,string>={G1:'文档结构与引用',G2:'数值与单位一致性',G3:'规则分支与场景',G4:'数值叠加与复算',
@@ -93,6 +94,7 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
         <div key={key} data-tone={value}>{titles[key]}<b>{labels[value]}</b></div>)}</div>
       {graph.scope!=='complete'&&<p>{graph.scope==='limit'?'状态空间超出检查上限。':graph.scope==='partial'?'本版仅覆盖部分状态。':
         '本版缺少可核实的状态转移信息。'}相关路径留待试玩验证。</p>}
+      <RuleObservations graph={graph} byId={byId} locate={current?locate:undefined}/>
       {graph.findings.filter((f:Problem&{status?:string})=>f.status==='warning').map(problem)}
       {!!graph.pending.length&&<details><summary>未决明细 · {graph.pending.length}　随包交付，留待试玩</summary>
         {graph.pending.map(id=>{const row=byId.get(id)

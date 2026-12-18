@@ -31,7 +31,7 @@ def numeric_only(key, layer):
         f["status"]=="pass" or numeric(key, f) for f in layer["findings"])
 
 
-def classify(result, source, doc):
+def classify(result, source, doc, *, explain=False):
     from .handoff_evidence import _selected_mechanics
 
     ids = [m["id"] for m in result["mechanisms"]]
@@ -49,7 +49,7 @@ def classify(result, source, doc):
             f["kind"] in ("result","feedback") for f in verified.values()):
         hard.append(dict(code="core_action_missing"))
     model = result.get("playability") if result["origin_source"]["sha256"] == source["sha256"] else None
-    analysis = playable_model.inspect(model, verified)
+    analysis = playable_model.inspect(model, verified, explain=explain)
     for item in analysis["findings"]:
         if item["status"] == "block":
             hard.append(dict(item, check=item["code"], code="prototype_blocked"))
