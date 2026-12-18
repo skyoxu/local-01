@@ -53,6 +53,36 @@ class FocusedRevisionTests(unittest.TestCase):
     def result(self, task):
         return self.store.parent_history({**self.scope, "task_id": task["task_id"]})["history"][0]
 
+    def test_list_recheck_persists_only_changed_rule_and_retains_sibling(self):
+        # ADR-0047. Exercise registration, frozen prompt, merge and readback together.
+        def extraction(identity, value, full):
+            def fact(key, line, quote):
+                return dict(id=key, kind="result", status="explicit", detail=None, quantity_id=None,
+                            depends_on=[], source_refs=[reference(line, quote, identity)])
+            facts = [fact("score", 2, value)]
+            if full:
+                facts.append(fact("draw", 3, "Draw a card"))
+            return json.dumps(dict(mechanisms=[dict(id="hand",title="Hand",facts=facts)], quantities=[]))
+
+        original = "# Demo\n- Gain a point\n- Draw a card\n"
+        identity = self.edit(original, 0)
+        first = self.start(identity, 1, "extract-list")
+        doc = self.store.load_mechanics(first)
+        self.store.complete(first, doc.project(first, extraction(identity, "Gain a point", True)))
+        revision = self.edit(original.replace("a point","three points"), 1)
+        update = self.start(revision, 2, "revise-list", review_task_id=first["task_id"])
+        doc = self.store.load_mechanics(update)
+        prompt = json.loads(doc.prompt("").split("\n", 1)[1])
+        self.assertEqual(prompt["lines"], [[2, "- Gain three points"]])
+        self.store.complete(update, doc.project(update, extraction(revision, "Gain three points", False)))
+        readback = self.result(update)
+        self.assertTrue(readback["current_revision"])
+        self.assertEqual(readback["verified_fact_count"], 2)
+        facts = readback["mechanisms"][0]["facts"]
+        self.assertEqual([(f["id"], f["sources"][0]["excerpt"]) for f in facts],
+                         [("score", "Gain three points"), ("draw", "Draw a card")])
+        self.assertTrue(all(f["sources"][0]["source_id"] == revision for f in facts))
+
     def extract(self, text, focus, effect="Execute RT-INIT"):
         original = self.edit(text, 0)
         task = self.start(original, 1, "focused", focus=focus)
