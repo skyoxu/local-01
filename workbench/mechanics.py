@@ -7,7 +7,8 @@ from hashlib import sha256
 import json
 import re
 
-from .design_projection import _object, _result_id, gds_reference
+from .design_projection import _object, _result_id
+from .mechanics_fragments import Citations, GUIDE, encode_prompt
 from .gds_sources import DesignInput
 from .mechanics_prompt import _example, _INSTRUCTIONS
 from .mechanics_feedback import feedback_edges
@@ -54,7 +55,11 @@ def _enum(values):
     return {"type": "string", "enum": list(values)}
 
 
-_REFERENCE_SCHEMA = _schema({"source_id": _STRING, "line": {"type": "integer"}, "quote": _STRING})
+_REFERENCE_SCHEMA = {"anyOf": [
+    _schema({"source_id": _STRING, "line": {"type": "integer"}, "quote": _STRING}),
+    _schema({"line": {"type": "integer"}, "ref": _STRING}),
+    _schema({"line": {"type": "integer"}, "ref": _STRING, "part": {"type": "integer"}}),
+]}
 _FACT_SCHEMA = _schema({
     "id": _STRING, "kind": _enum(_KINDS), "status": _enum(_STATES), "detail": _NULLABLE_STRING,
     "quantity_id": _NULLABLE_STRING, "depends_on": _array(_STRING), "source_refs": _array(_REFERENCE_SCHEMA),
@@ -98,7 +103,7 @@ class MechanicSource:
                 "lines": [[n, lines[n - 1][1]] for n in included if lines[n - 1][1].strip()]}
         if self.review:
             data["prior"] = self.review.prompt_data()
-        prompt = _INSTRUCTIONS + playable_model.PROMPT + "\n" + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        prompt = encode_prompt(self, _INSTRUCTIONS + GUIDE + playable_model.PROMPT, data, _MAX_PROMPT_BYTES)
         if len(prompt.encode("utf-8")) > _MAX_PROMPT_BYTES:
             raise ProjectError("mechanics_input_too_large", "The complete extraction request exceeds 128 KiB.")
         return prompt
@@ -132,9 +137,7 @@ class MechanicSource:
             _insert(quantities, item["id"], _label(item["label"]))
         lines = list(self.lines())
         scope, included = self.input_scope(lines, focus)
-        available = set(included)
-        source_lines = [(offset, line if n in available else "") for n, (offset, line, _) in enumerate(lines, 1)]
-        documents = {self.source_id: (self.metadata, source_lines)}
+        citations = Citations(self, lines, set(included))
         mechanisms = {}
         facts = {}
         known_quantities = {**self.review.quantities, **quantities} if self.review else quantities
@@ -144,7 +147,7 @@ class MechanicSource:
             _fields(item, _MECHANISM_SCHEMA)
             projected = []
             for raw_fact in _items(item["facts"], 128, minimum=1):
-                fact = self._fact(raw_fact, lines, documents, known_quantities)
+                fact = self._fact(raw_fact, lines, citations, known_quantities)
                 _insert(facts, fact["id"], fact)
                 if fact["quantity_id"] is not None:
                     used_quantities.add(fact["quantity_id"])
@@ -191,7 +194,7 @@ class MechanicSource:
                 "quantities": [{"id": key, "label": value} for key, value in quantities.items()], **review_metadata}
 
     @staticmethod
-    def _fact(raw, lines, documents, quantities):
+    def _fact(raw, lines, citations, quantities):
         _fields(raw, _FACT_SCHEMA)
         status = raw["status"]
         if raw["kind"] not in _KINDS or status not in _STATES:
@@ -209,7 +212,7 @@ class MechanicSource:
         quantity = raw["quantity_id"]
         if quantity is not None and quantity not in quantities:
             raise ValueError("Unknown quantity.")
-        refs = [gds_reference(documents, ref) for ref in _items(raw["source_refs"], 5, minimum=int(status != "open"))]
+        refs = [citations.resolve(ref) for ref in _items(raw["source_refs"], 5, minimum=int(status != "open"))]
         if status in ("inferred", "open"):
             # A matching digit alone proves neither the unit nor what the number measures.
             claim = detail.strip().rstrip("。？！?!.")
@@ -220,7 +223,7 @@ class MechanicSource:
             raise ValueError("Repeated source quotation.")
         for ref in refs:
             _, line_text, paragraph = lines[ref["line"] - 1]
-            ref.update(revision=documents[ref["source_id"]][0]["revision"], line_text=line_text,
+            ref.update(revision=citations.source.revision, line_text=line_text,
                        paragraph=paragraph, offset_unit="unicode_code_point")
         depends_on = [_key(item) for item in _items(raw["depends_on"], 24)]
         if len(set(depends_on)) != len(depends_on):

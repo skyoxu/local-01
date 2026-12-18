@@ -55,7 +55,7 @@ def _collect(source, raw, normalized):
     for row, before in zip(_rows(normalized), _rows(raw), strict=True):
         rules._insert(original, row["id"], before)
     lines = list(source.lines())
-    documents = {source.source_id: (source.metadata, [(o, t) for o, t, _ in lines])}
+    citations = rules.Citations(source, lines, range(1, len(lines)+1))
     problems, missing, used, explicit, facts, groups = {}, set(), {}, set(), {}, []
 
     def report(ids, reason):
@@ -82,7 +82,7 @@ def _collect(source, raw, normalized):
             if not isinstance(refs, list) or not int(row["status"] != "open") <= len(refs) <= 5:
                 report([key], "Provide 1-5 exact citations (0-5 for open questions).")
             try:
-                fact = source._fact(row, lines, documents, existing.keys() | missing)
+                fact = source._fact(row, lines, citations, existing.keys() | missing)
             except _INVALID as error:
                 report([key], str(error)[:200] if type(error) is ValueError else "Check the fields, source ID and citation.")
                 continue
@@ -182,7 +182,7 @@ def prompt(source, context):
     for narrow in (False, True):
         if narrow:
             data["lines"] = [row for row in rows if row[0] in numbers]
-        text = _INSTRUCTIONS + encode(data)
+        text = rules.encode_prompt(source, _INSTRUCTIONS.rstrip() + rules.GUIDE, data, rules._MAX_PROMPT_BYTES)
         if len(text.encode()) <= rules._MAX_PROMPT_BYTES:
             return text
     raise ProjectError("mechanics_input_too_large", "Correction feedback exceeds the input budget.")
