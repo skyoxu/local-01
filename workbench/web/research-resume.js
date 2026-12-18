@@ -314,7 +314,17 @@ function currentMechanicsJob(state, projectId, draft) {
 function mechanicsProgress(job) {
   if (!job) return job;
   const notice = job.diagnostic==="mechanics_input_too_large" ? "机制提取请求超过 128 KiB 上限，原稿已保留。请精简正文或合并过多的短行，保存后再提取。" : "";
-  return {state:job.state,task:job.task_id,retry:!!job.retry&&!notice,notice};
+  return {state:job.state,task:job.task_id,retry:!!job.retry&&!notice,recheck:!!job.can_recheck,notice};
+}
+
+// ADR-0046/47. Only an explicit gap for this exact GDD authorizes an offer to extract.
+function needsFullMechanics(tree,project,draft) {
+  if (!draft || tree?.project_id!==project || tree.snapshot_id || tree.owner?.current) return false;
+  if (!tree.root_id) return tree.roots?.some(r=>r.version_id===draft.version_id && r.pending_stage==="mechanics")===true;
+  if (tree.root_id!==draft.version_id || tree.source?.id!==draft.source_id || tree.source.sha256!==draft.sha256 ||
+      tree.options?.mechanics?.length || tree.gaps?.some(g=>g.location==="gdd")) return false;
+  const gaps = tree.gaps?.filter(g=>g.location==="mechanics") || [];
+  return gaps.length>0 && gaps.every(g=>["unavailable","full_extraction_required"].includes(g.actual));
 }
 
 // The same version-bound projection drives the flow, the next-step explanation and its primary action.
@@ -322,7 +332,7 @@ function designStep(progress, draft) {
   if (!draft || draftStage(draft)!=="ready" || progress?.version!==draft.version_id) return;
   let step = progress.steps.find(item=>item.status!=="done");
   // AD-8/10, ADR-0035. Pending factual review does not block authored work on a ready draft.
-  const pending = step?.id==="mechanics" && step.status==="answer" && progress.mechanic?.state==="completed";
+  const pending = !progress.needsMechanics && step?.id==="mechanics" && step.status==="answer" && progress.mechanic?.state==="completed";
   if (pending) {
     const authoring = progress.steps.find(s=>["narrative","direction"].includes(s.id) && s.status!=="done");
     if (authoring) step = authoring;
@@ -332,6 +342,9 @@ function designStep(progress, draft) {
   const reason = step.id==="mechanics" ?
     job?.state==="running" || step.status==="active" ? "机制正在提取，可查看进度，无需重复提交。" :
     job?.notice ? job.notice :
+    progress.needsMechanics && job?.recheck ? "交付预审缺少本版完整机制。先核验已保存的结果，可用时直接复用。" :
+    progress.needsMechanics && (job?.retry || !job || ["stale","completed"].includes(job.state)) ?
+      "交付预审缺少本版完整机制。点击后可确认重新提取，原稿不变。" :
     job?.retry ? "机制尚未提取完成，可在本版记录中核对后手动重试。" :
     ["unknown","cancelled_unknown"].includes(job?.state) ? "上次机制提取的结果待核对。请在右侧子智能体中点击「核对原结果」，不会重新发送。" :
     job?.state==="completed" ? "已提取，请核对本版机制的原文依据与未决项。打开右侧任务，点击「查看本版核验」。" : "请先核对本版设计稿中的玩家操作、规则和反馈。" :
@@ -341,10 +354,10 @@ function designStep(progress, draft) {
   const reviewLater = pending && step.id!=="mechanics";
   const reminder = reviewLater ? "机制已提取，仍有待核对项，可在交付预审前处理。" : "";
   const label = pending && step.id==="mechanics" ? "查看待核对机制" : step.title;
-  return {key:"stage",id:step.id,label,job,reviewLater,reason:"下一步 · "+label+"。"+reason+reminder};
+  return {key:"stage",id:step.id,label,job,reviewLater,extract:step.id==="mechanics" && !!progress.needsMechanics,reason:"下一步 · "+label+"。"+reason+reminder};
 }
 
-function openMechanics(document,state,active,focusMode,notice) {
+function openMechanics(document,state,active,focusMode,notice,offer) {
   const draft = state.guideInputs?.drafts?.find(d=>d.source_id===state.guideSource);
   if (!draft) {
     if (state.guideSource===null && state.guideInputs?.drafts?.length) {
@@ -362,7 +375,10 @@ function openMechanics(document,state,active,focusMode,notice) {
   }
   const progress = flow.readProgress?.(state.project.id);
   const job = progress?.version===draft.version_id && progress.mechanic;
-  document.getElementById("project-chat-children").openMechanics(state,draft,job);
+  const children = document.getElementById("project-chat-children");
+  if (offer && progress?.version===draft.version_id && progress.needsMechanics)
+    return children.requestMechanics(state,draft,offer);
+  children.openMechanics(state,draft,job);
 }
 
 function openGuideChecks(document, state, active, focusMode, source, notice) {

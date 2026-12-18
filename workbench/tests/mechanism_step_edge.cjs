@@ -16,7 +16,7 @@ async function run(){
     await page.goto(sample.bootstrap,{waitUntil:"commit"});
     await at('.ls-folder button[title=Harbor]').click();
     await at('#project-flow [data-step=draft][data-status=done]').waitFor();
-    await at('#project-flow [data-step=mechanics][data-status=blocked]').waitFor();
+    if(sample.stage!=="missing")await at('#project-flow [data-step=mechanics][data-status=blocked]').waitFor();
     const ux=at('#project-flow [data-step=direction]');
     const light=el=>el.locator(".flow-icon").evaluate(node=>getComputedStyle(node).backgroundColor);
     assert.equal(await ux.getAttribute("data-status"),"waiting");
@@ -25,6 +25,28 @@ async function run(){
     await at("#project-chat-mode-design").click();
     const primary=at(".chat-actions .action-go");
     await primary.filter({hasText:"提取并核对机制"}).waitFor();
+    if(sample.stage!=="mechanism"){
+      const prompt=page.locator("[data-mechanics-prompt]");
+      const path="/api/projects/execution/"+(sample.stage==="failed"?"retry-evidence":"extract-mechanics");
+      await at("#project-chat-guide-text").filter({hasText:"交付预审缺少本版完整机制"}).waitFor();
+      await primary.click();
+      await prompt.getByRole("button",{name:"取消",exact:true}).click();
+      assert.deepEqual(writes,[]);
+      await primary.click();
+      const sent=page.waitForRequest(r=>new URL(r.url()).pathname===path);
+      await prompt.getByRole("button",{name:"确认提取",exact:true}).click();
+      const request=await sent,receipt=await request.response();
+      assert.ok(receipt.ok(),await receipt.text());
+      assert.ok(request.postDataJSON().source_id);
+      if(sample.stage==="failed")assert.ok(request.postDataJSON().event_id);
+      else assert.equal(request.postDataJSON().focus,"");
+      await at("#project-chat-mechanism [data-status=completed]").first().waitFor();
+      await primary.filter({hasText:"核对视觉与交互"}).waitFor();
+      assert.deepEqual(writes,[path]);
+      assert.deepEqual(errors,[]);
+      console.log(JSON.stringify({edge:browser.version(),scenario:sample.stage,cancelled:1,writes}));
+      return;
+    }
     assert.match(await at("#project-chat-guide-text").innerText(),/上次机制提取的结果待核对/);
     assert.doesNotMatch(await at(".chat-actions").innerText(),/核对视觉与交互|查看 GDD 核验/);
     assert.equal(await at("#project-chat-guide button").count(),0);
@@ -123,7 +145,9 @@ async function run(){
     assert.deepEqual(errors,[]);
     console.log(JSON.stringify({edge:browser.version(),exactTask:true,checks:1,dismissed:1,confirmed:1,extracted:true,advisory:true,uxAvailable:true,green}));
   }catch(e){
-    console.error(await page.evaluate(()=>({
+    console.error(writes,await page.evaluate(()=>({
+      stage:document.getElementById("project-flow")?.delivery?.roots?.map(r=>r.pending_stage),
+      job:document.getElementById("rule-checks")?.evidence?.save_evidence?.jobs?.map(j=>[j.kind,j.state]),
       layout:document.getElementById("project-chat")?.dataset.right,
       tab:document.getElementById("project-chat-children-list")?.textContent,
       status:document.getElementById("project-chat-mechanism")?.innerText?.slice(0,160),

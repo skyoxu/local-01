@@ -11,8 +11,8 @@ function bindAgentTabs(document,api,active,get,open,redraw,shown) {
     if (!state.loaded || !active(state)) return;
     const progress = document.getElementById("project-flow").readProgress?.(state.project.id);
     const draft = state.guideInputs?.drafts?.find(d=>d.version_id===progress?.version);
-    const task = progress?.mechanic?.task;
     const tab = state.mechanismTab;
+    const task = tab?.direct ? tab.task : progress?.mechanic?.task;
     if (tab && tab.task!==task && task && tab.version===draft?.version_id && tab.source===draft.source_id)
       state.mechanismTab = {...tab,task};
     else if (tab && ((progress?.version && tab.version!==progress.version) ||
@@ -53,9 +53,69 @@ function bindAgentTabs(document,api,active,get,open,redraw,shown) {
     redraw(state);
     mechanismPanel.querySelector("h4")?.focus({preventScroll:true});
   }
+  // ADR-0046/47. A recommendation can dispatch only after an exact, fresh delivery read.
+  let offering = false;
+  panel.requestMechanics = async (state,draft,tell) => {
+    if (offering) return;
+    const checks = document.getElementById("rule-checks"), flow = document.getElementById("project-flow");
+    const id = state.project.id, thread = state.threadId, mode = state.mode, generation = flow.delivery?.generation;
+    const selected = () => active(state) && state.loaded && state.threadId===thread && state.project.id===id && state.mode===mode &&
+      state.guideSource===draft.source_id && state.guideInputs?.drafts?.some(d=>d.source_id===draft.source_id &&
+        d.version_id===draft.version_id && d.sha256===draft.sha256);
+    const current = () => {
+      const view = checks.evidence;
+      if (!selected() || api.operation?.role==="observer" || view?.project_id!==id ||
+          view.workspace_id!==state.workspace ||
+          view.source_status!=="current" || view.source?.id!==draft.source_id || view.source.sha256!==draft.sha256 ||
+          (view.save_evidence?.version_id && view.save_evidence.version_id!==draft.version_id) ||
+          flow.delivery?.generation!==generation || !needsFullMechanics(flow.delivery,id,draft))
+        throw new Error("当前版本或预审要求已变化，请核对最新建议。");
+      return view.save_evidence?.jobs?.find(j=>j.kind==="mechanics");
+    };
+    offering = true;
+    try {
+      if (api.operation?.role==="observer") return tell("观察模式只能查看任务。");
+      if (!await checks.readMechanics()) throw new Error("无法核对本版任务，请稍后重试。");
+      const job = current();
+      if (checks.assessmentBusy?.() || ["pending","running"].includes(job?.state) ||
+          flow.readProgress?.(id)?.steps.some(s=>s.id==="mechanics" && s.status==="active")) {
+        tell("本版已有任务在运行，请等待完成。");
+        const tab = state.mechanismTab;
+        if (tab?.direct && tab.version===draft.version_id) return showMechanism(state,tab);
+        return panel.openMechanics(state,draft,mechanicsProgress(job));
+      }
+      if (job && (mechanicsProgress(job).notice || !(job.retry || job.can_recheck ||
+          ["stale","completed"].includes(job.state)))) {
+        tell(mechanicsProgress(job).notice || "请先在原任务中核对状态，未重复提取。");
+        return panel.openMechanics(state,draft,mechanicsProgress(job));
+      }
+      const verify = async () => {
+        if (!selected() || !await flow.refreshDelivery?.() || !selected() || !await checks.readMechanics())
+          throw new Error("暂时无法核对预审状态，未发起提取。");
+        const latest = current();
+        if (["event_id","task_id","attempt","generation","state","result_id","diagnostic","retry","can_recheck"]
+            .some(k=>latest?.[k]!==job?.[k]) || checks.assessmentBusy?.())
+          throw new Error("当前任务已变化，请核对本版进度。");
+      };
+      if (job?.retry || job?.can_recheck) {
+        if (!await checks.retryEvidence(job,verify)) return;
+        const latest = checks.evidence?.save_evidence?.jobs?.find(j=>j.event_id===job.event_id);
+        if (selected() && latest) panel.openMechanics(state,draft,mechanicsProgress(latest));
+      } else {
+        if (!await checks.confirmMechanics("重新提取机制",
+            "交付预审缺少「"+draft.filename+"」的完整机制。将使用模型额度重新提取，保留原稿和原任务。","确认提取")) return;
+        await verify();
+        const task = await document.getElementById("mechanics-form").extractFull(id,draft.source_id);
+        if (selected()) panel.openMechanics(state,draft,{task:task.task_id,direct:true});
+      }
+      if (selected()) flow.refreshDelivery?.();
+    } catch (error) {
+      if (selected()) tell(error.message || "未能确认提取结果，请先核对原任务。");
+    } finally { offering = false; }
+  };
   panel.openMechanics = (state,draft,job) => {
     if (!active(state) || !state.loaded || draft.source_id!==state.guideSource) return;
-    const tab = state.mechanismTab = {task:job?.task, notice:job?.notice, source:draft.source_id, version:draft.version_id,
+    const tab = state.mechanismTab = {task:job?.task, direct:job?.direct, notice:job?.notice, source:draft.source_id, version:draft.version_id,
       filename:draft.filename};
     showMechanism(state,tab);
   };

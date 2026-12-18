@@ -349,15 +349,23 @@ function bindProjectProgress(document) {
     const projection = inspected ? {...state, designSource:draft?.source_id ?? null,
       draftVersion:draft?.version_id, briefVersion:undefined} : state;
     const progress = projectProgress(selected, projection);
+    const needsMechanics = !!draft && draft.source_id===state.designSource &&
+      needsFullMechanics(state.delivery,selected.id,draft);
+    if (needsMechanics && ["answer","done"].includes(progress.mechanics)) delete progress.mechanics;
     const ux = !delivery && draft && list.uxFor?.(selected.id,state.revision,draft,state.tasks);
     const uxBusy = ["active","answer"].includes(progress.direction);
     if (ux && !uxBusy) progress.direction = "done";
     if (!delivery && !inspected && valid && state.designSource === null && options.guide_inputs?.drafts?.length) progress.draft = "active";
     const steps = projectSteps.filter(([key]) => key !== "narrative" || narrative);
     const roots = !delivery && state.delivery?.project_id === selected.id ? state.delivery?.roots : undefined;
+    // Direct extractions on legacy drafts have no save job. Only a full, current result
+    // can produce the delivery tree's version-bound prototype analysis.
+    const analyzed = roots?.find(r=>r.version_id===draft?.version_id)?.prototype;
+    if (draft && analyzed?.source_id===draft.source_id && !needsMechanics && !progress.mechanics)
+      progress.mechanics = ["ready","warning","waiting"].includes(analyzed.state) && analyzed.blockers===0 ? "done" : "answer";
     const review = (delivery || valid && roots) && list.reviewEntry?.(state.delivery, state.checks);
     const gate = delivery?.prototype || (roots?.length === 1 ? roots[0].prototype : null);
-    const inputs = JSON.stringify([state.checks?.save_evidence?.version_id,state.checks?.save_evidence?.prototype?.state,selected.id,state.revision,narrative,options?.guide_inputs?.drafts,
+    const inputs = JSON.stringify([state.checks?.active_evidence,state.checks?.save_evidence?.version_id,state.checks?.save_evidence?.prototype?.state,selected.id,state.revision,narrative,options?.guide_inputs?.drafts,
       state.checks?.save_evidence?.jobs?.map(j=>[j.kind,j.state,j.result_id]),state.tasks?.map(t=>[t.task_id,t.status])]);
     const check = state.checks?.save_evidence;
     const stale = delivery && !delivery.snapshot_id && check?.version_id === delivery.root_id &&
@@ -365,11 +373,15 @@ function bindProjectProgress(document) {
     if (observed !== inputs) {
       observed = inputs;
       if (timer) clearTimeout(timer);
-      if (list.preparePreflight && list.refreshDelivery && (roots || stale)) {
+      if (list.refreshDelivery && (roots || stale || needsMechanics)) {
         const project = selected.id, generation = state.delivery.generation;
-        timer = setTimeout(()=>{
-          if (selected?.id === project && !list.delivery?.snapshot_id && list.delivery?.generation === generation) list.refreshDelivery?.();
-        },350);
+        // A read already in flight may still show the previous pending stage.
+        const refresh = async retry => {
+          if (selected?.id!==project || list.delivery?.snapshot_id || list.delivery?.generation!==generation) return;
+          const updated = await list.refreshDelivery?.();
+          if (!updated && retry && observed===inputs && list.delivery) timer=setTimeout(()=>refresh(false),500);
+        };
+        timer = setTimeout(()=>refresh(true),350);
       }
     }
     const next = steps.find(([id]) => progress[id] !== "done");
@@ -384,14 +396,14 @@ function bindProjectProgress(document) {
       ? "已完成 · 成果来自同一工作稿的早期修订，交付时需另行核对" : id === "mechanics" && progress[id] === "answer" && job?.state === "completed"
       ? "已提取，待核对" : labels[progress[id] || "waiting"];
     snapshot = valid && !historical || delivery ? { source, version:draft?.version_id, ux, uxBusy,
-      mechanic:mechanicsProgress(job), reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,
+      needsMechanics, mechanic:mechanicsProgress(job), reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,
       steps:steps.map(([id,title]) => ({id,title,status:progress[id] || "waiting",label:stepLabel(id)})) } : undefined;
     if (!delivery && draft && draft.version_id === state.draftVersion && draft.source_id === state.designSource &&
         !progress.direction && designStep(snapshot, draft)?.id === "direction") {
       progress.direction = "available";
       Object.assign(snapshot.steps.find(step => step.id === "direction"), {status:"available",label:labels.available});
     }
-    const key = JSON.stringify([steps, progress, ux?.result, uxBusy, snapshot?.mechanic, source, h1, review, roots, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
+    const key = JSON.stringify([steps, progress, needsMechanics, ux?.result, uxBusy, snapshot?.mechanic, source, h1, review, roots, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
     if (key === signature) return;
     signature = key;
     if (list.refreshGuide) Promise.resolve().then(()=>list.refreshGuide?.());

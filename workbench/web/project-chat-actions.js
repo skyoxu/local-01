@@ -66,9 +66,9 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       }
     });
   }
-  function visit(state, id) {
+  function visit(state, id, extract=false) {
     if (!active(state) || !state.loaded || state.request || state.mainSending || state.forking || state.record?.dispatch) return;
-    if (id==="mechanics" && !flow.delivery?.root_id) return openMechanics(document,state,active,focusMode,byId("project-chat-guide-note"));
+    if (id==="mechanics" && (extract || !flow.delivery?.root_id)) return openMechanics(document,state,active,focusMode,byId("project-chat-guide-note"),extract && tell);
     if (!Object.hasOwn(routes,id)) return inspect(state,id);
     if (flow.delivery?.project_id === state.project.id && flow.delivery.root_id)
       return tell("正在核对已选的交付版本。请先在摘要中结束选材，再切换创作流程。");
@@ -274,7 +274,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         if (next?.id==="direction" && ux?.busy) action("查看视觉与交互任务",()=>visit(state,"direction"),true);
         else if (next?.id==="direction") startUx(next.label);
         else if (next?.id==="narrative") start(next.label,"创建叙事","draft");
-        else if (next) action(next.label,()=>visit(state,next.id),true);
+        else if (next) action(next.label,()=>visit(state,next.id,next.extract),true);
         else action("查看 GDD 核验",()=>openGuideChecks(document,state,active,focusMode,state.guideSource,byId("project-chat-guide-note")),true);
         if (next?.reviewLater) action("查看待核对机制",()=>visit(state,"mechanics"));
         if (drafts.length) action("查看设计稿",()=>inspect(state,"catalog","draft"));
@@ -331,7 +331,8 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         action("退出流程",leave);
       } else if (signed) {
         title.textContent = "已选择交付版本";
-        action("查看交付材料",()=>flow.openDelivery?.(),true);
+        if (state.designNext?.extract) action(state.designNext.label,()=>visit(state,"mechanics",true),true);
+        action("查看交付材料",()=>flow.openDelivery?.(),!state.designNext?.extract);
         action("退出流程",leave);
       } else if (point) {
         title.textContent = "请在子会话核对上次回复";

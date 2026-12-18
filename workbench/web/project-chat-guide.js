@@ -289,7 +289,8 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
     }
     recommendation = projectChatNextAction(state, project, navigation?.revision(project) ?? project.revision, designSource);
     state.hasDesign = recommendation.key === "checks";
-    state.designNext = state.hasDesign && !delivery(state) && designStep(flow?.readProgress?.(project.id),draftChoice);
+    const progress = flow?.readProgress?.(project.id);
+    state.designNext = state.hasDesign && (!delivery(state) || progress?.needsMechanics) && designStep(progress,draftChoice);
     if (state.designNext) recommendation = state.designNext;
     if (flow?.readProgress) flow.refreshGuide = ()=>{ if (active(state) && state.loaded) state.refreshDraftStatus?.(); };
     if (designing && !guide.hidden) {
@@ -330,7 +331,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
   next.addEventListener("click", async () => {
     if (!shown || !active(shown) || next.disabled) return;
     if (recommendation.key === "stage") {
-      if (recommendation.id==="mechanics") openMechanics(document,shown,active,focusMode,notice);
+      if (recommendation.id==="mechanics") openMechanics(document,shown,active,focusMode,notice,recommendation.extract && (text=>notice.textContent=text));
       else flow.querySelector('[data-step="'+recommendation.id+'"]')?.click();
     } else if (recommendation.key === "delivery") {
       flow.openDelivery?.();

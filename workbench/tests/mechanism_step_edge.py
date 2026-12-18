@@ -1,5 +1,6 @@
 """AD-10. Open the exact uncertain mechanism receipt without dispatching a second extraction."""
 from collections import Counter
+from contextlib import nullcontext
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,16 +14,19 @@ from workbench.tests.studio_workflow_edge import (ROOT, DRAFT, TEXT, RUN_ROUTE, 
     harness, native_text, save_evidence, seed, service, until)
 
 
-def run():
+def run(mode="unknown"):
     counts = Counter()
 
     def respond(work, _):
         work.transition("session_ready", session_id="ses_" + work.task["task_id"])
         if work.mechanics:
             counts["attempts"] += 1
-            if counts["attempts"] == 1:
+            if counts["attempts"] == 1 and mode == "unknown":
                 timeout(work)
         work.before_send(running=True)
+        if work.mechanics and counts["attempts"] == 1 and mode == "failed":
+            from workbench.native import NativeOutcome
+            raise NativeOutcome("unavailable", "model_call_failed")
         if work.pillars:
             counts["reviews"] += 1
             return {"text": json.dumps(insufficient())}
@@ -42,10 +46,23 @@ def run():
             scope = create(server, "Harbor")
             seed(server, scope)
             server.execution.adapters = {"opencode": respond}
-            for operation, workflow in (("brief", "gds-create-game-brief"), ("draft", "gds-gdd")):
-                server.instance.request("POST", RUN_ROUTE, dict(scope, operation_id=operation, base_revision=0,
-                                                                workflow_id=workflow, prompt="Synthetic"))
+            with (patch.object(save_evidence, "register") if mode == "missing" else nullcontext()):
+                for operation, workflow in (("brief", "gds-create-game-brief"), ("draft", "gds-gdd")):
+                    server.instance.request("POST", RUN_ROUTE, dict(scope, operation_id=operation, base_revision=0,
+                                                                    workflow_id=workflow, prompt="Synthetic"))
+                    until(lambda: not server.execution.running)
+
+            if mode != "unknown":
+                if mode == "failed":
+                    until(lambda: counts["attempts"] == 1 and not server.execution.running)
+                attempts = counts["attempts"]
+                assert attempts == int(mode == "failed")
+                result = harness(server, mode, root / "profile", lambda *_: None,
+                                 script=Path(__file__).with_suffix(".cjs"))
                 until(lambda: not server.execution.running)
+                assert counts["attempts"] == attempts + 1
+                print(result)
+                return
 
             def unknown():
                 with server.project_index().project_observation(**scope) as (db, _, _, identity):
@@ -66,4 +83,5 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    for scenario in ("failed", "missing", "unknown"):
+        run(scenario)

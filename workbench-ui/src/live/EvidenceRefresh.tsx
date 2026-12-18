@@ -5,7 +5,7 @@ import type {SummaryTips} from './SummaryTips.tsx'
 import {current} from './navigation.ts'
 
 type Kind='focus'|'check'|'mechanics'|'pillars'
-type Result={error?:string;receipt_id?:string;task_id?:string;readOnly?:boolean}
+type Result={direct?:boolean;error?:string;receipt_id?:string;task_id?:string;readOnly?:boolean}
 type Request={kind:Kind;project_id:string;source_id:string;review?:string;result?:Result}
 type Begin=(kind:Kind,source:Pick<Request,'project_id'|'source_id'>)=>false|((result:Result,observed?:Snapshot,before?:Snapshot)=>void)
 type LocalRun={project:string;source:string;receipt:string;time:string;unchanged:boolean}
@@ -130,6 +130,13 @@ export function useEvidenceRefresh(view:Snapshot|undefined,signal:React.ContextT
       }
       if(!view?.source&&!request.result.error)return
       const job=view?.save_evidence?.jobs?.find(j=>j.kind==='mechanics')
+      // A direct full extraction has a task receipt, not a save-event row.
+      if(request.result.direct){
+        // The task activity and child card report the outcome. Never credit an old job.
+        show('')
+        end()
+        return
+      }
       const success=!request.result.error&&(job?.state==='completed'||request.result.readOnly)
       if(success&&review){
         track({...request,kind:'pillars',review:review.event_id})

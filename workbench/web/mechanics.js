@@ -143,10 +143,11 @@ function bindMechanicsControls(document, api, selectedProject, currentRequest, i
     return changed;
   }
 
-  async function dispatch(request, selection) {
+  async function dispatch(request, selection, required=false) {
     const project = selectedProject();
     if (!request || !isCurrent(request) || !selection.source_id || request.submittingMechanics) return;
     if (!currentGddSources(project.design_inputs).some(item => item.id === selection.source_id)) {
+      if (required) throw new Error("GDD 来源已变化，请重新核对后提取。");
       show("GDD 来源已变化，请重新核对后提取。");
       return;
     }
@@ -170,17 +171,30 @@ function bindMechanicsControls(document, api, selectedProject, currentRequest, i
       if (!isCurrent(request)) return;
       show();
       acceptTask(request, task);
+      return task;
     } catch (error) {
       const rejected = error.code && error.status >= 400 && error.status < 500;
       if (rejected) sessionStorage.removeItem(key);
-      if (isCurrent(request)) show(error.code === "mechanics_input_too_large"
+      const message = error.code === "mechanics_input_too_large"
         ? "机制提取请求超过 128 KiB 上限，原稿已保留。请精简正文或合并过多的短行，保存后再提取。"
-        : rejected ? error.message : "提取结果待核对。可再次提交相同任务核对回执。");
+        : rejected ? error.message : "提取结果待核对。可再次提交相同任务核对回执。";
+      if (isCurrent(request)) show(message);
+      if (required) throw new Error(message);
     } finally {
       request.submittingMechanics = false;
       if (isCurrent(request)) update();
     }
   }
+  form.extractFull = async (projectId,source_id) => {
+    const request = currentRequest(), panel = document.getElementById("rule-checks");
+    if (!request || request.projectId!==projectId || request.submittingMechanics || api.operation?.role==="observer")
+      throw new Error("请核对当前项目和操作权限。");
+    return panel.runMechanics(request,source_id,async()=>{
+      const task = await dispatch(request,{source_id,focus:""},true);
+      if (!task?.task_id) throw new Error("未确认机制任务，请核对本版进度。");
+      return task;
+    },true);
+  };
   source.addEventListener("change", update);
   form.addEventListener("submit", async event => {
     event.preventDefault();

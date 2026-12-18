@@ -69,7 +69,8 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     });
   };
   const inFlight = new Set();
-  panel.runMechanics = async (request, source_id, perform) => {
+  panel.readMechanics = () => load({force:true});
+  panel.runMechanics = async (request, source_id, perform, direct=false) => {
     if (!isCurrent(request) || source_id!==picker.value || inFlight.has(source_id) || panel.assessmentBusy?.())
       throw new Error("请核对当前会话，等待本次操作完成。");
     const finish = panel.beginRefresh?.("mechanics",{project_id:request.projectId,source_id});
@@ -80,7 +81,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     try {
       const result = await perform();
       const view = isCurrent(request) && scope===controller && await load({force:true});
-      finish?.(view ? {} : {error:"暂时无法核对提取进度，请查看原任务。"},view);
+      finish?.(view ? {direct} : {error:"暂时无法核对提取进度，请查看原任务。"},view);
       return result;
     } catch (error) {
       finish?.({error:"机制提取未能确认，请查看本版任务。"});
@@ -108,7 +109,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       return receipt.recovered;
     });
   };
-  panel.retryEvidence = async job => {
+  panel.retryEvidence = async (job, verify) => {
     const request = openRequest();
     if (job.kind==="mechanics") {
       const scope = controller;
@@ -119,12 +120,14 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
         : "按当前 GDD 重新提取机制。若校验失败，AI 最多修正 5 次。提取、修正和支柱评审会使用模型额度，原稿不变。";
       if (!await panel.confirmMechanics(job.can_recheck?"核验已保存的机制提取结果":"重新提取机制",
           details,job.can_recheck?"确认核验":"确认提取")) return;
+      if (verify) await verify();
       const latest = panel.evidence?.save_evidence?.jobs?.find(j=>j.event_id===job.event_id);
       if (controller!==scope || !latest || latest.task_id!==job.task_id || latest.attempt!==job.attempt ||
           latest.correction!==job.correction || latest.generation!==job.generation ||
           latest.state!==job.state || latest.can_recheck!==job.can_recheck || latest.can_correct!==job.can_correct)
         throw new Error("任务已变化，请核对最新结果。");
-      return panel.runMechanics(request,job.source_id,()=>retry(request,latest));
+      await panel.runMechanics(request,job.source_id,()=>retry(request,latest));
+      return true;
     }
     await retry(request,job);
     if (isCurrent(request)) await load({force:true});
@@ -234,6 +237,8 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       if (!matches(request, parameters, result) || result.project_revision < revision) {
         throw new Error("所选修订与核验记录不匹配。");
       }
+      // Older GDDs return an empty object when there has never been a save event.
+      if (result.save_evidence && !Object.keys(result.save_evidence).length) delete result.save_evidence;
       const {prototype_focus, save_evidence, active_evidence, ...checks} = result;
       const view = JSON.stringify(checks);
       if (loading.view === view) {

@@ -35,7 +35,7 @@ function flow(){
   const row=id=>list.children.find(el=>el.dataset.step===id);
   const progress=()=>ctx.progressText({project},view());
   const next=()=>ctx.designStep(view(),draft);
-  return {list,view,row,next,progress,draft,checks,narrative,job};
+  return {list,view,row,next,progress,draft,checks,narrative,job,needs:ctx.needsFullMechanics};
 }
 
 test("oversized mechanics explains the saved source instead of offering a retry",()=>{
@@ -107,4 +107,41 @@ test("stale, blocked, historical or other version evidence never lights a waitin
   list.observe({delivery:{project_id:"one",root_id:"first",root:{filename:"a.md"},gaps:[{location:"ux"}],
     pins:{brief:{},mechanics:{}},direction:{},eligible:false}});
   assert.equal(ux(),"waiting");
+});
+
+// ADR-0046/47. Never infer extraction from a generic preflight failure or a sibling version.
+test("the exact pending stage overrides old evidence and clears on a usable result",()=>{
+  const {list,next,row,checks,job}=flow();
+  checks.save_evidence.mechanics_ready=true;
+  const delivery={project_id:"one",roots:[{version_id:"second",pending_stage:"mechanics"},
+    {version_id:"first",pending_stage:"direction"}]};
+  list.observe({delivery});
+  assert.equal(next().id,"direction");
+  delivery.roots[1].pending_stage="mechanics";
+  list.observe({delivery});
+  assert.equal(next().id,"mechanics");
+  assert.equal(next().extract,true);
+  assert.match(next().reason,/交付预审缺少本版完整机制/);
+  job.state="running";
+  list.observe({});
+  assert.equal(row("mechanics").dataset.status,"active");
+  assert.match(next().reason,/无需重复提交/);
+  job.state="completed";
+  delivery.roots[1].pending_stage=null;
+  list.observe({delivery});
+  assert.equal(next().id,"direction");
+  assert.equal(next().extract,false);
+});
+
+test("a pinned selection must explicitly lack a full extraction for this exact source",()=>{
+  const {needs,draft}=flow();
+  const tree={project_id:"one",root_id:"first",source:{id:"A",sha256:"hash"},
+    gaps:[{location:"mechanics",actual:"unavailable"},{location:"mechanics",actual:"full_extraction_required"}]};
+  assert.equal(needs(tree,"one",draft),true);
+  for(const change of [{snapshot_id:"frozen"},{root_id:"second"},{project_id:"other"},
+      {source:{id:"A",sha256:"old"}},{options:{mechanics:[{id:"ready"}]}},
+      {gaps:[...tree.gaps,{location:"gdd",actual:"historical"}]},
+      ...["conflicting_extractions","ambiguous","mechanic_fact_pending","prototype_blocked","core_action_missing"]
+        .map(actual=>({gaps:[tree.gaps[0],{location:"mechanics",actual}]}))])
+    assert.equal(needs({...tree,...change},"one",draft),false);
 });
