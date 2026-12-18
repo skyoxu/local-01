@@ -23,6 +23,7 @@ class Block:
     numbers: range
     context: tuple
     key: str
+    parents: tuple[range, ...]
 
 
 def structure(lines):
@@ -30,7 +31,6 @@ def structure(lines):
     headers = table_line_headers(lines)
     path = {}
     ancestors = []
-    intro = ()
     title = next((i for i, (_, line, _) in enumerate(lines, 1) if line.strip()), None)
     n, header = 1, None
 
@@ -83,20 +83,25 @@ def structure(lines):
             header = headers.get(n,header or text)
         content = [line for _,line,_ in lines[n-1:after-1]]
         context = (*path.values(), *((header,) if header else ()))
-        if kind == "list":
-            context += intro
-            indent = indentation(text)
-            while ancestors and ancestors[-1][0] >= indent:
+        # A list owns indented paragraphs, including those separated by blank lines.
+        # A prose lead-in also governs list items at its own indentation.
+        indent = indentation(text)
+        if kind in ("list", "paragraph"):
+            while ancestors:
+                level, lead, _, _ = ancestors[-1]
+                if level < indent or (level == indent and lead and kind == "list"):
+                    break
                 ancestors.pop()
-            context += tuple(parent for _,parent in ancestors)
-            ancestors.append((indent,tuple(content)))
         else:
             ancestors.clear()
+        context += tuple(entry[2] for entry in ancestors)
         key = sha256(json.dumps([kind,context,content],ensure_ascii=False).encode()).hexdigest()
-        if kind != "list":
-            # Use the whole lead-in's key, keeping original line offsets and block ownership.
-            intro = (("intro", key),) if kind == "paragraph" and introduces_list(content[-1]) else ()
-        yield Block(kind, range(n,after), context, key)
+        numbers = range(n, after)
+        yield Block(kind, numbers, context, key, tuple(entry[3] for entry in ancestors))
+        if kind == "list":
+            ancestors.append((indent, False, tuple(content), numbers))
+        elif kind == "paragraph" and introduces_list(content[-1]):
+            ancestors.append((indent, True, ("intro", key), numbers))
         n = after
 
 

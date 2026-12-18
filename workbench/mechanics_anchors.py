@@ -113,11 +113,12 @@ class _RevisionAnchors(_DocumentAnchors):
         first = next((n for n, line in enumerate(self.text, 1) if line.strip()), 0)
         self.title = first if first and self.text[first - 1].lstrip().startswith("# ") else 0
         self.table_headers = table_line_headers(self.lines)
-        self.keys, self.blocks = {}, {}
+        self.keys, self.blocks, self.parents = {}, {}, {}
         for block in structure(self.lines):
             for n in block.numbers:
                 self.keys[n] = (block.context, block.key, n - block.numbers.start)
                 self.blocks[n] = block.numbers
+                self.parents[n] = block.parents
         self.counts = Counter(self.keys.values())
         self.numbers = {key:n for n,key in self.keys.items() if self.counts[key] == 1}
 
@@ -174,7 +175,11 @@ class AnchorMap:
         # Offer it for explicit recheck only. Never use this alignment to bind a fact.
         keys = {self.old.keys.get(n) for n in previous_lines}
         aligned = {self.retained[n] for n in previous_lines if n in self.retained}
-        return self.new.expand(aligned | {n for n,key in self.new.keys.items() if key in keys})
+        candidates = self.new.expand(aligned | {n for n,key in self.new.keys.items() if key in keys})
+        # ADR-0047. Include intervening list conditions when the governing scope changed.
+        parents = {span for n in candidates for span in self.new.parents[n]
+                   if self.new.keys[span.start] not in self.old.counts}
+        return candidates | {n for span in parents for n in span}
 
     def carry(self, previous_lines):
         mapped = set()

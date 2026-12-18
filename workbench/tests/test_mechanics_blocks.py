@@ -123,6 +123,15 @@ class NestedList(TestCase):
         duplicate = AnchorMap(old,source(text.replace("unchanged","恢复能量")))
         self.assertEqual(duplicate._number(2),(2,None))
 
+    def test_nested_intro_ends_on_dedent_and_preserves_outer_scope(self):
+        from workbench.mechanics_anchors import AnchorMap
+        text = "战斗：\n- 白天：\n\n  我方回合：\n  - 恢复能量\n  - 抽牌\n- 夜间休息\n探索：\n- 地图"
+        for old, new, changed in (("白天", "正午", {2,4,5,6}), ("我方", "敌方", {4,5,6}),
+                                  ("战斗", "决斗", {1,2,4,5,6,7})):
+            anchors = AnchorMap(source(text), source(text.replace(old,new)))
+            affected = {n for n in anchors.old.keys if anchors._number(n)[1]}
+            self.assertEqual(affected, changed)
+
     def test_prose_intro_is_scoped_to_its_list(self):
         from workbench.mechanics_anchors import AnchorMap
         for lead in ("Day:", "白天：", "**白天：**"):

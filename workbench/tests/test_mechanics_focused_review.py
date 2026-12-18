@@ -106,6 +106,41 @@ class FocusedRevisionTests(unittest.TestCase):
         self.assertEqual(saved["review_lines"], [])
         self.assertEqual(self.result(first)["mechanisms"][0]["title"], "白天效果")
 
+    def test_indented_paragraph_keeps_outer_condition_through_saved_review(self):
+        # ADR-0047. An intervening paragraph must not detach a nested list.
+        text = "- 白天：\n\n  我方回合：\n  - 恢复能量\n  - 抽牌\n\n## 探索\n- 查看地图"
+
+        def response(identity, period, full):
+            raw = json.loads(self.scoped_list(identity, period, full=full))
+            rows = {f["id"]:f for g in raw["mechanisms"] for f in g["facts"]}
+            for key, row in rows.items():
+                row["source_refs"][0]["line"] = dict(time=1, gain=4, draw=5, map_view=8)[key]
+            rows["draw"]["depends_on"] = ["gain"]
+            return raw
+
+        identity = self.edit(text, 0)
+        first = self.start(identity, 1, "day")
+        doc = self.store.load_mechanics(first)
+        self.store.complete(first, doc.project(first, json.dumps(response(identity, "白天", True))))
+        revision = self.edit(text.replace("白天", "夜晚"), 1)
+        current = self.result(first)
+        self.assertEqual([f["evidence_status"] for g in current["mechanisms"] for f in g["facts"]],
+                         ["needs_review", "needs_review", "verified"])
+        task = self.start(revision, 2, "night", review_task_id=first["task_id"])
+        doc = self.store.load_mechanics(task)
+        data = json.loads(doc.prompt("").split("\n", 1)[1])
+        self.assertEqual([n for n, _ in data["lines"]], [1, 3, 4, 5])
+        raw = response(revision, "夜晚", False)
+        incomplete = deepcopy(raw)
+        incomplete["mechanisms"][0]["facts"] = incomplete["mechanisms"][0]["facts"][:1]
+        self.assertTrue(doc.project(task, json.dumps(incomplete))["review_lines"])
+        self.store.complete(task, doc.project(task, json.dumps(raw)))
+        saved = self.result(task)
+        self.assertTrue(saved["current_revision"])
+        self.assertEqual(saved["review_lines"], [])
+        self.assertEqual([g["title"] for g in saved["mechanisms"]], ["夜晚效果", "地图"])
+        self.assertEqual(self.result(first)["mechanisms"][0]["title"], "白天效果")
+
     def test_registration_uses_the_selected_executor_before_creating_a_task(self):
         # ADR-0047. Same body fits a separate schema file but not the OpenCode text.
         identity = self.edit("x"*123000, 0)
