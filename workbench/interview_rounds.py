@@ -165,7 +165,7 @@ def prepare(connection, scope, project_path, project, intent):
     if original.get("status") in _WAITING:
         raise ProjectError("task_pending", "Check the existing interview task before requesting another question.")
     candidates, assessment = collect(connection, scope, project_path, session)
-    prior = ({candidate_id(q): dict(decision=q["decision"], answer=q["answer"])
+    prior = ({candidate_id(q): grill_dialogue.answer_record(q)
               for q in session["asked"] if q["status"] == "answered"} if session.get("dialogue")
              else decisions(connection, scope, candidates))
     fields, eligible = _position(session, candidates, assessment, prior)

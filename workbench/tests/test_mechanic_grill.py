@@ -113,3 +113,36 @@ class FocusTests(TestCase):
         self.assertIn("先扣款再揭晓", self.prompts[3])
         self.assertIn("不够时提示差额", self.prompts[3])
         self.assertEqual(self.post(artifact_catalog.LIST_ROUTE)["artifacts"], original)
+
+    def test_shorthand_refers_to_the_recommendation_in_both_model_inputs(self):
+        # ADR-0048. The second option is recommended. The raw reply must not be rewritten.
+        from workbench.tests.dialogue_fixture import response
+        original = self.server.execution.adapters["opencode"]
+        options = ["Allow one credit", "Cancel and show the missing amount"]
+
+        def reply(work, *args):
+            if not work.interview:
+                return original(work, *args)
+            work.transition("session_ready", session_id="ses_" + work.task["task_id"])
+            work.before_send(running=True)
+            self.prompts.append(work.model_prompt)
+            return response(work, question="What if there is too little salt?", answers=options,
+                            recommended=2, finish=bool(work.interview["decisions"]))
+
+        self.server.execution.adapters["opencode"] = reply
+        active = self.act(self.read(), "accept", version_id=self.root["version_id"])
+        asked, question = self.ask(active)
+        answered = self.act(asked, "answer", question_id=question["id"], answer="同意建议")
+        done, _ = self.ask(answered)
+        self.assertEqual(done["asked"][0]["answer"], "同意建议")
+        self.post(delivery_preflight.ROUTE, operation_id="shorthand-preview", version_id=self.focus["version_id"],
+                  sha256=self.focus["sha256"], line=12, action="suggest", budget=True,
+                  issue="mechanic-interview:"+done["id"]+":"+str(done["version"]))
+        fixture.until(lambda: not self.server.execution.running)
+        self.assertEqual(len(self.prompts), 3)
+        history = json.loads(self.prompts[1].rsplit("\n", 1)[1])[0]["prior_decisions"]
+        preview = json.loads(self.prompts[2].rsplit("\n", 1)[1])["issue"]["decisions"]
+        for record in (history[0], preview[0]):
+            self.assertEqual(record["answer"], "同意建议")
+            self.assertEqual(record["suggested_answer"], options[1])
+            self.assertEqual(record["answer_options"], dict(answers=options, recommended=2))

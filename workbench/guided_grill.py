@@ -192,7 +192,8 @@ def _adopt(db, scope, project, session, body):
         raise ProjectError("interview_source_changed", "The cited passage changed.")
     if artifact_revisions._previous(db, scope, body["operation_id"]):
         raise ProjectError("operation_conflict", "A revision already uses this operation.")
-    content = original + f'\n\n## 访谈决定\n\n{question["decision"]}\n\n{question["answer"]}\n'
+    from .grill_dialogue import adoption_text
+    content = original + f'\n\n## 访谈决定\n\n{question["decision"]}\n\n{adoption_text(question)}\n'
     revision = artifact_revisions.append_revision(db, scope, project, {
         **artifact_revisions._ref(source), "operation_id": body["operation_id"], "markdown": content,
     })["artifact"]

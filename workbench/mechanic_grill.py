@@ -120,7 +120,8 @@ def revision(db, scope, version, line, token):
     if not session or session.get("offer", {}).get("moment") != "mechanic" or str(session["version"]) != match[2]:
         _changed()
     offer = session["offer"]
-    replies = [dict(question=q["decision"], answer=q["answer"]) for q in session["asked"] if q["status"] == "answered"]
+    from .grill_dialogue import answer_record
+    replies = [answer_record(q, title="question") for q in session["asked"] if q["status"] == "answered"]
     if not replies or offer["input_id"] != version or offer["focus"]["line"] != line:
         _changed()
     material(db, scope, session)

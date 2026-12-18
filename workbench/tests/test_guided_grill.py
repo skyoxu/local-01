@@ -189,6 +189,19 @@ class GuidedGrill(CatalogFixture):
         self.assertEqual(len(self.calls), 6)
         self.assertEqual(len(self.items()), 2)
 
+    def test_adopted_shorthand_preserves_the_referenced_recommendation(self):
+        from workbench.grill_dialogue import adoption_text
+        state = self.ask(self.begin(self.release("shorthand")["task_id"]))
+        q = state["asked"][0]
+        state = self.act(state, "answer", question_id=q["id"], answer="同意建议")
+        result = self.act(state, "adopt", question_id=q["id"], version_id=state["source"]["id"])
+        body = self.original(result["adoption"]["revision"])["markdown"]
+        self.assertIn("同意建议", body)
+        self.assertIn(q["suggested_answer"], body)
+        self.assertNotIn(q["answer_options"]["answers"][1], body)
+        self.assertEqual(adoption_text(dict(q, answer="不同意建议")), "不同意建议")
+        self.assertEqual(adoption_text({"answer": "同意建议"}), "同意建议")
+
     def test_explicit_adoption_replays_once_and_rolls_back_on_lost_receipt(self):
         from unittest.mock import patch
 
