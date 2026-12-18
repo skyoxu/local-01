@@ -112,14 +112,16 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     const request = openRequest();
     if (job.kind==="mechanics") {
       const scope = controller;
+      const remaining = Math.max(0,(job.correction_limit??5)-(job.correction??0));
       const details = job.can_recheck
-        ? job.can_correct ? "先核对已保存的结果，通过后直接复用。如仍有错误，AI 最多修正 5 次。修正和支柱评审会使用模型额度，原稿不变。"
+        ? job.can_correct && remaining ? "先核对已保存的结果，通过后直接复用。如仍有错误，AI 最多修正 "+remaining+" 次。修正和支柱评审会使用模型额度，原稿不变。"
           : "先核对已保存的结果，不重新提取。核验成功后将使用模型额度评审支柱。"
         : "按当前 GDD 重新提取机制。若校验失败，AI 最多修正 5 次。提取、修正和支柱评审会使用模型额度，原稿不变。";
       if (!await panel.confirmMechanics(job.can_recheck?"核验已保存的机制提取结果":"重新提取机制",
           details,job.can_recheck?"确认核验":"确认提取")) return;
       const latest = panel.evidence?.save_evidence?.jobs?.find(j=>j.event_id===job.event_id);
       if (controller!==scope || !latest || latest.task_id!==job.task_id || latest.attempt!==job.attempt ||
+          latest.correction!==job.correction || latest.generation!==job.generation ||
           latest.state!==job.state || latest.can_recheck!==job.can_recheck || latest.can_correct!==job.can_correct)
         throw new Error("任务已变化，请核对最新结果。");
       return panel.runMechanics(request,job.source_id,()=>retry(request,latest));
@@ -139,9 +141,13 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
         ...(job.can_correct ? {confirm_correction:true} : {}),
       });
       const reused = checked.task?.task_id === task_id && checked.task.status === "completed";
-      const correcting = job.can_correct && checked.correction === 1 && checked.prior_task === task_id &&
+      const prior = job.correction??0, limit = job.correction_limit??5;
+      const exhausted = job.can_correct && prior===limit && checked.exhausted===true &&
+        checked.event_id===event_id && checked.correction===limit && checked.task?.task_id===task_id &&
+        checked.task.status==="invalid_result" && checked.task.run?.generation===generation;
+      const correcting = job.can_correct && prior<limit && checked.correction === prior+1 && checked.prior_task === task_id &&
         checked.task?.task_id && checked.task.task_id !== task_id;
-      if (checked.project_id !== request.projectId || !(reused || correcting)) throw new Error("原结果核验未确认。");
+      if (checked.project_id !== request.projectId || !(reused || correcting || exhausted)) throw new Error("原结果核验未确认。");
       return;
     }
     const receipt = await api("/api/projects/execution/retry-evidence", {

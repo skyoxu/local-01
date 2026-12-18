@@ -273,3 +273,26 @@ test("failed read, switched source, historical GDD and empty selection cannot re
     assert.equal(p.requests.length,1);
   }
 });
+
+
+test("prior mechanics corrections resume at the next round or confirm a pinned exhausted receipt",async()=>{
+  for(const [prior,reply,valid] of [[2,3,true],[2,1,false],[5,5,true],[5,6,false]]){
+    const job={kind:"mechanics",state:"stale",source_id:"gdd",event_id:"old",version_id:"v",attempt:prior+1,
+      can_correct:true,can_recheck:true,task_id:"original",operation_id:"op",generation:0,correction:prior,correction_limit:5};
+    const view={...current,save_evidence:{jobs:[job]}};
+    const h=await panel(view), controls=h.get("rule-checks");
+    controls.askMechanics=()=>true;
+    const request=controls.retryEvidence(job);
+    await next();
+    assert.equal(h.last().route,"/api/projects/execution/retry-evidence");
+    const response=prior===5 ? {event_id:"old",exhausted:true,
+      task:{task_id:"original",status:"invalid_result",run:{generation:0}}} :
+      {task:{task_id:"new"},prior_task:"original"};
+    h.last().resolve({...response,project_id:"one",correction:reply});
+    if(!valid){await assert.rejects(request,/未确认/);continue;}
+    await next();
+    assert.equal(h.last().route,read);
+    h.last().resolve(view);
+    await request;
+  }
+});

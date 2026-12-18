@@ -184,3 +184,58 @@ class Revalidate(EvidenceService, TestCase):
         self.assertEqual(response["task"]["task_id"],self.job["task_id"])
         self.wait_for(lambda jobs:len(jobs)==3 and all(j["state"]=="completed" for j in jobs))
         self.assertEqual(self.sent,["extraction","review"])
+
+
+    def legacy_rounds(self, rounds):
+        def refuse(work,directory):
+            reply = self.respond(work,directory)
+            raw = json.loads(reply["text"])
+            if "mechanisms" in raw:
+                raw["mechanisms"][0]["facts"][1]["depends_on"] = ["draw"]
+                return {"text":json.dumps(raw)}
+            return {"text":"{}"}
+
+        self.server.execution.adapters["opencode"] = refuse
+        with patch.object(save_evidence,"MECHANICS_RULES",save_evidence.FRAGMENT_RULES), \
+                patch.object(save_evidence,"BLOCK_RULES",save_evidence.FRAGMENT_RULES), \
+                patch("workbench.mechanics_correction.LIMIT",rounds):
+            self.save(TEXT)
+            job = self.wait_for(lambda j:len(j)==2 and j[1]["dispatches"]==rounds+1
+                                and j[1]["state"]=="failed" and not self.server.execution.running)[1]
+        self.server.execution.adapters["opencode"] = self.respond
+        self.job = job
+        self.request = dict(self.scope,generation=job["last_generation"],confirm_recheck=True,confirm_correction=True,
+            **{k:job[k] for k in ("event_id","task_id","operation_id","attempt","source_id","version_id")})
+
+    def test_recheck_resumes_proper_round(self):
+        self.legacy_rounds(2)
+        response = self.api.request("POST",evidence_runtime.RETRY,self.request)
+        self.assertEqual(response["correction"],3)
+        self.assertEqual(response["prior_task"],self.job["task_id"])
+        self.wait_for(lambda j:len(j)==3 and all(job["state"]=="completed" for job in j))
+        self.assertEqual(self.sent,["extraction"]*4+["review"])
+
+    def test_legacy_exhaustion_attaches_fresh_preview_only(self):
+        self.legacy_rounds(5)
+        def context():
+            with self.server.project_index().project_observation(**self.scope) as (db,*_):
+                return db.execute("SELECT context FROM mechanics_correction WHERE task_id=?",
+                                  (self.job["task_id"],)).fetchone()[0]
+        original = context()
+        self.assertNotIn("preview",self.report(self.job)["save_evidence"]["jobs"][1])
+        for changed in (dict(generation=2),dict(source_id="foreign")):
+            with self.assertRaises(ProjectError):
+                self.api.request("POST",evidence_runtime.RETRY,{**self.request,**changed})
+        response = self.api.request("POST",evidence_runtime.RETRY,self.request)
+        self.assertTrue(response["exhausted"])
+        self.assertEqual(response["task"]["run"]["generation"],self.request["generation"])
+        self.assertEqual(response["task"]["status"],"invalid_result")
+        self.assertEqual(self.rows()[1],self.job)
+        self.assertEqual(context(),original)
+        report = self.report(self.job)["save_evidence"]
+        self.assertNotIn("mechanics",report)
+        self.assertTrue(report["jobs"][1]["preview"]["verified"])
+        self.assertFalse(report["jobs"][1]["retry"])
+        with patch.dict(save_evidence.MECHANICS_RULES,anchors="future"):
+            self.assertNotIn("preview",self.report(self.job)["save_evidence"]["jobs"][1])
+        self.assertEqual(self.sent,["extraction"]*6)

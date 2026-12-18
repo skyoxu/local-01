@@ -6,7 +6,13 @@ from . import mechanics as rules, mechanics_patch as patch
 from .native import NativeOutcome
 
 
-def remember(db, scope, task_id, prior, source, raw):
+def _binding(job, source):
+    from . import save_evidence
+    return save_evidence.digest([dict(job),source.metadata,save_evidence.rules("mechanics")])
+
+
+def remember(db, scope, job, prior, source, raw, *, automatic):
+    task_id = job["task_id"]
     # Called while the last rejected native receipt is locked and its exact owner verified.
     try:
         candidate = patch.merge(source, prior.get("patch"), raw)
@@ -16,6 +22,14 @@ def remember(db, scope, task_id, prior, source, raw):
         candidate = patch.encode(prior["patch"]["base"])
     if not preview(source, candidate):
         return
+    if not automatic:
+        # A new diagnostic belongs to today's validator. Keep all original pins and prior feedback.
+        db.execute("""CREATE TABLE IF NOT EXISTS mechanics_recheck_preview (
+            workspace_id TEXT, project_id TEXT, task_id TEXT, binding TEXT, candidate TEXT,
+            PRIMARY KEY(workspace_id,project_id,task_id,binding))""")
+        db.execute("INSERT OR IGNORE INTO mechanics_recheck_preview VALUES(?,?,?,?,?)",
+                   (*scope,task_id,_binding(job,source),candidate))
+        return True
     context = dict(prior, diagnostic_base=candidate, diagnostic_source=source.metadata)
     db.execute("""UPDATE mechanics_correction SET context=?
         WHERE workspace_id=? AND project_id=? AND task_id=?""", (json.dumps(context), *scope, task_id))
@@ -23,18 +37,32 @@ def remember(db, scope, task_id, prior, source, raw):
 
 def attach(db, scope, job, card, doc):
     from . import mechanics_correction, mechanics_state, save_evidence
-    if (card["state"] != "failed" or card.get("correction") != mechanics_correction.LIMIT
-            or card["diagnostic"] != "invalid_mechanics_result" or job["result_id"] or not job["last_sent"]
-            or job["rule_hash"] != save_evidence.rules("mechanics")
+    if (card.get("correction") != mechanics_correction.LIMIT or job["state"] != "failed"
+            or job["diagnostic"] != "invalid_mechanics_result" or job["result_id"] or not job["last_sent"]
             or card.get("generation") != job["last_generation"]):
         return
-    context = mechanics_correction.previous(db, scope, job["task_id"])
     saved = mechanics_state.load(db, scope, job["task_id"])
-    if (saved.document == doc and not saved.review and saved.metadata == context.get("diagnostic_source")
-            and (saved.source_id,saved.revision) == (job["source_id"],job["source_revision"])):
-        view = preview(saved, context.get("diagnostic_base"))
-        if view:
-            card["preview"] = view
+    if (saved.document != doc or saved.review
+            or (saved.source_id,saved.revision) != (job["source_id"],job["source_revision"])):
+        return
+    if card["state"] == "stale" and card.get("can_recheck"):
+        from . import evidence_runtime, gds_sources
+        if (not gds_sources._present(db,"mechanics_recheck_preview")
+                or evidence_runtime.native_state(db,scope,job,None)["state"] != "failed"):
+            return
+        row = db.execute("""SELECT candidate FROM mechanics_recheck_preview
+            JOIN executor_mechanics USING(workspace_id,project_id,task_id)
+            WHERE workspace_id=? AND project_id=? AND task_id=? AND binding=? AND event_id=? AND rule_hash=?""",
+            (*scope,job["task_id"],_binding(job,saved),job["event_id"],job["rule_hash"])).fetchone()
+        if row and (view := preview(saved,row[0])):
+            card.update(state="failed",diagnostic=job["diagnostic"],preview=view,can_recheck=False,
+                        can_correct=False,retry=False)
+    elif card["state"] == "failed" and job["rule_hash"] == save_evidence.rules("mechanics"):
+        context = mechanics_correction.previous(db,scope,job["task_id"])
+        if saved.metadata == context.get("diagnostic_source"):
+            view = preview(saved,context.get("diagnostic_base"))
+            if view:
+                card["preview"] = view
 
 
 def preview(source, text):
