@@ -12,12 +12,52 @@ import './prototype.css'
 type Problem={code:string;reason?:string;lines?:number[];facts?:string[];fact_ids?:string[];fact_id?:string;mechanic_id?:string;
   path?:string[];truncated?:boolean;values?:Record<string,string|number>;check?:string}
 export type Gate={state:string;usable_extractions?:number;layers:Record<string,string>;blockers:number;warnings:number;source_id?:string
-  analysis?:Explanations & {checks:Record<string,string>;scope:string;pending:string[];issues:Problem[];findings:Problem[]}}
+  analysis?:Explanations & {steps_total?:number;steps_traversed?:number;states?:number;recovered?:boolean
+    targets_total?:number;targets_reached?:number;missing_values?:string[];incomplete?:string[]
+    omitted?:{step:number;reason:string}[];checks:Record<string,string>;scope:string;pending:string[];issues:Problem[];findings:Problem[]}}
 type Ref={name:string;sha256:string;line:number;excerpt:string}
 type Layers=Record<string,{status:string;applicability?:string;findings?:{status:string;code:string;sources?:Ref[]}[]}>
 const titles:Record<string,string>={G1:'文档结构与引用',G2:'数值与单位一致性',G3:'规则分支与场景',G4:'数值叠加与复算',
   B1:'初始化',B2:'循环与恢复',B3:'规则冲突',B4:'必要目标可达性',B5:'运行中软锁',B6:'必要资源'}
 const labels:Record<string,string>={pass:'通过',not_applicable:'不适用',block:'阻塞',warning:'待验证'}
+type Analysis=NonNullable<Gate['analysis']>
+const skipped:Record<string,string>={invalid_step:'无法解析规则表达式',unverified_facts:'缺少已核实的原文依据',
+  duplicate_update:'同一步多次修改同一变量，结算顺序不明确',incomplete_event:'同一事件有未核实的分支',
+  missing_value:'读取时尚未赋值',invalid_value:'变量类型不一致或数值超出范围'}
+function checkNote(graph:Analysis,key:string){
+  if(graph.scope==='unavailable')return '没有可核实的状态转移记录。'
+  const notes:Record<string,string>={
+    B1:'尚未找到从初始状态出发的明确操作。',
+    B2:'尚无法确认所有循环都能退出或恢复。',
+    B3:'仍有条件或分支未覆盖，无法排除冲突。',
+    B4:graph.incomplete?.includes('targets')?'部分必要目标缺少有效引用。':
+      graph.targets_total?'已到达 '+graph.targets_reached+' / '+graph.targets_total+' 个必要目标，其余路径尚未证实。':'尚未确认需要到达的目标。',
+    B5:'尚无法排除未覆盖路径中途无操作可选的情况。',
+    B6:'尚无法确认所有路径上的资源都足以继续。'}
+  return notes[key]
+}
+function PlayabilityChecks({graph}:{graph:Analysis}){
+  return <>
+    <h4>原型可执行性</h4>
+    {graph.recovered&&<p>已从本次提取的修补记录恢复状态图，仅按本版已核实的明细复算。</p>}
+    {graph.steps_total!==undefined&&<p data-play-progress="">
+      探索了 {graph.states} 个状态，走过 {graph.steps_traversed} / {graph.steps_total} 条转移规则。
+      {graph.scope==='limit'?'已达计算上限，保留已走通的路径。':graph.scope==='partial'?'仅覆盖部分路径，完整流程仍需试玩验证。':''}
+    </p>}
+    <div className="ls-prototype-grid">{Object.entries(graph.checks).map(([key,value])=>
+      <div key={key} data-check={key} data-tone={value}>
+        <span>{titles[key]}</span>
+        <b>{value==='observed'?(key==='B1'?'已走通开局':'已找到路径'):labels[value]}</b>
+        {value==='warning'&&<small>{graph.findings.some(f=>f.code===key&&f.reason==='conflict')?
+          '已发现可能冲突的分支，请核对下方路径。':checkNote(graph,key)}</small>}
+      </div>)}</div>
+    {!!graph.missing_values?.length&&<p>需要核对首次使用前的取值 · {graph.missing_values.join('、')}</p>}
+    {!!graph.omitted?.length&&<details data-play-omitted="">
+      <summary>查看 {graph.omitted.length} 条未能完整计算的规则</summary>
+      {graph.omitted.map(item=><p key={item.step}>转移规则 #{item.step} · {skipped[item.reason]||'需要核对原文'}</p>)}
+    </details>}
+  </>
+}
 const reasons:Record<string,string>={no_start:'初始状态无法执行操作',no_recovery:'进入循环后无法到达声明的出口',
   conflict:'同一状态与事件对应互斥结果',unreachable:'声明的必要目标无法抵达',stuck:'可进入没有后续操作的非终点状态',
   starved:'当前资源不足，无法继续',mechanic_fact_pending:'机制依据待复核',core_action_missing:'缺少可核实的核心操作或结果',
@@ -89,11 +129,7 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
     })}
     {graph&&<>
       {graph.issues.map(problem)}
-      <h4>原型可执行性</h4>
-      <div className="ls-prototype-grid">{Object.entries(graph.checks).map(([key,value])=>
-        <div key={key} data-tone={value}>{titles[key]}<b>{labels[value]}</b></div>)}</div>
-      {graph.scope!=='complete'&&<p>{graph.scope==='limit'?'状态空间超出检查上限。':graph.scope==='partial'?'本版仅覆盖部分状态。':
-        '本版缺少可核实的状态转移信息。'}相关路径留待试玩验证。</p>}
+      <PlayabilityChecks graph={graph}/>
       <RuleObservations graph={graph} byId={byId} locate={current?locate:undefined}
         show={current?(lines,issue)=>open({lines,issue}):undefined}/>
       {graph.findings.filter((f:Problem&{status?:string})=>f.status==='warning').map(problem)}

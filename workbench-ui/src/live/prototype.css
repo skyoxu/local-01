@@ -10,8 +10,10 @@ body.ls .ls-inspection-heading button.ls-recheck:enabled:is(:hover,:focus-visibl
 .ls-recheck[aria-busy=true] svg{animation:ls-refresh-spin 1s linear infinite}
 .ls-prototype h3 small,.ls-prototype p{color:var(--muted);font-weight:400}
 .ls-prototype-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:8px}
-.ls-prototype-grid>div{display:flex;align-items:center;justify-content:space-between;background:#f5f7f9;gap:6px;
+.ls-prototype-grid>div{display:grid;grid-template-columns:1fr auto;align-content:start;align-items:center;background:#f5f7f9;gap:6px;
   padding:10px 14px;border-radius:10px}
+.ls-prototype-grid small{grid-column:1/-1;line-height:1.5;color:var(--muted)}
+.ls-prototype [data-tone=observed] b{color:#1759ad}
 .ls-prototype [data-tone=pass] b{color:#0a7454}
 .ls-prototype [data-tone=block] b,.ls-prototype[data-gate=blocked] h3{color:#a12620}
 .ls-prototype [data-tone=warning] b,.ls-stages [data-status=warning] b{color:#865111}

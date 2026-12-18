@@ -52,6 +52,18 @@ async function run(){
         assert.match(await group.innerText(),pattern);
         return group;
       }
+      const checks=modal.locator('.ls-prototype-grid');
+      assert.equal(await checks.locator('[data-check]').count(),6);
+      if(sample.incomplete){
+        assert.match(await checks.innerText(),/已走通开局/);
+        assert.match(await checks.innerText(),/已找到路径/);
+        assert.equal(await checks.locator('[data-tone=warning]').count(),4);
+        assert.match(await modal.locator('[data-play-progress]').innerText(),/3 \/ 4/);
+        assert.match(await modal.innerText(),/首次使用前的取值 · charge/);
+        await inspect('data-play-omitted',/转移规则 #4 · 读取时尚未赋值/);
+      }else{
+        assert.equal(await checks.locator('[data-tone=pass]').count(),6);
+      }
       const impact=await inspect('data-rule-impacts',/energy[\s\S]*写入[\s\S]*读取条件/);
       assert.ok((await impact.locator('button:enabled').count())>=2);
       const cycles=await inspect('data-play-cycles',/自环 · 有可达出口/);

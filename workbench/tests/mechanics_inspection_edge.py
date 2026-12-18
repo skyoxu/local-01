@@ -35,6 +35,10 @@ class Example(EvidenceService, TestCase):
             for fact in group["facts"]:
                 fact["source_refs"][0]["source_id"] = work.mechanics.source_id
         raw["playability"] = transitions()
+        if self.incomplete:
+            graph = raw["playability"]
+            graph["values"] = []
+            graph["steps"].append(dict(graph["steps"][-1],event="bonus",guards=["charge>=1"]))
         cards = raw["mechanisms"][0]["facts"]
         cards[0]["detail"] = "UNTRUSTED_DETAIL"
         if self.partial:
@@ -45,11 +49,12 @@ class Example(EvidenceService, TestCase):
         return {"text": json.dumps(raw)}
 
 
-def run(partial):
+def run(partial, incomplete=False):
     case = Example()
     try:
         case.setUp()
         case.partial = partial
+        case.incomplete = incomplete
         case.save(TEXT+"\n\n能量初始为零。每次恢复到一点，出牌消耗一点后结束。\n\n"+_TEXT)
         expected = ["mechanics"]*6 if partial else ["mechanics","pillars"]
         jobs = case.wait_for(lambda rows: len(rows) >= 2 and case.sent == expected and
@@ -66,7 +71,8 @@ def run(partial):
         else:
             assert snapshot["mechanics"]["verified_fact_count"] == 7
         result = harness(case.server, "mechanics-proof", case.workspace.path / "profile",
-                         lambda expect, send: None, script=Path(__file__).with_suffix(".cjs"), partial=partial)
+                         lambda expect, send: None, script=Path(__file__).with_suffix(".cjs"), partial=partial,
+                         incomplete=incomplete)
         assert case.sent == expected
         print(result)
     finally:
@@ -96,3 +102,5 @@ if __name__ == "__main__":
         run(True)
     if len(sys.argv)==1 or sys.argv[1]=="complete":
         run(False)
+    if len(sys.argv)==1 or sys.argv[1]=="incomplete":
+        run(False, True)
