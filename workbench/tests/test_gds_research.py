@@ -112,6 +112,8 @@ class ResearchTests(unittest.TestCase):
                 "base_revision": 1, "gds": {"source_id": None}}
         workflow = GDSRegistry.require(RESEARCH_ID)
         topic = "Public Sokoban conventions"
+        # ADR-0050. Each approved section can steer only the following search.
+        angles = ("core_play", "mechanics", "ratings", "prototyping", "playtesting")
         saved = checkpoint(task["task_id"], task["operation_id"], steps[0])
         for index, step in enumerate(steps):
             work = WorkflowRun(workflow, files, "create", topic, (), saved, index + 1)
@@ -120,6 +122,15 @@ class ResearchTests(unittest.TestCase):
             self.assertNotIn("PRIVATE later input", str(prompt))
             self.assertEqual([name for name in prompt["workflow_files"] if name.startswith("domain-steps/")], [step])
             self.assertEqual(work.research_search, index > 0)
+            if index:
+                self.assertEqual(saved["search_focus"], angles[index-1])
+                supplied = json.loads(work.research_prompt(task, public_sources=[]).rsplit("\n", 1)[1])
+                self.assertEqual(supplied["search_focus"], angles[index-1])
+            fields = work.schema("C")["properties"]
+            if index < 5:
+                self.assertIn(angles[index], fields["next_search_focus"]["enum"])
+            else:
+                self.assertNotIn("next_search_focus", fields)
             link = f"https://example.com/puzzle/{index}"
             headings = ("## Game Domain Research Scope Confirmation", "## Game Industry Analysis", "## Competitive Landscape",
                         "## Regulatory Requirements", "\n".join(self.TECHNICAL), "# Final synthesis")
@@ -132,6 +143,7 @@ class ResearchTests(unittest.TestCase):
             choice = "Complete Research" if index == 5 else "C"
             response = {"state": "awaiting_answer", "step": step, "question": "Confirm this step?", "choices": [choice],
                         "stage_output": draft, "artifacts": [], "records": [], "citations": []}
+            response["next_search_focus"] = angles[index] if index < 5 else "stale suggestion"
             if not index:
                 response["proposed_topic"] = topic
                 with self.assertRaises(NativeOutcome):

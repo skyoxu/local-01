@@ -5,14 +5,15 @@ from hashlib import sha256
 import json
 import re
 
+from . import gds_turn_schema, research_focus
 from .gds_candidates import _artifact_contents
 from . import answer_options, question_groups, research_discovery, brief_progress, gdd_progress, ux_progress, gds_stage_sequence as staged
-from .design_projection import GDS_RECORDS_SCHEMA, _object, gds_evidence_result, gds_evidence_sources
+from .design_projection import _object, gds_evidence_result, gds_evidence_sources
 from .gds_research import (RESEARCH_ID, canonical_research_progress, citation_texts, observed_urls,
                            research_prompt, validate_stage_draft)
 from .gds_registry import RELEASE, Workflow
 from .gds_sources import DesignInput
-from .gds_validation import CHECKLIST, EMPTY_VALIDATION, REPORT, VALIDATION_SCHEMA, validation_report
+from .gds_validation import CHECKLIST, EMPTY_VALIDATION, REPORT, validation_report
 from .native import NativeOutcome
 from .paths import ProjectError
 
@@ -187,38 +188,7 @@ class WorkflowRun:
                 and "reviewed_document" not in self.saved_checkpoint)
 
     def schema(self, creator_input):
-        steps = list(self.steps)
-        completion_step = self.completion_step(creator_input)
-        if completion_step is not None and completion_step not in steps:
-            steps.append(completion_step)
-        properties = {
-            "state": {"type": "string", "enum": ["completed", "awaiting_answer", "blocked"]},
-            "step": {"type": "string", "enum": steps},
-            "question": {"type": "string"},
-            "choices": {"type": "array", "items": {"type": "string"}},
-            "artifacts": {"type": "array", "items": {
-                "type": "object", "required": ["name", "markdown"], "additionalProperties": False,
-                "properties": {"name": {"type": "string", "enum": list(self.filenames)},
-                               "markdown": {"type": "string"}},
-            }},
-            "records": GDS_RECORDS_SCHEMA,
-        }
-        if self.can_ask:
-            properties["answer_options"] = answer_options.schema(question_groups.GROUPS.get(self.mode, steps))
-        if self.mode == "guided":
-            brief_progress.schema(self.saved_checkpoint, creator_input, properties)
-        if self.workflow.id == RESEARCH_ID:
-            properties["citations"] = {"type": "array", "items": {"type": "string"}}
-            if self.steps[0] == research_discovery.SCOPE:
-                properties["proposed_topic"] = {"type": "string"}
-        if self.mode == "validate":
-            properties["validation"] = VALIDATION_SCHEMA
-        if staged.native_steps(self.workflow.id):
-            properties["stage_output"] = {"type": "string"}
-        if completion_step is None and (staged.native_steps(self.workflow.id) or self.mode == ux_progress.MODE):
-            properties["state"]["enum"].remove("completed")
-        return {"type": "object", "required": list(properties), "properties": properties,
-                "additionalProperties": False}
+        return gds_turn_schema.schema(self, creator_input)
 
     def prompt(self, task, creator_input):
         if self.workflow.id == RESEARCH_ID:
@@ -306,6 +276,7 @@ class WorkflowRun:
                 output.setdefault("answer_options", [])
             if self.workflow.id == RESEARCH_ID:
                 output.setdefault("citations", [])
+                research_focus.normalize(output, schema)
             if set(output) != set(schema["required"]) or output["step"] not in schema["properties"]["step"]["enum"]:
                 raise ValueError("Invalid GDS envelope or step.")
             # ADR-0042. Missing creative detail is an optional question, never an execution failure.
@@ -360,6 +331,7 @@ class WorkflowRun:
                             progress.update(research_discovery.scope_reply(self.saved_checkpoint, output))
                         if choices or step != research_discovery.SCOPE:
                             validate_stage_draft(step, output["stage_output"])
+                            research_focus.remember(progress, step, output)
                     progress["research_urls"] = observed
                 result = checkpoint(task["task_id"], task["operation_id"], step, question, choices, metadata=progress)
                 if state == "awaiting_answer":

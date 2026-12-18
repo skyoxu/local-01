@@ -81,6 +81,8 @@ def public(connection, scope, task_id, status):
     saved.pop("revision_feedback", None)
     reviewed = saved.pop("reviewed_document", None)
     saved.pop("research_urls", None)
+    saved.pop("search_focus", None)
+    saved.pop("next_search_focus", None)
     saved.pop("scope_dialogue", None)
     saved.pop("new_scope", None)
     failures = saved.pop("research_failures", 0)

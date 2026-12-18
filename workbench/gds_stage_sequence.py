@@ -214,6 +214,8 @@ def approved_transition(workflow_id, saved, reply):
     progress = {"approved_sections": approved, "pending_reply": reply}
     if workflow_id == RESEARCH_ID:
         progress["research_urls"] = saved.get("research_urls", [])
+        if saved.get("next_search_focus"):
+            progress["search_focus"] = saved["next_search_focus"]
         if current == steps[0]:
             progress["confirmed_topic"] = saved["topic_proposal"]
         elif "confirmed_topic" in saved:

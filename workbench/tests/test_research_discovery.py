@@ -138,3 +138,17 @@ class DiscoveryTests(unittest.TestCase):
             self.assertFalse(restart(message, "retryable"))
         for message in ("怎么改题？", "改题会怎么样？", "不要改题", "改题是什么意思？", "What is a topic?"):
             self.assertFalse(restart(message, "awaiting_answer"), message)
+
+    # ADR-0050. Suggested angles have no authority to dispatch and never introduce model text.
+    def test_next_angle_waits_for_consent_and_tracks_the_approved_revision(self):
+        proposal = self.start("Private notes", dict(scope("Tide game"), next_search_focus="genre"))
+        final = self.reply(proposal, "Change emphasis", dict(scope("Tide game"), next_search_focus="core_play"))
+        self.assertNotIn("next_search_focus", final["gds"]["checkpoint"])
+        self.assertEqual(self.queries, [])
+        self.reply(final, "C", None)
+        self.assertEqual(self.queries, ["Tide game gameplay core loop player decisions design analysis"])
+
+    def test_unknown_angle_cannot_become_query_text_or_block_publication(self):
+        first = self.start("Private notes", dict(scope("Tide game"), next_search_focus="private free text"))
+        self.reply(first, "C", None)
+        self.assertEqual(self.queries, ["Tide game game industry and market analysis"])

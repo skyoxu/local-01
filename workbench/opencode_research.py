@@ -8,6 +8,7 @@ from .gds_research import RESEARCH_UNAVAILABLE, is_public_https
 from .native import NativeOutcome
 from .request_policy import research_topic
 from .research_discovery import public_topic
+from . import research_focus
 
 
 LOGIN_REQUIRED = "opencode_research_login_required"
@@ -18,15 +19,6 @@ RESEARCH_AUTH_BLOCKERS = (LOGIN_REQUIRED, MODEL_UNAVAILABLE)
 CHAT_AUTH_BLOCKERS = (CHAT_LOGIN_REQUIRED, CHAT_MODEL_UNAVAILABLE)
 PROVIDER = "tinyfish"
 CHATGPT_MODEL = {"id": "gpt-6.2-sol", "providerID": "openai"}
-
-_STAGE_QUERIES = {
-    "step-02-domain-analysis.md": "game industry and market analysis",
-    "step-03-competitive-landscape.md": "game competitors and design comparisons",
-    "step-04-regulatory-focus.md": "official video game age rating and storefront requirements ESRB PEGI IARC",
-    "step-05-technical-trends.md": "game engines platform requirements and technology trends",
-    "step-06-research-synthesis.md": "game design research official sources and implementation recommendations",
-}
-
 
 def search_scope(scope):
     return {
@@ -185,7 +177,9 @@ def collect_public_sources(api, workflow, stop, native_http_error, *, before_sea
         raise SearchFailure()
 
     phase = workflow.steps[0].rsplit("/", 1)[-1]
-    goal = _STAGE_QUERIES.get(phase)
+    saved = getattr(workflow, "saved_checkpoint", {})
+    angle = research_focus.select(phase, saved.get("search_focus"))
+    goal = research_focus.goal(phase, angle)
     if not goal:
         raise NativeOutcome("unavailable", "executor_contract_unverified")
     topic = " ".join(confirmed.split())[:600]
@@ -213,8 +207,8 @@ def collect_public_sources(api, workflow, stop, native_http_error, *, before_sea
         excerpt = item.get("content")
         evidence.setdefault(url, {"url": url, "title": title[:280] if isinstance(title, str) else "",
                                   "excerpt": excerpt[:1800] if isinstance(excerpt, str) else ""})
-        if len(evidence) == 12:
+        if len(evidence) == (64 if angle else 12):
             break
     if not evidence:
         raise SearchFailure()
-    return list(evidence.values())
+    return research_focus.rank(list(evidence.values()), topic, goal, saved.get("research_urls", ()))

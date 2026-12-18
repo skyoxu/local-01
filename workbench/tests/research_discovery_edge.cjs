@@ -77,7 +77,7 @@ async function run() {
     await checkpointReply("Harbor game");
     await wait("待确认的公开检索主题 · Harbor game");
     await checkOrder("Harbor game");
-    const confirmSearch = page.getByRole("button",{name:"确认并开始公开搜索"});
+    const confirmSearch = chat("checkpoint").getByRole("button",{name:"确认并开始公开搜索"});
     const suggest = page.getByRole("button",{name:"修改建议",exact:true});
     await confirmSearch.waitFor();
     assert.equal(await suggest.count(),0);
