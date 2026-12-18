@@ -71,7 +71,10 @@ def material(db, scope, session, *, ancestry=None):
     source = session["source"]
     version = source["version_id"]
     items, _ = artifact_revisions.history(db, scope, project, version)
-    if session["offer"].get("moment") == "preflight":
+    if session["offer"].get("moment") == "mechanic":
+        from .mechanic_grill import offer
+        valid = session["offer"] == offer(db, scope, project, items, session["offer"]["focus"])
+    elif session["offer"].get("moment") == "preflight":
         from .delivery_grill import verify
         verify(db, scope, project, session)
         item = items.get(version)
@@ -117,7 +120,7 @@ def views(db, scope, project, items, worker_id=None):
 
     result = {offer["task_id"]: _view(db, scope, project, offer, worker_id) for offer in _offers(db, scope, project, items)}
     for session in stage_history(db, scope):
-        if session["offer"].get("moment") == "preflight":
+        if session["offer"].get("moment") in ("preflight", "mechanic"):
             continue
         task = session["offer"]["task_id"]
         if session["source"]["revision"] != project["revision"]:
@@ -239,6 +242,9 @@ def _change(db, scope, path, project, session, body):
 
 def request(db, project, path, scope, body, worker_id):
     keys = {"name", "project_id", "stage_task"}
+    focused = body["stage_task"] == "mechanic"
+    if focused:
+        keys.add("focus")
     reading = set(body) == keys
     if not reading:
         keys.update(("operation_id", "action", "interview_id", "revision", "version"))
@@ -265,7 +271,12 @@ def request(db, project, path, scope, body, worker_id):
     items, _ = artifact_revisions.history(db, scope, project)
     if not isinstance(body["stage_task"], str):
         raise ProjectError("invalid_request", "Select an original stage task.")
-    if body["stage_task"].startswith("delivery-"):
+    if focused:
+        from .mechanic_grill import offer as focused_offer
+        if "view_guard" in body or body.get("action") not in (None, "accept", "pause", "resume", "answer", "end"):
+            raise ProjectError("invalid_request", "Use the original editor to preview mechanic changes.")
+        observed = _view(db, scope, project, focused_offer(db, scope, project, items, body["focus"]), worker_id)
+    elif body["stage_task"].startswith("delivery-"):
         from . import delivery_grill
         observed = delivery_grill.current(db, scope, project, path, worker_id)
         if (not observed or body["stage_task"] != observed["offer"]["task_id"]
