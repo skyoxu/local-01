@@ -316,7 +316,8 @@ class Delivery(ReviewCases, EvidenceService, unittest.TestCase):
         self.api.request("POST", INTAKE_ROUTE, note.payload(**self.scope))
         card = next(j for j in self.report(job)["save_evidence"]["jobs"] if j["kind"] == "mechanics")
         self.assertTrue(card["retry"])
-        self.retry(job)
+        with patch("workbench.operation_access.browser_action", return_value=True):
+            self.retry(job)
         done = self.finish()[-1]
         for key in ("event_id", "input_hash", "rule_hash", "task_id", "operation_id", "source_id",
                     "version_id", "executor", "epoch", "subject"):

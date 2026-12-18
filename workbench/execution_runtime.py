@@ -191,7 +191,7 @@ class ExecutionRuntime:
     def _control(self, store, body):
         if body.get("action") in ("recover", "reconcile", "retry_unsent"):
             with self.recovery_lock:
-                return self._recover(store, body)
+                return self._recover(store, body, direct=True)
         task, prompt = execution_runs.control(store, body)
         if prompt is not None:
             return self._schedule(store, task, prompt)
@@ -203,7 +203,7 @@ class ExecutionRuntime:
                     work.stop.set()
         return task
 
-    def _recover(self, store, body):
+    def _recover(self, store, body, *, direct=False):
         task, _ = execution_runs.control(store, body, inspect_only=True)
         run = task.get("run", {})
         native_review = (task["executor"] == "opencode" and run.get("dispatch_state") == "uncertain"
@@ -212,7 +212,8 @@ class ExecutionRuntime:
             return task
         if execution_runs.can_retry_unsent(task):
             source = (task.get("mechanics") or {}).get("source_id")
-            extracting = source and body["action"] != "reconcile" and operation_access.browser_action()
+            # The evidence retry endpoint already holds the same lock during internal recovery.
+            extracting = direct and source and body["action"] != "reconcile" and operation_access.browser_action()
             with self._assessment(store, source) if extracting else nullcontext():
                 with operation_access.commit(), execution_results.inspect(store, task) as observation:
                     if observation.difference is not None:
