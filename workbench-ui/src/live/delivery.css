@@ -185,3 +185,11 @@ body #flow-summary button.delivery-action[data-gate=blocked]:enabled:not([data-r
 body #flow-summary button.delivery-action[data-gate=blocked]:enabled:not([data-reason]):is(:hover,:focus-visible) { background: #941c27; }
 body #flow-summary button.delivery-action[data-gate=warning]:enabled:not([data-reason]) { background: #2563eb; }
 body #flow-summary button.delivery-action[data-gate=warning]:enabled:not([data-reason]):is(:hover,:focus-visible) { background: #1d4ed8; }
+
+.ls .ls-inspection-body.ls-delivery {padding:16px 22px 24px}
+body #flow-summary button.delivery-action[data-completed=true]:enabled:not([data-reason]) {
+  background:#08764f; color:white; text-decoration:line-through;
+}
+body #flow-summary button.delivery-action[data-completed=true]:enabled:not([data-reason]):is(:hover,:focus-visible) {
+  background:#065d40;
+}

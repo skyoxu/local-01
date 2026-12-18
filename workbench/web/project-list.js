@@ -406,6 +406,12 @@ function bindProjectProgress(document) {
     const key = JSON.stringify([steps, progress, needsMechanics, ux?.result, uxBusy, snapshot?.mechanic, source, h1, review, roots, state.delivery?.generation, delivery?.reason, delivery?.snapshot_id, state.designSource, selected.id]);
     if (key === signature) return;
     signature = key;
+    const current = state.delivery;
+    const step = progress.sign === "done" && delivery?.owner?.can_export ? ["export","导出交付包"] :
+      progress.sign === "signable" ? ["sign","创作者签认（H1）"] :
+      !needsMechanics && review && !review.disabled && !review.inspect && review.gate !== "blocked" && progress.review !== "done"
+        ? ["review", progress.review === "active" ? "查看预审进度" : review.text] : null;
+    list.deliveryAction = step ? {project:selected.id, id:step[0], label:step[1], generation:current.generation} : null;
     if (list.refreshGuide) Promise.resolve().then(()=>list.refreshGuide?.());
     list.replaceChildren(...steps.map(([id, title], index) => {
       const row = document.createElement("li"), status = progress[id] || "waiting";
@@ -442,10 +448,13 @@ function bindProjectProgress(document) {
       button.title = (progress[id] === "done" ? "已有记录" :
         [canOpenPreflight(delivery) ? (progress.review === "active" ? "核对中" : "查看预审与访谈") : "待核对交付组合",
           progress.sign === "signable" ? "核对所见版本" : progress.review === "done" ? "请刷新并核对预审结果" : "请先通过交付预审，再进行创作者签认。", delivery?.owner?.can_export ? "核对并导出" : delivery?.owner?.current ? "请核对登录和签认快照" : receipt ? "选择已签认快照" : "请先完成创作者签认（H1），再导出交付包。"][i]);
-      if (id === "sign" && progress.sign === "signable" || id === "export" && receipt &&
+      if (id !== "export" && progress[id] === "done") button.dataset.completed = "true";
+      if (id === "sign" && ["signable","done"].includes(progress.sign) || id === "export" && receipt &&
           (!delivery?.owner?.current || delivery.owner.can_export)) {
         button.disabled = false;
-        button.addEventListener("click", () => document.getElementById(id === "export" && delivery?.owner?.current ? "delivery-export" : "delivery-owner")?.focus());
+        button.setAttribute("aria-haspopup","dialog");
+        const generation = state.delivery.generation;
+        button.addEventListener("click", () => button.isConnected && list.openOwner?.(id,generation));
       }
       if (id === "review" && review) {
         button.disabled = !!review.disabled;

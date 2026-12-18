@@ -50,7 +50,8 @@ async function run(){
       await dialog.getByRole("button",{name:"关闭交付预审"}).click();
       await dialog.waitFor({state:"hidden"});
     }
-    await reopen();
+    await at("#project-chat-actions .action-go").filter({hasText:"交付预审"}).click();
+    await dialog.waitFor();
     await at('.ls-delivery[data-root="'+sample.root+'"]').waitFor();
     assert.equal(await at("[data-root-choice]").count(),0);
     assert.deepEqual(writes,["prepare"]);
@@ -235,15 +236,23 @@ async function run(){
     await guide.filter({hasText:"签认"}).waitFor();
     await click("前往创作者签认");
     await dialog.waitFor({state:"hidden"});
-    assert.ok(await at("#delivery-owner").evaluate(el=>el===document.activeElement));
+    const ownerDialog=page.getByRole("dialog",{name:"创作者签认（H1）"});
+    await ownerDialog.waitFor();
+    await button("关闭交付操作").click();
+    const signedAction=at("#project-chat-actions .action-go").filter({hasText:"创作者签认"});
+    await signedAction.waitFor();
+    assert.deepEqual(await selector.evaluate(el=>[getComputedStyle(el).backgroundColor,getComputedStyle(el).textDecorationLine]),["rgb(8, 118, 79)","line-through"]);
     await ask(/已登录的用户/);
     assert.equal(await summary.getByRole("button",{name:/签认.*H1|H1.*签认/}).first().getAttribute("data-reason"),null);
     const exportShortcut=summary.getByRole("button",{name:/导出交付包/});
     assert.ok(await exportShortcut.getAttribute("data-reason"));
     await exportShortcut.click();
     await at(".ls-summary-tip").filter({hasText:/签认/}).waitFor();
+    await signedAction.click();
+    await ownerDialog.waitFor();
     assert.ok(await button("确认所见版本并签认 H1").isDisabled());
     assert.equal(await at("#delivery-owner").getByRole("checkbox").isChecked(),false);
+    await button("关闭交付操作").click();
     await reopen();
     await passedReview();
     await close();

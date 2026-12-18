@@ -114,7 +114,7 @@ function Decisions({items}:{items?:Decision[]}){
   </article>)
 }
 
-export function DeliveryOwner({catalog,view,locked,confirm,open,download,downloadHistory,feedback}:{catalog:()=>Catalog;view:DeliveryView;locked:boolean;
+export function DeliveryOwner({exporting,catalog,view,locked,confirm,open,download,downloadHistory,feedback}:{exporting?:boolean;catalog:()=>Catalog;view:DeliveryView;locked:boolean;
     download:()=>void;feedback:string;
     confirm:(command:Confirmation)=>void;open?:(key:string)=>void;downloadHistory?:(receipt:Receipt)=>void}){
   const [agreed,agree]=useState(false)
@@ -140,10 +140,10 @@ export function DeliveryOwner({catalog,view,locked,confirm,open,download,downloa
   }
   const before=changes(state.since_preflight),previous=changes(state.changes)
   return <fieldset id="delivery-owner" tabIndex={-1} disabled={locked}>
-    <legend>创作者签认 H1</legend>
+    <legend>{exporting?"核对签认快照后下载":"创作者签认 H1"}</legend>
     <Decisions items={state.decisions}/>
     {view.snapshot_id?<p role="status">{state.current?'只读快照 · 输入 @ 仅引用这次冻结的文字原件。':'快照原件无法核实，请返回项目目录。'}</p>:
-      view.root_id&&<>
+      !exporting&&view.root_id&&<>
         {before&&<p role="alert">自上次预审变更 · {before}。请核实后手动复审。</p>}
         {previous&&<p>与上次签认不同 · {previous}</p>}
         <Differences title="上次预审对照" data={state.preflight_comparison}/>

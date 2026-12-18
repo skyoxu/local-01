@@ -24,7 +24,7 @@ async function run(){
     await at("#studio-summary-toggle").waitFor();
     await page.waitForFunction(id=>studioNavigation()?.thread===id,sample.anchor);
     await at("#project-chat-threads:enabled").waitFor({state:"attached"});
-    await record.waitFor();
+    await at("#flow-summary [data-action=export]:not([data-reason])").waitFor();
   };
   const ask=async text=>{
     await at("#project-chat-text").fill(text);
@@ -34,7 +34,7 @@ async function run(){
     assert.equal(count(),n);
     assert.ok(await top.isEnabled());
     await top.click();
-    assert.equal(await page.evaluate(()=>document.activeElement.id),"delivery-export");
+    await at("dialog[open] #delivery-export").waitFor();
     assert.equal(count(),n);
     const waiting=page.waitForEvent("download");
     await download.click();
@@ -62,8 +62,10 @@ async function run(){
     await next("first");
     await page.reload();
     await ready();
+    await top.click();
     await record.getByRole("button",{name:/打开只读快照/}).click();
     await at("#delivery-owner").getByText(/只读快照 · 输入/).waitFor();
+    await button("关闭交付操作").click();
     await ask("怎么导出？");
     await at("#project-chat-guide-note").filter({hasText:/修订 3.*单独导出/}).waitFor();
     assert.equal(count(),1);
@@ -84,6 +86,7 @@ async function run(){
     await record.locator('[data-generated="'+lost+'"]').waitFor();
     await page.reload();
     await ready();
+    await top.click();
     await record.locator('[data-generated="'+lost+'"]').waitFor();
     assert.equal(count(),3);
     assert.equal(extraDownloads,0);

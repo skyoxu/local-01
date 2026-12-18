@@ -51,6 +51,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       const node = check ? byId("rule-checks") : id === "catalog" ? document.querySelector(".ls-artifacts") :
         byId("flow-summary")?.querySelector('[data-action="'+id+'"]');
       if (!node || node.closest("[hidden]")) return setNote("当前版本还没有对应材料，请先核对 GDD 选择。");
+      if (node.matches?.("button.delivery-action")) return node.click();
       if (check) node.open = true;
       if (version && picker.value === version && picker.dataset.digest === digest) {
         const selected = Array.from(node.querySelectorAll("button.ls-artifact")).find(item =>
@@ -60,10 +61,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
           setNote("请在项目成果中返回全部版本，核对所选文件。");
       }
       node.scrollIntoView({block:"nearest"});
-      if (node.tagName === "BUTTON") {
-        node.focus({preventScroll:true});
-        setNote(node.dataset.reason || node.title);
-      }
+      if (node.tagName === "BUTTON") node.focus({preventScroll:true});
     });
   }
   function visit(state, id, extract=false) {
@@ -161,7 +159,12 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const source = analysis?.kind === "chat" && !analysis.inherited && analysis.reply &&
       analysis.thread_id === state.threadId && analysis.operation_id !== state.dismissedActions && !state.referenceChoice
       && !signed && !state.stageScreen && !state.attachmentReading ? analysis.operation_id : null;
-    const quiet = !raw && !source && state.mode === "chat" && (state.threadId === null || !state.turns.length ||
+    const offer = flow?.deliveryAction;
+    const handoff = !state.designNext?.extract && offer?.project === state.project.id && flow.delivery?.project_id === offer.project &&
+      flow.delivery.generation === offer.generation && !busy(turn) && !answering && !raw && !source &&
+      (state.mode === "chat" || state.mode === "design" && (signed || !stage || stage === "direction" && ux?.saved) && (!merged || session.status === "offered")) &&
+      !(state.mode === "chat" && state.dismissedActions && state.dismissedActions === state.turns.at(-1)?.operation_id) && offer;
+    const quiet = !handoff && !raw && !source && state.mode === "chat" && (state.threadId === null || !state.turns.length ||
       state.dismissedActions === state.turns.at(-1)?.operation_id);
     // Keep unique navigation shortcuts, including a pending task in another design stream.
     const shortcuts = !unavailable && state.mode !== "research" && !answering && !busy(turn) &&
@@ -173,7 +176,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     skip.hidden = skip.hidden || !shortcuts;
     const progress = state.mode === "design" && point && !busy(turn) &&
       globalThis.checkpointRecommendation?.(state,turn,point,interview && session);
-    if (raw || source || progress) next.hidden = skip.hidden = true;
+    if (raw || source || progress || handoff) next.hidden = skip.hidden = true;
     if (unavailable || quiet && next.hidden && skip.hidden) {
       card.hidden = true;
       signature = null;
@@ -181,7 +184,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     }
     card.hidden = false;
     const key = JSON.stringify([state.threadId, state.mode, stage, state.turns.at(-1)?.operation_id,
-      quiet, progress, raw && state.attachment.filename, source, interviewGuide, next.hidden, skip.hidden,
+      quiet, handoff, progress, raw && state.attachment.filename, source, interviewGuide, next.hidden, skip.hidden,
       choiceKey, help, session?.status, session?.in_flight?.status, merged, task?.can_repeat_search, pendingChoice, detail, task?.previous_question?.id, resume, waiting?.operation_id, task?.status, busy(turn), disabled,
       gds?.pending_reply !== undefined, state.needsResearch, state.dismissedActions,
       briefs.map(x=>x.version_id), drafts.map(x=>[x.version_id,draftStage(x)]), state.hasDesign, state.guideSource, state.designNext, ux?.saved, ux?.busy, signed]);
@@ -196,7 +199,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       buttons.append(next,skip);
       card.replaceChildren(title,buttons,feedback);
       if (quiet) { title.hidden = true; return; }
-      if (!progress && help && !interviewGuide && !raw && !source) {
+      if (!handoff && !progress && help && !interviewGuide && !raw && !source) {
         const hint = document.createElement("span");
         hint.className = "chat-step-help";
         hint.textContent = help;
@@ -285,7 +288,11 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         focusMode("chat");
       };
       if (progress) showCheckpointRecommendation(progress,title,action,send,leave,{state,turn,tell,childChat,session});
-      else if (state.mode === "chat") {
+      else if (handoff) {
+        title.textContent = "交付";
+        action(handoff.label,()=>handoff.id === "review" ? flow.openDelivery?.() : flow.openOwner?.(handoff.id,handoff.generation),true);
+        if (state.mode === "design" || state.turns.length) action(state.mode === "design" ? "退出流程" : "继续讨论",leave);
+      } else if (state.mode === "chat") {
         title.textContent = stageQuestion(state,waiting) ? "深入访谈" : waiting ? publicDesignLabel(waiting.activity.gds.workflow_id) : resume ? "GDD 创作" : "把讨论带入游戏设计";
         action(resume ? "继续上次工作" : "开始GDD创作",()=>resumeCreation(state,focusMode),true);
         action("继续讨论",leave);

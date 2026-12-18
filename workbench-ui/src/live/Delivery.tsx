@@ -7,7 +7,7 @@ import {ConfirmRefresh} from './ConfirmRefresh.tsx'
 import {current} from './navigation.ts'
 import {Preflight,nextStep,reviewGuide,type Change,type Report,type Interview} from './Preflight.tsx'
 import {refused,useDeliveryReadback} from './useDeliveryReadback.ts'
-import {DeliveryOwner,pendingConfirmation,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
+import {pendingConfirmation,recoverConfirmation,submitConfirmation,type Confirmation,type Owner} from './DeliveryOwner.tsx'
 import {exportFailure,exportNotice,type ExportNotice} from './exportFeedback.ts'
 import {ReviewRepair,repairing,type Repair} from './ReviewRepair.tsx'
 import {ReviewMaterials,ExtractionNotice} from './ReviewMaterials.tsx'
@@ -32,7 +32,7 @@ export type DeliveryView={prototype?:Gate;root_id:string|null;generation:number;
   root?:FileRef&Reference;roots:FileRef[];files:FileRef[];members:FileRef[];eligible:boolean;gaps:Gap[]
   options:Record<string,Option[]>;pins:Record<string,Option>;layers?:Record<string,string>
   source?:{id:string};operation_id?:string;applied_generation?:number}
-type Flow=HTMLElement&{reviewEntry?:typeof reviewEntry;observe:(fields:{delivery?:DeliveryView})=>void;refreshDelivery?:()=>Promise<DeliveryView|undefined>
+type Flow=HTMLElement&{openOwner?:(kind:"sign"|"export",generation:number)=>void;reviewEntry?:typeof reviewEntry;observe:(fields:{delivery?:DeliveryView})=>void;refreshDelivery?:()=>Promise<DeliveryView|undefined>
   openDelivery?:()=>void;preparePreflight?:(generation:number)=>void;changedDelivery?:()=>void;delivery?:DeliveryView;prepareDelivery?:()=>boolean}
 type Action={action:string;snapshot_id?:string;kind?:string;id?:string;version_id?:string}
 declare function saveHandoffZip(document:Document, blob:Blob, confirmationId:string):void
@@ -186,7 +186,7 @@ export function useDelivery(visible:boolean){
       if(!active())return
       const data=flow.delivery
       current().setRight(true)
-      if(data?.root_id&&!data.snapshot_id&&!data.owner?.current)enter(data.generation)
+      if(data&&!data.snapshot_id&&!data.owner?.current)enter(data.generation)
     }
     void update()
     return ()=>{owner.alive=false;delete flow.refreshDelivery;delete flow.reviewEntry;delete flow.openDelivery;enter(undefined)}
@@ -200,7 +200,7 @@ export function useDelivery(visible:boolean){
   const feedback=exportNotice(notice,nav,error?undefined:view?.owner?.current?.snapshot_id,error?undefined:view?.owner)
   const preflightProgress=launch===owner||view?.preflight?.status==='running'
     ? error?'正在核对交付预审结果…':'正在进行交付预审…' : ''
-  return {view,busy,error,update,recovery,entry,enter,download,feedback,preflightProgress,catalog:()=>nav.artifacts}
+  return {openOwner:(kind:"sign"|"export",generation:number)=>flow.openOwner?.(kind,generation),view,busy,error,update,recovery,entry,enter,download,feedback,preflightProgress,catalog:()=>nav.artifacts}
 }
 
 export function Delivery({controller,evidence}:{controller:ReturnType<typeof useDelivery>;evidence?:EvidenceView}){
@@ -332,9 +332,8 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
       {error&&<p role="alert">{error}</p>}
       {controller.feedback.summary&&<p role="status">{controller.feedback.summary}</p>}
       {view?.snapshot_id&&<button type="button" disabled={locked} onClick={()=>void update({action:'directory'})}>返回项目目录</button>}
-      {view&&!error&&(view.root_id||view.owner?.history.length)?<DeliveryOwner catalog={controller.catalog} key={view.owner?.seen||view.generation}
-        view={view} locked={locked} feedback={controller.feedback.inline} download={()=>void controller.download()} confirm={command=>void update(undefined,command)}
-        open={snapshot_id=>void update({action:'snapshot',snapshot_id})}/>:null}
+      {!!view?.owner?.history.length&&<button type="button" aria-haspopup="dialog"
+        onClick={()=>controller.openOwner('export',view.generation)}>查看签认与导出记录</button>}
       <dialog ref={review} className="ls-inspection ls-review-dialog" aria-label="交付预审" onClose={e=>{if(!e.currentTarget.open)requestReview('')}}>
         <InspectionHeader id={tabs} name="交付预审内容" close="关闭交付预审" select={selectPage}
           labels={ready&&view?['交付预审','关联材料 · '+view.files.length]:['交付预审']} active={active}/>
@@ -354,7 +353,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
               {view.owner?.can_confirm&&view.preflight?.review_id&&!view.owner.current&&
                 <button type="button" className="primary ls-sign-next" disabled={locked} onClick={()=>{
                   review.current?.close()
-                  document.getElementById('delivery-owner')?.focus()
+                  controller.openOwner('sign',view.generation)
                 }}>前往创作者签认</button>}
               {view.source&&view.gaps.some(g=>layers[g.location]||g.location==='mechanics')&&<>
                 <ReviewRevision key={view.root_id} view={view} disabled={locked}>

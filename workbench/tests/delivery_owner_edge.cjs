@@ -29,7 +29,7 @@ async function run(){
     await page.waitForFunction(id=>studioNavigation()?.thread===id,sample.anchor);
     await at("#project-chat-threads:enabled").waitFor({state:"attached"});
   };
-  const refresh=async()=>{await click("刷新选材");await click("确认刷新");};
+  const refresh=async()=>{await click("重新读取交付记录");};
   const agree=owner.getByRole("checkbox");
   const decision=async()=>{
     const text=await owner.locator('[data-decision="defer"]').innerText();
@@ -41,6 +41,7 @@ async function run(){
     await page.goto(sample.bootstrap,{waitUntil:"commit"});
     await at('.ls-folder button[title="Harbor"]').click();
     await ready();
+    await at("#flow-summary [data-action=sign]:not([data-reason])").click();
     await agree.waitFor();
     assert.ok(await send.isDisabled());
     const top=at("#flow-summary").getByRole("button",{name:/签认.*H1|H1.*签认/}).first();
@@ -52,14 +53,15 @@ async function run(){
     assert.ok((await owner.innerText()).includes(sample.owner));
     assert.equal(await at('#project-flow [data-step="sign"]').getAttribute("data-status"),"signable");
     assert.ok(await top.isEnabled());
+    await click("关闭交付操作");
     await top.click();
-    assert.equal(await page.evaluate(()=>document.activeElement.id),"delivery-owner");
+    await at("dialog[open] #delivery-owner").waitFor();
     assert.ok(await send.isDisabled());
     await agree.check();
     await decision();
     const changed=await next("viewed");
     await send.click();
-    await at(".ls-delivery > [role=alert]").filter({hasText:/未核实签认回执/}).waitFor();
+    await at(".ls-delivery > [role=alert]:visible").first().filter({hasText:/未核实签认回执/}).waitFor();
     await refresh();
     await owner.getByText(/自上次预审变更/).waitFor();
     assert.ok(await send.isDisabled());
@@ -78,7 +80,7 @@ async function run(){
     await page.route("**/delivery/confirm",route=>route.abort(),{times:1});
     await agree.check();
     await send.click();
-    await at(".ls-delivery > [role=status]").filter({hasText:/未查到本次签认记录/}).waitFor();
+    await at(".ls-delivery > [role=status]:visible").first().filter({hasText:/未查到本次签认记录/}).waitFor();
     assert.deepEqual(reads,[writes[1]]);
     assert.equal(writes.length,2);
     assert.equal(await agree.isChecked(),false);
@@ -86,14 +88,14 @@ async function run(){
     reads.length=0;
     await agree.check();
     await send.click();
-    await at(".ls-delivery > [role=alert]").filter({hasText:/未核实签认回执/}).waitFor();
+    await at(".ls-delivery > [role=alert]:visible").first().filter({hasText:/未核实签认回执/}).waitFor();
     const saved=await next("interrupted");
     const pending=()=>page.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith("local01.h1."))
       .map(k=>sessionStorage.getItem(k)));
     assert.deepEqual(await pending(),[writes[2]]);
     const receipt="**/delivery/receipt";
     await page.route(receipt,route=>route.abort());
-    const waiting=()=>at(".ls-delivery > [role=alert]").filter({hasText:/网络恢复后/}).waitFor();
+    const waiting=()=>at(".ls-delivery > [role=alert]:visible").first().filter({hasText:/网络恢复后/}).waitFor();
     await page.waitForRequest(receipt);
     await waiting();
     assert.deepEqual(await pending(),[writes[2]]);
@@ -107,19 +109,25 @@ async function run(){
     await context.setOffline(true);
     await context.setOffline(false);
     const record=at('[data-snapshot="'+saved.snapshot+'"]');
+    await at("#project-chat-actions .action-go").filter({hasText:"导出交付包"}).click();
     await record.waitFor();
+    for(const id of ["review","sign"])assert.deepEqual(await at("#flow-summary [data-action="+id+"]").evaluate(el=>
+      [getComputedStyle(el).backgroundColor,getComputedStyle(el).textDecorationLine]),["rgb(8, 118, 79)","line-through"]);
     assert.ok((await record.textContent()).includes(saved.digest));
     assert.equal(await at('#project-flow [data-step="sign"]').getAttribute("data-status"),"done");
     assert.deepEqual(await pending(),[]);
     assert.ok(reads.length>=3&&reads.every(op=>op===writes[2]));
     assert.equal(writes.length,3);
     assert.ok(await button("导出此快照并下载").isEnabled());
+    await click("关闭交付操作");
     await at("#project-chat-text").fill("下一步？");
     await at("#project-chat-send").click();
     await at("#project-chat-guide-note").filter({hasText:/单独导出/}).waitFor();
+    await at("#flow-summary [data-action=export]").click();
     await record.getByRole("button",{name:/打开只读快照/}).click();
     await owner.getByText(/只读快照 · 输入/).waitFor();
     await decision();
+    await click("关闭交付操作");
     await at("#project-chat-text").fill("@");
     const options=at("#project-chat-mentions [role=option]");
     await options.first().waitFor();
