@@ -278,7 +278,7 @@ export function VersionInspection({view:live,delivery}:{view?:Snapshot;delivery:
     onClose={e=>{if(e.target===e.currentTarget&&!e.currentTarget.open)close()}}>
     <PrototypeCheck {...{project,version,sha,revision,message}} report={data?.mechanics} gate={data?.prototype}
       filename={view?.source?.filename??selected.filename??''} current={view?.source_status==='current'} layers={view?.layers}
-      heading={title=>view?<CheckHeading view={view} inspection={title}/>:title}
+      heading={title=>view?<CheckHeading view={view} inspection={title} dismiss={()=>dialog.current?.close()}/>:title}
       recovery={data&&<InspectionReselect key={version} delivery={delivery} version={version} dismiss={()=>dialog.current?.close()}/>}
       checks={view&&<div key={version}><InspectionRepair delivery={delivery} version={version}/><StageDetails view={view} stage={stage}/><RuleHelp/></div>}
       empty={data&&<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
@@ -306,7 +306,7 @@ function inspectVersion(view:Snapshot,layer?:string){
   document.dispatchEvent(new CustomEvent('local01-inspect-version',{cancelable:true,
     detail:{project:view.project_id,source:view.source?.id,version:view.save_evidence?.version_id,layer}}))
 }
-function CheckHeading({view,inspection}:{view:Snapshot;inspection?:React.ReactNode}){
+function CheckHeading({view,inspection,dismiss}:{view:Snapshot;inspection?:React.ReactNode;dismiss?:()=>void}){
   const form=id('rule-check-form') as HTMLFormElement, submit=form.querySelector('button')!
   const picker=id('rule-check-source') as HTMLSelectElement, note=id('rule-check-note')
   const {last,kind}=useContext(EvidenceRefresh)
@@ -327,8 +327,14 @@ function CheckHeading({view,inspection}:{view:Snapshot;inspection?:React.ReactNo
   const available=view.source_status==='current'&&!disabled&&!running
   function recheck(){
     if(!available||submit.disabled||panel().hidden||read()!==view||
-        view.project_id!==current().active||picker.value!==view.source?.id)return
+        view.project_id!==current().active||picker.value!==view.source?.id){
+      show('当前稿件或核验状态已变化，请重新打开本版核验。')
+      return
+    }
+    // ADR-0046. The shared controller locks the submit button synchronously on acceptance.
     form.requestSubmit()
+    if(submit.disabled)dismiss?.()
+    else show('尚未启动核验，请核对当前稿件与工作台连接。')
   }
   const hint=view.source_status==='historical'?'历史版本仅供查看':running?'正在核验或更新三问与支柱评审':
     !available?'暂时无法重新核验':'重新核验\n文档结构与引用通过后，将使用模型额度更新原型三问及支柱评审。'
@@ -346,6 +352,8 @@ function CheckHeading({view,inspection}:{view:Snapshot;inspection?:React.ReactNo
           {action}
         </div>
       </div>}
+    {inspection&&view.source_status==='current'&&!kind&&!available&&
+      <div role="status" className="ls-check-message">{hint}，请稍后再试。</div>}
     {saved&&!kind&&!running&&<JobCard job={saved} key={saved.event_id}/>}
     {last&&<div className="ls-check-message" role="status" data-local-recheck="">
       <strong>{last.time} · G1–G4 已复算{last.unchanged?' · 结果未变':''}</strong>

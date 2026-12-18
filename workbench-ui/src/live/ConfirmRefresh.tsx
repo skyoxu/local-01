@@ -38,10 +38,12 @@ export function ConfirmRefresh({inline,kind,label,hint,disabled,file,description
         cancel.current?.focus()
       }}>
         <div className="ls-row">
-          <Dialog.Title>{label}？</Dialog.Title>
+          <Dialog.Title>{inline?'确认重新核验':label}？</Dialog.Title>
           <Dialog.Close aria-label="关闭" type="button"><X aria-hidden="true"/></Dialog.Close>
         </div>
-        <Dialog.Description>{file&&<strong>{file}</strong>}{description}</Dialog.Description>
+        <Dialog.Description>{file&&<strong>{file}</strong>}{description}
+          {inline&&'确认后将关闭本版核验，进度和结果会在页面顶部显示。'}
+        </Dialog.Description>
         <div className="ls-row">
           <Dialog.Close type="button" ref={cancel}>取消</Dialog.Close>
           <button type="button" className="primary" onClick={confirm} disabled={locked}>确认刷新</button>

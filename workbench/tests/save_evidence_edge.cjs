@@ -197,24 +197,29 @@ async function run(){
         assert.equal(await inline.evaluate(el=>getComputedStyle(el).backgroundColor),"rgb(23, 58, 111)");
         await cancelRefresh(inline,"取消",/G1–G4/);
         assert.ok(await inspector.isVisible());
+        assert.equal(await at('.ls-summary-tip[data-channel=evidence][data-tone=running]').count(),0);
         assert.equal(focusPosts,1);
       }
       await (i===0?focusRefresh:inline).click();
       await prompt.waitFor();
-      assert.match(await prompt.innerText(),i===0?/刷新原型三问/:/重新核验/);
+      assert.match(await prompt.innerText(),i===0?/刷新原型三问/:/确认重新核验/);
+      if(i===1)assert.match(await prompt.innerText(),/进度和结果会在页面顶部显示/);
       assert.match(await prompt.innerText(),/支柱评审/);
       assert.equal(focusPosts,i);
       assert.ok(await prompt.getByRole("button",{name:"取消",exact:true}).evaluate(n=>n===document.activeElement));
       await confirm.click();
       await prompt.waitFor({state:"hidden"});
-      await loaded;
       if(i===1){
-        await inspector.locator("[data-local-recheck]").waitFor();
-        assert.match(await inspector.locator("[data-local-recheck]").innerText(),/G1–G4 已复算/);
-        assert.equal(await inline.getAttribute("aria-busy"),"true");
-        assert.ok(await inline.isDisabled());
-        await inspector.getByRole("button",{name:"关闭",exact:true}).click();
+        await inspector.waitFor({state:"hidden",timeout:2000});
+        const notice=at('.ls-summary-tip[data-channel=evidence][data-tone=running]');
+        await notice.waitFor({timeout:2500});
+        assert.match(await notice.innerText(),/正在刷新 GDD 核验/);
+        assert.equal(await at('dialog[open]').count(),0);
+        assert.ok((await notice.boundingBox()).y<100);
+        assert.equal(await recheck.getAttribute("aria-busy"),"true");
+        assert.ok(await recheck.isDisabled());
       }
+      await loaded;
       await summary.locator(".ls-check-message").filter({hasText:"核验回执已刷新"}).waitFor();
       const local=summary.locator("[data-local-recheck]");
       if(i===0)assert.equal(await local.count(),0);
