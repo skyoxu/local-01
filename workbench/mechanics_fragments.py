@@ -77,7 +77,7 @@ def response_schema(work):
     from . import mechanics, mechanics_patch
     patch = (work.mechanics_feedback or {}).get("patch")
     schema = mechanics_patch.SCHEMA if patch else mechanics.MECHANICS_SCHEMA
-    if has_index(work._scoped_prompt()):
+    if _issued(work._scoped_prompt()):
         return schema
     return literal_schema(bool(patch))
 
@@ -94,17 +94,34 @@ def literal_schema(patch):
     return literal
 
 
-def has_index(prompt):
+def _issued(prompt):
+    """Only the current source envelope counts, never examples or earlier repair data."""
     try:
-        return bool(json.loads(prompt.split("\n", 2)[1]).get("fragments"))
-    except (ValueError, IndexError, AttributeError, RecursionError):
+        entries = json.loads(prompt.split("\n", 2)[1]).get("fragments", [])
+        index = {}
+        for number, key, parts in entries:
+            if (type(number) is not int or number < 1 or not isinstance(key, str)
+                    or key in index or not isinstance(parts, list)):
+                return {}
+            index[key] = (number, len(parts))
+        return index
+    except (ValueError, TypeError, IndexError, AttributeError, RecursionError):
+        return {}
+
+
+def _allowed(ref, index):
+    key = ref.get("ref")
+    if not isinstance(key, str) or key not in index:
         return False
+    line, count = index[key]
+    if type(ref.get("line")) is not int or ref["line"] != line:
+        return False
+    return "part" not in ref or (type(ref["part"]) is int and 1 <= ref["part"] <= count)
 
 
 def restrict(prompt, text):
     """Reject unissued shorthand per row without losing the remaining evidence."""
-    if prompt and has_index(prompt):
-        return text
+    index = _issued(prompt)
     from . import mechanics_patch as patch
     try:
         data = patch._read(text)
@@ -112,7 +129,7 @@ def restrict(prompt, text):
         for row in (data["facts"] if "facts" in data else patch._rows(data)):
             refs = row.get("source_refs")
             for ref in refs if isinstance(refs, list) else ():
-                if isinstance(ref, dict) and ("ref" in ref or "part" in ref):
+                if isinstance(ref, dict) and ("ref" in ref or "part" in ref) and not _allowed(ref, index):
                     ref["ref"] = "index_not_supplied"
                     changed = True
         return patch.encode(data) if changed else text

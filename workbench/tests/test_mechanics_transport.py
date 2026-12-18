@@ -96,12 +96,52 @@ class TransportBudget(TestCase):
         from workbench.opencode_receipts import Pending
         prompt = task(source("line")).model_prompt
         receipt = Pending(sha256(prompt.encode()).hexdigest())
-        text = json.dumps(dict(facts=[dict(source_refs=[dict(line=1,ref="abc")])]))
+        key = json.loads(prompt.split("\n")[1])["fragments"][0][1]
+        text = json.dumps(dict(facts=[dict(source_refs=[dict(line=1,ref=key)])]))
         result = dict(text=text,messages=[dict(type="user",content=[dict(type="text",text=prompt)])])
         self.assertEqual(recover_result(result, receipt)["text"], text)
-        self.assertNotIn("abc",recover_result(result,Pending("other"))["text"])
-        self.assertNotIn("abc",recover_result(dict(text=text),receipt)["text"])
+        self.assertNotIn(key,recover_result(result,Pending("other"))["text"])
+        self.assertNotIn(key,recover_result(dict(text=text),receipt)["text"])
         self.assertEqual(recover_result(dict(text="{}"),receipt)["text"],"{}")
+
+    def test_narrow_patch_accepts_only_this_turns_line_key_and_part(self):
+        from hashlib import sha256
+        from workbench.mechanics_fragments import fragments, recover_result, restrict
+        from workbench.opencode_receipts import Pending
+        from workbench.tests.test_mechanics import TASK
+        from workbench.tests.test_mechanics_feedback import fact
+
+        doc = source("Choose reward; earn coins.\nHidden outcome.\n" + "x"*110000)
+        raw = dict(mechanisms=[dict(id="reward", title="Reward", facts=[
+            fact("choose", "trigger", 1, "Choose"), fact("effect", "result", 1, "missing")])], quantities=[])
+        plan = mechanics_patch.diagnose(doc, json.dumps(raw))
+        work = task(doc, dict(errors=["bad source"], patch=plan))
+        work.mechanics_limit = 32000
+        prompt = work.model_prompt
+        sent, = json.loads(prompt.split("\n")[1])["fragments"]
+        line, key, parts = sent
+        self.assertEqual((line, len(parts)), (1, 2))
+        other = next(fragments(doc, [(2, "Hidden outcome.")]))[1]
+        self.assertNotIn(other, prompt)
+        receipt = Pending(sha256(prompt.encode()).hexdigest())
+        for ref, valid in [(dict(line=2, ref=other), False), (dict(line=1, ref=other), False),
+                           (dict(line=2, ref=key), False), (dict(line=1, ref=key, part=3), False),
+                           (dict(line=1, ref=key, part=2), True)]:
+            with self.subTest(ref=ref):
+                fix = dict(raw["mechanisms"][0]["facts"][1], source_refs=[ref])
+                text = json.dumps(dict(facts=[fix], quantities=[]))
+                filtered = restrict(prompt, text)
+                replay = recover_result(dict(text=text, messages=[dict(type="user", text=prompt)]), receipt)
+                self.assertEqual(filtered, replay["text"])
+                merged = mechanics_patch.merge(doc, plan, filtered)
+                if valid:
+                    self.assertEqual(text, filtered)
+                    self.assertEqual(doc.project(TASK, merged)["record_count"], 2)
+                else:
+                    self.assertNotIn(ref["ref"], filtered)
+                    with self.assertRaises(NativeOutcome):
+                        doc.project(TASK, merged)
+                    self.assertEqual(list(mechanics_patch.diagnose(doc, merged)["issues"]), ["effect"])
 
     def test_any_extra_text_is_checked_before_the_prompt_intent(self):
         work = task(source("a"))
