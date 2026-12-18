@@ -112,7 +112,11 @@ def manual_drafts(db, scope, published):
     if not _present(db, "artifact_revision"):
         return
     items, _ = extend(db, scope, dict(published), 0)
-    for row in db.execute("SELECT version_id,markdown FROM artifact_revision WHERE workspace_id=? AND project_id=?", scope):
+    # Equal project revisions are picked newest-last. Version hashes have no time order.
+    for row in db.execute(
+        "SELECT version_id,markdown FROM artifact_revision WHERE workspace_id=? AND project_id=? ORDER BY sequence",
+        scope,
+    ):
         item = items.get(row["version_id"])
         if item and item["native_name"] == "gdd.md" and item["publication"] == "manual":
             source = _source_id(scope[1], "generated", row["version_id"])

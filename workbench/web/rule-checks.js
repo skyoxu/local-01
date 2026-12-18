@@ -38,7 +38,8 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
   let options = new Map();
   let displayed, fingerprint, activeInputs, controller, chosen;
   const awaiting = new Set();
-  const key = () => "local01.evidenceSource." + displayed.projectId + (api.cacheScope || "");
+  // Earlier caches mixed automatic defaults with explicit choices. Only pin deliberate selections.
+  const key = () => "local01.evidenceChoice." + displayed.projectId + (api.cacheScope || "");
   const choose = value => {
     chosen = picker.value = value;
     globalThis.sessionStorage?.setItem(key(), value);
@@ -240,8 +241,10 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
         picker.append(empty);
       } else if (browsingHistory && options.has(chosen)) {
         picker.value = chosen;
-      } else if (added.length === 1) {
-        choose(added[0]);
+      } else if (added.length) {
+        chosen = undefined;
+        globalThis.sessionStorage?.removeItem(key());
+        picker.value = added[added.length - 1];
       } else if (chosen && options.has(chosen)) {
         picker.value = chosen;
       } else if (active.has(previous)) {

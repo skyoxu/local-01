@@ -183,11 +183,32 @@ Second revision from G2.
       await editor.waitFor({state:"hidden"});
     }
     await inspector.getByRole("button",{name:"关闭",exact:true}).click();
+    // Reopen from persisted project data without relying on the editor's in-memory target.
+    const requests=[];
+    page.on("request",r=>{
+      const path=new URL(r.url()).pathname;
+      if(/\/(artifacts\/revise|execution\/(run|gdd-focus)|preflight)$/.test(path))requests.push(path);
+    });
+    await page.reload();
+    await page.locator("#live-studio .ls-nav").waitFor();
+    if(!await page.locator(".ls-artifacts").count()){
+      const folder=page.locator(".ls-folder button[title=Harbor]");
+      if(await folder.getAttribute("aria-expanded")==="true")await folder.click();
+      await folder.click();
+    }
+    await page.locator('.ls-evidence[data-version="'+child.version_id+'"]').waitFor();
+    await verify.click();
+    await inspector.locator(".ls-rule-issue").filter({hasText:/消费行找不到/}).getByRole("button").click();
+    const reopened=await field.inputValue();
+    assert.match(reopened,/示例修订/);
+    assert.match(reopened,/手动补充/);
+    assert.match(reopened,/Second revision from G2\./);
+    assert.deepEqual(requests,[]);
     assert.deepEqual(rounds,[1,1,1,2,1,1,1,2,3,4,5]);
     assert.equal(writes.filter(a=>a==='suggest_pair').length,1);
     assert.ok(writes.every(a=>['suggest','suggest_status','suggest_pair'].includes(a)));
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),rounds,writes,source:true,stagePreviews:cases.map(c=>c[1]),conflictLines:[12,14],review:true,manual:true,saved:true,returnedToRevision:['mechanics','G2'],ruleHints:3,blockedLatest:true,rejectedEditRetained:true,liveModels:0}));
+    console.log(JSON.stringify({edge:browser.version(),rounds,writes,source:true,stagePreviews:cases.map(c=>c[1]),conflictLines:[12,14],review:true,manual:true,saved:true,reopenedLatest:true,returnedToRevision:['mechanics','G2'],ruleHints:3,blockedLatest:true,rejectedEditRetained:true,liveModels:0}));
   }catch(e){
     console.error(errors,writes,(await page.locator('dialog[open]').allTextContents()).join("").slice(-600));
     throw e;

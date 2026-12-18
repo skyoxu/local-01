@@ -192,6 +192,36 @@ class RevisionTests(CatalogFixture):
             prior, = db.execute("SELECT digest FROM artifact_publication WHERE operation_id='revise'").fetchone()
         self.assertEqual(prior, digest)
 
+    def test_reopen_orders_equal_revision_gdd_edits_by_commit_not_version_hash(self):
+        from workbench.gds_sources import _source_id
+        self.release("gdd", "gds-gdd", brief_version=self.left["version_id"])
+        root = next(i for i in self.items() if i["native_name"] == "gdd.md")
+        scope = (self.request()["workspace_id"], self.harbor["id"])
+        # Force descending hashes so an index scan cannot accidentally satisfy the assertion.
+        parent = root
+        saved = []
+        for number in range(3):
+            body = self.edit(parent)
+            body["markdown"] += f"Revision {number}"
+            fingerprint = revisions._fingerprint(scope, parent, None, revisions._text_digest(body["markdown"]))
+            for i in range(256):
+                body["operation_id"] = f"save-{number}-{i}"
+                key = revisions._digest([*scope, body["operation_id"], fingerprint])
+                if key[0] in ("cdef", "789a", "0123")[number]:
+                    break
+            else:
+                self.fail("Could not construct a descending version hash")
+            parent = self.save(**body)
+            self.assertEqual(parent["version_id"], key)
+            saved.append(parent)
+        self.assertGreater(saved[0]["version_id"], saved[-1]["version_id"])
+        self.api.close()
+        self.start(ready=True)
+        choices = self.request(EVENTS_ROUTE)["design_inputs"]
+        self.assertEqual([v["id"] for v in choices[1:]],
+                         [_source_id(scope[1], "generated", v["version_id"]) for v in saved])
+        self.assertTrue(self.original(saved[-1])["markdown"].endswith("Revision 2"))
+
     def test_revising_a_gdd_preserves_the_original_design_source_and_sidecars(self):
         self.release("gdd", "gds-gdd", brief_version=self.left["version_id"])
         original = next(item for item in self.items() if item["native_name"] == "gdd.md")

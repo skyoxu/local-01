@@ -21,11 +21,10 @@ const current = {project_id:"one", project_revision:4, source, source_status:"cu
 const changed = {...current, layers:{...current.layers, G1:report("stale")}};
 const missing = {...current, history:[], layers:{G1:report("pending")}};
 
-async function panel(view, inputs=[source]) {
+async function panel(view, inputs=[source], storage=new Map()) {
   const h = harness();
   const project = {status:"ready",revision:4,design_inputs:inputs};
   const request = {name:"Harbor",projectId:"one",projectRevision:4};
-  const storage = new Map();
   const form = h.get("rule-check-form"), button = new Element("button");
   form.append(button);
   const scripts = vm.createContext({document:h.document, api:h.api, project:()=>project,
@@ -43,6 +42,30 @@ async function panel(view, inputs=[source]) {
   await next();
   return {...h,button,submit:()=>form.trigger("submit"),last,storage,controller};
 }
+
+test("automatic saves follow commit order after reload while explicit source choices survive",async()=>{
+  const inputs=[source];
+  const first=await panel(current,inputs);
+  const newer={...source,id:"bbb"}, latest={...source,id:"aaa"};
+  inputs.push(newer);
+  first.controller.update();
+  assert.equal(first.last().body.source_id,newer.id);
+  assert.equal(first.storage.size,0);
+  // A later save arrived while this page was closed.
+  inputs.push(latest);
+  const reopened=await panel({...current,source:latest},inputs,first.storage);
+  assert.equal(reopened.last().body.source_id,latest.id);
+  const picker=reopened.get("rule-check-source");
+  picker.value=source.id;
+  picker.trigger("change");
+  const explicit=await panel(current,inputs,first.storage);
+  assert.equal(explicit.last().body.source_id,source.id);
+  inputs.push({...source,id:"batch1"},{...source,id:"batch2"});
+  explicit.controller.update();
+  assert.equal(explicit.last().body.source_id,"batch2");
+  assert.equal(first.storage.size,0);
+  assert.ok([first,reopened,explicit].every(h=>h.requests.every(call=>call.route===read)));
+});
 
 test("same GDD refresh and repeated click retain receipt identities, expanded evidence and pending issues",async()=>{
   const h=await panel(current);
