@@ -61,11 +61,19 @@ async function run(){
     await displayed(c.version_id);
     await thread("A");
     await displayed(draft.version_id);
+    const ux=page.locator('#project-flow [data-step="direction"]');
+    const completed=()=>page.locator('#project-flow [data-step="direction"][data-status="done"][aria-label*="早期修订"]').waitFor({state:"attached"});
+    await completed();
+    await page.reload();
+    await displayed(draft.version_id);
+    await completed();
     await thread("B");
     await displayed(c.version_id);
+    await page.waitForFunction(()=>document.querySelector('#project-flow [data-step="direction"]')?.getAttribute("aria-label")?.includes("早期修订")===false);
+    assert.notEqual(await ux.getAttribute("data-status"),"done");
     assert.equal(writes.length,3);
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),cancelWrites:0,recoveredSameReceipt:true,forks:1,updates:1,switched:true,liveModels:0}));
+    console.log(JSON.stringify({edge:browser.version(),cancelWrites:0,recoveredSameReceipt:true,forks:1,updates:1,switched:true,uxAfterReload:true,uxOnFork:false,liveModels:0}));
   }catch(error){
     console.error(errors,writes.length,(await list.innerText()).slice(0,350));
     throw error;

@@ -351,7 +351,7 @@ function bindProjectProgress(document) {
     const progress = projectProgress(selected, projection);
     const ux = !delivery && draft && list.uxFor?.(selected.id,state.revision,draft,state.tasks);
     const uxBusy = ["active","answer"].includes(progress.direction);
-    if (ux) progress.direction = "done";
+    if (ux && !uxBusy) progress.direction = "done";
     if (!delivery && !inspected && valid && state.designSource === null && options.guide_inputs?.drafts?.length) progress.draft = "active";
     const steps = projectSteps.filter(([key]) => key !== "narrative" || narrative);
     const roots = !delivery && state.delivery?.project_id === selected.id ? state.delivery?.roots : undefined;
@@ -380,7 +380,8 @@ function bindProjectProgress(document) {
     const receipt = state.delivery?.owner?.history?.find(r => r.status === "confirmed" && r.project_id === selected.id);
     const h1 = receipt ? "项目最近签认 · v" + receipt.revision + " · " + receipt.confirmed_utc : savedProjectConfirmation(baseline) ? "项目最近签认 · v" + baseline.project_revision + " · " + baseline.confirmed_utc : "尚无 H1";
     const job = currentMechanicsJob(state, selected.id, draft);
-    const stepLabel = id => id === "mechanics" && progress[id] === "answer" && job?.state === "completed"
+    const stepLabel = id => id === "direction" && ux?.inherited && !uxBusy
+      ? "已完成 · 成果来自同一工作稿的早期修订，交付时需另行核对" : id === "mechanics" && progress[id] === "answer" && job?.state === "completed"
       ? "已提取，待核对" : labels[progress[id] || "waiting"];
     snapshot = valid && !historical || delivery ? { source, version:draft?.version_id, ux, uxBusy,
       mechanic:job && {state:job.state,task:job.task_id,retry:!!job.retry}, reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,

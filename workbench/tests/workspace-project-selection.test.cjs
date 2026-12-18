@@ -45,6 +45,7 @@ test("opening projects renders the main status and materials and updates the sid
       assert.equal(input.root_id, "root");
       return { project: projects.find(project => project.name === input.name) };
     },
+    bindModelPicker: () => () => {}, bindLocalLogin: controller, bindArtifactCatalog: controller,
     bindExecution: () => ({ ...controller(), observedRevision: project => project.revision }),
     bindProjectChatPanels: controller, bindProjectOptions: controller, bindInterview: controller,
     bindHandoffReview: controller, bindProjectChat: controller,

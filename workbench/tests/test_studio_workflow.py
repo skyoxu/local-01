@@ -22,21 +22,26 @@ class StudioWorkflowTests(CatalogFixture):
         self.release("draft", "gds-gdd")
         root, = [row for row in self.items() if row["native_name"] == "gdd.md"]
         original = {key: root[key] for key in ("version_id", "sha256", "filename")}
+        initial, = self.request(project_chat.HISTORY_ROUTE)["guide_inputs"]["drafts"]
+        self.assertEqual(initial["version_id"], root["version_id"])
+        self.assertFalse(initial["direction_ready"])
         updated = self.request(artifact_revisions.ROUTE, **original, operation_id="add-direction",
                                markdown=DRAFT + "\nVisual: Red icons.\nInteraction: Tap to turn.")["artifact"]
         before = list(self.calls)
         drafts = self.request(project_chat.HISTORY_ROUTE)["guide_inputs"]["drafts"]
         self.assertEqual({row["version_id"]: row["direction_ready"] for row in drafts},
-                         {root["version_id"]: False, updated["version_id"]: True})
-        self.assertEqual(len({row["source_id"] for row in drafts}), 2)
+                         {updated["version_id"]: True})
+        self.assertNotEqual(initial["source_id"], drafts[0]["source_id"])
         self.assertTrue(all(row["brief_verified"] and row["ready"] for row in drafts))
         self.assertTrue(all(row["stage_status"] == "ready" and not row["missing_fields"] for row in drafts))
         self.assertFalse(any(row["narrative_ready"] for row in drafts))
-        self.request(artifact_revisions.ROUTE, **original, operation_id="partial",
+        current = {key: updated[key] for key in original}
+        self.request(artifact_revisions.ROUTE, **current, operation_id="partial",
                      markdown="### 核心玩法循环（Core Gameplay Loop）\n旋转、观察、重试。")
         latest = self.request(project_chat.HISTORY_ROUTE)["guide_inputs"]["drafts"]
         pending, = [row for row in latest if row["stage_status"] == "needs_content"]
         self.assertFalse(pending["ready"])
+        self.assertFalse(pending["direction_ready"])
         self.assertEqual(pending["missing_fields"], ["experience", "mechanics"])
         self.assertEqual(self.calls, before)
 

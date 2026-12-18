@@ -5,7 +5,7 @@ const {readFileSync} = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 function load() {
-  const context=vm.createContext({});
+  const context=vm.createContext({TextEncoder,crypto:require("node:crypto").webcrypto});
   vm.runInContext(readFileSync(path.join(__dirname,"../web/project-options.js"),"utf8"),context);
   return context;
 }
@@ -25,6 +25,36 @@ test("require both distinct members of a single current UX result for this GDD",
       {task_id:"other"},{operation_id:"other"},{result_id:"other"},{sha256:""},{version_id:"v0"}]) {
     assert.equal(result([pair[0],{...pair[1],...patch}]),undefined,JSON.stringify(patch));
   }
+});
+test("only inherit a complete UX pair from the nearest verified ancestor and prefer this revision",()=>{
+  const {publishedUx}=load();
+  const edited={source_id:"edit",version_id:"current"};
+  const match=items=>publishedUx(items,"p",3,edited,["middle","s"]);
+  const forSource=id=>pair.map(i=>({...i,source_id:id,result_id:id}));
+  assert.equal(match(pair).source,"s");
+  assert.equal(match(pair).inherited,true);
+  assert.equal(match([...pair,...forSource("middle")]).result,"middle");
+  assert.equal(match([...pair,...forSource("edit")]).inherited,false);
+  assert.equal(match(forSource("sibling")),undefined);
+  assert.equal(match([pair[0],{...pair[1],source_id:"middle"}]),undefined);
+  assert.equal(match([pair[0],{...pair[1],origin_status:"unverified"}]),undefined);
+  assert.equal(match(pair.map(i=>({...i,base_revision:2}))),undefined);
+});
+test("walk only verified parents inside the active edition, including manual revisions",async()=>{
+  const {priorUxSources}=load();
+  const base={native_name:"gdd.md",base_revision:3,edition_id:"edition",edition_head:"d"};
+  const root={...base,publication:"current",version_id:"a",design_id:"s",sha256:"1"};
+  const mid={...base,publication:"manual",version_id:"b",sha256:"2",parent:{version_id:"a",sha256:"1"}};
+  const head={...base,publication:"manual",version_id:"d",sha256:"3",parent:{version_id:"b",sha256:"2"}};
+  const from=async list=>Array.from(await priorUxSources(list,"p",3,head));
+  const middle=require("node:crypto").createHash("sha256").update("p/generated/b").digest("hex");
+  assert.deepEqual(await from([head,root,mid]),[middle,"s"]);
+  for(const patch of [{edition_id:"other"},{edition_head:"b"},{base_revision:2},{sha256:"wrong"},
+      {origin_status:"unverified"},{project_id:"other"}]){
+    assert.deepEqual(await from([head,root,{...mid,...patch}]),[]);
+  }
+  assert.deepEqual(await from([head,mid]),[middle]);
+  assert.deepEqual(await from([head,root]),[]);
 });
 test("ignore late project reads and use a new publication after completion without request loops",async()=>{
   const {bindUxProgress}=load();

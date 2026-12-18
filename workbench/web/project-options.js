@@ -9,40 +9,71 @@ function newerOptionState(previous, incoming) {
 }
 
 // AD-6/8, ADR-0031/35. Authored UX and delivery evidence have different completion criteria.
-// Only a verified, current publication for this source can finish the authoring step.
-function publishedUx(items, projectId, revision, draft) {
+// Only follow verified parent edges inside the server's current edition. No delivery pins change.
+async function priorUxSources(items, project, revision, draft) {
+  const revisions = new Map(items.filter(i=>i.native_name==="gdd.md" && i.edition_id &&
+    i.edition_head===draft.version_id && i.base_revision===revision && i.origin_status!=="unverified" &&
+    (!i.project_id || i.project_id===project)).map(i=>[i.version_id,i]));
+  let child = revisions.get(draft.version_id);
+  if (!child || !draft.sha256 || child.sha256!==draft.sha256) return [];
+  const sources = [];
+  while (child.publication==="manual" && child.parent) {
+    revisions.delete(child.version_id);
+    const parent = revisions.get(child.parent.version_id);
+    if (!parent || parent.edition_id!==child.edition_id || parent.sha256!==child.parent.sha256) break;
+    if (parent.publication==="current" && parent.design_id) sources.push(parent.design_id);
+    if (parent.publication!=="manual") break;
+    // Manual revisions use gds_sources._source_id(project, "generated", version).
+    const key = new TextEncoder().encode(project+"/generated/"+parent.version_id);
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",key));
+    sources.push(Array.from(hash,b=>b.toString(16).padStart(2,"0")).join(""));
+    child = parent;
+  }
+  return sources;
+}
+
+// Prefer this exact revision, then the nearest earlier complete pair.
+function publishedUx(items, projectId, revision, draft, prior=[]) {
+  const sources = new Set([draft.source_id, ...prior]);
   const groups = new Map();
   for (const item of items) {
-    if (item.project_id !== projectId || item.workflow_id !== "gds-ux" || item.source_id !== draft.source_id ||
+    if (item.project_id !== projectId || item.workflow_id !== "gds-ux" || !sources.has(item.source_id) ||
         item.base_revision !== revision || item.publication !== "current" || item.origin_status === "unverified" ||
         !["candidate","adopted","signed"].includes(item.status) || !item.result_id || !item.task_id || !item.operation_id) continue;
-    const key = JSON.stringify([item.result_id,item.task_id,item.operation_id]);
+    const key = JSON.stringify([item.source_id,item.result_id,item.task_id,item.operation_id]);
     if (!groups.has(key)) groups.set(key,[]);
     groups.get(key).push(item);
   }
+  const pairs = new Map();
   for (const group of groups.values()) {
     if (group.length !== 2 || group[0].version_id === group[1].version_id ||
         !["DESIGN.md","EXPERIENCE.md"].every(name=>group.some(item=>item.native_name===name && item.version_id && item.sha256))) continue;
-    return {source:draft.source_id,version:draft.version_id,result:group[0].result_id};
+    const {source_id, result_id} = group[0];
+    if (!pairs.has(source_id)) pairs.set(source_id,result_id);
+  }
+  for (const source of sources) {
+    if (pairs.has(source)) return {source,version:draft.version_id,result:pairs.get(source),
+      inherited:source!==draft.source_id};
   }
 }
 
 function bindUxProgress(flow, api, selectedProject, selectionToken) {
   if (!flow) return;
   let last;
-  function read(project, revision, completed, force) {
+  function read(project, revision, completed, draft, force) {
     const selection = selectionToken();
-    const key = JSON.stringify([project,revision,completed]);
+    const key = JSON.stringify([project,revision,completed,draft.version_id,draft.sha256]);
     if (last?.key===key && last.selection===selection && (!force||last.pending)) return last;
     const current = selectedProject();
     if (!current || current.id!==project) return;
     const same = last?.key===key && last.selection===selection;
-    const record = last = {key,selection,project,revision,completed,items:same ? last.items : []};
+    const record = last = {key,selection,project,revision,completed,items:same ? last.items : [],prior:same ? last.prior : []};
     const valid = ()=>last===record && selectionToken()===selection && selectedProject()?.id===project;
-    record.pending = api("/api/projects/artifacts/list",{name:current.name,project_id:project}).then(data=>{
+    record.pending = api("/api/projects/artifacts/list",{name:current.name,project_id:project}).then(async data=>{
       if (!valid() || data.project_id!==project || api.pairedWorkspace && data.workspace_id!==api.pairedWorkspace ||
           !Array.isArray(data.artifacts)) return;
       record.items = data.artifacts.filter(a=>a.workflow_id==="gds-ux");
+      record.prior = await priorUxSources(data.artifacts,project,revision,draft);
       record.verified = true;
     }).catch(()=>{record.verified=false;}).finally(()=>{
       record.pending = null;
@@ -53,16 +84,16 @@ function bindUxProgress(flow, api, selectedProject, selectionToken) {
   flow.uxFor = (project,revision,draft,tasks=[])=>{
     const completed = tasks.filter(t=>t.project_id===project && t.base_revision===revision &&
       t.gds?.workflow_id==="gds-ux" && t.status==="completed").map(t=>t.operation_id).sort();
-    const record = read(project,revision,completed,false);
-    return (record?.verified || record?.pending) && publishedUx(record.items,project,revision,draft);
+    const record = read(project,revision,completed,draft,false);
+    return (record?.verified || record?.pending) && publishedUx(record.items,project,revision,draft,record.prior);
   };
   flow.checkUx = async (project,draft)=>{
     if (!last || last.project!==project || last.selection!==selectionToken()) return;
-    const record = read(project,last.revision,last.completed,true);
+    const record = read(project,last.revision,last.completed,draft,true);
     if (!record) return;
     await record.pending;
     if (last!==record || record.selection!==selectionToken() || !record.verified) return;
-    return publishedUx(record.items,project,record.revision,draft) || null;
+    return publishedUx(record.items,project,record.revision,draft,record.prior) || null;
   };
 }
 
@@ -89,7 +120,8 @@ async function requestUx(flow, state, previous, valid, tell, submit) {
     if (pair===undefined) return tell("暂时无法核对已有成果，未启动新任务。请稍后再试。");
     if ((pair?.result||null)!==(previous||null)) return tell("本版成果已更新，未重复启动。");
     if (uxStage(flow,state).busy) return tell("请先继续已有任务。");
-    if (pair && !globalThis.confirm("本版已有视觉与交互成果。另做一版会保留原件并使用模型额度，继续吗？")) return;
+    const origin = pair?.inherited ? "这份工作稿修订前" : "本版";
+    if (pair && !globalThis.confirm(origin+"已有视觉与交互成果。另做一版会保留原件并使用模型额度，继续吗？")) return;
     if (current()) submit();
   } finally {
     state.checkingUx = false;
