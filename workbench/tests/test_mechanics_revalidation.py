@@ -49,6 +49,14 @@ class Revalidate(EvidenceService, TestCase):
         self.wait_for(lambda j: len(j)==3 and all(i["state"]=="completed" for i in j))
         self.assertEqual(self.sent, ["extraction", "review"])
 
+    def test_pre_advisory_receipts_remain_readable_or_can_be_rechecked_locally(self):
+        self.reject(save_evidence.HAN_RULES)
+        self.assertTrue(save_evidence.readable_rules(dict(self.job, state="completed")))
+        self.assertTrue(self.report(self.job)["save_evidence"]["jobs"][1]["can_recheck"])
+        self.api.request("POST", evidence_runtime.RETRY, self.request)
+        self.wait_for(lambda j: len(j)==3 and all(i["state"]=="completed" for i in j))
+        self.assertEqual(self.sent, ["extraction", "review"])
+
     def test_read_only_reparse_across_workers(self):
         self.reject()
         self.server.execution.worker_id = "restart"

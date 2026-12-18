@@ -16,7 +16,8 @@ PILLAR_RULES = {**PREVIOUS_PILLAR_RULES, "citations": "spine-4"}
 PREVIOUS_MECHANICS_RULES = {"extraction": "complete-gdd-1", "anchors": "exact-3"}
 CADENCE_RULES = {**PREVIOUS_MECHANICS_RULES, "feedback": "cited-loop-1"}
 TRIGGER_RULES = {**CADENCE_RULES, "shared_triggers": "distinct-results-1"}
-MECHANICS_RULES = {**TRIGGER_RULES, "identifiers": "han-1"}
+HAN_RULES = {**TRIGGER_RULES, "identifiers": "han-1"}
+MECHANICS_RULES = {**HAN_RULES, "quantity_conflicts": "advisory-1"}
 _outbox = ContextVar("evidence_outbox", default=None)
 
 
@@ -26,10 +27,10 @@ def digest(value):
 
 
 def compatible_mechanics(contract):
-    # ADR-0046. Previously accepted claims satisfy the relaxed trigger rule without rewriting their pins.
+    # ADR-0046. Previously accepted claims satisfy the relaxed rules without rewriting their pins.
     return contract == rules("mechanics") or (
-        MECHANICS_RULES == {**TRIGGER_RULES, "identifiers": "han-1"} and
-        contract in (digest(CADENCE_RULES), digest(TRIGGER_RULES)))
+        MECHANICS_RULES == {**HAN_RULES, "quantity_conflicts": "advisory-1"} and
+        contract in (digest(CADENCE_RULES), digest(TRIGGER_RULES), digest(HAN_RULES)))
 
 
 def readable_rules(job):
