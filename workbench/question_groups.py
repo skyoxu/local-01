@@ -68,10 +68,16 @@ def guidance(mode, saved):
             "A selected answer is not a skip. Preserve explicit draft and review commands. ")
 
 
+# ADR-0049. Fold full-width ASCII without collapsing superscripts or mathematical symbols.
+_FULLWIDTH = {code: code - 0xFEE0 for code in range(0xFF01, 0xFF5F)}
+
+
 def _normalized(question, step):
     if step in ux.LABELS:
         question = question.removeprefix(ux.FALLBACK[step]).removeprefix(ux.LABELS[step])
-    return "".join(ch for ch in question.casefold() if ch.isalnum())
+    # Ignore presentation only. Internal punctuation may encode a threshold, ratio or operator.
+    compact = "".join(question.translate(_FULLWIDTH).casefold().split())
+    return compact.rstrip("?!。.…")
 
 
 def _remember(saved, result, question, reply):

@@ -184,3 +184,34 @@ class GroupTests(unittest.TestCase):
             native_text("awaiting_answer", "actions", question="HOW to move？")["text"])
         self.assertEqual(moved["step"], "hierarchy")
         self.assertIsNone(moved["ux_answers"]["actions"])
+
+    # ADR-0049. Mathematical differences are meaningful even if the surrounding wording is identical.
+    def test_operator_changes_are_native_followups(self):
+        for first, second in [("<", ">"), ("<", "<="), ("≤", "≥"), ("=", "!="),
+                              ("+", "-"), ("×", "÷"), ("1.5", "15"), ("5%", "5"), ("-1", "1")]:
+            for mode, step in [("guided", "loop"), ("interactive", "mechanics"), ("guided-ux", "states")]:
+                with self.subTest(mode=mode, first=first, second=second):
+                    prior = checkpoint("t", "old", step, "HP " + first + " 0?")
+                    prior["pending_reply"] = "Only if negative"
+                    next_question = "HP " + second + " 0?"
+                    if mode == "guided":
+                        prior["brief"] = dict.fromkeys(DATA, "")
+                        output = envelope(step, prior["brief"], next_question)
+                    else:
+                        if mode == "interactive":
+                            prior.update(working_mode="facilitative", reviewed_steps=["pillars", "core-loop"])
+                        else:
+                            prior["ux_answers"] = {"actions": "Drag", "hierarchy": "Health"}
+                        output = native_text("awaiting_answer", step, question=next_question)["text"]
+                    body = json.loads(output)
+                    body["answer_options"] = [dict(step=step, answers=["Yes", "No"], recommended=2)]
+                    _, point, _ = self.run_for(mode, prior).parse_result(
+                        dict(task_id="t", operation_id="next"), prior["pending_reply"], json.dumps(body))
+                    self.assertEqual(point["step"], step)
+                    self.assertTrue(point["question"].endswith(next_question))
+                    self.assertNotIn("deferred_from", point)
+                    self.assertEqual(point["answer_options"]["recommended"], 2)
+
+    def test_format_only_changes_still_rotate(self):
+        for text in (" HP < 0 ? ", "hp<0？", "HP ＜ 0。", "HP<0!"):
+            self.assertEqual(groups._normalized("HP < 0?", "mechanics"), groups._normalized(text, "mechanics"))
