@@ -55,7 +55,8 @@ def run_sample(stack, server, counts, defer=None):
         assert role == interviews.COMMAND
         question, = work.interview["candidates"]
         assert question["sources"][0]["excerpt"] in work.model_prompt
-        return {"text": json.dumps({"recommendations": [{"candidate_id": question["id"], "recommendation": "second", "answers": ["Learn by exploring", "Start with one guided turn"]}]})}
+        from workbench.tests.dialogue_fixture import response
+        return response(work, answers=["Learn by exploring", "Start with one guided turn"], recommended=2, finish=work.interview["round"] == 3 and not defer)
 
     api = server.instance
     server.execution.adapters = {"opencode": respond}
@@ -161,7 +162,7 @@ def run_sample(stack, server, counts, defer=None):
     assert state["adoption"]["question_id"] == answered["id"]
     assert state["asked"][1]["answer"] == "Retry hint"
     assert all(counts[key] == len(calls) for key in ("dispatches", "publication_hooks", "result_writes"))
-    assert calls.count(interviews.COMMAND) == 2 and calls.count("project-chat") == 3 and len(calls) == 11
+    assert calls.count(interviews.COMMAND) == 3 and calls.count("project-chat") == 3 and len(calls) == 12
     return dict(browser=view, originals=originals, adoption=state["adoption"], counts=dict(counts),
                 controlled_requests=dict(Counter(calls)), same_workspace_new_service=True, reload={**measurements, "delta": delta})
 

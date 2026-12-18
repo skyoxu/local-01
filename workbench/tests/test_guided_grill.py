@@ -131,7 +131,9 @@ class GuidedGrill(CatalogFixture):
             work.transition("running", session_id="ses_" + work.task["task_id"])
             question, = work.interview["candidates"]
             self.assertIn(question["sources"][0]["excerpt"], work.model_prompt)
-            return {"text": json.dumps({"recommendations": [{"candidate_id": question["id"], "recommendation": "first"}]})}
+            from workbench.tests.dialogue_fixture import response
+            self.dialogue_context = question["dialogue"]["context"]
+            return response(work)
 
         self.api.adapters["opencode"] = respond
         fields = dict(operation_id=uuid4().hex, base_revision=state["project_revision"], version=state["version"],
@@ -240,8 +242,8 @@ class GuidedGrill(CatalogFixture):
                 work.transition("running", session_id="ses_" + work.task["task_id"])
                 started.set()
                 self.assertTrue(finish.wait(10))
-                return {"text": json.dumps({"recommendations": [{"candidate_id": work.interview["candidates"][0]["id"],
-                                                                   "recommendation": "first"}]})}
+                from workbench.tests.dialogue_fixture import response
+                return response(work)
 
             state = self.begin(stage)
             self.api.adapters["opencode"] = generate
@@ -275,8 +277,8 @@ class GuidedGrill(CatalogFixture):
         def respond(work, _):
             self.calls.append(work.task["task_id"])
             work.transition("running", session_id="ses_" + work.task["task_id"])
-            return {"text": json.dumps({"recommendations": [{"candidate_id": work.interview["candidates"][0]["id"],
-                                                               "recommendation": "first"}]})}
+            from workbench.tests.dialogue_fixture import response
+            return response(work)
 
         self.api.adapters["opencode"] = respond
         for unknown, stage in enumerate(stages):
@@ -346,14 +348,14 @@ class GuidedGrill(CatalogFixture):
         root = next(item["design_id"] for item in self.items() if item["version_id"] == first["source"]["id"])
         self.act(first, "answer", question_id=first["asked"][0]["id"], answer="Rotate, test and reset")
         second = generate("second", "New name", root)
-        self.assertEqual(second["asked"][0]["code"], "stage_decision_2")
+        self.assertEqual([d["answer"] for d in self.dialogue_context["prior_on_unchanged_passages"]], ["Rotate, test and reset"])
         self.act(second, "answer", question_id=second["asked"][0]["id"], answer="Hold inputs")
         sibling = generate("sibling", "Other name", root)
-        self.assertEqual(sibling["asked"][0]["code"], "stage_decision_2")
+        self.assertEqual([d["answer"] for d in self.dialogue_context["prior_on_unchanged_passages"]], ["Rotate, test and reset"])
         changed = generate("changed", "Harbor", root, "Move left and jump.")
-        independent = generate("other", "Harbor")
-        for fresh in (changed, independent):
-            self.assertEqual(fresh["asked"][0]["code"], "stage_decision_1")
+        self.assertFalse(self.dialogue_context["prior_on_unchanged_passages"])
+        generate("other", "Harbor")
+        self.assertFalse(self.dialogue_context["prior_on_unchanged_passages"])
 
     def test_stale_checkpoint_survives_project_change_without_writes(self):
         from workbench.intake import IntakeContent, IntakeSubmission

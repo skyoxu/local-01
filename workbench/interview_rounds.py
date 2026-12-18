@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 
-from . import answer_options, interviews
+from . import answer_options, grill_dialogue, interviews
 from .design_projection import _object, _result_id
 from .interview_evidence import collect
 from .interview_decisions import confirmed, validate_related
@@ -122,6 +122,9 @@ def _evidence_fields(assessment):
 
 
 def _position(session, candidates, assessment, prior):
+    if session.get("dialogue"):
+        fields = grill_dialogue.position(session, candidates, MAX_ROUNDS)
+        return {**fields, **_evidence_fields(assessment)}, candidates if fields["frontier"] else []
     answered = set(prior)
     used = answered | {candidate_id(item) for item in session["asked"] if item["status"] == "deferred"}
     unresolved = _unresolved(candidates, answered)
@@ -162,7 +165,9 @@ def prepare(connection, scope, project_path, project, intent):
     if original.get("status") in _WAITING:
         raise ProjectError("task_pending", "Check the existing interview task before requesting another question.")
     candidates, assessment = collect(connection, scope, project_path, session)
-    prior = decisions(connection, scope, candidates)
+    prior = ({candidate_id(q): dict(decision=q["decision"], answer=q["answer"])
+              for q in session["asked"] if q["status"] == "answered"} if session.get("dialogue")
+             else decisions(connection, scope, candidates))
     fields, eligible = _position(session, candidates, assessment, prior)
     fields["revision"] = project["revision"]
     if not eligible:
@@ -191,7 +196,7 @@ def bind(connection, scope, task, intent, prepared):
     window = {"task_id": task["task_id"], "interview_id": session["id"], "version": session["version"] + 1,
               "revision": intent.base_revision, "operation_id": intent.operation_id,
               "source": session["source"], "candidates": eligible, "round": fields["round"],
-              "decisions": working_memory}
+              "decisions": working_memory, "dialogue": session.get("dialogue", False)}
     connection.execute("INSERT INTO interview_dispatch VALUES (?, ?, ?, ?)",
                        (*scope, task["task_id"], interviews.pack(window)))
     session.pop("flight_version", None)  # A paused window belongs only to its original task.
@@ -240,6 +245,8 @@ def current(connection, project, scope, window, *, publishing=False):
 
 
 def model_prompt(window):
+    if window.get("dialogue"):
+        return grill_dialogue.prompt(window)
     decisions = window.get("decisions", {})
     candidates = [{"id": item["id"], "decision": item["decision"], "impact": item["impact"], "choices": item["choices"],
                    "sources": [source["excerpt"] for source in item["sources"]],
@@ -269,6 +276,8 @@ def project_result(task, window, native_text):
         if not isinstance(native_text, str) or len(native_text.encode("utf-8")) > 4096:
             raise ValueError
         response = json.loads(native_text, object_pairs_hook=_object)
+        if window.get("dialogue"):
+            return grill_dialogue.project(task, window, response)
         if not isinstance(response, dict) or set(response) != {"recommendations"}:
             raise ValueError
         choices = response["recommendations"]
@@ -322,6 +331,8 @@ def publish(connection, project, scope, project_path, task, projection):
     questions = projection["interview_projection"]
     settled = projection["interview_resolved"]
     keys = {candidate_id(question) for question in (*questions, *settled)}
+    if projection.get("interview_finish"):
+        keys.add(window["candidates"][0]["id"])
     valid = current(connection, project, scope, window, publishing=True)
     if valid:
         candidates, assessment = collect(connection, scope, project_path, session)
@@ -340,6 +351,8 @@ def publish(connection, project, scope, project_path, task, projection):
     record = {**session, "counts": counts, "asked": [*session["asked"], *questions], "in_flight": None,
               "resolved": [*session.get("resolved", ()), *settled]}
     record.pop("flight_version", None)
+    if projection.get("interview_finish"):
+        record.update(status="completed", stop_reason=projection["interview_finish"], frontier=[], unresolved=[])
     if settled:
         prior = {**decisions(connection, scope, candidates), **{candidate_id(item): item for item in settled}}
         if not questions:
@@ -360,7 +373,8 @@ def reply(connection, scope, project_path, session, body):
         raise ProjectError("interview_changed", "Select the current unanswered question before saving your decision.")
     candidates, assessment = collect(connection, scope, project_path, session)
     current = next((item for item in candidates if item["id"] == candidate_id(pending)), None)
-    if current is None or current["sources"] != pending["sources"]:
+    if current is None or (not all(s in current["sources"] for s in pending["sources"]) if session.get("dialogue")
+                           else current["sources"] != pending["sources"]):
         raise ProjectError("interview_source_changed", "Recheck the current sources before saving a decision on this question.")
     if body["action"] == "answer":
         if not isinstance(body["answer"], str) or not 1 <= len(body["answer"].strip()) <= 2000:
@@ -371,6 +385,10 @@ def reply(connection, scope, project_path, session, body):
     else:
         saved = {**pending, "status": "deferred"}
     asked = [saved if item is pending else item for item in session["asked"]]
+    if session.get("dialogue"):
+        updated = dict(session, asked=asked)
+        fresh, assessment = collect(connection, scope, project_path, updated)
+        return dict(asked=asked, **grill_dialogue.position(updated, fresh, MAX_ROUNDS), **_evidence_fields(assessment))
     prior = decisions(connection, scope, candidates)
     if saved["status"] == "answered":
         prior[candidate_id(pending)] = saved

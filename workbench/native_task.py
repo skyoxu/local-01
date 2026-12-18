@@ -167,6 +167,9 @@ class NativeTask:
         if self.pillars is not None:
             return PILLAR_SCHEMA
         if self.interview is not None:
+            if self.interview.get("dialogue"):
+                from . import grill_dialogue
+                return grill_dialogue.SCHEMA
             return interview_rounds.SCHEMA
         return self.workflow.schema(self.prompt) if self.workflow is not None else DESIGN_SCHEMA
 

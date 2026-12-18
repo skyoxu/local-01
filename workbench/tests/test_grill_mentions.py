@@ -132,7 +132,8 @@ class GrillMentions(CatalogFixture):
             work.transition("running", session_id="ses_" + work.task["task_id"])
             prompts.append(work.model_prompt)
             candidate, = work.interview["candidates"]
-            return {"text": json.dumps({"recommendations": [{"candidate_id": candidate["id"], "recommendation": "first"}]})}
+            from workbench.tests.dialogue_fixture import response
+            return response(work)
 
         self.api.adapters["opencode"] = respond
         for state, op in ((self.begin(right["task_id"]), "other"), (second, "followup")):

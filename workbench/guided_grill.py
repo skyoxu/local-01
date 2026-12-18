@@ -210,7 +210,7 @@ def _change(db, scope, path, project, session, body):
     updates = {}
     if action == "accept" and status in ("offered", "declined"):
         source = _source(session["offer"], body["version_id"], project)
-        updates = {**initial(), "source": source, "scope": [{"kind": session["offer"]["stage"]}],
+        updates = {**initial(), "dialogue": session["offer"]["moment"] != "preflight", "source": source, "scope": [{"kind": session["offer"]["stage"]}],
                    "executor": json.loads(project["options"]).get("executor", DEFAULT_EXECUTOR),
                    "revision": project["revision"], "status": "active", "started_utc": timestamp}
     elif action == "decline" and status == "offered":

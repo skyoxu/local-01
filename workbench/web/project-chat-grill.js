@@ -68,7 +68,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
         if (!main) state.discussion = false;
         session = saved;
       }
-      if (action === "next" || action === "accept" || (action === "defer" && session.status === "active" &&
+      if (action === "next" || action === "accept" || ((action === "defer" || (action === "answer" && session.dialogue)) && session.status === "active" &&
           !session.in_flight && !session.asked.some(q=>q.status === "awaiting_answer") && session.frontier?.length)) {
         const receipt = await api("/api/projects/execution/interview-next", {...scope(state), operation_id:crypto.randomUUID(),
           interview_id:session.id, base_revision:session.project_revision, version:session.version});
@@ -292,7 +292,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
         return;
       }
       const card = row("访谈操作", status === "paused" ? "已暂停，答案和问题已保留。" :
-        status === "completed" ? "本次访谈已结束，可选择一条回答修订原稿。" :
+        status === "completed" ? (session.stop_reason || "本次访谈已结束。") + (asked.some(q=>q.status==="answered")?"可选择一条回答修订原稿。":"原文不变。") :
         main && flight ? "追问正在处理，请在子会话查看进展。" :
         flight ? "追问任务 · " + (projectChatStatuses[flight.status] || flight.status) +
           (flight.diagnostic ? " · " + flight.diagnostic : "") : "回答不会自动修改文件。");

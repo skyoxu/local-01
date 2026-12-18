@@ -108,13 +108,13 @@ function checkpointChoiceLabel(gds, value) {
 }
 
 // ADR-0043. Only the model marks a preferred answer. A workflow action never counts as one.
-function checkpointAnswers(raw, group) {
+function checkpointAnswers(raw, group, minimum=2) {
   const [title,...parts] = raw.split("｜").map(s=>s.trim());
   const tagged = parts.flatMap((s,i)=>s.startsWith("【建议】") ? [i+1] : []);
   const answers = (group?.answers ?? parts).map(s=>s.replace(/^【建议】\s*/u,"").trim());
   const preferred = group?.recommended ?? (tagged.length === 1 ? tagged[0] : null);
   const distinct = new Set(answers.map(s=>s.toLowerCase().replace(/\s+/g,"")));
-  if (answers.length < 2 || distinct.size !== answers.length || answers.some(s=>!s || s.length>160))
+  if (answers.length < minimum || distinct.size !== answers.length || answers.some(s=>!s || s.length>160))
     return {title:raw, answers:[]};
   return {title, answers, preferred:Number.isInteger(preferred) && preferred>0 && preferred<=answers.length ? preferred : null};
 }
@@ -285,7 +285,7 @@ function bindCheckpointCard(document, api, active, children, openChild, render, 
     const changed = ["update","next","stale","ready"].includes(advice?.kind);
     const contentText = changed ? advice.text : source;
     const open = !choices.length && !pending && !aside && !["stale","ready"].includes(advice?.kind);
-    const supplied = checkpointAnswers(contentText,changed ? null : group);
+    const supplied = checkpointAnswers(contentText,changed ? null : group,session?.dialogue&&group&&!changed?1:2);
     const sameQuestion = () => valid(state,turn) &&
       (currentCheckpointFeedback(state,mainSkillTurn(state),point)?.sequence ?? null) === (advice?.sequence ?? null);
     const fill = open && !supplied.preferred && assistant.supply(state,turn,point,supplied.title,

@@ -12,7 +12,7 @@ export type Report={status:string;reason?:string;pairs:number;covered:number;req
 type InterviewQuestion={id:string;decision:string;impact?:string;suggested_answer:string;answer?:string;status:string
   choices?:string[];answer_options?:{answers:string[];recommended:number}}
 export type Interview={id:string;version:number;project_revision:number;status:string;offer:{task_id:string}
-  asked?:InterviewQuestion[]
+  dialogue?:boolean;stop_reason?:string;asked?:InterviewQuestion[]
   in_flight?:{status:string;diagnostic?:string;owned:boolean;retry_allowed:boolean;operation_id?:string
     task_id:string;generation:number}}
 export type Change={route:'preflight'|'grill'|'question'|'grill-recovery'|'reconcile';body:Record<string,unknown>}
@@ -95,14 +95,14 @@ export const validAnswer=(text:string)=>!!text.trim()&&!/^(c|continue|继续)$/i
 export function InterviewChoices({question:q,answer,label="预审访谈回答"}:{question:InterviewQuestion;answer:(value:string)=>void;label?:string}){
   // ADR-0043. Keep the saved recommendation paired with its original option set.
   const group=q.answer_options
-  const useModel=group&&group.answers.length>=2&&group.answers.every(validAnswer)&&
+  const useModel=group&&group.answers.length>=1&&group.answers.every(validAnswer)&&
     Number.isInteger(group.recommended)&&group.recommended>=1&&group.recommended<=group.answers.length
   const options=useModel?group.answers:q.choices??[]
   const preferred=useModel?group.recommended-1:options.indexOf(q.suggested_answer)
   return <>
     <strong>{q.decision}</strong>
     {q.impact&&<small>{q.impact}</small>}
-    {options.length>=2&&preferred>=0?<div className="checkpoint-answers" role="group" aria-label={label}>
+    {options.length>=1&&preferred>=0?<div className="checkpoint-answers" role="group" aria-label={label}>
       {options.map((value,index)=>{
         const recommended=index===preferred
         return <button type="button" key={value} className={recommended?'recommended-answer':undefined}

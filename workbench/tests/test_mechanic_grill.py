@@ -16,8 +16,9 @@ def adapter(original, prompts):
             question, = work.interview["candidates"]
             options = ["盐币足够时才允许翻牌。", "允许本次赊欠盐币。"] if work.interview["round"] == 1 else [
                 "盐币不足时显示所缺数量。", "允许返回码头。"]
-            return {"text": json.dumps({"recommendations": [dict(
-                candidate_id=question["id"], recommendation="first", answers=options)]})}
+            from workbench.tests.dialogue_fixture import response
+            return response(work, answers=options, finish=work.interview["round"] == 3,
+                            question="何时扣盐币？" if work.interview["round"] == 1 else "盐币不足时怎么办？")
         if "Apply the supplied creator decisions" in work.model_prompt:
             prompts.append(work.model_prompt)
         return original(work, *args)
@@ -52,6 +53,25 @@ class FocusTests(TestCase):
         self.assertIsNone(record["in_flight"])
         return record, record["asked"][-1]
 
+    def test_single_option_and_early_finish_are_not_clearance(self):
+        from workbench.tests.dialogue_fixture import response
+        def reply(work, *_):
+            work.transition("session_ready", session_id="ses_" + work.task["task_id"])
+            work.before_send(running=True)
+            self.prompts.append(work.model_prompt)
+            return response(work, answers=["扣款后翻牌"], finish=bool(work.interview["decisions"]))
+        self.server.execution.adapters["opencode"] = reply
+        active = self.act(self.read(), "accept", version_id=self.root["version_id"])
+        asked, first = self.ask(active)
+        self.assertEqual(first["answer_options"], dict(answers=["扣款后翻牌"], recommended=1))
+        answered = self.act(asked, "answer", question_id=first["id"], answer="只在支付后翻牌")
+        done, _ = self.ask(answered)
+        self.assertIn("只在支付后翻牌", self.prompts[1])
+        self.assertEqual((done["status"], len(done["asked"])), ("completed", 1))
+        self.assertEqual(self.read(), done)
+        self.assertEqual(len(self.prompts), 2)
+        self.assertNotIn("adoption", done)
+
     def test_scope_and_choices(self):
         for change in (dict(group="clue"), dict(fact="pay"), dict(line=14), dict(line=True),
                        dict(result_id="0"*64), dict(sha256="0"*64), dict(version_id="0"*64)):
@@ -73,7 +93,10 @@ class FocusTests(TestCase):
         second, follow = self.ask(replied)
         self.assertIn("先扣款再揭晓", self.prompts[1])
         final = self.act(second, "answer", question_id=follow["id"], answer="不够时提示差额")
+        final, _ = self.ask(final)
+        self.assertEqual(len(final["asked"]), 2)
         self.assertEqual(final["status"], "completed")
+        self.assertIn("已明确", final["stop_reason"])
         with self.assertRaises(ProjectError):
             self.act(final, "adopt", question_id=follow["id"], version_id=self.root["version_id"])
         def preview(s, line=12, action="suggest"):
@@ -87,6 +110,6 @@ class FocusTests(TestCase):
         self.assertEqual(preview(final)["phase"], "writing")
         fixture.until(lambda: not self.server.execution.running)
         self.assertTrue(preview(final, action="suggest_status")["replacement"])
-        self.assertIn("先扣款再揭晓", self.prompts[2])
-        self.assertIn("不够时提示差额", self.prompts[2])
+        self.assertIn("先扣款再揭晓", self.prompts[3])
+        self.assertIn("不够时提示差额", self.prompts[3])
         self.assertEqual(self.post(artifact_catalog.LIST_ROUTE)["artifacts"], original)

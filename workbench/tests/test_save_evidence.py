@@ -441,7 +441,8 @@ class Delivery(ReviewCases, EvidenceService, unittest.TestCase):
             work.before_send(running=True)
             if work.interview:
                 key = work.interview["candidates"][0]["id"]
-                return {"text":json.dumps(dict(recommendations=[dict(candidate_id=key,recommendation="first")]))}
+                from workbench.tests.dialogue_fixture import response
+                return response(work)
             data = json.loads(native_text("completed","SKILL.md",artifacts=work.workflow.filenames)["text"])
             for item in data["artifacts"]:
                 if item["name"]=="gdd.md":

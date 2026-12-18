@@ -44,7 +44,7 @@ export function MechanicInterview({focus,locked,opened,close,preview}:Props){
         s=await change(s,'answer',{question_id:pending(s)!.id,answer})
         if(!live.current)return
         write('')
-        if(s.status==='completed'&&enabled.current)show(s)
+        ask=!!s.dialogue&&s.status==='active'
       }
       if(!live.current)return
       if(!enabled.current){set(s);return}
@@ -67,7 +67,10 @@ export function MechanicInterview({focus,locked,opened,close,preview}:Props){
         if(!live.current)return
         s=await read()
       }
-      if(live.current)set(s)
+      if(live.current){
+        set(s)
+        if(enabled.current&&action==='answer'&&s.status==='completed'&&s.asked?.some(i=>i.status==='answered'))show(s)
+      }
     }catch{
       if(live.current)fail('暂时无法核对这条机制的访谈进度。请读取原记录，若原文或提取结果已变化，请重新打开明细。')
     }finally{sending.current=false;if(live.current)wait(false)}
@@ -83,6 +86,7 @@ export function MechanicInterview({focus,locked,opened,close,preview}:Props){
       <button type="button" disabled={locked&&busy} onClick={close}>返回原文</button>
     </div>
     {answered.map(a=><details key={a.id}><summary>{a.decision}</summary>{a.answer}</details>)}
+    {s?.stop_reason&&<p>{s.stop_reason}</p>}
     {busy?<p role="status">{s&&running(s)?'正在准备机制问题…':'正在核对访谈记录…'}</p>:
       <fieldset disabled={locked}>
         {error?<><p role="alert">{error}</p><button type="button" onClick={()=>void run('read')}>读取原记录</button></>:
@@ -94,7 +98,7 @@ export function MechanicInterview({focus,locked,opened,close,preview}:Props){
                 if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();send(text)}
               }}/>
             {text.trim()&&<button type="button" disabled={!validAnswer(text)} onClick={()=>send(text)}>记录回答</button>}
-            {!!answered.length&&<small>回答后会生成修订建议，仅供预览。</small>}
+            <small>回答后会判断是否还需追问。结束时只生成修订预览，原稿不变。</small>
           </>:flight?.status==='paused'?<>
             {flight.retry_allowed?<button type="button" onClick={()=>void run('retry')}>已确认未发送，重试追问</button>:<>
               <small>上次追问结果待核对，不会自动重发。</small>
@@ -102,7 +106,7 @@ export function MechanicInterview({focus,locked,opened,close,preview}:Props){
               {flight.owned&&<button type="button" onClick={()=>void run('close')}>关闭本次追问</button>}
             </>}
           </>:running(s)?<button type="button" onClick={()=>void run('read')}>读取原记录</button>:<>
-            {answered.length>0&&s.status==='active'&&<small>可以直接生成修订建议，也可以继续核对例外情况。</small>}
+            {answered.length>0&&s.status==='active'&&<small>已保留回答，可继续判断是否还需要追问。</small>}
             {answered.length>0&&<button type="button" className="ls-start-interview" onClick={()=>show(s)}>根据访谈生成修订建议</button>}
             {s.status==='active'&&<>
               {flight&&<small>未取得可用的追问。可以重新请求，原文未变。</small>}

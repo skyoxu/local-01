@@ -108,13 +108,11 @@ async function run() {
     await page.setViewportSize({width:1540,height:980});
     if (sample.defer==="complete") {
       stage="completed interview decision";
-      const advance=actions.getByRole("button",{name:"下一轮追问",exact:true});
+
       const done=actions.getByText("访谈已结束 · 是否采纳回答？",{exact:true});
       for(let n=0;n<3;n++){
         await answers.getByRole("button",{name:"Learn by exploring"}).click();
-        await advance.or(done).first().waitFor();
-        if(await done.isVisible())break;
-        await advance.click();
+        if(n<2)await chat("-checkpoint").getByText(new RegExp("访谈第 "+(n+2)+" / 3 轮")).waitFor();
       }
       await done.waitFor();
       const before=calls.length;
@@ -146,7 +144,7 @@ async function run() {
       stage="automatic interview deferral";
       if (sample.defer==="button") {
         await answers.getByRole("button",{name:"Learn by exploring"}).click();
-        await actions.getByRole("button",{name:"下一轮追问"}).waitFor();
+        await chat("-checkpoint").getByText(/失败后/).first().waitFor();
         assert.deepEqual(errors,[]);
         return;
       }
@@ -207,9 +205,6 @@ async function run() {
     await chat("-checkpoint").getByRole("button",{name:"提交答复"}).click();
     await question(/Puzzle veterans/);
     stage="second round";
-    await actions.getByRole("button",{name:"下一轮追问"}).waitFor();
-    assert.match(await hint.innerText(),/采纳.*继续追问/);
-    await actions.getByRole("button",{name:"下一轮追问"}).click();
     await question(/失败后/);
     await chat("-checkpoint").getByText(/访谈第 2 \/ 3 轮/).waitFor();
     await chat("-checkpoint").getByText(/失败后/).first().waitFor();

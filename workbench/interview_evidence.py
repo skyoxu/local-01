@@ -265,6 +265,9 @@ def collect(connection, scope, project_path, interview, *, freeze=True):
 
         ancestry = []
         text = material(connection, scope, interview, ancestry=ancestry)
+        if interview.get("dialogue"):
+            from . import grill_dialogue
+            return grill_dialogue.collect(connection, scope, project_path, interview, text, ancestry, _candidate)
         if interview["offer"].get("moment") == "mechanic":
             from . import mechanic_grill
             return mechanic_grill.questions(interview, text, _candidate)

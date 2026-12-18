@@ -48,7 +48,8 @@ async function run(){
     const options=editor.getByRole("group",{name:"机制访谈回答"});
     await options.waitFor();
     assert.equal(await options.getByRole("button").count(),2);
-    assert.match(await editor.innerText(),/依赖 pay/);
+    assert.doesNotMatch(await editor.innerText(),/依赖 pay/);
+    assert.match(await editor.innerText(),/何时扣盐币/);
     const preferred=options.locator(".recommended-answer");
     assert.match(await preferred.innerText(),/建议/);
     await btn("暂停访谈").click();
@@ -57,12 +58,9 @@ async function run(){
     await open();
     await entry.click();
     await preferred.click();
-    await btn("根据访谈生成修订建议").waitFor();
-    assert.equal(asks.length,1);
-    await btn("根据访谈生成修订建议").click();
-    await btn("采用到编辑框").waitFor();
+    await editor.getByText("盐币不足时怎么办？").waitFor();
+    assert.equal(asks.length,2);
     assert.equal(await field.inputValue(),original);
-    await btn("继续追问").click();
     await options.waitFor();
     assert.equal(await btn("采用到编辑框").count(),0);
     const answer=editor.getByLabel("自己的回答");
@@ -70,7 +68,7 @@ async function run(){
     await answer.press("Enter");
     const adopt=btn("采用到编辑框");
     await adopt.waitFor();
-    assert.equal(asks.length,2);
+    assert.equal(asks.length,3);
     assert.equal(await field.inputValue(),original);
     await adopt.click();
     const changed=await field.inputValue();
@@ -82,7 +80,7 @@ async function run(){
     await entry.click();
     await btn("根据访谈生成修订建议").waitFor();
     assert.equal(await editor.locator(".ls-mechanic-interview details").count(),2);
-    assert.equal(asks.length,2);
+    assert.equal(asks.length,3);
     assert.deepEqual(errors,[]);
     assert.deepEqual(writes,[]);
     console.log(JSON.stringify({edge:browser.version(),questions:asks.length,resumed:true,previewOnly:true,saves:0,liveModels:0}));
