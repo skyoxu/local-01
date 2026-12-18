@@ -176,7 +176,7 @@ class AnchorMap:
         keys = {self.old.keys.get(n) for n in previous_lines}
         aligned = {self.retained[n] for n in previous_lines if n in self.retained}
         candidates = self.new.expand(aligned | {n for n,key in self.new.keys.items() if key in keys})
-        # ADR-0047. Include intervening list conditions when the governing scope changed.
+        # ADR-0047. Include intervening parent conditions when the governing scope changed.
         parents = {span for n in candidates for span in self.new.parents[n]
                    if self.new.keys[span.start] not in self.old.counts}
         return candidates | {n for span in parents for n in span}

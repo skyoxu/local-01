@@ -5,7 +5,7 @@ from hashlib import sha256
 import json
 import re
 
-from .mechanics_evidence import table_line_headers
+from .mechanics_evidence import _header_cells, table_line_headers
 
 _HEADING = re.compile(r"\s*(#{1,6})\s+\S")
 _LIST = re.compile(r"\s*(?:[-*+]|\d+[.)、])\s+\S")
@@ -26,13 +26,64 @@ class Block:
     parents: tuple[range, ...]
 
 
+def _indent(text):
+    return len(text[:len(text)-len(text.lstrip())].expandtabs(4))
+
+
+def _lead(text):
+    return text.rstrip().rstrip("*_").rstrip().endswith((":", "："))
+
+
+@dataclass(frozen=True)
+class _Scope:
+    """A container's source span and stable identity are kept together."""
+    indent: int
+    role: str
+    token: tuple
+    numbers: range
+    rank: int = 0
+
+    def contains(self, indent, role, rank, table_start):
+        if self.role == "table":
+            return table_start == self.numbers.start
+        if indent != self.indent:
+            return indent > self.indent
+        if self.role == "heading":
+            return not rank or rank > self.rank
+        # Captions can also introduce unindented content, until a peer or section boundary.
+        return self.role == "caption" and role not in ("caption", "heading")
+
+
+def _end(lines, n, kind, classify, captioned):
+    """Keep fences opaque and soft-wrapped conditions together."""
+    text = lines[n-1][1]
+    after = n + 1
+    if kind == "code":
+        marker = _FENCE.match(text)[1]
+        end = re.compile(r"\s*" + marker[0] + "{" + str(len(marker)) + r",}\s*")
+        while after <= len(lines):
+            after += 1
+            if end.fullmatch(lines[after-2][1]):
+                break
+    elif kind in ("paragraph", "list"):
+        indent = _indent(text)
+        while after <= len(lines) and classify(after) == "paragraph":
+            following = lines[after-1][1]
+            depth = _indent(following)
+            if depth < indent or _lead(lines[after-2][1]):
+                break
+            # Within an existing caption, a peer caption starts the next group.
+            if _lead(following) and (kind == "list" or captioned or depth > indent):
+                break
+            after += 1
+    return after
+
+
 def structure(lines):
-    """Never attach a neighboring heading, table or list item to a prose paragraph."""
-    headers = table_line_headers(lines)
-    path = {}
-    ancestors = []
+    """Resolve every block against one stack, including section and table boundaries."""
+    scopes = []
     title = next((i for i, (_, line, _) in enumerate(lines, 1) if line.strip()), None)
-    n, header = 1, None
+    headers = table_line_headers(lines)
 
     def classify(i):
         text = lines[i-1][1]
@@ -46,62 +97,34 @@ def structure(lines):
             return "table"
         return "list" if _LIST.match(text) else "paragraph"
 
-    def introduces_list(line):
-        return line.rstrip().rstrip("*_").rstrip().endswith((":", "："))
-
-    def indentation(line):
-        return len(line[:len(line)-len(line.lstrip())].expandtabs(4))
-
+    n, table_start = 1, None
     while n <= len(lines):
         kind = classify(n)
-        text = lines[n-1][1]
         if kind != "table":
-            header = None
+            table_start = None
         if not kind:
             n += 1
             continue
-        after = n + 1
-        if kind == "heading" and not (n == title and text.lstrip().startswith("# ")):
-            level = len(_HEADING.match(text)[1])
-            path = {rank:value for rank,value in path.items() if rank < level}
-            path[level] = text
-        elif kind == "code":
-            marker = _FENCE.match(text)[1]
-            end = re.compile(r"\s*" + marker[0] + "{" + str(len(marker)) + r",}\s*")
-            while after <= len(lines):
-                after += 1
-                if end.fullmatch(lines[after-2][1]):
-                    break
-        elif kind in ("paragraph","list"):
-            while after <= len(lines) and classify(after) == "paragraph":
-                # A sibling lead-in starts a new scope, even without a blank separator.
-                following = lines[after-1][1]
-                if kind == "list" and introduces_list(following) and indentation(following) <= indentation(text):
-                    break
-                after += 1
-        elif kind == "table":
-            header = headers.get(n,header or text)
-        content = [line for _,line,_ in lines[n-1:after-1]]
-        context = (*path.values(), *((header,) if header else ()))
-        # A list owns indented paragraphs, including those separated by blank lines.
-        # A prose lead-in also governs list items at its own indentation.
-        indent = indentation(text)
-        if kind in ("list", "paragraph"):
-            while ancestors:
-                level, lead, _, _ = ancestors[-1]
-                if level < indent or (level == indent and lead and kind == "list"):
-                    break
-                ancestors.pop()
-        else:
-            ancestors.clear()
-        context += tuple(entry[2] for entry in ancestors)
-        key = sha256(json.dumps([kind,context,content],ensure_ascii=False).encode()).hexdigest()
+        text = lines[n-1][1]
+        indent = _indent(text)
+        if kind == "table" and (table_start is None or indent != _indent(lines[table_start-1][1])
+                                or (n < len(lines) and _header_cells(lines, n))):
+            table_start = n
+        captioned = any(s.indent == indent and s.role == "caption" for s in scopes)
+        after = _end(lines, n, kind, classify, captioned)
         numbers = range(n, after)
-        yield Block(kind, numbers, context, key, tuple(entry[3] for entry in ancestors))
-        if kind == "list":
-            ancestors.append((indent, False, tuple(content), numbers))
-        elif kind == "paragraph" and introduces_list(content[-1]):
-            ancestors.append((indent, True, ("intro", key), numbers))
+        content = [lines[i-1][1] for i in numbers]
+        rank = len(_HEADING.match(text)[1]) if kind == "heading" else 0
+        role = "caption" if kind == "paragraph" and _lead(content[-1]) else kind
+        while scopes and not scopes[-1].contains(indent, role, rank, table_start):
+            scopes.pop()
+        context = tuple(scope.token for scope in scopes)
+        key = sha256(json.dumps([kind,context,content],ensure_ascii=False).encode()).hexdigest()
+        yield Block(kind, numbers, context, key, tuple(scope.numbers for scope in scopes))
+
+        is_title = n == title and text.lstrip().startswith("# ")
+        if not is_title and (role in ("heading", "caption", "list") or n == table_start):
+            scopes.append(_Scope(indent, role, (role, key), numbers, rank))
         n = after
 
 
