@@ -31,7 +31,34 @@ def numeric_only(key, layer):
         f["status"]=="pass" or numeric(key, f) for f in layer["findings"])
 
 
-def classify(result, source, doc, *, explain=False):
+def _model(result, source, history):
+    """Only read the repair plan of this published full-document job, never a nearby attempt."""
+    origin = result["origin_source"]
+    if origin["sha256"] != source["sha256"]:
+        return None, False
+    if result.get("playability") or not history:
+        return result.get("playability"), False
+    if (result.get("input_scope", {}).get("kind") != "complete_gdd" or result.get("focused_rule")
+            or (origin["source_id"], origin["revision"]) != (source["id"], source["revision"])):
+        return None, False
+    from . import mechanics, mechanics_correction
+    db, scope = history
+    try:
+        plan = mechanics_correction.previous(db, scope, result["task_id"])["patch"]
+        if plan["source"] != origin or not plan["issues"]:
+            return None, False
+        # The fact patch cannot write the model. Re-apply the original ID mapping, then
+        # inspect against the *current* verified facts. Never expose the rejected payload.
+        raw = plan["base"]
+        if not isinstance(raw["playability"], dict):
+            return None, False
+        mechanics._normalize_ids(raw)
+        return dict(raw["playability"], complete=False), True
+    except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
+        return None, False
+
+
+def classify(result, source, doc, *, explain=False, history=None):
     from .handoff_evidence import _selected_mechanics
 
     ids = [m["id"] for m in result["mechanisms"]]
@@ -48,8 +75,10 @@ def classify(result, source, doc, *, explain=False):
     if not any(f["kind"] in ("trigger","core_loop") for f in verified.values()) or not any(
             f["kind"] in ("result","feedback") for f in verified.values()):
         hard.append(dict(code="core_action_missing"))
-    model = result.get("playability") if result["origin_source"]["sha256"] == source["sha256"] else None
+    model, recovered = _model(result, source, history)
     analysis = playable_model.inspect(model, verified, explain=explain)
+    if recovered and analysis["scope"] != "unavailable":
+        analysis["recovered"] = True
     for item in analysis["findings"]:
         if item["status"] == "block":
             hard.append(dict(item, check=item["code"], code="prototype_blocked"))

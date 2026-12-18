@@ -47,7 +47,7 @@ def _mechanics(db, scope, source, document, pins, options, gaps, match, view, pa
     extractions, details, analyses = {}, {}, {}
     for key, result in evidence._mechanics(db, scope, source).items():
         ids = sorted(i["id"] for i in result["mechanisms"])
-        projection, analysis = prototype_gate.classify(result, source, document)
+        projection, analysis = prototype_gate.classify(result, source, document, history=(db, scope))
         analyses[key] = analysis
         issues = list(analysis["issues"])
         if result.get("input_scope", {}).get("kind") not in ("complete_gdd", "revision_sections") or result.get("focused_rule"):
@@ -184,7 +184,8 @@ def pending_stage(db, scope, items, root, narrative, current, diagnostics=None, 
         return "mechanics"
     if diagnostics is not None:
         rules, _, _ = _rules(db, scope, source, docs, path, None)
-        reports = [prototype_gate.classify(r, source, docs[0])[1] for r in reversed(results)]
+        reports = [prototype_gate.classify(r, source, docs[0], history=(db, scope))[1]
+                   for r in reversed(results)]
         analysis = next((a for a in reports if not a["issues"]), reports[0])
         gate = prototype_gate.describe(rules["layers"], rules["receipt"], analysis)
         gate["usable_extractions"] = sum(not a["issues"] for a in reports)

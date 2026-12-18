@@ -93,20 +93,26 @@ def _parse(model, verified):
     rows = _list(model["steps"], 128)
     for index, row in enumerate(rows):
         group = None
+        reason = "invalid_step"
         try:
             origin, event = _name(row["origin"]), _name(row["event"])
             group = origin, event
+            reason = "unverified_facts"
             refs = [fact(key) for key in _list(row["facts"], 16)]
+            _need(refs)
+            reason = "invalid_step"
             mode = row.get("mode", "deterministic" if row.get("alternative") is False else "unknown")
-            _need(refs and mode in _MODES)
+            _need(mode in _MODES)
             guards = list(_terms(row["guards"], {"=", "==", "!=", "<", ">", "<=", ">="}))
             updates = list(_terms(row["updates"], {"=", "+=", "-="}))
-            _need(len({k for k, _, _ in updates}) == len(updates))
+            if len({k for k, _, _ in updates}) != len(updates):
+                reason = "duplicate_update"
+                raise ValueError("Ambiguous simultaneous writes")
             steps[origin].append((event, _name(row["destination"]), refs, guards, updates, mode, index))
             if modes.setdefault(group, mode) != mode or mode == "unknown":
                 modes[group] = "unknown"
         except (TypeError, KeyError, ValueError):
-            omitted[index] = "invalid_step"
+            omitted[index] = reason
             if group:
                 invalid.add(group)
     # A rejected earlier branch must never enable a later fallback.
@@ -146,7 +152,7 @@ def inspect(model, verified, *, explain=False):
     try:
         parsed = _parse(model, verified)
         result = _check(*parsed, closed=model["complete"], explain=explain)
-        if explain and not parsed[7]:
+        if explain and "unverified_facts" not in parsed[7].values():
             result["impacts"] = _impacts(parsed[5])
         return result
     except (TypeError, KeyError, ValueError):
@@ -255,6 +261,14 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
                 prior[other] = (node, event, refs)
                 queue.append(other)
     certain = _known_paths(root, known) if uncertain else prior
+    # Missing declarations that are never assigned on any explored path are not verified.
+    untouched = resources.difference(initial)
+    if untouched:
+        for _, entries in prior:
+            untouched.difference_update(k for k,_ in entries)
+            if not untouched:
+                break
+        missing_values.update(untouched)
     declared_complete = closed
     closed = closed and not omitted and not limited and not incomplete
     complete = closed and not uncertain
@@ -287,6 +301,8 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
             add("B4", root, "unreachable", [ref], [target])
     if not targets:
         checks["B4"] = "not_applicable" if closed else "warning"
+    if untouched:
+        checks["B6"] = "warning"
     if not resources:
         checks["B6"] = "not_applicable" if closed else "warning"
     endpoints = {n for n in prior if n[0] in exits}
@@ -317,9 +333,9 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
             checks["B4"] = "observed"
     result = dict(scope="limit" if limited else "complete" if complete else "partial",
                   checks=checks, findings=findings)
-    if not complete:
+    if not complete or untouched:
         result.update(steps_total=total, steps_traversed=len(traversed),
-                      omitted=[dict(step=i+1, reason=r) for i,r in sorted(omitted.items())],
+                      omitted=[dict(step=i + 1, reason=r) for i,r in sorted(omitted.items())],
                       missing_values=sorted(missing_values), targets_reached=len(reached.intersection(targets)),
                       targets_total=len(targets), states=len(prior), incomplete=sorted(incomplete),
                       declared_complete=declared_complete)

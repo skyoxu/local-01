@@ -145,6 +145,12 @@ class Playability(unittest.TestCase):
         self.assertEqual(report["checks"]["B1"],"observed")
         self.assertEqual(report["checks"]["B4"],"warning")
 
+    def test_unassigned_resource_not_certified_by_an_unrelated_path(self):
+        result = self.check([],step("begin","go","done"),resources=["energy"])
+        self.assertEqual(result["checks"]["B6"],"warning")
+        self.assertEqual(result["checks"]["B1"],"pass")
+        self.assertEqual(result["missing_values"],["energy"])
+
     def test_source_projection(self):
         from test_mechanics_projection import MechanicsProjectionTests, SOURCE, TASK, native_result
         raw = native_result(SOURCE)

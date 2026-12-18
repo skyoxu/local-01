@@ -26,6 +26,36 @@ class GateTests(DeliveryFixture, unittest.TestCase):
         return delivery_selection.request(self.store, delivery_selection.CHANGE, dict(
             self.address, generation=generation, action=action, operation_id="pick-"+str(generation), **fields))
 
+    def test_previous_repair_model_is_scoped_read_only_and_advisory(self):
+        from workbench import handoff_evidence, rule_checks
+        self.ready()
+        with self.index.project_observation(**self.address) as (db, project, path, _):
+            current = self.store.scope
+            docs, source = rule_checks.load_source(db, current, dict(
+                source_id=self.source["id"], source_revision=self.source["revision"]))
+            result, = handoff_evidence._mechanics(db, current, source).values()
+            raw = samples.extraction(source["id"])
+            graph = raw["playability"] = model(step("begin","play","begin"))
+            graph["initial_fact"] = "pay"
+            graph["steps"][0]["facts"] = ["pay"]
+            graph["targets"][0]["fact"] = graph["exits"][0]["fact"] = "reveal"
+            plan = dict(source=result["origin_source"],base=raw,issues={"other":["prior"]})
+            def report():
+                return prototype_gate.classify(result, source, docs[0], history=(db,current))[1]
+            with patch("workbench.mechanics_correction.previous",return_value=dict(patch=plan)) as read:
+                view = report()
+                read.assert_called_once_with(db,current,result["task_id"])
+                self.assertTrue(view["recovered"])
+                self.assertEqual(view["checks"]["B1"],"observed")
+                self.assertNotIn("block", view["checks"].values())
+                self.assertNotIn("playability",result)
+                self.assertNotIn("prior",json.dumps(view))
+                plan["source"] = dict(plan["source"],revision=-1)
+                self.assertEqual(report()["scope"],"unavailable")
+                plan["source"] = result["origin_source"]
+                graph["initial_fact"] = "withdrawn"
+                self.assertEqual(report()["scope"],"unavailable")
+
     def test_only_usable_extraction_wins_over_blocked_alternatives(self):
         self.ready()
         blocked = add_blocked_alternative(self)
