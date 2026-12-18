@@ -3,8 +3,7 @@ from collections import defaultdict
 
 from .mechanics import MechanicSource
 from .mechanics_anchors import meaningful_span, merge_spans
-from .mechanics_blocks import batch_plan
-from .mechanics_evidence import _header_cells
+from .mechanics_blocks import _header_cells, batch_plan
 
 
 def _spans(lines, source, verified):

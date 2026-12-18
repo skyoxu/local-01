@@ -4,24 +4,16 @@ from collections import defaultdict
 import re
 from unicodedata import normalize
 
+from .mechanics_blocks import _cells, _header_cells, structure
 from .mechanics_impact import SCOPE_KINDS, is_scope_text
 from .paths import ProjectError
 
 
-_SEPARATOR = re.compile(r"(?<!\\)\|")
-_ALIGNMENT = re.compile(r"\s*:?-{3,}:?\s*")
 _TERM = re.compile(r"[^\W_]+", re.UNICODE)
 _NAV_INPUT = re.compile(r"\bRT-NAV`?\s+N[0-9]+\b")
 _NUMBER = re.compile(r"[0-9]+(?:\.[0-9]+)?")
 _HEADING = re.compile(r"\s*(#{1,6})\s+\S")
 _BLOCK_PREFIX = re.compile(r"(?:#|>|[-+*]\s|\d+[.)]\s|\x60{3,}|~{3,})")
-_MODE_CAPTION = re.compile(
-    r"(?:"
-    r"(?:mode|模式)\s*[:：]\s*(?P<label>[\w][\w +.-]{0,59})"
-    r"|(?P<english>[a-z0-9+_-]+(?:\s+[a-z0-9+_-]+){0,3})\s+mode\s*[:：]?"
-    r"|(?P<chinese>[\u3400-\u9fff]{1,16})模式\s*[:：]?"
-    r")", re.IGNORECASE,
-)
 _ADDRESSED = re.compile(r"(?P<id>[A-Za-z0-9][A-Za-z0-9_.-]{0,63})@(?P<line>[0-9]{1,8})")
 _CONNECTORS = {"and", "or", "is", "are", "a", "an", "the", "to", "of"}
 _ANTECEDENT = frozenset({"trigger", "condition"})
@@ -115,31 +107,6 @@ def _table_caption(lines, first):
     return _normalized(text)
 
 
-def _header_cells(lines, first):
-    divider = _cells(lines[first][1])
-    if divider and all(_ALIGNMENT.fullmatch(cell[2]) for cell in divider):
-        headers = _cells(lines[first - 1][1])
-        if len(headers) == len(divider):
-            return headers
-    return None
-
-
-def table_line_headers(lines):
-    headers = {}
-    current = None
-    width = 0
-    for number, (_, text, _) in enumerate(lines, 1):
-        cells = _header_cells(lines, number) if number < len(lines) else None
-        if cells:
-            current = text
-            width = len(cells)
-        elif current is not None and len(_cells(text)) != width:
-            current = None
-        if current is not None:
-            headers[number] = current
-    return headers
-
-
 def _table_header(lines, number):
     expected = len(_cells(lines[number - 1][1]))
     for candidate in range(number - 2, 0, -1):
@@ -163,18 +130,6 @@ def _table_row(lines, number):
             roles.append((column, kinds))
     lead = (line for line in range(max(1, first - 2), first) if not _cells(lines[line - 1][1]))
     return number, (*lead, first, first + 1, number), roles
-
-
-def _cells(row):
-    pipes = [match.start() for match in _SEPARATOR.finditer(row)]
-    if not pipes:
-        return []
-    boundaries = list(pipes)
-    if row[:pipes[0]].strip():
-        boundaries.insert(0, -1)
-    if row[pipes[-1] + 1:].strip():
-        boundaries.append(len(row))
-    return [(start + 1, end, row[start + 1:end]) for start, end in zip(boundaries, boundaries[1:])]
 
 
 def verify_row(facts, lines, number, roles, row_id, *, scope_lines=(), complete=True):
@@ -295,21 +250,14 @@ def _claim_scopes(lines):
     sections = _section_scopes(lines)
     paragraphs = defaultdict(list)
     modes = {}
-    mode = previous = None
-    for _, text, paragraph in lines:
-        if _HEADING.match(text):
-            mode = previous = None
-            continue
-        if paragraph is None:
-            continue
-        if paragraph != previous:
-            if caption := _MODE_CAPTION.fullmatch(text.strip()):
-                mode = _normalized(next(value for value in caption.groups() if value is not None))
-            modes[paragraph] = mode
-        previous = paragraph
-        if is_scope_text(text):
-            paragraphs[paragraph].append(_normalized(text))
-    return {n: (sections[n], modes.get(paragraph), tuple(paragraphs[paragraph]))
+    for block in structure(lines):
+        mode = _normalized(block.mode) if block.mode is not None else None
+        for n in block.numbers:
+            modes[n] = mode
+            _, text, paragraph = lines[n-1]
+            if block.kind != "heading" and is_scope_text(text):
+                paragraphs[paragraph].append(_normalized(text))
+    return {n: (sections[n], modes.get(n), tuple(paragraphs[paragraph]))
             for n, (_, _, paragraph) in enumerate(lines, 1)}
 
 

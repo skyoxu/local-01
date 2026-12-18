@@ -4,7 +4,7 @@ import json
 from unittest import TestCase
 
 import test_mechanics_focused_review as focused
-from workbench import delivery_match
+from workbench import delivery_match, mechanics_evidence
 from workbench.mechanics_anchors import AnchorMap
 from workbench.tests.test_mechanics_patch import source
 
@@ -37,6 +37,46 @@ class ScopeTests(TestCase):
                 self.assertEqual(anchors._number(end), (end, None))
                 for n in range(3, end - 1):
                     self.assertEqual(anchors._number(n), (None, "anchor_changed"))
+
+    def test_mode_parent_is_shared_by_evidence_and_revision_for_all_block_types(self):
+        for caption, mode in (("白天模式", "白天"), ("模式：白天", "白天"),
+                              ("Day mode", "day"), ("Mode: Day", "day")):
+            for kind, body in BODIES.items():
+                with self.subTest(caption=caption, kind=kind):
+                    text = caption + "\n\n" + body + "\n\n探索模式\n- 查看地图"
+                    anchors = AnchorMap(source(text), source(text.replace(caption, "夜晚模式")))
+                    before = mechanics_evidence._claim_scopes(anchors.old.lines)
+                    after = mechanics_evidence._claim_scopes(anchors.new.lines)
+                    end = len(text.splitlines())
+                    self.assertIsNone(after[2][1])
+                    for n in range(3, 3 + len(body.splitlines())):
+                        self.assertEqual((before[n][1], after[n][1]), (mode, "夜晚"))
+                        self.assertEqual(anchors._number(n), (None, "anchor_changed"))
+                    self.assertIsNone(after[end - 2][1])
+                    self.assertEqual(after[end][1], "探索")
+                    self.assertEqual(anchors._number(end), (end, None))
+
+    def test_mode_survives_regular_captions_but_ends_at_next_mode_or_heading(self):
+        text = "白天模式\n休息：\n- 恢复能量\n\n行动：\n- 抽牌\n模式：战斗\n- 出击\n## 地图\n- 查看"
+        anchors = AnchorMap(source(text), source(text.replace("白天", "夜晚")))
+        self.assertEqual({n for n in anchors.old.keys if anchors._number(n)[1]}, {1, 2, 3, 5, 6})
+        self.assertEqual(anchors.review_candidates([6]), {1, 5, 6})
+        modes = mechanics_evidence._claim_scopes(anchors.new.lines)
+        self.assertEqual([modes[n][1] for n in (3, 6, 8, 10)], ["夜晚", "夜晚", "战斗", None])
+
+    def test_mode_boundaries_ignore_literals_and_preserve_unrelated_sections(self):
+        text = ("白天模式\n操作：\n- 收获\n~~~\n\n夜晚模式\n~~~\n- 播种\n"
+                "  模式：战斗\n  - 出击\n- 休息\n## 地图\n- 查看")
+        anchors = AnchorMap(source(text), source(text.replace("白天", "雨天")))
+        modes = mechanics_evidence._claim_scopes(anchors.old.lines)
+        for n in (3, 8, 11):
+            self.assertEqual(modes[n][1], "白天")
+            self.assertEqual(anchors._number(n), (None, "anchor_changed"))
+        self.assertEqual(modes[10][1], "战斗")
+        self.assertIsNone(modes[13][1])
+        self.assertEqual(anchors._number(13), (13, None))
+        literal = AnchorMap(source(text), source(text.replace("夜晚", "晴天")))
+        self.assertEqual(literal._number(8), (8, None))
 
     def test_wrapped_condition_includes_the_first_line_and_stops_at_its_peer(self):
         text = "仅在白天且\n能量充足时：\n- 收获\n探索：\n- 地图"
@@ -90,11 +130,17 @@ class ReviewTests(TestCase):
             with self.subTest(kind=kind):
                 self.check_review(body, complete=True)
 
-    def check_review(self, body, *, complete):
+    def test_mode_only_reply_cannot_promote_old_effects_but_full_recheck_can(self):
+        for caption in ("白天模式", "模式：白天"):
+            for complete in (False, True):
+                with self.subTest(caption=caption, complete=complete):
+                    self.check_review(BODIES["table"], complete=complete, caption=caption)
+
+    def check_review(self, body, *, complete, caption="- 白天："):
         case = focused.FocusedRevisionTests()
         self.addCleanup(case.doCleanups)
         case.setUp()
-        text = "- 白天：\n\n" + body + "\n\n## 探索\n- 查看地图"
+        text = caption + "\n\n" + body + "\n\n## 探索\n- 查看地图"
         identity = case.edit(text, 0)
         first = case.start(identity, 1, "day")
         doc = case.store.load_mechanics(first)
@@ -108,7 +154,7 @@ class ReviewTests(TestCase):
         doc = case.store.load_mechanics(task)
         prompt = json.loads(doc.prompt("").split("\n", 1)[1])
         lines = dict(prompt["lines"])
-        self.assertEqual(lines[1], "- 夜晚：")
+        self.assertEqual(lines[1], revised.splitlines()[0])
         for n, line in enumerate(revised.splitlines(), 1):
             if any(word in line for word in ("休息", "摸牌", "我方回合", "动作")):
                 self.assertEqual(lines[n], line)

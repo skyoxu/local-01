@@ -4,7 +4,7 @@ from collections import Counter
 from difflib import SequenceMatcher
 import re
 
-from .mechanics_evidence import _cells, table_line_headers
+from .mechanics_blocks import _cells, table_line_headers, structure
 
 
 _HEADING = re.compile(r"\s*(#{1,6})\s+\S")
@@ -106,7 +106,6 @@ class _DocumentAnchors:
 class _RevisionAnchors(_DocumentAnchors):
     """ADR-0047. Keep the original handoff passage IDs independent of extraction granularity."""
     def __init__(self, source):
-        from .mechanics_blocks import structure
         self.metadata = source.metadata
         self.lines = list(source.lines())
         self.text = [text for _, text, _ in self.lines]
