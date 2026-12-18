@@ -13,7 +13,7 @@ from workbench.tests.studio_workflow_edge import harness
 from workbench.tests.test_mechanics_revalidation import Revalidate
 
 
-def run(repair=False):
+def run(repair=False, prior=0):
     case = Revalidate("test_read_only_reparse_across_workers")
     try:
         case.setUp()
@@ -33,7 +33,11 @@ def run(repair=False):
         with patch("workbench.tests.test_mechanics_revalidation.TEXT", text), \
                 patch("workbench.tests.test_mechanics_revalidation.fixture", return_value=rejected), \
                 patch.dict(save_evidence.LAYER_RULES, G3="rt-1" if repair else "rt-2"):
-            case.reject(save_evidence.TRIGGER_RULES)
+            # ADR-0047. An explicit recheck may resume a nonzero correction round.
+            if prior:
+                case.legacy_rounds(prior)
+            else:
+                case.reject(save_evidence.TRIGGER_RULES)
         release = Event()
         reviewed = Event()
 
@@ -61,9 +65,9 @@ def run(repair=False):
         case.server.execution.adapters["opencode"] = respond
         case.server.execution.worker_id = "restart"
         result = harness(case.server, "revalidate", case.workspace.path / "profile", coordinate,
-                         script=Path(__file__).with_suffix(".cjs"), task=case.job["task_id"], repair=repair)
-        assert case.sent == ["extraction"] * (1 + repair) + ["review"], case.sent
-        assert case.rows()[1]["dispatches"] == 1 + repair
+                         script=Path(__file__).with_suffix(".cjs"), task=case.job["task_id"], repair=repair, prior=prior)
+        assert case.sent == ["extraction"] * (1 + prior + repair) + ["review"], case.sent
+        assert case.rows()[1]["dispatches"] == 1 + prior + repair
         if repair:
             report = case.report(case.rows()[0])
             assert report["layers"]["G3"]["status"] == "pass"
@@ -76,3 +80,4 @@ def run(repair=False):
 if __name__ == "__main__":
     run()
     run(True)
+    run(True, 1)

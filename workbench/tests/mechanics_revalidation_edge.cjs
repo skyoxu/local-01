@@ -77,13 +77,13 @@ async function run(){
     await page.waitForFunction(()=>document.querySelector(".ls-check-heading .ls-refresh:enabled"));
     await page.reload();
     await done.waitFor();
-    if(sample.repair)await done.locator('[data-correction="1"]').waitFor();
+    if(sample.repair)await done.locator('[data-correction="'+(sample.prior+1)+'"]').waitFor();
     assert.equal(attempts.length,1);
     assert.equal(attempts[0].task_id,sample.task);
     assert.equal(attempts[0].confirm_recheck,true);
     assert.equal(attempts[0].confirm_correction,true);
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({edge:browser.version(),original:!sample.repair,correction:sample.repair,reload:true,pillars:true}));
+    console.log(JSON.stringify({edge:browser.version(),original:!sample.repair,correction:sample.repair,prior:sample.prior,reload:true,pillars:true}));
   }catch(error){
     console.error((await page.locator(".ls-summary").allTextContents()).join("").slice(0,280),errors);
     throw error;
