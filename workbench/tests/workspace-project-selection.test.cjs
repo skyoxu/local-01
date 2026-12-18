@@ -54,7 +54,7 @@ test("opening projects renders the main status and materials and updates the sid
   const fixtureRequest = context.bindWorkbenchRequest;
   vm.runInContext(readFileSync(path.join(__dirname, "../../workbench-ui/src/live/workspace-request.js"), "utf8"), context);
   context.bindWorkbenchRequest = fixtureRequest;
-  for (const name of ["research-resume.js", "project-list.js", "conversation-dispatch.js", "conversation-state.js", "workspace.js"]) {
+  for (const name of ["handoff-confirmation-records.js","research-resume.js", "project-list.js", "conversation-dispatch.js", "conversation-state.js", "workspace.js"]) {
     vm.runInContext(readFileSync(path.join(__dirname, "../web", name), "utf8"), context, { filename: name });
   }
 
@@ -85,7 +85,7 @@ test("opening projects renders the main status and materials and updates the sid
 // AD-6/10, ADR-0031. A step is reported only for the selected, published root.
 function workflow() {
   const context = vm.createContext({});
-  for (const file of ["research-resume.js","project-list.js"])
+  for (const file of ["handoff-confirmation-records.js","research-resume.js","project-list.js"])
     vm.runInContext(readFileSync(path.join(__dirname,"../web",file),"utf8"),context);
   const list = new Element("ol"), summary = new Element("div");
   const select = context.bindProjectProgress({

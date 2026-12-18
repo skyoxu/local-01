@@ -8,7 +8,7 @@ const {Element}=require("./handoff-browser-fixture.cjs");
 
 function flow(){
   const ctx=vm.createContext({});
-  for(const name of ["research-resume.js","project-chat-activities.js","project-list.js"])
+  for(const name of ["handoff-confirmation-records.js","research-resume.js","project-chat-activities.js","project-list.js"])
     vm.runInContext(readFileSync(path.join(__dirname,"../web",name),"utf8"),ctx,{filename:name});
   const list=new Element("ol"),summary=new Element("div");
   const select=ctx.bindProjectProgress({

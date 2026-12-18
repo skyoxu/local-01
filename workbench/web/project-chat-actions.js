@@ -91,30 +91,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       row?.scrollIntoView({block:"start"});
     }
   }
-  function wireFlow() {
-    if (!flow) return;
-    const sync = () => {
-      for (const row of flow.querySelectorAll("li[data-step]")) {
-        row.tabIndex = 0;
-        row.setAttribute("role","button");
-      }
-    };
-    const observer = new MutationObserver(sync);
-    observer.observe(flow,{childList:true});
-    api.onClose?.(()=>observer.disconnect());
-    sync();
-    const navigate = event => {
-      const row = event.target.closest("li[data-step]");
-      const state = current();
-      if (!row || !state || !active(state) || api.operation?.role === "observer") return;
-      if (event.type === "keydown" && !["Enter"," "].includes(event.key)) return;
-      event.preventDefault();
-      visit(state,row.dataset.step);
-    };
-    flow.addEventListener("click",navigate);
-    flow.addEventListener("keydown",navigate);
-  }
-  wireFlow();
+  wireProjectFlow(flow,api,current,active,visit);
   function draw(state) {
     state.reviewInterview = turn => active(state) && state.turns.some(t=>t.operation_id===turn.operation_id && !t.inherited && t.activity?.task_id===turn.activity.task_id) && focusMainTurn(state,turn,focusMode);
     const stage = state.mode === "design" && state.stageScreen;
