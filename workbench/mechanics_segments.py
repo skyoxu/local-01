@@ -139,11 +139,17 @@ def combine(prompts, replies):
             def local(key):
                 key = rules._key(key)
                 return f"s{n}_" + (key if len(key) <= 59 else sha256(key.encode()).hexdigest()[:48])
+
+            def reference(key):
+                # ADR-0047: declarations must be addressable. Keep malformed references
+                # invalid for per-fact diagnosis; they cannot name a valid scoped key.
+                return local(key) if rules._KEY.fullmatch(key) else key
+
             for row in patch._rows(raw):
                 row["id"] = local(row["id"])
-                row["depends_on"] = [local(i) for i in row["depends_on"]]
+                row["depends_on"] = [reference(i) for i in row["depends_on"]]
                 if row["quantity_id"] is not None:
-                    row["quantity_id"] = local(row["quantity_id"])
+                    row["quantity_id"] = reference(row["quantity_id"])
                 refs = row["source_refs"]
                 for ref in refs if isinstance(refs, list) else ():
                     if isinstance(ref, dict) and ("ref" in ref or "part" in ref or

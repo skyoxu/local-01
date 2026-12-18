@@ -57,6 +57,36 @@ class Segments(TestCase):
         with self.assertRaises(NativeOutcome):
             self.source.project(TASK,plan.combine(self.parts,replies)["text"])
 
+    def test_bad_reference_is_repairable_without_losing_other_segments(self):
+        from workbench import mechanics_patch, mechanics_preview
+        good = list(map(reply, self.parts))
+        complete = json.loads(plan.combine(self.parts, good)["text"])
+        replacement = complete["mechanisms"][-1]["facts"][-1]
+        for defect in (dict(depends_on=["choose option"]), dict(quantity_id="cost value")):
+            with self.subTest(defect=defect):
+                last = json.loads(good[-1])
+                last["mechanisms"][0]["facts"][1].update(defect)
+                text = plan.combine(self.parts, [*good[:-1], json.dumps(last)])["text"]
+                with self.assertRaises(NativeOutcome):
+                    self.source.project(TASK, text)
+                view = mechanics_preview.preview(self.source, text)
+                self.assertEqual([i["number"] for i in view["verified"]], list(range(1,8)))
+                self.assertEqual([i["number"] for i in view["excluded"]], [8])
+                repair = mechanics_patch.diagnose(self.source, text)
+                self.assertEqual(list(repair["issues"]), [replacement["id"]])
+                delta = json.dumps(dict(facts=[replacement], quantities=[]))
+                merged = mechanics_patch.merge(self.source, repair, delta)
+                self.assertEqual(json.loads(merged), complete)
+                self.assertEqual(self.source.project(TASK, merged)["record_count"], 8)
+
+    def test_bad_reference_still_isolates_dependents(self):
+        from workbench.mechanics_preview import preview
+        replies = list(map(reply, self.parts))
+        last = json.loads(replies[-1])
+        last["mechanisms"][0]["facts"][0]["depends_on"] = ["wrong id"]
+        text = plan.combine(self.parts, [*replies[:-1], json.dumps(last)])["text"]
+        self.assertEqual([r["number"] for r in preview(self.source, text)["excluded"]], [7,8])
+
     def test_opencode_new_sessions_and_receipts_no_partial_publication(self):
         work = task(self.source)
         work.task["operation_id"] = "a"*32
