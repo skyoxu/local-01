@@ -34,7 +34,7 @@ export function catalogControl(component,props,imports={},document){
     latest.current=fn
     return (...args)=>latest.current(...args)
   }
-  const react={useState,useRef,useEffect,useEffectEvent,useCallback:fn=>useRef(fn).current}
+  const react={useContext:()=>()=>{},useState,useRef,useEffect,useEffectEvent,useCallback:fn=>useRef(fn).current}
   const modules={react,'react/jsx-runtime':runtime,'./artifacts.ts':artifacts,
     './ConfirmRefresh.tsx':{ConfirmRefresh:function ConfirmRefresh(){}},...imports}
   const source=component==='ArtifactLineage'?readFileSync('src/live/ArtifactLineage.tsx','utf8'):

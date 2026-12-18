@@ -44,7 +44,7 @@ export function InspectionRepair({delivery,version}:{delivery:Controller;version
   if(!view||view.snapshot_id||view.project_id!==current().active)return null
   const locked=busy||!!error||repairing(view)
   if(view.repair?.phase==='reviewed'&&view.repair.root_id===version&&view.root_id!==version)
-    return <p role="status">已另存新版并完成预审。请关闭本版核验，在摘要查看新版结果。</p>
+    return <p role="status">已更新工作稿并完成预审。请关闭核验窗口，在摘要查看结果。</p>
   const candidate=!view.root_id&&view.roots.find(f=>f.version_id===version&&f.pending_stage===null&&f.prototype?.state==='blocked')
   return <>
     {error&&<p role="alert">{error}</p>}

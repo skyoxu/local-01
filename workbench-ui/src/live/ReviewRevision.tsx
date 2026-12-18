@@ -45,16 +45,16 @@ export function ReviewRevision({view,disabled,children}:{view:DeliveryView;disab
   const close=()=>modal.current?.close()
   return <div className="ls-review-revision">
     <button type="button" disabled={disabled||busy} aria-haspopup="dialog" className="primary" onClick={()=>void begin()}>
-      {busy?'正在核对原文…':saved?'查看新版本记录':item?'继续修订本版 GDD':'对照清单修订 GDD'}</button>
+      {busy?'正在核对原文…':saved?'查看修订记录':item?'继续修订本版 GDD':'对照清单修订 GDD'}</button>
     {error&&<p role="alert">{error}</p>}
-    {saved&&<p>已保存「{saved.filename}」。当前预审仍是原版，请返回项目目录查看新版核验进度。</p>}
+    {saved&&<p>已保存「{saved.filename}」。请查看工作稿的最新核验进度。</p>}
     <dialog ref={modal} className="ls-inspection ls-revision-dialog" aria-label="对照清单修订 GDD">
       <header><strong>对照清单修订 GDD</strong>
         <button type="button" aria-label="关闭修订" onClick={close}>×</button></header>
       <div className="ls-inspection-body">
-        {saved?<div role="status"><h3>已另存新版本 · {saved.filename}</h3>
-          <p>原版和本次预审选择未改变。返回项目目录查看新版本，待核验完成后重新选择它进行预审。</p>
-          <button type="button" onClick={close}>返回原版预审</button></div>:item&&
+        {saved?<div role="status"><h3>已保存修改 · {saved.filename}</h3>
+          <p>已保留历史记录。核验完成后，请重新选择修订后的 GDD 进行预审。</p>
+          <button type="button" onClick={close}>关闭修订结果</button></div>:item&&
           <div className="ls-revision-columns">
             <div><h3>本版待办</h3>
               <p>逐项核对右侧原文。属于后续版本的内容可以写明本版暂不包含，并说明原因。清单本身不会写入设计稿。</p>

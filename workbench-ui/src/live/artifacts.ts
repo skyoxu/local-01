@@ -7,13 +7,13 @@ export type ReuseReceipt = Omit<ReuseRequest,'verified'> & {relation_id:string;v
 export type Lineage = {validation_sha256?:string;group_id:string|null;gdd_version_id:string|null;members:Member[];sources:Member[]
   reuses:ReuseReceipt[];unverified_count:number;can_reuse:boolean;choices:string[]}
 export type Artifact = Reference & {
-  native_name:string;workflow_id:string;task_id:string|null;thread_id:string|null
+  native_name:string;workflow_id:string;task_id:string|null;thread_id:string|null;edition_id?:string;edition_head?:string
   executor:string|null;saved_utc:string|null;parent:Target|null;operation_id:string|null
   project_id?:string;design_id?:string|null;base_revision:number;origin_status?:'unverified';citation_notice?:boolean;encoding?:string
   status:'candidate'|'draft'|'adopted'|'review'|'signed'; publication:'current'|'late'|'manual'|'original'
 }
 export type Original = Artifact & {markdown:string;lineage:Lineage;original_base64?:string;text_sha256?:string}
-export type Revision = Target & {operation_id:string;markdown:string;new_filename?:string}
+export type Revision = Target & {operation_id:string;markdown:string;new_filename?:string;thread_id?:string;confirm_new_version?:true}
 type DeliveryReceipt=import('./DeliveryOwner.tsx').Owner['history'][number]
 export type Catalog = {
   (action:'export',body:{signed:DeliveryReceipt;generation:number;operation_id:string}):Promise<Blob>
@@ -186,10 +186,12 @@ export function reuseJournal(workspace:string,project:string,version:string,stor
 function validPending(value:PendingRevision) {
   const r=value?.request
   return !!r&&Object.keys(value).length===2&&hex(value.artifact_id)&&hex(r.sha256)&&hex(r.version_id)&&
-    Object.keys(r).every(k=>['operation_id','filename','version_id','sha256','markdown','new_filename'].includes(k))&&
+    Object.keys(r).every(k=>['operation_id','filename','version_id','sha256','markdown','new_filename','thread_id','confirm_new_version'].includes(k))&&
     operationId(r.operation_id)&&
     typeof r.filename==='string'&&!!r.filename&&typeof r.markdown==='string'&&!!r.markdown.trim()&&
-    (r.new_filename===undefined||typeof r.new_filename==='string')
+    (r.new_filename===undefined||typeof r.new_filename==='string')&&
+    (r.thread_id===undefined||(!r.new_filename&&/^[a-f0-9]{32}$/.test(r.thread_id)))&&
+    (r.confirm_new_version===undefined||(r.confirm_new_version===true&&!!r.thread_id))
 }
 
 // One unresolved operation per tab and project. A read never dispatches a request.
@@ -229,6 +231,7 @@ export async function verifyRevision({artifact_id,request}:PendingRevision, draf
   if(draft.operation_id!==request.operation_id||draft.artifact_id!==artifact_id||draft.status!=='draft'||
     draft.publication!=='manual'||!hex(draft.version_id)||draft.version_id===request.version_id||
     parent?.version_id!==request.version_id||parent.filename!==request.filename||parent.sha256!==request.sha256||
+    (request.thread_id&&request.thread_id!==draft.thread_id)||
     (request.new_filename&&request.new_filename!==draft.filename))throw new Error('保存回执与原操作不匹配。')
   await verifyOriginal(draft,{...draft,markdown:request.markdown})
 }

@@ -134,7 +134,7 @@ test('only unverified groups show a recovery step instead of an empty project',a
     './navigation.ts':{current:()=>({active:'one',workspace:'workspace',artifacts:api})},
     './artifacts.ts':{...artifacts,revisionJournal:()=>({read:()=>null})},
   })
-  const refresh=()=>view('ConfirmRefresh',p=>p.label==='刷新成果目录').onConfirm()
+  const refresh=()=>view('button',p=>p['aria-label']==='刷新成果目录').onClick()
   refresh()
   await new Promise(setImmediate)
   assert.match(view('p',p=>p.role==='status').children.join(''),/2 组记录待核对.*刷新目录/)
@@ -153,8 +153,11 @@ test('the editor rejects oversize input locally and unlocks only a definite refu
   let failure={status:400,code:'invalid_request'}
   const view=catalogControl('Editor',{item:original,journal,prior:null,reset(){},
     async api(action,body){calls.push(body);throw failure}})
+  const modal={open:false,showModal(){this.open=true},close(){this.open=false}}
+  view('dialog').ref.current=modal
   async function submit(){
     view('form').onSubmit({preventDefault(){}})
+    if(modal.open)view('button',p=>p.children==='确认创建').onClick()
     await new Promise(setImmediate)
   }
   const limit='海'.repeat(21845)+'a'
@@ -209,7 +212,7 @@ test('a pre-save list arriving after exact readback cannot hide the acknowledged
         verified.resolve()
       }},
   })
-  const refresh=()=>view('ConfirmRefresh',p=>p.label==='刷新成果目录').onConfirm()
+  const refresh=()=>view('button',p=>p['aria-label']==='刷新成果目录').onClick()
   const tick=()=>new Promise(setImmediate)
   async function read(call){
     verified=Promise.withResolvers()
@@ -245,7 +248,7 @@ test('starting a revision retires an in-flight detail refresh without unmounting
     './artifacts.ts':{...artifacts,revisionJournal:()=>({read:()=>null}),
       async verifyOriginal(item,detail){await verifyOriginal(item,detail);(reads===1?ready:verified).resolve()}},
   })
-  const refresh=()=>view('ConfirmRefresh',p=>p.label==='刷新成果目录').onConfirm()
+  const refresh=()=>view('button',p=>p['aria-label']==='刷新成果目录').onClick()
   const tick=()=>new Promise(setImmediate)
   refresh()
   await tick()

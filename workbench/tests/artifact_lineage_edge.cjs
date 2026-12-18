@@ -212,6 +212,7 @@ async function run(){
     assert.equal(counts.revise,0)
     stage='save the surviving text without changing either design'
     await button('保存新版本').click()
+    await page.getByRole('button',{name:'确认创建',exact:true}).click()
     await list.getByText('已保存并核对新版本。').waitFor()
     const revised=await list.locator('article').getAttribute('data-version')
     assert.notEqual(revised,brief)

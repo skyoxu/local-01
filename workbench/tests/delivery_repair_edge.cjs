@@ -45,7 +45,7 @@ async function run(){
     await open.click();
     await reviewed.locator('[data-review=passed]').waitFor({state:"attached"});
     await reviewed.locator('[data-repair=reviewed]').waitFor();
-    assert.match(await reviewed.innerText(),/已另存/);
+    assert.match(await reviewed.innerText(),/已更新/);
     assert.equal(await action.count(),0);
     assert.equal(await icons.evaluate(state=>{state.observer.disconnect();return state.seen;}),false);
     await icons.dispose();

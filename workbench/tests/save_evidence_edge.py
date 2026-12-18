@@ -80,7 +80,7 @@ def sample(server, counts):
 
     def save(limit):
         items = api.request("POST",artifact_catalog.LIST_ROUTE,scope)["artifacts"]
-        root, = [i for i in items if i["native_name"] == "gdd.md" and i["publication"] == "current"]
+        root, = [i for i in items if i["native_name"] == "gdd.md" and i["edition_head"] == i["version_id"]]
         body = dict(scope, **artifact_revisions._ref(root), operation_id="change-" + limit,
                     markdown=TEXT.replace("10 件",limit + " 件").replace("10 | 件",limit + " | 件"))
         return body

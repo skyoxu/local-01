@@ -33,14 +33,14 @@ export function ReviewRepair({view,disabled,submit}:{view:DeliveryView;disabled:
     submit()
   }
   return <div className="ls-ai-repair" data-repair={r.phase}>
-    {r.filename&&<p>已另存「{r.filename}」 · {r.note}</p>}
-    {r.phase==='blocked'&&<p>{blocked[r.reason||'']||'新版暂时不能预审'}。已保留原版选材，请从项目目录查看新版。</p>}
+    {r.filename&&<p>已更新「{r.filename}」 · {r.note}</p>}
+    {r.phase==='blocked'&&<p>{blocked[r.reason||'']||'新版暂时不能预审'}。原选材仅供对照，请从项目目录查看修订后的工作稿。</p>}
     {r.phase==='question'&&<p>需要你决定 · {r.note} 请先把决定写入设计稿，原稿未改动。</p>}
     {r.phase==='failed'&&<p>{failures[r.reason||'']||'本轮未取得可用的修订结果'}。未改动原稿，未自动重发。</p>}
     {(r.available||active)&&<button className="primary" type="button" onClick={start} aria-busy={active} disabled={disabled||active}>
       {active?r.phase==='writing'?'正在按本版问题修订…':'正在核验新版并匹配材料…':'AI 一键修订并预审'}
     </button>}
-    {r.available&&<small>依据当前问题另存一版 GDD，重新核验。材料齐备时跳过可选访谈，自动预审一次。会使用模型额度，不签认、不导出。</small>}
+    {r.available&&<small>依据当前问题更新工作稿并重新核验，保留修订历史。材料齐备时跳过可选访谈，自动预审一次。会使用模型额度，不签认、不导出。</small>}
     {warning&&<p role="alert">{warning}</p>}
   </div>
 }

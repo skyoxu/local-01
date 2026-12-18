@@ -52,7 +52,7 @@ export function useInspectionSession(live?:Snapshot){
       document.dispatchEvent(new CustomEvent('local01-artifacts'))
     },
   }
-  const message=chosen?.filename?'已保存新版本 · '+chosen.filename+
-    (waiting?(delayed?'。暂未读取到本版核验，请稍后在摘要查看，无需再次保存。':'。正在读取新版核验…'):''):''
+  const message=chosen?.filename?'已保存修改 · '+chosen.filename+
+    (waiting?(delayed?'。暂未读取到本版核验，请稍后在摘要查看，无需再次保存。':'。正在读取本次核验…'):''):''
   return {dialog,close,revision,message,selected:visible?chosen:undefined,view:matches?view:undefined}
 }

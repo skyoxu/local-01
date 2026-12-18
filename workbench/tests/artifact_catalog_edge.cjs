@@ -71,9 +71,8 @@ async function run() {
       await at('#project-chat-timeline').getByText('Create a brief for '+marker,{exact:true}).waitFor()
       await button('子智能体').waitFor()
       await at('.chat-actions').getByRole('button',{name:'采纳简报'}).waitFor()
-      await at('#project-chat-text').fill('accept')
       const accepted=page.waitForResponse(r=>r.url().endsWith('/api/projects/execution/resume'))
-      await at('#project-chat-send').click()
+      await at('.chat-actions').getByRole('button',{name:'采纳简报'}).click()
       assert.equal((await accepted).status(),200)
     }
     async function snapshot(name,count){
@@ -156,6 +155,11 @@ async function run() {
     const filename=page.getByLabel('新文件名（可选）')
     await filename.fill('brief.md')
     await button('保存新版本').click()
+    await page.getByRole('dialog',{name:'创建新版本'}).getByRole('button',{name:'取消'}).click()
+    assert.equal(revisions.length,0)
+    assert.equal(await text.inputValue(),'# Harbor\nDraft A revised')
+    await button('保存新版本').click()
+    await page.getByRole('button',{name:'确认创建',exact:true}).click()
     await list.getByText(/已有同名文件/).waitFor()
     assert.equal(await text.inputValue(),'# Harbor\nDraft A revised')
     stage='lose the response only after a successful commit'
@@ -171,6 +175,7 @@ async function run() {
       finally { await route.abort('failed') }
     },{times:1})
     await button('保存新版本').click()
+    await page.getByRole('button',{name:'确认创建',exact:true}).click()
     await list.getByText(/保存回执待核对/).waitFor()
     assert.equal(interrupted?.operation,revisions[1].operation_id)
     assert.equal(errors.length,0)

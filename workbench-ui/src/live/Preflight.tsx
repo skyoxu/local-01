@@ -45,7 +45,7 @@ export function reviewGuide(view:DeliveryView){
     if(facts||stages.length)return ['材料待补齐 · 尚未启动预审',
       (facts?'先核对 '+facts+' 条未决机制，明确本版采用的规则和暂不包含的内容。':'')+
       (stages.length?'按下方 '+stages.join('、')+' 的要求补齐依据。':'')+
-      '点击「对照清单修订 GDD」，修改后另存新版。原稿和当前选择会保留。']
+      '点击「对照清单修订 GDD」，修改后保存当前稿，再核对选材。']
     return ['材料待补齐 · 尚未启动预审','请先按下方清单补齐或重选材料，再点击「重新匹配关联产物」。']
   }
   if(!s)return ['暂未取得预审状态','请刷新选材，核对当前设计稿。']

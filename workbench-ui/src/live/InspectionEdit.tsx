@@ -129,7 +129,7 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
       {stopped?'本次结束后停止重试。':progress.attempt<attempts&&
         <button type="button" onClick={stopRetries}>停止后续重试</button>}
     </div>}
-    <small>预核验未通过时会根据原因自动修订，含首次最多 5 次，每次使用模型额度。{!exact&&(stage||line>0)&&'正文已修改，请先保存新版或还原正文。'}</small>
+    <small>预核验未通过时会根据原因自动修订，含首次最多 5 次，每次使用模型额度。{!exact&&(stage||line>0)&&'正文已修改，请先保存修改或还原正文。'}</small>
     {result&&<section role="status">{result.note}{candidate&&<>
       {exact?<CheckResult check={result.check} attempt={result.attempt}/>:<p>正文已变化，原预核验结果不再适用。</p>}
       <blockquote>{candidate}</blockquote>
@@ -181,7 +181,8 @@ export function InspectionEdit({target,project,version,sha,dismiss,revision}:Pro
     <header><strong>核对与修订原文</strong><button type="button" aria-label="关闭原文" onClick={close}>×</button></header>
     <div className="ls-inspection-body">
       {error?<p role="alert">{error}</p>:!item?<p>正在核对本版原文…</p>:
-        item.publication==='original'||item.native_name!=='gdd.md'?<><p>导入原件只读。请在生成的 GDD 上修订。</p>
+        item.edition_head&&item.version_id!==item.edition_head?<><p>这是历史修订，请在当前工作稿上修改。</p>
+          <pre>{item.markdown}</pre></>:item.publication==='original'||item.native_name!=='gdd.md'?<><p>导入原件只读。请在生成的 GDD 上修订。</p>
           <pre>{item.markdown}</pre></>:
         <Editor item={item} api={api} journal={journal} prior={null} review cancel={close} reset={()=>{}}
           {...revision}

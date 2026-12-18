@@ -72,7 +72,7 @@ def adapter_for(calls):
             if work.workflow.attempt_no == 1:
                 calls.append("review-" + marker)
                 return {"text": envelope("brief-review", DATA, stage_output=brief_draft() + "\nDraft " + marker)}
-            assert work.workflow.attempt_no == 2 and work.prompt == "accept"
+            assert work.workflow.attempt_no == 2 and work.prompt == "采纳简报"
         calls.append("brief-" + marker)
         if marker == "A":
             # Allow the second thread to complete before the first, without holding a write lock.

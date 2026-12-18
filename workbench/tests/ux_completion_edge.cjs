@@ -139,7 +139,7 @@ async function run(){
     const body=revise.getByLabel("修订正文");
     await body.waitFor();
     assert.match(await body.inputValue(),/背包最多放 10 件/);
-    const save=revise.getByRole("button",{name:"保存新版本"});
+    const save=revise.getByRole("button",{name:"保存修改"});
     assert.equal(await save.isDisabled(),true);
     await revise.getByText("溢出的战利品怎么处理？",{exact:true}).waitFor();
     const updated=await body.inputValue()+"\n溢出的战利品留在原地。";
@@ -152,15 +152,15 @@ async function run(){
     const receipt=page.waitForResponse(r=>r.url().endsWith("/artifacts/revise"));
     await save.click();
     const draft=(await (await receipt).json()).artifact;
-    await revise.getByText(/已另存新版本/).waitFor();
+    assert.equal(draft.filename,draft.parent.filename);
     assert.notEqual(draft.version_id,original);
     assert.equal(draft.parent.version_id,original);
     assert.equal(revisions.length,1);
     assert.equal(revisions[0].version_id,original);
     assert.equal(revisions[0].markdown,updated);
-    assert.equal(await at('.ls-delivery').getAttribute("data-root"),original);
-    await revise.getByRole("button",{name:"返回原版预审"}).click();
-    await dialog.getByRole("button",{name:"返回项目目录"}).click();
+    await at('.ls-delivery[data-root=""]').waitFor({state:"attached"});
+    if(await revise.isVisible())await revise.getByRole("button",{name:"关闭修订结果"}).click();
+    if(await dialog.isVisible())await dialog.getByRole("button",{name:"关闭交付预审"}).click();
     await dialog.waitFor({state:"hidden"});
     await at('.ls-delivery[data-root=""]').waitFor({state:"attached"});
     assert.equal(writes.length,second);

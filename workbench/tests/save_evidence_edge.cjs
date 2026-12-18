@@ -290,7 +290,7 @@ async function run(){
     const body=at(".ls-artifact-edit textarea");
     const revision=(await body.inputValue()).replace("10 件","11 件").replace("10 | 件","11 | 件");
     await body.fill(revision);
-    await button("保存新版本").click();
+    await button("保存修改").click();
     stage="targeted retry";
     // AD-10/11. A selected root must keep its evidence and retry, without exposing other versions.
     const retry = button("仅重试机制提取");
@@ -324,9 +324,9 @@ async function run(){
     await button("返回项目目录").click();
     await at('.ls-delivery[data-root=""]').waitFor({state:'attached'});
     stage="manual selection before new save";
-    await at("#rule-check-source").selectOption(first.source_id);
-    await displayed(first);
-    await answer(2);
+    await at("#rule-check-source").selectOption(edited.source_id);
+    await displayed(edited);
+    await answer(3);
     stage="focus";
     const draft=at("#project-chat-text");
     await draft.fill("Keep this draft");
@@ -357,11 +357,11 @@ async function run(){
     await page.keyboard.press("Escape");
     stage="exact history";
     await at("#rule-check-source").selectOption(first.source_id);
-    await displayed(first);
-    // Separate revision files can both be current. Keep the command bound to the displayed source.
-    assert.equal(await at("#rule-checks").evaluate(el=>el.evidence.source_status),"current");
+    await page.waitForFunction(id=>document.getElementById("rule-checks").evidence?.source?.id===id,first.source_id);
+    // Old receipts are readable but can no longer recheck or overwrite the working GDD.
+    assert.equal(await at("#rule-checks").evaluate(el=>el.evidence.source_status),"historical");
     assert.deepEqual(await receipts(),original);
-    assert.ok(await recheck.isEnabled());
+    assert.ok(await recheck.isDisabled());
     await at("#rule-check-source").selectOption(last.source_id);
     await displayed(last);
     const before=calls.length;
