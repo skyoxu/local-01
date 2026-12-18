@@ -210,20 +210,48 @@ class Delivery(ReviewCases, EvidenceService, unittest.TestCase):
             self.assertEqual(self.rows(), jobs)
             self.assertEqual(self.counts["dispatches"], 1 + 1)  # One extraction and one review.
 
+    def test_correction_uses_latest_error_and_stops_on_valid_result(self):
+        prompts = []
+        def repair(work, directory):
+            response = self.respond(work, directory)
+            if not work.mechanics:
+                return response
+            prompts.append(work.model_prompt)
+            if len(prompts) == 1:
+                return {"text": "{}"}
+            if len(prompts) == 2:
+                raw = json.loads(response["text"])
+                raw["mechanisms"][0]["facts"][0]["depends_on"] = ["trigger"]
+                return {"text": json.dumps(raw)}
+            return response
+        self.server.execution.adapters["opencode"] = repair
+        self.save()
+        layers, done = self.finish()
+        self.assertEqual(done["dispatches"], 3)
+        self.assertEqual(layers["dispatches"], 1)
+        self.assertEqual(len(prompts), 3)
+        self.assertIn("Invalid mechanics result fields", prompts[1])
+        self.assertIn("Invalid mechanics result fields", prompts[2])
+        self.assertIn('"round":2', prompts[2])
+        self.assertIn("trigger", prompts[2])
+        self.assertIn("Circular mechanics dependency", prompts[2])
+
     def test_targeted_failure_retry_does_not_recheck_layers(self):
         def invalid(work, directory):
             self.respond(work, directory)
             return {"text":"{}"}
         self.server.execution.adapters["opencode"] = invalid
         self.save()
-        layers, failed = self.wait_for(lambda j: j[-1]["diagnostic"] == "invalid_mechanics_result")
+        layers, failed = self.wait_for(lambda j: j[-1]["attempt"] == 6 and j[-1]["diagnostic"] == "invalid_mechanics_result")
+        self.assertEqual(self.report(failed)["save_evidence"]["jobs"][1]["correction"], 5)
+        self.assertEqual(self.sent, [failed["source_id"]] * 6)
         self.server.execution.adapters["opencode"] = self.respond
         self.retry(failed)
         old, done = self.finish()
         self.assertEqual(old, layers)
-        self.assertEqual((2, 2), (done["dispatches"], done["attempt"]))
+        self.assertEqual((7, 7), (done["dispatches"], done["attempt"]))
         self.assertNotEqual(failed["task_id"], done["task_id"])
-        self.assertEqual(self.sent, [failed["source_id"]] * 2)
+        self.assertEqual(self.sent, [failed["source_id"]] * 7)
         with self.assertRaisesRegex(ProjectError, "exact attempt"):
             self.retry(failed)
 

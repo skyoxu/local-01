@@ -15,11 +15,15 @@ def eligible(job):
             and job["rule_hash"] != ledger.rules("mechanics"))
 
 
-def validate(db, project, store, task, request):
+def validate(db, project, store, task, request, *, automatic=False):
     job = evidence_runtime.bound(db, store.scope, task)
     run = execution_runs.read(db, store.scope, task)
     keys = ("event_id", "version_id", "source_id", "task_id", "operation_id", "attempt")
-    if (not job or not eligible(job) or any(job[k] != request[k] for k in keys)
+    valid = job and (eligible(job) if not automatic else (
+        job["kind"] == "mechanics" and job["state"] == "failed" and job["last_sent"]
+        and job["diagnostic"] == "invalid_mechanics_result" and not job["result_id"]
+        and job["rule_hash"] == ledger.rules("mechanics")))
+    if (not valid or any(job[k] != request[k] for k in keys)
             or task["role"] != MECHANICS_ROLE or task["status"] != "invalid_result"
             or task["diagnostic"] != job["diagnostic"] or task["executor"] != job["executor"]
             or not run or run["generation"] != request["generation"] or run["generation"] != job["last_generation"]
@@ -59,7 +63,9 @@ def adopt(db, project, path, store, row, request):
 
 def recheck(runtime, store, request):
     identity = {"name", "project_id", "task_id", "operation_id", "generation"}
-    _check_request(request, identity | {"event_id", "source_id", "version_id", "attempt", "confirm_recheck"})
+    correction = request.get("confirm_correction") is True
+    fields = identity | ({"confirm_correction"} if correction else set())
+    _check_request(request, fields | {"event_id", "source_id", "version_id", "attempt", "confirm_recheck"})
     if request["confirm_recheck"] is not True or type(request["attempt"]) is not int:
         raise ProjectError("invalid_request", "Confirm the exact receipt and follow-up review.")
     with runtime.recovery_lock, operation_access.commit():
@@ -78,6 +84,11 @@ def recheck(runtime, store, request):
             try:
                 projection = source.project(task, original.payload.get("text"))
             except NativeOutcome as error:
+                if correction:
+                    from .mechanics_correction import schedule
+                    pending = schedule(runtime, store, task, request, original.payload.get("text"), error)
+                    if pending:
+                        return pending
                 raise ProjectError("invalid_mechanics_result", "The saved result still fails verification.") from error
             receipt = store.complete(task, projection, recovered=True, recheck=request)
         return dict(project_id=store.project_id, event_id=current["event_id"], task=receipt)

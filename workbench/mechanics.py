@@ -390,18 +390,22 @@ def _label(value, *, maximum=120):
 def _verify_dependencies(facts):
     feedback = feedback_edges(facts)
     resolved = set()
-    active = set()
+    active = {}
 
     def visit(identity):
         if identity in active:
-            raise ValueError("Circular mechanics dependency.")
+            cycle = list(active)[active[identity]:]
+            error = ValueError("Circular mechanics dependency: " + " -> ".join([*cycle, identity]))
+            error.evidence = [{"id": key, "kind": facts[key]["kind"], "depends_on": facts[key]["depends_on"],
+                               "lines": [s["line"] for s in facts[key]["sources"]]} for key in cycle[:32]]
+            raise error
         if identity in resolved:
             return
-        active.add(identity)
+        active[identity] = len(active)
         for dependency in facts[identity]["depends_on"]:
             if (identity, dependency) not in feedback:
                 visit(dependency)
-        active.remove(identity)
+        del active[identity]
         resolved.add(identity)
 
     for identity in facts:

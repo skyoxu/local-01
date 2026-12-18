@@ -191,6 +191,11 @@ def summary(db, scope, job, worker=None, interrupted=()):
         item.update(native_state(db, scope, job, worker))
     elif job["state"] == "pending" and job["event_id"] in interrupted:
         item.update(state="unsent", diagnostic="save_interrupted")
+    if job["kind"] == "mechanics" and job["task_id"]:
+        from .mechanics_correction import previous, LIMIT
+        repair = previous(db, scope, job["task_id"])
+        if repair:
+            item.update(correction=repair["round"], correction_limit=LIMIT)
     if not ledger.readable_rules(job):
         item.update(state="stale", diagnostic="rules_changed")
         from .mechanics_revalidation import eligible

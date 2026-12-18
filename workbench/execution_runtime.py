@@ -234,6 +234,10 @@ class ExecutionRuntime:
     def _run_scheduled(self, work, key):
         try:
             self._execute(work)
+            if work.task["role"] == MECHANICS_ROLE and work.task["status"] == "invalid_result":
+                from .mechanics_correction import after_failure
+                if after_failure(self, work):
+                    return
             if work.task["role"] == gdd_focus.ROLE:
                 from .pillar_refresh import on_failure
                 on_failure(work)

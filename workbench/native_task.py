@@ -127,7 +127,8 @@ class NativeTask:
         if self.design_flow is not None:
             return self.design_flow.prompt(self.prompt)
         if self.mechanics is not None:
-            return self.mechanics.prompt(self.prompt)
+            from .mechanics_correction import prompt
+            return prompt(self, self.mechanics.prompt(self.prompt))
         if self.pillars is not None:
             return self.pillars.prompt()
         if self.interview is not None:

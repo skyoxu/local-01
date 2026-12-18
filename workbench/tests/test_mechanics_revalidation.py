@@ -30,6 +30,7 @@ class Revalidate(EvidenceService, TestCase):
             self.save(TEXT)
             self.job = self.wait_for(lambda jobs: jobs[1]["state"] == "failed")[1]
             self.assertEqual(self.job["diagnostic"], "invalid_mechanics_result")
+            self.wait_for(lambda _: not self.server.execution.running)
         self.request = dict(self.scope, generation=0, confirm_recheck=True, **{
             k:self.job[k] for k in ("event_id", "task_id", "operation_id", "attempt", "source_id", "version_id")})
 
@@ -58,6 +59,25 @@ class Revalidate(EvidenceService, TestCase):
         with self.assertRaises(ProjectError):
             self.api.request("POST", evidence_runtime.RETRY, self.request)
         self.assertEqual(self.sent, ["extraction", "review"])
+
+    def test_explicit_correction_after_reparse_uses_prior_feedback_only_once(self):
+        self.reject(save_evidence.TRIGGER_RULES)
+        prompts = []
+        def repair(work, directory):
+            if work.mechanics:
+                prompts.append(work.model_prompt)
+            return self.respond(work, directory)
+        self.server.execution.adapters["opencode"] = repair
+        with patch("workbench.mechanics.feedback_edges", return_value=set()):
+            response = self.api.request("POST", evidence_runtime.RETRY, dict(self.request, confirm_correction=True))
+        self.assertEqual(response["correction"], 1)
+        self.assertEqual(response["prior_task"], self.job["task_id"])
+        self.wait_for(lambda jobs: len(jobs)==3 and all(j["state"]=="completed" for j in jobs))
+        self.assertIn("Circular mechanics dependency", prompts[0])
+        self.assertIn("shuffle", prompts[0])
+        with self.assertRaises(ProjectError):
+            self.api.request("POST", evidence_runtime.RETRY, dict(self.request, confirm_correction=True))
+        self.assertEqual(self.sent, ["extraction", "extraction", "review"])
 
     def test_failed_reparse_preserves_original_ledger(self):
         self.reject()
