@@ -14,7 +14,7 @@ import secrets
 import subprocess
 from time import monotonic
 
-from . import opencode_api, opencode_receipts, opencode_research, opencode_shared_auth
+from . import opencode_api, opencode_prompt, opencode_receipts, opencode_research, opencode_shared_auth
 from .gds_native_scope import stage_skill
 from .gds_research import RESEARCH_ID
 from .native import NativeOutcome
@@ -355,15 +355,8 @@ def run_opencode(work, directory):
                     api, work.workflow, work.stop, NativeHTTPError, before_search=work.before_send,
                     intent_path=directory / f"{work.artifact_key}.research-query.json",
                 ) if work.workflow.research_search else [])
-                text = opencode_research.model_prompt(work.workflow, work.task, work.output_schema, sources)
-            else:
-                text = work.model_prompt
-                schema = work.output_schema
-                if schema is not None:
-                    text += ("\nReturn one JSON object matching this response schema. Copy enum values exactly. "
-                             "Keep prose in the designated text fields.\n" + json.dumps(schema, ensure_ascii=False))
-            if selected is not None:
-                text = "@" + selected.parent.name + "\n" + text
+            text = opencode_prompt.request_text(work, selected, research_text=(
+                opencode_research.model_prompt(work.workflow, work.task, work.output_schema, sources) if research else None))
             phase = "history"
             previous = {message["id"] for message in _messages(api, session_id)}
             payload = {"text": text, "resume": True}

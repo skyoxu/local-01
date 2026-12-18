@@ -129,7 +129,8 @@ class NativeTask:
             return self.design_flow.prompt(self.prompt)
         if self.mechanics is not None:
             from .mechanics_correction import prompt
-            return prompt(self)
+            from .opencode_prompt import mechanics_budget
+            return prompt(self, budget=mechanics_budget(self.task["executor"], self.output_schema))
         if self.pillars is not None:
             return self.pillars.prompt()
         if self.interview is not None:

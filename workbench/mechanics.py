@@ -97,14 +97,14 @@ class MechanicSource:
             yield start, line, paragraph if in_paragraph else None
             start = after
 
-    def prompt(self, focus, *, reserve=0):
+    def prompt(self, focus, *, reserve=0, budget=_MAX_PROMPT_BYTES):
         lines = list(self.lines())
         scope, included = self.input_scope(lines, focus)
         data = {"example": _example(), "selection": self.metadata, "focus": focus or None, "input_scope": scope,
                 "lines": [[n, lines[n - 1][1]] for n in included if lines[n - 1][1].strip()]}
         if self.review:
             data["prior"] = self.review.prompt_data()
-        limit = _MAX_PROMPT_BYTES - reserve
+        limit = budget - reserve
         # ADR-0047: charge the complete source and repair context before optional indexes.
         original = _INSTRUCTIONS + playable_model.PROMPT + "\n" + json.dumps(data, ensure_ascii=False, separators=(",", ":"))
         prompt = original
@@ -121,7 +121,7 @@ class MechanicSource:
                 compact,ensure_ascii=False,separators=(",",":"))
             if len(text.encode()) <= limit:
                 return text
-        if len(prompt.encode("utf-8")) > _MAX_PROMPT_BYTES:
+        if len(prompt.encode("utf-8")) > budget:
             raise ProjectError("mechanics_input_too_large", "The complete extraction request exceeds 128 KiB.")
         return prompt
 

@@ -106,6 +106,21 @@ class FocusedRevisionTests(unittest.TestCase):
         self.assertEqual(saved["review_lines"], [])
         self.assertEqual(self.result(first)["mechanisms"][0]["title"], "白天效果")
 
+    def test_registration_uses_the_selected_executor_before_creating_a_task(self):
+        # ADR-0047. Same body fits a separate schema file but not the OpenCode text.
+        identity = self.edit("x"*123000, 0)
+        self.index.set_executor("Modes", self.pid, "opencode")
+        with self.assertRaises(ProjectError) as too_large:
+            self.start(identity, 1, "budget")
+        self.assertEqual(too_large.exception.code, "mechanics_input_too_large")
+        with self.index.project_observation("Modes", self.pid) as (db, *_):
+            # A rejected first request can also roll back creation of the task table.
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='executor_task'").fetchone():
+                self.assertEqual(db.execute("SELECT count(*) FROM executor_task").fetchone()[0], 0)
+        self.index.set_executor("Modes", self.pid, "codex")
+        task = self.start(identity, 1, "budget")
+        self.assertEqual(task["executor"], "codex")
+
     def test_list_recheck_persists_only_changed_rule_and_retains_sibling(self):
         # ADR-0047. Exercise registration, frozen prompt, merge and readback together.
         def extraction(identity, value, full):

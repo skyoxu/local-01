@@ -138,7 +138,7 @@ class ExecutionStore:
         if intent.workflow is not None:
             gds_state.register(connection, self.scope, task_id, intent)
         if intent.mechanics_source is not None:
-            mechanics_state.register(connection, self.scope, task_id, intent)
+            mechanics_state.register(connection, self.scope, task_id, intent, executor)
         if intent.pillar_source is not None:
             pillars_state.register(connection, self.scope, task_id, intent)
         return task_id

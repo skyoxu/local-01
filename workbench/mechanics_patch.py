@@ -166,7 +166,7 @@ _INSTRUCTIONS = (
 )
 
 
-def prompt(source, context):
+def prompt(source, context, *, budget=rules._MAX_PROMPT_BYTES):
     plan = context["patch"]
     if source.metadata != plan["source"]:
         raise ProjectError("evidence_changed", "The source changed.")
@@ -182,10 +182,10 @@ def prompt(source, context):
     for narrow in (False, True):
         if narrow:
             data["lines"] = [row for row in rows if row[0] in numbers]
-        text = rules.encode_prompt(source, _INSTRUCTIONS.rstrip() + rules.GUIDE, data, rules._MAX_PROMPT_BYTES)
-        if len(text.encode()) <= rules._MAX_PROMPT_BYTES:
+        text = rules.encode_prompt(source, _INSTRUCTIONS.rstrip() + rules.GUIDE, data, budget)
+        if len(text.encode()) <= budget:
             return text
         basic = _INSTRUCTIONS + encode(data)
-        if len(basic.encode()) <= rules._MAX_PROMPT_BYTES:
+        if len(basic.encode()) <= budget:
             return basic
     raise ProjectError("mechanics_input_too_large", "Correction feedback exceeds the input budget.")
