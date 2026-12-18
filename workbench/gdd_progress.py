@@ -121,11 +121,11 @@ def instructions(saved):
     section, *next_section = questions(saved)
     if next_section:
         return (
-            f"Facilitative is saved. Read the creator's answer to {section} and ask the next focused "
-            f"question at {next_section[0]}. Keep missing information open and move on. "
+            f"Facilitative is saved. Decide whether to deepen {section} or proceed to {next_section[0]} "
+            "based on the creator's latest answer and what the prototype needs. "
         )
     if completion(saved) is not None:
-        return "Apply the saved genre discussion. Finalize only if its answer is sufficient. "
+        return "Finalize when sufficient, otherwise ask a focused follow-up on genre. "
     return f"Facilitative is saved. Ask one focused design question at {section}; do not skip forward. "
 
 

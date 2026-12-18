@@ -1,5 +1,6 @@
 """ADR-0042. Real parser, controlled model responses and no synthetic creator votes."""
 
+import json
 import unittest
 
 from workbench import question_groups as groups, ux_progress
@@ -127,3 +128,59 @@ class GroupTests(unittest.TestCase):
                 self.assertEqual(result["deferred_groups"], list(groups.GROUPS[mode]))
             else:
                 self.assertEqual(result["ux_decisions"], dict.fromkeys(ux_progress.STEPS))
+
+    # ADR-0049. Exercise real skill envelopes including the action suggested next.
+    def test_depth_and_advancement_are_native_decisions(self):
+        for mode, original, reply, follow in (
+            ("guided", "Who retries?", "Players who predict intent", "Which intent do they test on retry?"),
+            ("interactive", "Why counter?", "To anticipate risk", "Read intent or change card order?"),
+            ("guided-ux", "How to play?", "Drag a card", "Release outside a target to cancel or return?"),
+        ):
+            with self.subTest(mode=mode):
+                step, following, *_ = groups.GROUPS[mode]
+                point = checkpoint("t", "prev", step, original)
+                point.update(pending_reply=reply)
+                if mode == "interactive":
+                    point.update(working_mode="facilitative", reviewed_steps=[])
+                if mode == "guided":
+                    point.update(brief=dict.fromkeys(DATA, ""))
+                data = dict.fromkeys(DATA, "")
+                data["players"] = reply
+
+                def parse(saved, key, prompt, turn):
+                    output = (envelope(key, data, prompt) if mode == "guided" else
+                              native_text("awaiting_answer", key, question=prompt)["text"])
+                    body = json.loads(output)
+                    body["answer_options"] = [dict(step=key, answers=["A", "B"], recommended=2)]
+                    return self.run_for(mode, saved).parse_result(
+                        dict(task_id="t", operation_id=turn), saved["pending_reply"], json.dumps(body))[1]
+
+                new = parse(point, step, follow, "deep")
+                self.assertEqual(new["step"], step)
+                self.assertTrue(new["question"].endswith(follow))
+                self.assertEqual(new["question"].count("?"), 1)
+                self.assertNotIn("deferred_from", new)
+                self.assertEqual(new["answer_options"]["recommended"], 2)
+                self.assertEqual(new["creative_context"][-1]["reply"], reply)
+                new["pending_reply"] = "B"
+                advanced = parse(new, following, "Next area?", "move")
+                self.assertEqual(advanced["step"], following)
+                self.assertEqual([item["reply"] for item in advanced["creative_context"]], [reply, "B"])
+                if mode == "guided":
+                    self.assertEqual(advanced["brief"]["players"], reply)
+                if mode == "guided-ux":
+                    self.assertEqual(advanced["ux_answers"], {"actions": "B"})
+                if mode == "interactive":
+                    self.assertEqual(advanced["reviewed_steps"], ["pillars"])
+                ready = parse(point, step, groups.READY + follow, "ready")
+                self.assertTrue(groups.plan(mode, ready)["sufficient"])
+                self.assertEqual(ready["step"], step)
+
+    def test_legacy_label_does_not_hide_a_duplicate(self):
+        saved = checkpoint("t", "prev", "actions", ux_progress.FALLBACK["actions"] + " How to move?")
+        saved["pending_reply"] = "Not sure"
+        run = self.run_for("guided-ux", saved)
+        _, moved, _ = run.parse_result(dict(task_id="t", operation_id="now"), saved["pending_reply"],
+            native_text("awaiting_answer", "actions", question="HOW to move？")["text"])
+        self.assertEqual(moved["step"], "hierarchy")
+        self.assertIsNone(moved["ux_answers"]["actions"])

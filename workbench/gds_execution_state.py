@@ -72,6 +72,7 @@ def public(connection, scope, task_id, status):
     draft_only = saved.pop("unaccepted_draft", None)
     blocker = saved.pop("blocker_message", None)
     saved.pop("design_replies", None)
+    saved.pop("creative_context", None)
     saved.pop("discussion_context", None)
     approved = saved.pop("approved_sections", None)
     draft = saved.pop("ready_draft", None)
