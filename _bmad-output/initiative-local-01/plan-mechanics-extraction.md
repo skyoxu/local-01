@@ -44,7 +44,7 @@ context: ['AGENTS.md','docs/adr/ADR-0047-local01-mechanics-extraction.md','_bmad
 ## Tasks & Acceptance
 
 - [x] ME-E01 在上述校验和报告入口实现 ME-1a、1b、2。失败卡片只读预览不得注册正式结果。
-- [ ] ME-E02 在 mechanics.py 及修订链实现 ME-3a、3b，复用稳定块及依赖判据。
+- [x] ME-E02 在 mechanics.py 及修订链实现 ME-3a、3b，复用稳定块及依赖判据。
 - [ ] ME-E03 在 playable_model.py 和核验视图实现 ME-4a、4b，推导关系保持独立。
 - [ ] ME-E04 在核验视图与 workbench/tests 实现 ME-5a、5b，核对覆盖、边界及样本。
 
@@ -53,6 +53,8 @@ context: ['AGENTS.md','docs/adr/ADR-0047-local01-mechanics-extraction.md','_bmad
 ## Implementation Notes
 
 ME-E01 已核对 f96b72a、59ede9b、908c49c、a0f8b7f。受控 Edge 158.0.4370.45 在两条回执路径分别刷新，五轮无效后只展示独立引文，完整结果走常规查看核验。测试先在缺失卡片处失败，加载新资源后通过。原稿只读回放与公开数据用例单列。
+
+ME-E02 已核对 d2fae1c、0be14b1。分批共用一次请求，定向修订入口应用增量复用。固定 4 份 A2Z 样本首行插空共保留 61/61 条来源，各复制或编辑一条规则分别保留 57/61，四个歧义或已改位置均需重核。检查新稿哈希和字符区间。
 
 ## Plan Change Log
 

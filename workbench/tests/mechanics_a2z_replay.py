@@ -79,10 +79,40 @@ def compact(source, fixture):
     return dict(short_references=shortened, full_bytes=len(full.encode()), short_bytes=len(short.encode()))
 
 
+def revise(source, fixture):
+    from workbench.mechanics_anchors import AnchorMap
+    from workbench.mechanics_revisions import _rebase
+    from workbench.mechanics_blocks import structure
+    before = source.project(TASK,json.dumps(fixture))
+    lines = source.document.text.splitlines(keepends=True)
+    index = fixture['mechanisms'][0]['facts'][0]['source_refs'][0]['line']
+    span = next(b.numbers for b in structure(list(source.lines())) if index in b.numbers)
+    out = {}
+    for case, value in [('insert', ['\n']+lines),
+                        ('duplicate', lines[:span.start-1]+lines[span.start-1:span.stop-1]+lines[span.start-1:]),
+                        ('modify', lines[:index-1]+[lines[index-1].rstrip('\r\n')+' changed.\n']+lines[index:])]:
+        text = ''.join(value)
+        doc = DesignInput(source.document.name,text.encode(),'utf-8',text)
+        changed = MechanicSource(doc.sha256,source.revision+1,doc)
+        revision = _rebase(deepcopy(before),AnchorMap(source,changed))
+        rows = [g['facts'][0] for g in revision['mechanisms']]
+        assert len(rows)==len(fixture['mechanisms'])
+        if case=='insert':
+            assert all(row['sources'] and not row.get('review_reason') for row in rows)
+        else:
+            assert rows[0]['review_reason'] and not rows[0]['sources']
+        for row in rows:
+            for ref in row['sources']:
+                assert ref['source_id']==doc.sha256 and text[ref['start']:ref['end']]==ref['excerpt']
+        out[case] = sum(1 for row in rows if row['sources'])
+    assert out['duplicate']==out['modify']==out['insert']-1
+    return out
+
+
 def evaluate(name):
     source, fixture = read(name)
     n = len(fixture['mechanisms'])
-    result = dict(rules=n, prompt_bytes=len(source.prompt('').encode()), **compact(source,fixture))
+    result = dict(rules=n, prompt_bytes=len(source.prompt('').encode()), retained=revise(source,fixture), **compact(source,fixture))
     for case in ('exact','extra','wrong_line','wrong_project'):
         candidate = deepcopy(fixture)
         for group in candidate['mechanisms']:
