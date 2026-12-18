@@ -62,8 +62,18 @@ async function run(){
     }
     const done=page.locator('.ls-evidence [data-job=mechanics][data-state=completed]');
     await done.waitFor();
+    const review=running.filter({hasText:/正在(自动)?评审六类设计支柱/});
+    await review.waitFor();
+    assert.doesNotMatch(await review.innerText(),/三问/);
+    assert.ok(await check.isDisabled());
+    await page.reload();
+    await review.waitFor();
+    assert.ok(await check.isDisabled());
+    assert.equal(await review.evaluate(el=>getComputedStyle(el).animationName),"none");
+    console.log("reviewing");
     await page.locator('.ls-evidence [data-job=pillars][data-state=completed]').waitFor();
     await running.waitFor({state:"hidden"});
+    await page.locator(".ls-summary-tip[data-tone=success]").filter({hasText:/六类支柱评审已完成/}).waitFor();
     await page.waitForFunction(()=>document.querySelector(".ls-check-heading .ls-refresh:enabled"));
     await page.reload();
     await done.waitFor();

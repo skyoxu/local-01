@@ -4,9 +4,9 @@ import type {Snapshot} from './Evidence.tsx'
 import type {SummaryTips} from './SummaryTips.tsx'
 import {current} from './navigation.ts'
 
-type Kind='focus'|'check'|'mechanics'
+type Kind='focus'|'check'|'mechanics'|'pillars'
 type Result={error?:string;receipt_id?:string;task_id?:string;readOnly?:boolean}
-type Request={kind:Kind;project_id:string;source_id:string;result?:Result}
+type Request={kind:Kind;project_id:string;source_id:string;review?:string;result?:Result}
 type Begin=(kind:Kind,source:Pick<Request,'project_id'|'source_id'>)=>false|((result:Result,observed?:Snapshot,before?:Snapshot)=>void)
 type LocalRun={project:string;source:string;receipt:string;time:string;unchanged:boolean}
 export const EvidenceRefresh=createContext<{kind?:Kind;last?:LocalRun}>({})
@@ -87,18 +87,33 @@ export function useEvidenceRefresh(view:Snapshot|undefined,signal:React.ContextT
     return ()=>{delete panel.beginRefresh;delete panel.assessmentBusy}
   },[show])
   useLayoutEffect(()=>{
+    const review=view?.save_evidence?.jobs?.find(j=>j.kind==='pillars'&&active(j.state))
+    const focus=view?.prototype_focus
+    const reviewing='正在评审六类设计支柱…'
     if(!request){
-      if(view?.source_status==='current'&&view.source&&extracting(view)){
-        const item:Request={kind:'mechanics',project_id:view.project_id,source_id:view.source.id,result:{}}
-        lock.current=item
-        track(item)
-        show(extractionText(view))
-      }
+      if(view?.source_status!=='current'||!view.source||view.project_id!==current().active)return
+      // Reconnect to running jobs after navigation without submitting any work.
+      const kind=extracting(view)?'mechanics':focus?.state==='running'?'focus':review?'pillars':undefined
+      if(!kind)return
+      const item:Request={kind,project_id:view.project_id,source_id:view.source.id,review:review?.event_id,
+        result:kind==='focus'?{receipt_id:focus?.receipt_id,task_id:focus?.task_id}:{}}
+      lock.current=item
+      track(item)
+      show(kind==='mechanics'?extractionText(view):kind==='focus'?'正在分析原型三问…':reviewing)
       return
     }
     const end=()=>{lock.current=undefined;track(undefined)}
     if(request.project_id!==current().active||view&&!matches(request,view)){
       show('')
+      end()
+      return
+    }
+    if(request.kind==='pillars'){
+      if(!view)return
+      const job=view.save_evidence?.jobs?.find(j=>j.kind==='pillars'&&j.event_id===request.review)
+      if(active(job?.state))return
+      const ok=job?.state==='completed'&&job.review
+      show(ok?'六类支柱评审已完成，请查看支柱建议。':'支柱评审未完成，请查看摘要中的原因。',ok?'success':'error')
       end()
       return
     }
@@ -110,6 +125,11 @@ export function useEvidenceRefresh(view:Snapshot|undefined,signal:React.ContextT
       if(!view?.source&&!request.result.error)return
       const job=view?.save_evidence?.jobs?.find(j=>j.kind==='mechanics')
       const success=!request.result.error&&(job?.state==='completed'||request.result.readOnly)
+      if(success&&review){
+        track({...request,kind:'pillars',review:review.event_id})
+        show('机制提取已完成，正在自动评审六类设计支柱…')
+        return
+      }
       show(success?'机制提取已完成，请查看机制与出处。':request.result.error||
         (job?.state==='unknown'?'机制提取结果待核对，请查看原任务。':'机制提取未完成，请查看摘要中的原因。'),success?'success':'error')
       end()
@@ -118,7 +138,11 @@ export function useEvidenceRefresh(view:Snapshot|undefined,signal:React.ContextT
     if(!request.result)return
     const result=view?.source?completion(request.kind,request.result,view):
       {text:request.result.error||'暂时无法读取刷新结果，请稍后核对。',tone:'error' as const}
-    if(!result)return
+    if(!result){
+      if(review&&focus?.state==='completed'&&review.focus_task_id===focus.task_id)
+        show((request.kind==='check'?'正在刷新 GDD 核验 · ':'正在刷新原型三问 · ')+reviewing)
+      return
+    }
     show(result.text,result.tone)
     end()
   },[request,view,show])

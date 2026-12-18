@@ -35,6 +35,7 @@ def run(repair=False):
                 patch.dict(save_evidence.LAYER_RULES, G3="rt-1" if repair else "rt-2"):
             case.reject(save_evidence.TRIGGER_RULES)
         release = Event()
+        reviewed = Event()
 
         def coordinate(expect, send):
             if repair:
@@ -42,10 +43,16 @@ def run(repair=False):
                     expect("correcting")
                 finally:
                     release.set()
+            try:
+                expect("reviewing")
+            finally:
+                reviewed.set()
 
         def respond(work, directory):
             if work.mechanics and repair:
                 assert release.wait(35)
+            if work.pillars:
+                assert reviewed.wait(35)
             if work.mechanics or work.pillars:
                 return case.respond(work, directory)
             work.transition("session_ready", session_id="ses_" + work.task["task_id"])
