@@ -251,6 +251,8 @@ class WorkflowRun:
             + (ux_progress.instructions(self.saved_checkpoint) if self.mode == ux_progress.MODE and not question_groups.drafting(self.mode, self.saved_checkpoint) else "")
             + (staged.prompt_instructions(self.workflow.id) + answer_options.INSTRUCTIONS if staged_workflow else "")
             + (gdd_progress.PILLAR_GUIDANCE if self.workflow.id == GDD_ID else "")
+            + ("Read ux_history as grouped creator answers, including in-group follow-ups. Use later corrections "
+               "over earlier answers. Treat unanswered details as open. " if self.mode == ux_progress.MODE else "")
             + question_groups.guidance(self.mode, self.saved_checkpoint)
             + completion +
             "Artifact markdown must be nonempty. Completion uses an empty question and choices array. "
@@ -336,6 +338,8 @@ class WorkflowRun:
                 result = checkpoint(task["task_id"], task["operation_id"], step, question, choices, metadata=progress)
                 if state == "awaiting_answer":
                     result = question_groups.rotate(self.mode, self.saved_checkpoint, result, creator_input, task)
+                    if self.mode == ux_progress.MODE:
+                        result["ux_history"] = ux_progress.history(self.saved_checkpoint, result)
                     answer_options.attach(result, output)
                 return state, result, ()
             if state != "completed" or question != "" or choices != [] or step != self.completion_step(creator_input):

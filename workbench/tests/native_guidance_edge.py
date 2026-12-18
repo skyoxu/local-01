@@ -36,6 +36,8 @@ def run():
             turn = tasks[work.task["task_id"]]
             if turn == 3:
                 assert flow.saved_checkpoint["creative_context"][-1]["reply"] == "Rotate dial"
+                assert flow.saved_checkpoint["ux_history"]["actions"] == [
+                    {"question": ux_progress.LABELS["actions"] + " How to play?", "answer": "Rotate dial"}]
                 assert "Rotate dial" in work.model_prompt
             step, question, choices = [
                 ("actions", "How to play?", ["Rotate dial", "Slide tile"]),

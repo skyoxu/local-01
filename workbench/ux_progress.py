@@ -1,6 +1,7 @@
 """Guide the native UX workflow through four decisions (AD-6, AD-8, AD-9, ADR-0031)."""
 
 from hashlib import sha256
+import json
 
 from .brief_progress import ADVANCE
 
@@ -68,10 +69,33 @@ def progress(saved, step, state, question, choices):
     return question, {"ux_answers": decisions(saved, step)}
 
 
+def history(saved, result=None):
+    """ADR-0051. Keep the answer to each actual question, even before moving to a new group."""
+    from .question_groups import NEXT, drafting
+    groups = dict(saved.get("ux_history", {}))
+    if (not pending(saved) or saved["pending_reply"].strip() == NEXT or drafting(MODE, saved)
+            or (result is not None and result.get("deferred_from") == saved["id"])):
+        return groups
+    context = saved.get("discussion_context", {})
+    question = saved["question"]
+    if context.get("kind") in ("next", "update"):
+        question = context["text"].split("｜", 1)[0]
+    step = saved["step"]
+    groups[step] = [*groups.get(step, ()), dict(question=question, answer=saved["pending_reply"])]
+    return groups
+
+
 def receipt(saved):
     answers = decisions(saved, None)
     from .question_groups import drafting
     if set(answers) != set(STEPS) and not drafting(MODE, saved):
         raise ValueError("Complete all four UX decisions before saving.")
-    # A null receipt explicitly denotes an open decision, never a creator answer.
-    return {key: sha256(answers[key].encode("utf-8")).hexdigest() if answers.get(key) else None for key in STEPS}
+    # Older checkpoints only retain one answer for an already completed group.
+    groups = history(saved)
+    result = {}
+    for key in STEPS:
+        value = answers.get(key)
+        if groups.get(key):
+            value = json.dumps(groups[key], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        result[key] = sha256(value.encode("utf-8")).hexdigest() if value else None
+    return result

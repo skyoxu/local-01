@@ -73,6 +73,7 @@ def public(connection, scope, task_id, status):
     blocker = saved.pop("blocker_message", None)
     saved.pop("design_replies", None)
     saved.pop("creative_context", None)
+    saved.pop("ux_history", None)
     saved.pop("discussion_context", None)
     approved = saved.pop("approved_sections", None)
     draft = saved.pop("ready_draft", None)
@@ -335,10 +336,11 @@ def close_checkpoint(connection, scope, task, result):
     current = read(connection, scope, task["task_id"])
     previous = json.loads(current["checkpoint"], object_pairs_hook=_object)
     if current["mode"] == "guided-ux":
-        from .ux_progress import receipt
+        from .ux_progress import history, receipt
         if result.get("ux_decisions") != receipt(previous):
             raise ProjectError("design_draft_changed", "Review the four UX decisions before saving.")
         progress["ux_decisions"] = result["ux_decisions"]
+        progress["ux_history"] = history(previous)
     if current["mode"] == "guided":
         if not brief_progress.accepting(previous, previous.get("pending_reply", "")):
             raise ProjectError("brief_review_required", "Only the exact reviewed brief can be adopted.")
