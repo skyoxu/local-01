@@ -90,9 +90,9 @@ export function FindingCard({item,submit}:{item:Finding;submit?:Submit}){
   </article>
 }
 
-const validAnswer=(text:string)=>!!text.trim()&&!/^(c|continue|继续)$/i.test(text.trim())
+export const validAnswer=(text:string)=>!!text.trim()&&!/^(c|continue|继续)$/i.test(text.trim())
 
-function InterviewChoices({question:q,answer}:{question:InterviewQuestion;answer:(value:string)=>void}){
+export function InterviewChoices({question:q,answer,label="预审访谈回答"}:{question:InterviewQuestion;answer:(value:string)=>void;label?:string}){
   // ADR-0043. Keep the saved recommendation paired with its original option set.
   const group=q.answer_options
   const useModel=group&&group.answers.length>=2&&group.answers.every(validAnswer)&&
@@ -102,7 +102,7 @@ function InterviewChoices({question:q,answer}:{question:InterviewQuestion;answer
   return <>
     <strong>{q.decision}</strong>
     {q.impact&&<small>{q.impact}</small>}
-    {options.length>=2&&preferred>=0?<div className="checkpoint-answers" role="group" aria-label="预审访谈回答">
+    {options.length>=2&&preferred>=0?<div className="checkpoint-answers" role="group" aria-label={label}>
       {options.map((value,index)=>{
         const recommended=index===preferred
         return <button type="button" key={value} className={recommended?'recommended-answer':undefined}

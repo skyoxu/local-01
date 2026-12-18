@@ -4,8 +4,9 @@ import {Editor} from './ArtifactCatalog.tsx'
 import {revisionJournal,verifyOriginal,type Original} from './artifacts.ts'
 import type {RevisionEvents} from './useInspectionSession.ts'
 import {current} from './navigation.ts'
+import {MechanicInterview,type Focus} from './MechanicInterview.tsx'
 
-export type Target={pair?:boolean;stage?:'G2'|'G3'|'G4';issue:string;lines:number[];related?:boolean;external?:string}
+export type Target={focuses?:Record<number,{label:string;focus:Focus}[]>;pair?:boolean;stage?:'G2'|'G3'|'G4';issue:string;lines:number[];related?:boolean;external?:string}
 type Props={revision:RevisionEvents;target:Target;project:string;version:string;sha:string;dismiss:()=>void}
 type Check={layers:Record<string,string>;issues:{stage:string;code:string;lines:number[]}[]}
 const attempts=5
@@ -39,6 +40,13 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
   const [progress,report]=useState<{attempt:number;previous?:Check}>()
   const halted=useRef(false)
   const [stopped,stop]=useState(false)
+  const [talk,discuss]=useState(false)
+  const [visit,reopen]=useState(0)
+  const [choice,pick]=useState(0)
+  const options=target.focuses?.[line]||[]
+  const focus=options[choice]?.focus
+  function leave(){discuss(false);reopen(n=>n+1)}
+  function select(n:number,index=0){leave();pick(index);choose(n);show(undefined)}
   function stopRetries(){halted.current=true;stop(true)}
   const stage=line===0?target.stage:undefined
   const candidate=stage?result?.append:result?.replacement
@@ -62,11 +70,11 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
     area.scrollTop=Math.max(0,mirror.offsetHeight-area.clientHeight/3)
     mirror.remove()
   },[line])
-  async function suggest(pair=false){
+  async function suggest(pair=false,interview?:string){
     if(busy||locked||!exact)return
     const api=current().artifacts
     const req={operation_id:crypto.randomUUID(),version_id:item.version_id,sha256:item.sha256,
-      line,issue:stage??target.issue.slice(0,590),budget:!pair}
+      line,issue:interview??stage??target.issue.slice(0,590),budget:!pair}
     halted.current=false;stop(false);wait(true);show(undefined)
     try{
       if(pair){
@@ -109,19 +117,30 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
     {stage&&<p>本项缺少规则表。AI 会参考本版 GDD 提出补充建议，依据不足时会先提问。会先预核验，采纳后追加到正文末尾。</p>}
     {!stage&&!line&&<p>没有直接行号。可在正文手动修改，或先选择要优化的原文行。</p>}
     <div className="ls-row">
-      <label>{target.stage?'优化范围':'定位原文行'} <select disabled={busy||locked} value={line} onChange={e=>{choose(+e.target.value);show(undefined)}}>
+      <label>{target.stage?'优化范围':'定位原文行'} <select disabled={busy||locked} value={line} onChange={e=>select(+e.target.value)}>
         <option value={0}>{target.stage?'补充本项（无需选行）':'选择行'}</option>
         {rows.map((text,i)=>text.trim()&&<option key={i} value={i+1}>{i+1} · {text.slice(0,32)}</option>)}
       </select></label>
       {target.lines.length>1&&target.lines.map(n=><button type="button" disabled={busy||locked} key={n}
-        onClick={()=>{choose(n);show(undefined)}}>第 {n} 行</button>)}
+        onClick={()=>select(n)}>第 {n} 行</button>)}
     </div>
     {line>0&&<blockquote>{rows[line-1]}</blockquote>}
     {target.pair&&line===target.lines[0]&&<div>
       <button type="button" disabled={busy||locked||!exact} onClick={()=>void suggest(true)}>预览统一参数 ID</button>
       <small>本地匹配旧表，保留两处出处，不消耗模型额度。</small>
     </div>}
-    <button type="button" disabled={busy||locked||!exact} onClick={()=>void suggest()}>{progress?'正在优化 · '+progress.attempt+'/'+attempts:busy?'正在匹配…':'AI 辅助优化'}</button>
+    {options.length>1&&<label>访谈对象 <select disabled={busy||locked} value={choice}
+      onChange={e=>select(line,+e.target.value)}>
+      {options.map((o,i)=><option key={i} value={i}>{o.label}</option>)}
+    </select></label>}
+    <div className="ls-row">
+      {!talk&&<button type="button" disabled={busy||locked||!exact} onClick={()=>void suggest()}>{progress?'正在优化 · '+progress.attempt+'/'+attempts:busy?'正在匹配…':'AI 辅助优化'}</button>}
+      {focus&&<MechanicInterview key={visit} focus={{...focus,line,version_id:item.version_id,sha256:item.sha256}}
+        locked={busy||locked||!exact} close={leave} opened={()=>{discuss(true);show(undefined)}}
+        preview={token=>void suggest(false,token)}/>}
+    </div>
+    {focus&&!talk&&<small>访谈对象 · {options[choice].label}。提问会使用模型额度，回答和建议不会自动改稿。</small>}
+    {busy&&talk&&<p role="status">正在根据访谈生成修订建议 · {progress?.attempt||1}/{attempts}</p>}
     {progress&&<div className="ls-preview-check" role="status">
       {progress.previous?.issues.map(i=><div key={i.stage}>
         上次预核验 · {i.stage} {i.lines.length?'第 '+i.lines.join('、')+' 行 · ':''}
@@ -150,7 +169,7 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
           else parts[line-1]=candidate
           change(parts.join(eol))
         }
-        show(undefined)
+        leave();show(undefined)
       }}>采用到编辑框</button></>}</section>}
   </div>
 }

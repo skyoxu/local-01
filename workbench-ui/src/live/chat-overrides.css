@@ -73,12 +73,12 @@
 #project-chat-checkpoint button:disabled{opacity:.48}
 
 /* ADR-0043. Answer cards stay distinct from navigation and the editable reply. */
-:is(#project-chat-checkpoint,#delivery-preflight) .checkpoint-answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:7px;margin:8px 0}
-:is(#project-chat-checkpoint,#delivery-preflight) .checkpoint-answers[hidden]{display:none}
-:is(#project-chat-checkpoint,#delivery-preflight) .checkpoint-answers button{display:flex;align-items:flex-start;gap:7px;white-space:normal;
+:is(#project-chat-checkpoint,#delivery-preflight,.ls-mechanic-interview) .checkpoint-answers{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:7px;margin:8px 0}
+:is(#project-chat-checkpoint,#delivery-preflight,.ls-mechanic-interview) .checkpoint-answers[hidden]{display:none}
+:is(#project-chat-checkpoint,#delivery-preflight,.ls-mechanic-interview) .checkpoint-answers button{display:flex;align-items:flex-start;gap:7px;white-space:normal;
  text-align:start;overflow-wrap:anywhere;background:var(--panel,#fff);border:1px solid #ccd4dc;line-height:1.45;padding:9px 10px}
-:is(#project-chat-checkpoint,#delivery-preflight) .checkpoint-answers .recommended-answer{background:#ecf9f2;border-color:#64ae8c;color:#114b38}
-:is(#project-chat-checkpoint,#delivery-preflight) .checkpoint-recommended{flex:none;background:#08764c;color:white;border-radius:6px;
+:is(#project-chat-checkpoint,#delivery-preflight,.ls-mechanic-interview) .checkpoint-answers .recommended-answer{background:#ecf9f2;border-color:#64ae8c;color:#114b38}
+:is(#project-chat-checkpoint,#delivery-preflight,.ls-mechanic-interview) .checkpoint-recommended{flex:none;background:#08764c;color:white;border-radius:6px;
  padding:1px 7px;font-size:14px;line-height:1.4;font-weight:700;letter-spacing:.04em}
 #project-chat-checkpoint .checkpoint-compose button[hidden]{display:none}
-:is(#project-chat-checkpoint,#delivery-preflight) .checkpoint-answers button:focus-visible{outline:2px solid #337da3;outline-offset:1px}
+:is(#project-chat-checkpoint,#delivery-preflight,.ls-mechanic-interview) .checkpoint-answers button:focus-visible{outline:2px solid #337da3;outline-offset:1px}

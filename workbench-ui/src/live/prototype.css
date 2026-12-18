@@ -43,3 +43,16 @@ body.ls .ls-line-editor .ls-artifact-edit button{padding:8px 14px}
   body.ls dialog.ls-line-editor{width:96vw;height:94dvh}
   body.ls .ls-line-editor .ls-artifact-edit{display:flex;flex-direction:column}
 }
+
+/* ADR-0046. Keep the interview and preview inside the existing editor. */
+body.ls .ls-line-editor .ls-assist button.ls-start-interview{
+  color:#fff;background:#08764f;border:1px solid #08764f;border-radius:9px;font-weight:600}
+body.ls .ls-line-editor .ls-assist button.ls-start-interview:enabled:is(:hover,:focus-visible){
+  color:#fff;background:#065d40;border-color:#065d40}
+.ls-mechanic-interview{width:100%;min-width:0;background:#f7f9fb;padding:12px;border-radius:12px}
+.ls-mechanic-interview fieldset{min-width:0;margin:0;padding:0;border:0}
+.ls-mechanic-interview input{box-sizing:border-box;width:100%;padding:9px;border-radius:8px;border:1px solid var(--line)}
+.ls-mechanic-interview details{margin:6px 0 12px;white-space:pre-wrap}
+.ls-mechanic-interview summary{cursor:pointer}
+.ls-mechanic-interview fieldset>button{margin:8px 6px 0 0}
+.ls-mechanic-interview .checkpoint-answers button:enabled:hover{box-shadow:0 0 0 1px #08764f}

@@ -86,16 +86,30 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
   const rows=report?ruleRows(report):[]
   const byId=new Map(rows.filter(r=>r.id).map(r=>[r.id,r]))
   const graph=gate?.analysis
+  function focuses(candidates:RuleRow[]){
+    const result:NonNullable<Target['focuses']>={}
+    if(report)for(const row of candidates){
+      if(['待复核','已弃用','已撤回','历史记录'].includes(row.status))continue
+      const refs=row.refs.length?row.refs:rows.filter(r=>r.group===row.group).flatMap(r=>r.refs)
+      for(const line of unique(refs.map(r=>r.line))){
+        const choices=result[line]??=[]
+        choices.push({label:[row.title,row.id||row.type].join(' · '),
+          focus:{result_id:report.result_id,group:row.group,fact:row.id,kind:row.kind}})
+      }
+    }
+    return result
+  }
   function locate(row:RuleRow,issue?:string){
     const refs=row.refs.length?row.refs:rows.filter(r=>r.group===row.group).flatMap(r=>r.refs)
     open({issue:issue||[row.title,rowName(row),row.type,row.notes].filter(Boolean).join(' · '),
-      lines:unique(refs.map(r=>r.line)),related:!row.refs.length&&!!refs.length})
+      focuses:focuses([row]),lines:unique(refs.map(r=>r.line)),related:!row.refs.length&&!!refs.length})
   }
   function problem(p:Problem,i:number){
     const {facts,row,lines,related}=issueSources(p,rows,byId)
     const title=reasons[p.reason||p.code]||reasons[p.code]||'请核对这条规则'
     return <div key={i} className="ls-rule-issue" data-tone={p.code==='quantity_conflict'?'warning':undefined}>
-      <button type="button" disabled={!current} onClick={()=>open({issue:row?title+' · '+row.title:title,lines,related})}>
+      <button type="button" disabled={!current} onClick={()=>open({issue:row?title+' · '+row.title:title,lines,related,
+        focuses:focuses(facts.length?facts:row?[row]:[])})}>
         {title}{row?' · '+row.title:''}　查看原文{lines.length>1?' · '+lines.length+' 处':''}</button>
       {p.path&&<div>{p.reason==='unreachable'?'起点与不可达目标　'+p.path.join(' ⇏ '):p.path.join(' → ')}{p.truncated?' …':''}</div>}
       {p.values&&<small>{Object.entries(p.values).map(([k,v])=>k+'='+v).join(' · ')}</small>}
