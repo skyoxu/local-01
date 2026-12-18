@@ -1,0 +1,100 @@
+"""Structural source coordinates shared by extraction, revision and inspection (ADR-0047)."""
+from collections import Counter
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+import re
+
+from .mechanics_evidence import table_line_headers
+
+_HEADING = re.compile(r"\s*(#{1,6})\s+\S")
+_LIST = re.compile(r"\s*(?:[-*+]|\d+[.)、])\s+\S")
+_FENCE = re.compile(r"\s*([\x60]{3,}|~{3,})")
+GUIDE = (
+    " Blocks are [stable id,type,first line,last line]. Batches are [first block,last block,"
+    "previous context,next context] by 1-based block number, inclusive. Review each primary block once "
+    "in this single request. Neighbors are context only in that batch. Combine all evidence into one result."
+)
+
+
+@dataclass(frozen=True)
+class Block:
+    kind: str
+    numbers: range
+    context: tuple
+    key: str
+
+
+def structure(lines):
+    """Never attach a neighboring heading, table or list item to a prose paragraph."""
+    headers = table_line_headers(lines)
+    path = {}
+    title = next((i for i, (_, line, _) in enumerate(lines, 1) if line.strip()), None)
+    n, header = 1, None
+
+    def classify(i):
+        text = lines[i-1][1]
+        if not text.strip():
+            return None
+        if _FENCE.match(text):
+            return "code"
+        if _HEADING.match(text):
+            return "heading"
+        if i in headers or text.lstrip().startswith("|"):
+            return "table"
+        return "list" if _LIST.match(text) else "paragraph"
+
+    while n <= len(lines):
+        kind = classify(n)
+        text = lines[n-1][1]
+        if kind != "table":
+            header = None
+        if not kind:
+            n += 1
+            continue
+        after = n + 1
+        if kind == "heading" and not (n == title and text.lstrip().startswith("# ")):
+            level = len(_HEADING.match(text)[1])
+            path = {rank:value for rank,value in path.items() if rank < level}
+            path[level] = text
+        elif kind == "code":
+            marker = _FENCE.match(text)[1]
+            end = re.compile(r"\s*" + marker[0] + "{" + str(len(marker)) + r",}\s*")
+            while after <= len(lines):
+                after += 1
+                if end.fullmatch(lines[after-2][1]):
+                    break
+        elif kind in ("paragraph","list"):
+            while after <= len(lines) and classify(after) == "paragraph":
+                after += 1
+        elif kind == "table":
+            header = headers.get(n,header or text)
+        context = (*path.values(), *((header,) if header else ()))
+        content = [line for _,line,_ in lines[n-1:after-1]]
+        key = sha256(json.dumps([kind,context,content],ensure_ascii=False).encode()).hexdigest()
+        yield Block(kind, range(n,after), context, key)
+        n = after
+
+
+def batch_plan(lines, included, target=8192):
+    # A single large block stays intact. The hard 128 KiB limit applies to the whole request.
+    available = set(included)
+    scoped = [(offset, text if n in available else "", para)
+              for n,(offset,text,para) in enumerate(lines,1)]
+    blocks, spans = [], []
+    seen = Counter()
+    start, used = 1, 0
+    for block in structure(scoped):
+        cost = sum(len(json.dumps([n,scoped[n-1][1]],ensure_ascii=False).encode()) for n in block.numbers)
+        if used and used + cost > target:
+            spans.append((start,len(blocks)))
+            start, used = len(blocks)+1, 0
+        used += cost
+        key = block.key[:16]
+        seen[key] += 1
+        name = key if seen[key] == 1 else f"{key}.{seen[key]}"
+        blocks.append([name,block.kind,block.numbers.start,block.numbers.stop-1])
+    if used:
+        spans.append((start,len(blocks)))
+    batches = [[a,b,a-1 if a>1 else None,b+1 if b<len(blocks) else None] for a,b in spans]
+    return dict(blocks=blocks,batches=batches)

@@ -8,6 +8,7 @@ import json
 import re
 
 from .design_projection import _object, _result_id
+from . import mechanics_blocks
 from .mechanics_fragments import Citations, GUIDE, encode_prompt
 from .gds_sources import DesignInput
 from .mechanics_prompt import _example, _INSTRUCTIONS
@@ -96,14 +97,16 @@ class MechanicSource:
             yield start, line, paragraph if in_paragraph else None
             start = after
 
-    def prompt(self, focus):
+    def prompt(self, focus, *, reserve=0):
         lines = list(self.lines())
         scope, included = self.input_scope(lines, focus)
         data = {"example": _example(), "selection": self.metadata, "focus": focus or None, "input_scope": scope,
                 "lines": [[n, lines[n - 1][1]] for n in included if lines[n - 1][1].strip()]}
         if self.review:
             data["prior"] = self.review.prompt_data()
-        prompt = encode_prompt(self, _INSTRUCTIONS + GUIDE + playable_model.PROMPT, data, _MAX_PROMPT_BYTES)
+        data.update(mechanics_blocks.batch_plan(lines, included))
+        instructions = _INSTRUCTIONS + GUIDE + mechanics_blocks.GUIDE + playable_model.PROMPT
+        prompt = encode_prompt(self, instructions, data, _MAX_PROMPT_BYTES - reserve)
         if len(prompt.encode("utf-8")) > _MAX_PROMPT_BYTES:
             raise ProjectError("mechanics_input_too_large", "The complete extraction request exceeds 128 KiB.")
         return prompt
