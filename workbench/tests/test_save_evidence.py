@@ -223,7 +223,9 @@ class Delivery(ReviewCases, EvidenceService, unittest.TestCase):
                 raw = json.loads(response["text"])
                 raw["mechanisms"][0]["facts"][0]["depends_on"] = ["trigger"]
                 return {"text": json.dumps(raw)}
-            return response
+            self.assertIn("facts", work.output_schema["properties"])
+            corrected = json.loads(response["text"])["mechanisms"][0]["facts"][0]
+            return {"text": json.dumps(dict(facts=[corrected], quantities=[]))}
         self.server.execution.adapters["opencode"] = repair
         self.save()
         layers, done = self.finish()

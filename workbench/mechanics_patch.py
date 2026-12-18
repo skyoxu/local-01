@@ -176,7 +176,7 @@ def prompt(source, context):
     numbers = {ref.get("line") for r in targets for ref in (r["source_refs"] or [])
                if isinstance(ref, dict) and type(ref.get("line")) is int} if all(
                    isinstance(r["source_refs"],list) for r in targets) else set()
-    data = dict(source_id=source.source_id, errors=context["errors"], issues=plan["issues"],
+    data = dict(source_id=source.source_id, round=len(context["errors"]), errors=context["errors"], issues=plan["issues"],
                 facts=targets, quantities=base["quantities"], missing=plan["missing"],
                 fact_ids=[row["id"] for row in _rows(base)], lines=rows)
     for narrow in (False, True):
