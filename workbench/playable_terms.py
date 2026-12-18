@@ -1,0 +1,69 @@
+"""ADR-0046. Bounded integer expressions. Read every operand from the pre-event state."""
+import re
+
+_NAME = r"[A-Za-z]\w{0,39}"
+_ATOM = rf"(?:{_NAME}|-?\d{{1,8}})"
+_TERM = re.compile(rf"({_NAME})(==|!=|>=|<=|=|\+=|-=|>|<)({_ATOM})(?:([+-])({_ATOM}))?")
+_LIMIT = (1 << 53) - 1
+
+
+def atom(value):
+    return int(value) if value.lstrip("-").isdigit() else value
+
+
+def parse(text, allowed):
+    match = _TERM.fullmatch(text)
+    if not match or match[2] not in allowed:
+        raise ValueError("Unsupported term")
+    key, op, left, sign, right = match.groups()
+    value = atom(left)
+    if sign:
+        value = value, sign, atom(right)
+    return key, op, value
+
+
+def _number(values, value):
+    if isinstance(value, str):
+        value = values[value]
+    if type(value) is not int or abs(value) > _LIMIT:
+        raise ValueError("Expected a bounded integer")
+    return value
+
+
+def operand(values, term, resources):
+    key, op, value = term
+    if isinstance(value, tuple):
+        left, sign, right = value
+        a, b = _number(values, left), _number(values, right)
+        return _number(values, a + b if sign == "+" else a - b)
+    # Symbolic labels (mode=day) are literals. Numeric comparisons and deltas read variables.
+    if key in resources or type(values.get(key)) is int or op not in ("=", "==", "!="):
+        return _number(values, value)
+    return value
+
+
+def advance(values, guards, updates, resources):
+    failed = []
+    for term in guards:
+        key, op, _ = term
+        v, x = values[key], operand(values, term, resources)
+        if type(v) is not type(x):
+            raise ValueError("Inconsistent guard type")
+        if not {"=": v == x, "==": v == x, "!=": v != x, "<": v < x, ">": v > x,
+                "<=": v <= x, ">=": v >= x}[op]:
+            failed.append((key, op, x))
+    if failed:
+        return None, failed
+    new = values.copy()
+    for term in updates:
+        key, op, _ = term
+        x = operand(values, term, resources)
+        if op != "=":
+            old = _number(values, values[key])
+            x = _number(values, old + x if op == "+=" else old - x)
+        if key in values and type(values[key]) is not type(x):
+            raise ValueError("Inconsistent assignment type")
+        new[key] = x
+    if len(new) > 64:
+        raise ValueError("Too many variables")
+    return new, []

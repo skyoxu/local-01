@@ -1,6 +1,6 @@
 """ADR-0046. Finite state checks on source-bound observations. No code evaluation."""
 from collections import defaultdict, deque
-import re
+from .playable_terms import advance, parse
 
 
 _SCHEMA_STRING = {"type": "string"}
@@ -36,9 +36,11 @@ PROMPT = (
     "one outcome, ordered for first matching rule (preserve source order and put the fallback last), "
     "random for possible random outcomes, choice for player-selected options. Use unknown if ambiguous. "
     "Set complete true ONLY for exhaustive closed rules including all routes, "
-    "starting values and recovery options for the modeled scope. Never invent a default or goal."
+    "starting values and recovery options for the modeled scope. Never invent a default or goal. "
+    "Assign each resource before use, at its documented start or reset transition. Supply explicit fact IDs "
+    "for those updates. Use each update key once per step. Integer operands may use a variable or one sum or "
+    "difference of two variables or integers. All updates read the same pre-event state."
 )
-_TOKEN = re.compile(r"([A-Za-z]\w{0,39})(==|!=|>=|<=|=|\+=|-=|>|<)(-?\d{1,8}|[A-Za-z]\w{0,39})")
 _CODES = ("B1", "B2", "B3", "B4", "B5", "B6")
 
 
@@ -59,10 +61,7 @@ def _list(value, limit=64):
 
 def _terms(values, allowed):
     for text in _list(values, 24):
-        match = _TOKEN.fullmatch(_name(text))
-        _need(match and match[2] in allowed)
-        name, op, value = match.groups()
-        yield name, op, int(value) if value.lstrip("-").isdigit() else value
+        yield parse(_name(text), allowed)
 
 
 def _parse(model, verified):
@@ -72,37 +71,51 @@ def _parse(model, verified):
 
     start = _name(model["initial"]), fact(model["initial_fact"])
     _need(type(model["complete"]) is bool and model["steps"])
-    targets, exits = ({_name(row["state"]): fact(row["fact"]) for row in _list(model[k])}
-                      for k in ("targets", "exits"))
+    incomplete = set()
+
+    def endpoints(kind):
+        result = {}
+        for row in _list(model[kind]):
+            try:
+                result[_name(row["state"])] = fact(row["fact"])
+            except (TypeError, KeyError, ValueError):
+                incomplete.add(kind)
+        return result
+
+    targets, exits = endpoints("targets"), endpoints("exits")
     values = {k: v for k, _, v in _terms(model["values"], {"="})}
     _need(len(values) == len(model["values"]))
     resources = {_name(k) for k in _list(model["resources"])}
-    _need(all(type(values[k]) is int for k in resources))
+    _need(all(type(v) in (str, int) and (k not in resources or type(v) is int) for k,v in values.items()))
     steps = defaultdict(list)
-    modes = {}
-    for row in _list(model["steps"], 128):
-        refs = [fact(key) for key in _list(row["facts"], 16)]
-        # Legacy alternatives did not distinguish priority from chance or choice.
-        mode = row.get("mode", "deterministic" if row.get("alternative") is False else "unknown")
-        _need(refs and mode in _MODES)
-        group = _name(row["origin"]), _name(row["event"])
-        if modes.setdefault(group, mode) != mode or mode == "unknown":
-            modes[group] = "unknown"
-        guards = list(_terms(row["guards"], {"=", "==", "!=", "<", ">", "<=", ">="}))
-        updates = list(_terms(row["updates"], {"=", "+=", "-="}))
-        _need(len({k for k, _, _ in updates}) == len(updates))
-        for key, op, value in guards + updates:
-            _need(type(values[key]) is type(value) and (op in {"=", "==", "!="} or type(value) is int))
-        steps[_name(row["origin"])].append((_name(row["event"]), _name(row["destination"]),
-                                            refs, guards, updates, mode))
-    return start, targets, exits, values, resources, steps, modes
-
-
-def _enabled(values, term):
-    key, op, x = term
-    v = values[key]
-    return {"=": v == x, "==": v == x, "!=": v != x, "<": v < x, ">": v > x,
-            "<=": v <= x, ">=": v >= x}[op]
+    modes, invalid = {}, set()
+    omitted = {}
+    rows = _list(model["steps"], 128)
+    for index, row in enumerate(rows):
+        group = None
+        try:
+            origin, event = _name(row["origin"]), _name(row["event"])
+            group = origin, event
+            refs = [fact(key) for key in _list(row["facts"], 16)]
+            mode = row.get("mode", "deterministic" if row.get("alternative") is False else "unknown")
+            _need(refs and mode in _MODES)
+            guards = list(_terms(row["guards"], {"=", "==", "!=", "<", ">", "<=", ">="}))
+            updates = list(_terms(row["updates"], {"=", "+=", "-="}))
+            _need(len({k for k, _, _ in updates}) == len(updates))
+            steps[origin].append((event, _name(row["destination"]), refs, guards, updates, mode, index))
+            if modes.setdefault(group, mode) != mode or mode == "unknown":
+                modes[group] = "unknown"
+        except (TypeError, KeyError, ValueError):
+            omitted[index] = "invalid_step"
+            if group:
+                invalid.add(group)
+    # A rejected earlier branch must never enable a later fallback.
+    for origin, items in steps.items():
+        for event, *_, index in items:
+            if (origin, event) in invalid:
+                omitted[index] = "incomplete_event"
+        steps[origin] = [row for row in items if row[-1] not in omitted]
+    return start, targets, exits, values, resources, steps, modes, omitted, len(rows), incomplete
 
 
 def _reverse(reached, incoming):
@@ -119,7 +132,7 @@ def _impacts(steps):
     """ADR-0047. Group possible write/read links without materializing a quadratic graph."""
     writers, readers = defaultdict(dict), defaultdict(dict)
     for branches in steps.values():
-        for _, _, refs, guards, updates, _ in branches:
+        for _, _, refs, guards, updates, _, _ in branches:
             for key, _, _ in updates:
                 writers[key].update(dict.fromkeys(refs))
             for key, _, _ in guards:
@@ -133,7 +146,7 @@ def inspect(model, verified, *, explain=False):
     try:
         parsed = _parse(model, verified)
         result = _check(*parsed, closed=model["complete"], explain=explain)
-        if explain:
+        if explain and not parsed[7]:
             result["impacts"] = _impacts(parsed[5])
         return result
     except (TypeError, KeyError, ValueError):
@@ -185,7 +198,10 @@ def _cycle(paths, transitions, trapped):
     return node, trail[start:], [ref for group in facts[start:] for ref in group]
 
 
-def _check(start, targets, exits, initial, resources, steps, modes, closed, explain):
+def _check(start, targets, exits, initial, resources, steps, modes, rejected, total, incomplete, closed, explain):
+    omitted = dict(rejected)
+    missing_values, traversed = set(), set()
+    limited = False
     root = (start[0], tuple(sorted(initial.items())))
     prior = {root: None}
     queue = deque([root])
@@ -194,18 +210,27 @@ def _check(start, targets, exits, initial, resources, steps, modes, closed, expl
     missing, conflicts = {}, []
     uncertain = False
     budget = 16384
-    while queue:
+    while queue and not limited:
         node = queue.popleft()
         values, events = dict(node[1]), {}
         matched = set()
-        for event, dest, refs, guards, updates, _ in steps[node[0]]:
+        for event, dest, refs, guards, updates, _, index in steps[node[0]]:
             mode = modes[node[0], event]
             if event in matched:
                 continue
             budget -= 1
             if budget < 0 or len(prior) >= 2048:
-                return dict(scope="limit", checks={k: "warning" for k in _CODES}, findings=[])
-            failed = [term for term in guards if not _enabled(values, term)]
+                limited = True
+                break
+            try:
+                new, failed = advance(values, guards, updates, resources)
+            except (ValueError, KeyError) as error:
+                if isinstance(error, KeyError):
+                    missing_values.add(error.args[0])
+                omitted[index] = "missing_value" if isinstance(error, KeyError) else "invalid_value"
+                if mode in ("ordered", "unknown"):
+                    matched.add(event)
+                continue
             if failed:
                 if all(k in resources and op in {">", ">=", "=", "=="} and values[k] < val
                        for k, op, val in failed):
@@ -213,9 +238,7 @@ def _check(start, targets, exits, initial, resources, steps, modes, closed, expl
                 continue
             if mode == "ordered":
                 matched.add(event)
-            new = values.copy()
-            for key, op, x in updates:
-                new[key] = x if op == "=" else values[key] + (x if op == "+=" else -x)
+            traversed.add(index)
             other = dest, tuple(sorted(new.items()))
             if mode == "deterministic":
                 if event in events and events[event][0] != other:
@@ -232,6 +255,8 @@ def _check(start, targets, exits, initial, resources, steps, modes, closed, expl
                 prior[other] = (node, event, refs)
                 queue.append(other)
     certain = _known_paths(root, known) if uncertain else prior
+    declared_complete = closed
+    closed = closed and not omitted and not limited and not incomplete
     complete = closed and not uncertain
     findings = []
     checks = {k: "pass" if complete else "warning" for k in _CODES}
@@ -251,14 +276,14 @@ def _check(start, targets, exits, initial, resources, steps, modes, closed, expl
         findings.append(dict(code=code, status=status, reason=reason, path=trail[:33] + list(suffix),
                              truncated=len(trail)>33, facts=list(dict.fromkeys(facts))[:32],
                              values=dict(node[1])))
-    if not edges[root] and (root[0] not in exits or steps[root[0]]):
+    if closed and not edges[root] and (root[0] not in exits or steps[root[0]]):
         add("B1", root, "no_start", [r for step in steps[root[0]] for r in step[2]])
     if conflicts:
         node, event, refs = next((c for c in conflicts if c[0] in certain), conflicts[0])
         add("B3", node, "conflict", refs, [event])
     visited = {n[0] for n in prior}
     for target, ref in targets.items():
-        if target not in visited:
+        if closed and target not in visited:
             add("B4", root, "unreachable", [ref], [target])
     if not targets:
         checks["B4"] = "not_applicable" if closed else "warning"
@@ -266,7 +291,7 @@ def _check(start, targets, exits, initial, resources, steps, modes, closed, expl
         checks["B6"] = "not_applicable" if closed else "warning"
     endpoints = {n for n in prior if n[0] in exits}
     for node in sorted(prior, key=lambda n: n not in certain):
-        if edges[node] or node in endpoints:
+        if not closed or edges[node] or node in endpoints:
             continue
         if node in missing and not any(f["code"]=="B6" for f in findings):
             add("B6", node, "starved", missing[node])
@@ -279,12 +304,26 @@ def _check(start, targets, exits, initial, resources, steps, modes, closed, expl
         trapped = set(prior) - _reverse(endpoints, incoming)
         proof = _cycle(certain, known, trapped)
         cycle = proof or (_cycle(prior, edges, trapped) if uncertain else None)
-        if cycle:
+        if closed and cycle:
             node, trail, refs = cycle
             add("B2", node, "no_recovery", refs, trail[:16], proven=bool(proof))
             findings[-1]["truncated"] |= len(trail) > 16
-    result = dict(scope="complete" if complete else "partial", checks=checks, findings=findings)
-    if explain:
+    reached = {n[0] for n in certain}
+    if not complete:
+        # A witnessed path is useful even when absence of a path cannot be proved.
+        if known[root]:
+            checks["B1"] = "observed"
+        if targets and "targets" not in incomplete and reached.issuperset(targets):
+            checks["B4"] = "observed"
+    result = dict(scope="limit" if limited else "complete" if complete else "partial",
+                  checks=checks, findings=findings)
+    if not complete:
+        result.update(steps_total=total, steps_traversed=len(traversed),
+                      omitted=[dict(step=i+1, reason=r) for i,r in sorted(omitted.items())],
+                      missing_values=sorted(missing_values), targets_reached=len(reached.intersection(targets)),
+                      targets_total=len(targets), states=len(prior), incomplete=sorted(incomplete),
+                      declared_complete=declared_complete)
+    if explain and not limited:
         from .playable_cycles import explain_cycles
         result["cycles"] = explain_cycles(prior,edges,certain,known,exits,closed,trapped,_reverse)
     return result

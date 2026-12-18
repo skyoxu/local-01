@@ -100,6 +100,51 @@ class Playability(unittest.TestCase):
         self.assertEqual(inspect(model(step("begin","go","done")),set())["scope"],"unavailable")
         self.assertEqual(inspect(None,set())["scope"],"unavailable")
 
+    def test_runtime_assignment_and_simultaneous_arithmetic(self):
+        start = dict(step("begin","init","enemy"),updates=["block=2","incoming=5"])
+        attack = dict(step("enemy","hit","after","block<incoming"),
+                      updates=["block=0","hp-=incoming-block"])
+        done = step("after","check","done","hp=7")
+        result = self.check([],start,attack,done,values=["hp=10"],resources=["hp","block"])
+        self.assertEqual(result["scope"],"complete")
+        self.check([],start,step("enemy","hit","done","incoming>=block","incoming-=block"),
+                   values=[],resources=["block"])
+
+    def test_partial_path_survives_invalid_step_and_uninitialized_guard(self):
+        for broken in [step("begin","try","pit","cost>0"),step("begin","try","pit",update="coin+=f()"),
+                       dict(step("begin","try","pit"),facts=["withdrawn"])]:
+            result = self.check([],broken,step("begin","go","done"))
+            self.assertEqual(result["scope"],"partial")
+            self.assertEqual(result["checks"]["B1"],"observed")
+            self.assertEqual(result["checks"]["B4"],"observed")
+            self.assertEqual(result["checks"]["B5"],"warning")
+            self.assertTrue(result["omitted"])
+            self.assertFalse(any(f["reason"]=="stuck" for f in result["findings"]))
+
+    def test_absent_variable_does_not_mean_zero_or_enable_ordered_fallback(self):
+        first = dict(step("begin","choose","pit","energy=0"),mode="ordered")
+        other = dict(step("begin","choose","done"),mode="ordered")
+        report = self.check([],first,other,resources=["energy"])
+        self.assertEqual(report["checks"]["B1"],"warning")
+        self.assertEqual(report["checks"]["B4"],"warning")
+        self.assertFalse(report["findings"])
+        self.assertIn("energy", report["missing_values"])
+
+    def test_partial_targets_and_limit_are_not_proof(self):
+        report = self.check([],step("begin","go","done"),complete=False)
+        self.assertEqual(report["checks"]["B4"],"observed")
+        report = self.check([],step("begin","go","done"),step("begin","spin","begin",update="coin+=1"))
+        self.assertEqual(report["scope"],"limit")
+        self.assertEqual(report["checks"]["B4"],"observed")
+        self.assertNotIn("pass",report["checks"].values())
+
+    def test_unverified_target_cannot_be_used_or_erase_a_valid_start(self):
+        targets = [dict(state="done",fact="trigger"),dict(state="unknown",fact="old")]
+        report = self.check([],step("begin","go","done"),targets=targets)
+        self.assertEqual(report["incomplete"],["targets"])
+        self.assertEqual(report["checks"]["B1"],"observed")
+        self.assertEqual(report["checks"]["B4"],"warning")
+
     def test_source_projection(self):
         from test_mechanics_projection import MechanicsProjectionTests, SOURCE, TASK, native_result
         raw = native_result(SOURCE)
