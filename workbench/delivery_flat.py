@@ -52,7 +52,7 @@ def plain(value):
     return "".join("\\" + c if c in "\\[]*_|#\x60" else c for c in text)
 
 
-def guide(receipt, files, paths, links):
+def guide(receipt, files, paths, links, pins):
     lines = ["# Local 01 交付包", "", f"本次签认于 {receipt['confirmed_utc']}，共 {len(files)} 份原件。",
              f"请先阅读 {plain(paths[receipt['root_id']])}，再结合下列资料核对原型。", "",
              "## 签认原件", "", "| 包内文件 | 用途 | 来源文件 |", "| --- | --- | --- |"]
@@ -62,6 +62,14 @@ def guide(receipt, files, paths, links):
             ROLES.get((item.get("native_name") or "").lower(), "上游来源" if item["kind"] == "provenance" else "关联材料"))
         lines.append(f"| {plain(name)} | {role} | {plain(item['filename'])} |")
     lines.extend(["", "只包含本次 H1 确认的原件。其他修订、未选候选、未关联的研究和聊天记录均不在包内。"])
+    inherited = [pin for _, pin in sorted(pins.items()) if pin.get("inheritance")]
+    if inherited:
+        lines += ["", "## 同一工作稿沿用的材料", "", "下列原件保留早期修订的出处，已随本次设计稿参与交付预审。", ""]
+        for pin in inherited:
+            trace = pin["inheritance"]
+            source = next(m for m in trace["members"] if m["version_id"] == trace["origin"])
+            labels = "、".join(plain(paths[m["version_id"]]) for m in pin["files"])
+            lines.append(f"- {labels} · 来源 {plain(source['filename'])} · 修订 {trace['origin'][:12]}")
     native = {f.get("native_name") for f in files.values()}
     if not {"DESIGN.md", "EXPERIENCE.md"} <= native:
         lines.append("本次未签入独立的视觉与交互文件，请查阅设计稿中的相关内容。")
@@ -130,7 +138,7 @@ def views(receipt, record, files, paths, links):
         checks.append("本次快照未记录独立分析。")
     checks += ["", "## 交付预审", "", f"已通过，核对了 {review['covered']} / {review['pairs']} 组材料。",
                "", "完整核验结果、例外和后续决定见 portfolio.json。"]
-    pages = [guide(receipt, files, paths, links), mechanics(combo["mechanics"]), pillars(combo["pillars"]), checks]
+    pages = [guide(receipt, files, paths, links, binding["pins"]), mechanics(combo["mechanics"]), pillars(combo["pillars"]), checks]
     return {name: ("\n".join(page).strip() + "\n").encode() for name, page in zip(GUIDES, pages)}
 
 

@@ -128,7 +128,6 @@ def provenance(db, scope, items, root):
 
 def graph(db, scope, items, root, portfolio, narrative):
     """Return file options and their exact prerequisites. Never traverse a reverse source edge."""
-    source = artifact_mentions._design(scope, root)
     groups = _groups(db, scope)
     briefs, reports, invalid = _inputs(db, scope, items, root, groups)
     fixed = {root["version_id"]: member(root)}
@@ -138,27 +137,34 @@ def graph(db, scope, items, root, portfolio, narrative):
     choices = {"brief": {}, "narrative": {}, "ux": {}}
     choices["brief"] = _briefs(items, groups, briefs)
     pairs = {pair["result_id"]: pair for pair in portfolio["ux_options"]}
-    for group, lineage in groups.items():
-        workflow = lineage["workflow_id"]
-        if workflow not in ("gds-create-narrative", "gds-ux") or lineage["gdd_version_id"] != root["version_id"]:
-            continue
+    from .delivery_inheritance import inherit
+
+    def branch(group, lineage, origin):
         files = [items[i["version_id"]] for i in lineage["members"]]
-        if any(f["source_id"] != source or f["base_revision"] != root["base_revision"] for f in files):
-            continue
-        if workflow == "gds-ux":
-            if group not in pairs:
-                continue
-            kind = "ux"
-        else:
-            if narrative["choice"] != "enabled" or files[0]["status"] == "review":
-                continue
-            kind = "narrative"
+        identity = artifact_mentions._design(scope, origin)
+        if not identity or any(f["source_id"] != identity or f["base_revision"] != origin["base_revision"]
+                               or f.get("origin_status") == "unverified" for f in files):
+            return None
+        if lineage["workflow_id"] == "gds-create-narrative" and files[0]["status"] == "review":
+            return None
         state = gds_execution_state.read(db, scope, lineage["task_id"])
         binding = json.loads(state["checkpoint"]).get("branch_input", {})
         brief = binding.get("brief", {}).get("version_id")
         if not brief or brief not in briefs:
+            return None
+        return dict(id=group, files=[member(i) for i in files], brief=brief)
+
+    for group, lineage in groups.items():
+        workflow = lineage["workflow_id"]
+        if workflow not in ("gds-create-narrative", "gds-ux") or lineage["gdd_version_id"] != root["version_id"]:
             continue
-        choices[kind][group] = dict(id=group, files=[member(i) for i in files], brief=brief)
+        kind = "ux" if workflow == "gds-ux" else "narrative"
+        if (kind == "ux" and group not in pairs) or (kind == "narrative" and narrative["choice"] != "enabled"):
+            continue
+        option = branch(group, lineage, root)
+        if option:
+            choices[kind][group] = option
+    inherit(db, scope, items, root, groups, choices, pairs, narrative, branch)
     return fixed, choices, pairs, invalid
 
 

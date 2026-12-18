@@ -14,6 +14,8 @@ def choices(db, scope, project, *, interview_worker=None):
 
     items, _ = history(db, scope, project)
     from .gdd_editions import archived
+    from .delivery_inheritance import prior
+    from .artifact_mentions import _design
     hidden = archived(items)
     rows = {}
     for i in items.values():
@@ -33,8 +35,10 @@ def choices(db, scope, project, *, interview_worker=None):
             document = gds_sources.select_design_input(db, scope[1], design["revision"], design["id"], scope[0])[0]
             verified = bool(design_drafts.brief_lineage(db, scope, items, item))
             # AD-6/9. A suggestion or an old task is not a published branch of this draft.
-            narrative = any(i["native_name"] == "narrative-design.md" and i.get("source_id") == design["id"]
-                            and i["publication"] == "current" and i["status"] == "candidate" for i in items.values())
+            editions = {design["id"], *filter(None, (_design(scope, old) for old in prior(items, item)))}
+            narrative = any(i["native_name"] == "narrative-design.md" and i.get("source_id") in editions
+                            and i["publication"] == "current" and i["status"] not in ("review", "draft")
+                            and i.get("origin_status") != "unverified" for i in items.values())
             visual = direction(dict(kind="design_file", source_id=design["id"], revision=design["revision"],
                                     name=document.name, sha256=document.sha256, text=document.text))
             missing = sorted({"loop", "mechanics", "experience"} - design_drafts.evidence(document.text).keys())

@@ -118,6 +118,8 @@ def _mechanics(db, scope, source, document, pins, options, gaps, match, view, pa
 
 def _materials(db, scope, items, root, source, docs, narrative, pins, gaps, match, first_prepare=False):
     portfolio = design_portfolio.bound_evidence(db, scope, evidence._pillar_source(source), docs)
+    from .delivery_inheritance import preferred
+    initial = first_prepare or (match and not pins)
     fixed, options, pairs, damaged = delivery_tree.graph(db, scope, items, root, portfolio, narrative)
     chosen = _resolve("brief", options["brief"], pins, gaps, True, match)
     for key in damaged:
@@ -126,6 +128,9 @@ def _materials(db, scope, items, root, source, docs, narrative, pins, gaps, matc
         gaps.append(gap("source", key, "reuse_unverified", "verify_source"))
     body = portfolio["gdd"]
     required = {"ux": bool(evidence._direction_blockers(body, None)), "narrative": narrative["choice"] == "enabled"}
+    if "supporting" in options or "supporting" in pins:
+        required["supporting"] = False
+        options.setdefault("supporting", {})
     members = dict(fixed)
     if chosen:
         members.update((ref["version_id"], ref) for ref in chosen["files"])
@@ -143,7 +148,12 @@ def _materials(db, scope, items, root, source, docs, narrative, pins, gaps, matc
                             for group, missing in damaged_pairs)
                 continue
         # Include one complete same-branch pair on first preparation only. Never undo a later opt-out.
-        include = needed or (kind == "ux" and first_prepare and match and len(allowed) == 1)
+        inherited = any("inheritance" in op for op in allowed.values())
+        if inherited and match and not pins.get(kind) and (initial or needed):
+            previous = preferred(db, scope, kind, allowed, items, root)
+            if previous:
+                pins[kind] = previous
+        include = needed or (initial and match and inherited) or (first_prepare and kind == "ux" and len(allowed) == 1)
         current = _resolve(kind, allowed, pins, gaps, include, match, db=db, scope=scope)
         if current:
             members.update((ref["version_id"], ref) for ref in current["files"])
@@ -304,7 +314,15 @@ def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_
     if mechanics and save_evidence.compatible_mechanics(mechanics.get("rule_hash")):
         binding["contracts"]["mechanics"] = mechanics["rule_hash"]
     binding["prototype"] = view["prototype"]
-    view["combination_id"] = save_evidence.digest(binding)
+    combination = save_evidence.digest(binding)
+    if "ux" not in pins and len(options["ux"]) > 1 and all("inheritance" in op for op in options["ux"].values()):
+        # An existing H1 remains readable even if more candidates are discoverable after an upgrade.
+        from .delivery_frozen import existing
+        if not existing(db, scope, combination):
+            gaps.append(gap("ux", "one_version", "ambiguous", "select"))
+            view["eligible"] = False
+            return view, None
+    view["combination_id"] = combination
     return view, dict(binding=binding, report=report, originals=originals)
 
 

@@ -27,6 +27,10 @@ def selected_links(binding, texts):
         groups[key] = group
         for alias in (name, ref["filename"]):
             names.setdefault((group, alias.lower()), set()).add(key)
+    # ADR-0052. Resolve companion references against the new GDD, including its current anchors.
+    supporting = binding["pins"].get("supporting")
+    if supporting and supporting.get("inheritance"):
+        names.setdefault((supporting["id"], "gdd.md"), set()).add(binding["root"])
     for key, doc in docs.items():
         if key == binding["root"]:
             continue  # G1 owns the root and its separately pinned attachment inventory.

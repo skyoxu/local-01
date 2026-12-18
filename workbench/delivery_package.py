@@ -4,7 +4,7 @@ from base64 import b64encode
 import json
 from datetime import datetime, timedelta
 from hashlib import sha256
-from . import delivery_flat
+from . import delivery_flat, delivery_origins
 
 from . import handoff_package as package, handoff_reader as reader, rule_check_documents as documents
 from .artifact_lineage import validation_digest
@@ -84,8 +84,9 @@ def _check_identity(receipt, evidence):
              and pins["pillars"]["mechanics"] == pins["mechanics"]["id"]
              and pins.get("ux", {}).get("id") == combo["selection"]["ux_result_id"],
              PORTFOLIO, "selection mismatch")
+    ux_source = pins.get("ux", {}).get("inheritance") or source
     reader._verify_selections(dict(combo, workspace_id=receipt["workspace_id"], project_id=receipt["project_id"],
-                                   source=source, documents={d["name"]: d for d in report["documents"]}))
+                                   source=ux_source, documents={d["name"]: d for d in report["documents"]}))
     ux = combo["direction"]["ux"]
     if ux is None:
         _require(receipt["evidence_sha256"] == digest(evidence), PORTFOLIO, "frozen evidence mismatch")
@@ -96,7 +97,7 @@ def _check_identity(receipt, evidence):
                      for f in binding["members"] if f["group_id"] == selected["id"]}
         _require(len(selected["files"]) == len(originals) == 2 and originals == artifacts
                  and {f["version_id"] for f in selected["files"]} == {a["id"] for a in ux["artifacts"]}
-                 and ux["source"]["id"] == source["id"], PORTFOLIO, "wrong selected UX originals")
+                 and ux["source"]["id"] == ux_source.get("source_id", source["id"]), PORTFOLIO, "wrong selected UX originals")
         _require(reader._matches(reader._SHA256, receipt["evidence_sha256"])
                  and receipt.get("portable_binding_sha256") == _portable_binding(receipt, evidence),
                  PORTFOLIO, "portable UX evidence differs from the decision")
@@ -173,30 +174,6 @@ def _provenance(receipt, files):
              PORTFOLIO, "incomplete or unrelated design provenance")
 
 
-def _branch(receipt, files, pin, workflow, ux):
-    root = receipt["root_id"]
-    group = [files[ref["version_id"]] for ref in pin["files"]]
-    _require(group and len(group) == len({f["version_id"] for f in group}), PORTFOLIO, "empty or duplicate branch")
-    lineage = group[0]["lineage"]
-    fields = ("version_id","filename","native_name","artifact_id","sha256","group_id")
-    members = [{k:item[k] for k in fields} for item in group]
-    _require(lineage["members"] == members and lineage["workflow_id"] == workflow and
-             all(f["lineage"] == lineage and f["workflow_id"] == workflow and f["group_id"] == pin["id"]
-                 and f["source_id"] == receipt["source"]["id"] and f["revision"] == receipt["revision"]
-                 for f in group), group[0]["filename"], "wrong branch publication")
-    sources = lineage["sources"]
-    _require(lineage["gdd_version_id"] == root and sources and sources[0]["version_id"] == root,
-             group[0]["filename"], "wrong branch root")
-    parent = files[root]["lineage"]["members"]
-    _require(len(sources) == len(parent) and {s["version_id"] for s in sources} == {m["version_id"] for m in parent}
-             and all(s.get("source_id") and all(s.get(k) == files[s["version_id"]][k] for k in fields)
-                     for s in sources), group[0]["filename"], "incomplete branch sources")
-    if workflow == "gds-ux":
-        source_files = [dict(name=s["native_name"], source_id=s["source_id"], sha256=s["sha256"]) for s in sources]
-        _require(ux["task_id"] == lineage["task_id"] and ux["source"]["files"] == source_files,
-                 PORTFOLIO, "wrong UX source references")
-
-
 def _inventory(receipt, record):
     binding = record["evidence"]["binding"]
     refs = {row["version_id"]: row for row in binding["members"]}
@@ -204,6 +181,7 @@ def _inventory(receipt, record):
     root = binding["root"]
     _require(root in refs and len(files) == len(record["files"]) == len(receipt["members"])
              and len(refs) == len(binding["members"]), PORTFOLIO, "missing root or duplicate version")
+    origins = delivery_origins.verified(receipt, binding, files)
     paths = {}
     originals = {root: ("gdd", binding["source"]["filename"])}
     originals.update((k, ("attachment", f["filename"])) for k,f in files.items() if k not in refs)
@@ -222,7 +200,7 @@ def _inventory(receipt, record):
             lineage = item.get("lineage")
             _require(isinstance(lineage, dict) and {"group_id","members","sources","gdd_version_id"} <= lineage.keys(),
                      name, "missing artifact lineage")
-            _lineage(receipt, files, item, lineage)
+            _lineage(receipt, origins.get(item["group_id"], files), item, lineage)
         else:
             _require(item["kind"] == "attachment" and item["root_id"] == root, name, "wrong attachment root")
         paths[key] = slots[originals[key]] if key in originals else f"materials/{key}/{name}"
@@ -239,7 +217,9 @@ def _inventory(receipt, record):
                      ref["filename"], "wrong selected version")
     for kind, workflow in (("ux", "gds-ux"), ("narrative", "gds-create-narrative")):
         if kind in pins:
-            _branch(receipt, files, pins[kind], workflow, record["evidence"]["report"]["combination"]["direction"]["ux"])
+            pin = pins[kind]
+            delivery_origins.branch(receipt, files, pin, workflow, record["evidence"]["report"]["combination"]["direction"]["ux"],
+                                    origins.get(pin["id"], files))
     for finding in record["evidence"]["preflight"]["findings"]:
         for ref in (finding["left"], finding["right"]):
             item = files.get(ref["version_id"])
