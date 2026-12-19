@@ -41,6 +41,11 @@ async function run(){
     await page.goto(sample.bootstrap,{waitUntil:"commit"});
     await at('.ls-folder button[title="Harbor"]').click();
     await ready();
+    await at("#flow-summary [data-action=sign]:not([data-reason])").waitFor();
+    await at("#flow-summary [data-action=export][data-reason]").click();
+    await at(".ls-summary-tip").filter({hasText:/签认/}).waitFor();
+    assert.equal(await at("dialog[open]").count(),0);
+    assert.ok(!calls.some(path=>path.endsWith("/export")));
     await at("#flow-summary [data-action=sign]:not([data-reason])").click();
     await agree.waitFor();
     assert.ok(await send.isDisabled());
@@ -109,7 +114,8 @@ async function run(){
     await context.setOffline(true);
     await context.setOffline(false);
     const record=at('[data-snapshot="'+saved.snapshot+'"]');
-    await at("#project-chat-actions .action-go").filter({hasText:"导出交付包"}).click();
+    await at("#project-chat-actions .action-go").filter({hasText:"导出交付包"}).waitFor();
+    await click("查看签认与导出记录");
     await record.waitFor();
     for(const id of ["review","sign"])assert.deepEqual(await at("#flow-summary [data-action="+id+"]").evaluate(el=>
       [getComputedStyle(el).backgroundColor,getComputedStyle(el).textDecorationLine]),["rgb(8, 118, 79)","line-through"]);
@@ -122,8 +128,8 @@ async function run(){
     await click("关闭交付操作");
     await at("#project-chat-text").fill("下一步？");
     await at("#project-chat-send").click();
-    await at("#project-chat-guide-note").filter({hasText:/单独导出/}).waitFor();
-    await at("#flow-summary [data-action=export]").click();
+    await at("#project-chat-guide-note").filter({hasText:/导出交付包/}).waitFor();
+    await click("查看签认与导出记录");
     await record.getByRole("button",{name:/打开只读快照/}).click();
     await owner.getByText(/只读快照 · 输入/).waitFor();
     await decision();
@@ -137,7 +143,7 @@ async function run(){
     assert.equal(calls.filter(path=>path.endsWith("/delivery/confirm")).length,3);
     assert.ok(!calls.some(path=>path.endsWith("/export")));
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({browser:context.browser().version(),signed_in_without_enrollment:true,stale_denial:true,
+    console.log(JSON.stringify({browser:context.browser().version(),unsigned_export_blocked:true,signed_in_without_enrollment:true,stale_denial:true,
       deferred_target:true,version_comparison:true,unknown_when_blocked:true,consent_reset:true,readback:true,receipt_reads:reads.length,reconnected:true,unregistered_requires_consent:true,original_thread:sample.anchor,manual_export_hint:true,versions}));
   }catch(error){
     console.error(error,errors,(await at(".ls-delivery").innerText({timeout:800}).catch(()=>"Missing panel")).slice(0,1200));

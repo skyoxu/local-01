@@ -32,7 +32,7 @@ export type DeliveryView={prototype?:Gate;root_id:string|null;generation:number;
   root?:FileRef&Reference;roots:FileRef[];files:FileRef[];members:FileRef[];eligible:boolean;gaps:Gap[]
   options:Record<string,Option[]>;pins:Record<string,Option>;layers?:Record<string,string>
   source?:{id:string};operation_id?:string;applied_generation?:number}
-type Flow=HTMLElement&{openOwner?:(kind:"sign"|"export",generation:number)=>void;reviewEntry?:typeof reviewEntry;observe:(fields:{delivery?:DeliveryView})=>void;refreshDelivery?:()=>Promise<DeliveryView|undefined>
+type Flow=HTMLElement&{openOwner?:(kind:"sign"|"records"|"export",generation:number)=>void;reviewEntry?:typeof reviewEntry;observe:(fields:{delivery?:DeliveryView})=>void;refreshDelivery?:()=>Promise<DeliveryView|undefined>
   openDelivery?:()=>void;preparePreflight?:(generation:number)=>void;changedDelivery?:()=>void;delivery?:DeliveryView;prepareDelivery?:()=>boolean}
 type Action={action:string;snapshot_id?:string;kind?:string;id?:string;version_id?:string}
 declare function saveHandoffZip(document:Document, blob:Blob, confirmationId:string):void
@@ -62,7 +62,7 @@ function ReviewIssues({view,evidence}:{view:DeliveryView;evidence?:EvidenceView}
   </div>
 }
 const reason=(view:DeliveryView)=>view.owner?.current?'已签认修订 '+view.owner.current.revision+
-  (view.owner.can_export?'。请在摘要点击「导出此快照并下载」，单独导出交付包。':'。请重新登录并核对签认快照。'):
+  (view.owner.can_export?'。点击「导出交付包」即可下载这个版本。':'。请重新登录并核对签认快照。'):
   view.snapshot_id?'快照无法核实，请返回项目目录。':
   view.prototype?.state==='choice'?'有多份可用的机制提取结果，请在关联材料中选择一份。':
   view.prototype?.state==='blocked'?'请在「查看核验」处理本版阻塞问题。':
@@ -86,9 +86,12 @@ export function useDelivery(visible:boolean){
   const active=()=>owner.alive&&owner.nav.active===current().active&&owner.nav.generation===current().generation
   const readback=useDeliveryReadback(owner,()=>void update())
   const unresolved=()=>pendingConfirmation(nav.workspace,nav.active)
-  async function download(){
+  async function download(onFailure?:(text:string)=>void){
     const signed=view?.owner?.current
-    if(!active()||!view?.owner?.can_export||!signed||owner.pending||flow.delivery!==view)return
+    if(!active())return
+    if(owner.pending)return onFailure?.('交付记录正在更新，请稍后再试。')
+    if(!view?.owner?.can_export||!signed||flow.delivery!==view||repairing(view))
+      return onFailure?.('当前签认快照不可用，请刷新交付记录后核对。')
     owner.pending=true
     wait(true)
     const operation_id=crypto.randomUUID()
@@ -111,7 +114,11 @@ export function useDelivery(visible:boolean){
       verified=true
       notify({...attempt,message:'已生成并核验交付包，已请求浏览器下载。请在下载列表核对保存结果。'})
     }catch(error){
-      if(active())notify({...attempt,message:exportFailure(error)})
+      if(active()){
+        const message=exportFailure(error)
+        notify({...attempt,message})
+        onFailure?.(message)
+      }
     }finally{
       progress(verified?'completed':'unknown')
       owner.pending=false
@@ -200,11 +207,12 @@ export function useDelivery(visible:boolean){
   const feedback=exportNotice(notice,nav,error?undefined:view?.owner?.current?.snapshot_id,error?undefined:view?.owner)
   const preflightProgress=launch===owner||view?.preflight?.status==='running'
     ? error?'正在核对交付预审结果…':'正在进行交付预审…' : ''
-  return {openOwner:(kind:"sign"|"export",generation:number)=>flow.openOwner?.(kind,generation),view,busy,error,update,recovery,entry,enter,download,feedback,preflightProgress,catalog:()=>nav.artifacts}
+  return {openOwner:(kind:"sign"|"records",generation:number)=>flow.openOwner?.(kind,generation),view,busy,error,update,recovery,entry,enter,download,feedback,preflightProgress,catalog:()=>nav.artifacts}
 }
 
 export function Delivery({controller,evidence}:{controller:ReturnType<typeof useDelivery>;evidence?:EvidenceView}){
   const {view,busy,error,update,recovery,entry,enter}=controller
+  const exportStatus=controller.feedback.inline||controller.feedback.summary
   const [choosing,choose]=useState(false)
   const modal=useRef<HTMLDialogElement>(null)
   const review=useRef<HTMLDialogElement>(null)
@@ -321,7 +329,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
       <button type="button" onClick={()=>choose(false)}>取消</button>
     </dialog>}
     <section className="ls-delivery" aria-label="交付记录"
-      hidden={!message&&!requested&&!view?.root_id&&!view?.owner?.history.length&&!error&&!recovery&&!controller.feedback.summary} data-generation={view?.generation} data-root={view?.root_id||''}>
+      hidden={!message&&!requested&&!view?.root_id&&!view?.owner?.history.length&&!error&&!recovery&&!exportStatus} data-generation={view?.generation} data-root={view?.root_id||''}>
       <div className="ls-row"><b>交付记录</b>
         <ConfirmRefresh key={view?.root_id} label="刷新选材" hint={busy?'正在刷新选材':'刷新选材'} disabled={busy}
           description="重新读取交付选材和核验状态，不消耗模型额度。" onConfirm={()=>update()}/></div>
@@ -330,10 +338,10 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
       {message&&<small role="status">{message}</small>}
       {recovery&&<p role="status">{recovery}</p>}
       {error&&<p role="alert">{error}</p>}
-      {controller.feedback.summary&&<p role="status">{controller.feedback.summary}</p>}
+      {exportStatus&&<p role="status" data-export-status>{exportStatus}</p>}
       {view?.snapshot_id&&<button type="button" disabled={locked} onClick={()=>void update({action:'directory'})}>返回项目目录</button>}
       {!!view?.owner?.history.length&&<button type="button" aria-haspopup="dialog"
-        onClick={()=>controller.openOwner('export',view.generation)}>查看签认与导出记录</button>}
+        onClick={()=>controller.openOwner('records',view.generation)}>查看签认与导出记录</button>}
       <dialog ref={review} className="ls-inspection ls-review-dialog" aria-label="交付预审" onClose={e=>{if(!e.currentTarget.open)requestReview('')}}>
         <InspectionHeader id={tabs} name="交付预审内容" close="关闭交付预审" select={selectPage}
           labels={ready&&view?['交付预审','关联材料 · '+view.files.length]:['交付预审']} active={active}/>

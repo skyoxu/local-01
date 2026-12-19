@@ -17,14 +17,16 @@ async function run(){
   page.setDefaultTimeout(11000);
   const at=s=>page.locator(s),button=name=>page.getByRole("button",{name,exact:true});
   const record=at('[data-snapshot="'+sample.snapshot+'"]');
-  const download=button("导出此快照并下载");
+  const guide=at("#project-chat-actions .action-go").filter({hasText:"导出交付包"});
+  const records=button("查看签认与导出记录");
+  const status=at("[data-export-status]");
   const top=at("#flow-summary").getByRole("button",{name:/导出交付包/});
   const count=()=>calls.filter(path=>path.endsWith("/export")).length;
   const ready=async()=>{
     await at("#studio-summary-toggle").waitFor();
     await page.waitForFunction(id=>studioNavigation()?.thread===id,sample.anchor);
     await at("#project-chat-threads:enabled").waitFor({state:"attached"});
-    await at("#flow-summary [data-action=export]:not([data-reason])").waitFor();
+    await records.waitFor();
   };
   const ask=async text=>{
     await at("#project-chat-text").fill(text);
@@ -33,18 +35,20 @@ async function run(){
   async function save(n){
     assert.equal(count(),n);
     assert.ok(await top.isEnabled());
-    await top.click();
-    await at("dialog[open] #delivery-export").waitFor();
-    assert.equal(count(),n);
-    const waiting=page.waitForEvent("download");
-    await download.click();
-    const file=await waiting;
+    const trigger=n===0?top:guide;
+    await trigger.waitFor();
+    assert.equal(await trigger.getAttribute("aria-haspopup"),null);
+    assert.equal(await top.getAttribute("data-reason"),null);
+    const [file]=await Promise.all([page.waitForEvent("download"),trigger.click()]);
+    assert.equal(await at("dialog[open]").count(),0);
     assert.equal(file.suggestedFilename(),"handoff-"+sample.confirmation+".zip");
     await file.saveAs(sample.paths[n]);
     assert.equal(await file.failure(),null);
-    await at("#delivery-export").getByText(/请在下载列表核对保存结果/).waitFor();
+    await status.filter({hasText:/请在下载列表核对保存结果/}).waitFor();
+    await records.click();
     await record.locator("[data-generated]").nth(n).waitFor();
     assert.equal(await at('#project-flow [data-step="export"]').getAttribute("data-status"),"done");
+    await button("关闭交付操作").click();
     assert.equal(count(),n+1);
   }
   try{
@@ -53,7 +57,7 @@ async function run(){
     await ready();
     assert.equal(await at('#project-flow [data-step="export"]').getAttribute("data-status"),"exportable");
     await ask("如何交付？");
-    await at("#project-chat-guide-note").filter({hasText:/修订 3.*单独导出/}).waitFor();
+    await at("#project-chat-guide-note").filter({hasText:/修订 3.*导出交付包/}).waitFor();
     await ask("continue");
     await page.waitForFunction(()=>document.querySelector("#project-chat-text").value==="");
     assert.equal(count(),0);
@@ -62,12 +66,12 @@ async function run(){
     await next("first");
     await page.reload();
     await ready();
-    await top.click();
+    await records.click();
     await record.getByRole("button",{name:/打开只读快照/}).click();
     await at("#delivery-owner").getByText(/只读快照 · 输入/).waitFor();
     await button("关闭交付操作").click();
     await ask("怎么导出？");
-    await at("#project-chat-guide-note").filter({hasText:/修订 3.*单独导出/}).waitFor();
+    await at("#project-chat-guide-note").filter({hasText:/修订 3.*导出交付包/}).waitFor();
     assert.equal(count(),1);
     await next("reopened");
     await save(1);
@@ -80,13 +84,15 @@ async function run(){
       assert.ok(response.ok());
       await route.abort();
     },{times:1});
-    await download.click();
-    await at("#delivery-export").getByText(/交付包已生成，未确认下载/).waitFor();
-    assert.ok((await at("#delivery-export").innerText()).includes(lost));
+    await top.click();
+    await status.filter({hasText:/交付包已生成，未确认下载/}).waitFor();
+    assert.equal(await at("dialog[open]").count(),0);
+    assert.ok((await status.innerText()).includes(lost));
+    await records.click();
     await record.locator('[data-generated="'+lost+'"]').waitFor();
     await page.reload();
     await ready();
-    await top.click();
+    await records.click();
     await record.locator('[data-generated="'+lost+'"]').waitFor();
     assert.equal(count(),3);
     assert.equal(extraDownloads,0);
@@ -94,7 +100,7 @@ async function run(){
     assert.equal(calls.filter(path=>path.endsWith("/export-receipt")).length,2);
     assert.equal(calls.filter(path=>path.endsWith("/confirm")).length,0);
     assert.deepEqual(errors,[]);
-    console.log(JSON.stringify({browser:context.browser().version(),original_thread:sample.anchor,downloads:2,export_requests:count(),interrupted_export:lost,
+    console.log(JSON.stringify({browser:context.browser().version(),original_thread:sample.anchor,downloads:2,direct_actions:["summary","guide"],export_requests:count(),interrupted_export:lost,
       signed_version_guidance:true,continued_without_export:true,manual_discussions:1,read_only_snapshot:true}));
   }catch(error){
     console.error(error,errors,calls.slice(-10),(await at(".ls-delivery").innerText({timeout:800}).catch(()=>"Missing panel")).slice(0,680));

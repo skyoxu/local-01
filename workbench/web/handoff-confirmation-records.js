@@ -274,12 +274,12 @@ function bindProjectProgress(document) {
       button.className = "delivery-action"; button.dataset.action = id;
       button.title = (progress[id] === "done" ? "已有记录" :
         [canOpenPreflight(delivery) ? (progress.review === "active" ? "核对中" : "查看预审与访谈") : "待核对交付组合",
-          progress.sign === "signable" ? "核对所见版本" : progress.review === "done" ? "请刷新并核对预审结果" : "请先通过交付预审，再进行创作者签认。", delivery?.owner?.can_export ? "核对并导出" : delivery?.owner?.current ? "请核对登录和签认快照" : receipt ? "选择已签认快照" : "请先完成创作者签认（H1），再导出交付包。"][i]);
+          progress.sign === "signable" ? "核对所见版本" : progress.review === "done" ? "请刷新并核对预审结果" : "请先通过交付预审，再进行创作者签认。", delivery?.owner?.can_export ? "下载当前已签认的交付包" : delivery?.owner?.current ? "请核对登录和签认快照" : receipt ? "请在「查看签认与导出记录」中打开要下载的只读快照。" : "请先完成创作者签认（H1），再导出交付包。"][i]);
       if (id !== "export" && progress[id] === "done") button.dataset.completed = "true";
       if (id === "sign" && delivery && ["signable","done"].includes(progress.sign) || id === "export" && receipt &&
-          (!delivery?.owner?.current || delivery.owner.can_export)) {
+          delivery?.owner?.current && delivery.owner.can_export) {
         button.disabled = false;
-        button.setAttribute("aria-haspopup","dialog");
+        if (id === "sign") button.setAttribute("aria-haspopup","dialog");
         const generation = state.delivery.generation;
         button.addEventListener("click", () => button.isConnected && list.openOwner?.(id,generation));
       }

@@ -181,7 +181,7 @@ function deliveryQuestion(state, text, flow, tree, active, notice, recommendatio
     if (!/(?:交付|导出)/.test(text)) return view?.reason;
     if (view?.owner?.current) return view.reason;
     const signed = view?.owner?.history?.filter(r => r.status === "confirmed" && r.project_id === view.project_id);
-    return signed?.length ? "请在摘要的 H1 回执中打开只读快照，再点「导出此快照并下载」。已签认版本 · " +
+    return signed?.length ? "请在摘要的「查看签认与导出记录」中打开只读快照，再点「导出交付包」。已签认版本 · " +
       signed.map(r => "修订 " + r.revision + " · " + r.snapshot_id.slice(0,12)).join("、") :
       "请在摘要点击「交付预审」，核对材料并手动启动预审，由已登录的用户手动签认后再单独导出。";
   };
