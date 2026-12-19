@@ -24,6 +24,18 @@ def sample():
     return dict(name='deck.md', gdd=gdd, answer=json.dumps(answer), fragments=[])
 
 
+def archive_row(root, game='deck'):
+    gdd = b'before\nfirst\nmiddle\nlast\nafter'
+    path = game + '.md'
+    ref = dict(file=path, line_start=2, line_end=4, quote='first\nmiddle\nlast')
+    rules = prepare.canonical([dict(provenance=dict(source=ref, gdd_quote=ref['quote']))])
+    (root/path).write_bytes(gdd)
+    (root/(game+'.json')).write_bytes(rules)
+    return dict(game=game, size='small',
+                gdd=dict(path=path, upstream=path, bytes=len(gdd), sha256=prepare.digest(gdd)),
+                rules=dict(path=game+'.json', bytes=len(rules), sha256=prepare.digest(rules)))
+
+
 class Isolation(unittest.TestCase):
     def test_sealed_single_sample_keeps_input_and_questions_out_of_base_arm(self):
         data = sample()
@@ -93,27 +105,64 @@ class Isolation(unittest.TestCase):
                 score.score(Path(temp), False)
 
     def test_pinned_receipt_and_marker_are_indivisible(self):
-        row = prepare.rows(True)[0]
-        with self.assertRaisesRegex(ValueError, 'receipt_or_marker_mismatch'):
-            prepare.prepare(row, {prepare.key(row): ['wrong', None]})
+        with TemporaryDirectory() as temp, patch.object(prepare, 'ARCHIVE', Path(temp)):
+            root = Path(temp)
+            row = archive_row(root)
+            name = prepare.key(row)
+            folder = root/'blind'
+            folder.mkdir()
+            (folder/(name+'.json')).write_bytes(b'{}')
+            (folder/(name+'.sent')).write_bytes(b'sent')
+            for pins in (['wrong', prepare.digest(b'sent')], [prepare.digest(b'{}'), None]):
+                with self.assertRaisesRegex(ValueError, 'receipt_or_marker_mismatch'):
+                    prepare.prepare(row, {name: pins})
 
     def test_multiline_rule_requires_every_original_line(self):
-        row = next(r for r in prepare.rows(False) if r['game']=='hell_casino')
-        spans = score.citations(row)
-        self.assertEqual(sum(len(span)>1 for span in spans), 11)
-        self.assertIn(range(90,93), spans)
-        with TemporaryDirectory() as temp:
+        with TemporaryDirectory() as temp, patch.object(score, 'ARCHIVE', Path(temp)):
+            row = archive_row(Path(temp))
+            self.assertEqual(score.citations(row), [range(2, 5)])
+            source = Path(temp)/row['gdd']['path']
+            changed = source.read_bytes().replace(b'middle', b'absent')
+            source.write_bytes(changed)
+            with self.assertRaisesRegex(ValueError, 'scoring_input_changed'):
+                score.citations(row)
+            row['gdd']['sha256'] = prepare.digest(changed)
+            with self.assertRaisesRegex(ValueError, 'bad_rule'):
+                score.citations(row)
+
+    def test_missing_gdd_preserves_invalid_sample_without_masking_changed_keys_or_pairs(self):
+        with TemporaryDirectory() as temp, patch.object(score, 'ARCHIVE', Path(temp)):
             root = Path(temp)
-            original = (prepare.ARCHIVE/row['gdd']['path']).read_bytes()
-            changed = original.replace(b'target. `RL-03`', b'targex. `RL-03`')
-            self.assertNotEqual(changed, original)
-            for kind, data in [('gdd',changed), ('rules',(prepare.ARCHIVE/row['rules']['path']).read_bytes())]:
-                path = root/row[kind]['path']
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(data)
-            changed_row = dict(row, gdd=dict(row['gdd'], sha256=prepare.digest(changed)))
-            with patch.object(score, 'ARCHIVE', root), self.assertRaisesRegex(ValueError, 'bad_rule'):
-                score.citations(changed_row)
+            missing, present = archive_row(root, 'missing'), archive_row(root)
+            (root/missing['gdd']['path']).unlink()
+            csv = b'size,game,answer_sha256\nsmall,missing,x\nsmall,deck,y\n'
+            (root/'blind-by-game.csv').write_bytes(csv)
+            (root/'pilot.json').write_bytes(b'{}')
+            failed = dict(input=dict(size='small', game='missing', status='input_invalid',
+                                     reason='FileNotFoundError'), A=None, B=None, elapsed_us=1)
+            records = {'small-missing': failed, 'small-deck': dict(
+                input=dict(size='small', game='deck', status='over_limit'), A=None, B=None, elapsed_us=2)}
+            with patch.object(score, 'validate', return_value=records), patch.object(score, 'CSV_LOCK', prepare.digest(csv)), \
+                    patch.object(score, 'rows', return_value=[missing, present]), patch('builtins.print'):
+                score.score(root, True)
+                output = json.loads((root/'score-pilot.json').read_bytes())
+                self.assertIsNone(output['items'][0]['rules'])
+                self.assertEqual(output['items'][0]['reason'], 'FileNotFoundError')
+                self.assertEqual(output['items'][1]['rules'], 1)
+                totals = output['totals']['all']
+                self.assertEqual(totals['total'], 2)
+                self.assertEqual(totals['status'], {'input_invalid': 1, 'over_limit': 1})
+                self.assertIsNone(totals['rules'])
+                self.assertEqual(totals['known_rules'], 1)
+                self.assertEqual(totals['unavailable_rule_sets'], 1)
+                records['small-missing'] = dict(failed, input=dict(failed['input'], status='completed'),
+                                                 A=dict(answer_sha='x'), B=dict(answer_sha='x'))
+                with self.assertRaises(FileNotFoundError):
+                    score.score(root, True)
+                records['small-missing'] = failed
+                (root/missing['rules']['path']).write_bytes(b'[]')
+                with self.assertRaisesRegex(ValueError, 'scoring_input_changed'):
+                    score.score(root, True)
 
     def test_key_error_is_attributed_to_the_original_shorthand(self):
         data = sample()

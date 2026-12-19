@@ -12,14 +12,20 @@ from .run import ALLOWED, directory, freeze, validate
 CSV_LOCK = '8a0429920465c7b8d81956f815d83d0d00356eb046d69424bdc1e0a73a9f9b88'
 
 
-def citations(row):
+def citations(row, *, allow_missing=False):
     raw = (ARCHIVE / row['rules']['path']).read_bytes()
-    source = (ARCHIVE / row['gdd']['path']).read_bytes()
-    require(len(raw) == row['rules']['bytes'] and digest(raw) == row['rules']['sha256']
-            and digest(source) == row['gdd']['sha256'], 'scoring_input_changed')
+    require(len(raw) == row['rules']['bytes'] and digest(raw) == row['rules']['sha256'], 'scoring_input_changed')
+    rules = json.loads(raw)
+    try:
+        source = (ARCHIVE / row['gdd']['path']).read_bytes()
+    except FileNotFoundError:
+        if allow_missing:
+            return None
+        raise
+    require(digest(source) == row['gdd']['sha256'], 'scoring_input_changed')
     text = re.split(r'\r\n?|\n', source.decode())
     lines = []
-    for rule in json.loads(raw):
+    for rule in rules:
         ref = rule['provenance']['source']
         n, end = ref['line_start'], ref['line_end']
         require(ref['file'] == row['gdd']['upstream'] and 1 <= n <= end <= len(text)
@@ -30,7 +36,8 @@ def citations(row):
 
 def measure(record, lines, answer):
     meta, a, b = record['input'], record['A'], record['B']
-    result = dict(size=meta['size'], game=meta['game'], status=meta['status'], rules=len(lines),
+    result = dict(size=meta['size'], game=meta['game'], status=meta['status'],
+                  rules=len(lines) if lines is not None else None,
                   replay_us=record['elapsed_us'], reason=meta.get('reason'))
     if not a:
         return result
@@ -65,10 +72,14 @@ def measure(record, lines, answer):
 def summarize(items):
     posted = [r for r in items if 'usage' in r]
     valid = [r for r in posted if r['status']=='valid']
-    metrics = ('rules','replay_us','verify_a_us','verify_b_us','historical_s','lines','rule_lines','open',
+    metrics = ('replay_us','verify_a_us','verify_b_us','historical_s','lines','rule_lines','open',
                'explicit','mechanisms','facts','batches','reviewed_lines','review_us','queries','candidates','truncated',
                'numeric_queries','numeric_candidates')
     totals = {k:sum(r.get(k,0) for r in items) for k in metrics}
+    known = [r['rules'] for r in items if r['rules'] is not None]
+    totals['rules'] = sum(known) if len(known) == len(items) else None
+    if totals['rules'] is None:
+        totals.update(known_rules=sum(known), unavailable_rule_sets=len(items)-len(known))
     totals.update(total=len(items), sent=len(posted), valid=len(valid), accepted_rules=sum(r['rules'] for r in valid),
                   skipped=sum(len(r['skipped']) for r in valid),
                   status=Counter(r['status'] for r in items), reasons=Counter(r['reason'] for r in items if r['reason']),
@@ -92,7 +103,11 @@ def score(folder, pilot):
     raw = (ARCHIVE / 'blind-by-game.csv').read_bytes()
     require(digest(raw) == CSV_LOCK, 'changed_answer_manifest')
     answers = {key(r):r['answer_sha256'] for r in csv.DictReader(io.StringIO(raw.decode('utf-8-sig')))}
-    items = [measure(records[key(r)], citations(r), answers[key(r)]) for r in rows(pilot)]
+    items = []
+    for row in rows(pilot):
+        record = records[key(row)]
+        unavailable = record['input']['status'] == 'input_invalid' and record['A'] is record['B'] is None
+        items.append(measure(record, citations(row, allow_missing=unavailable), answers[key(row)]))
     totals = {size:summarize([r for r in items if r['size']==size]) for size in ('small','big')}
     totals['all'] = summarize(items)
     suffix = 'pilot' if pilot else 'full'
