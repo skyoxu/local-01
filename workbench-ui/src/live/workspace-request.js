@@ -276,7 +276,8 @@ function bindArtifactCatalog(api, selectedProject, selection, workspace, control
       const result = await api("/api/kb/review", {
         name:project.name, project_id:project.id, revision, request_id, focus, action:kind, key, text,
       }, {signal});
-      if (!valid() || result?.project_id !== project.id || result.revision !== revision ||
+      if (!valid() || result?.workspace_id !== owner || result.name !== project.name ||
+          result.project_id !== project.id || result.revision !== revision || result.key !== key || result.text !== text ||
           result.request_id !== request_id || result.action !== kind ||
           ["fact","group","line","kind","version_id","sha256","result_id"].some(k => result.focus?.[k] !== focus[k]))
         throw stale();

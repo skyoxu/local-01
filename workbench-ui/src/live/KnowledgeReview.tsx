@@ -21,6 +21,7 @@ export type Receipt={result:Result;quote:string;valid:()=>boolean}
 type Props={focus:Detail;quote:string;adopt:(suggestion:string)=>void}
 
 const labels:Record<string,string>={
+  invalid_configuration:'本机配置不可用',reader_corrupt:'读取器校验失败',
   not_configured:'本机未配置知识库',permission_denied:'没有读取权限',busy:'读取器正忙',timeout:'查阅超时',
   invalid_result:'未能核实返回内容',reader_error:'读取器不可用',invalid_request:'请检查当前明细和版本',
   cancelled:'已取消查阅',no_catalog:'目录不可用',snapshot_missing:'找不到此快照',snapshot_corrupt:'快照损坏',

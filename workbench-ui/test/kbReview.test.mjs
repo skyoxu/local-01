@@ -20,7 +20,7 @@ function setup(){
     assert.equal(data.action,'review')
     assert.equal('operation_id' in data,false)
     assert.deepEqual(data.focus,focus)
-    finish=(overrides={})=>resolve({...data,result:{status:'not_configured'},...overrides})
+    finish=(overrides={})=>resolve({...data,workspace_id:'w',result:{status:'not_configured'},...overrides})
   })
   const read=context.bindArtifactCatalog(api,()=>({...project}),()=>selection.epoch,()=>selection.owner)
   return {project,selection,read,reply:arg=>finish(arg)}
@@ -34,7 +34,7 @@ test('KB reads use the active project and do not queue a write or retry',async()
 })
 test('KB reads reject returned identities unrelated to this exact line and read',async()=>{
   const altered=Object.keys(focus).map(k=>({focus:{...focus,[k]:null}}))
-  for(const change of [...altered,{project_id:'x'},{revision:4},{request_id:'other'},{action:'visual'}]){
+  for(const change of [...altered,{workspace_id:'other'},{name:'x'},{key:'k'},{text:'x'},{project_id:'x'},{revision:4},{request_id:'other'},{action:'visual'}]){
     const {read,reply}=setup()
     const p=read('kb',fields)
     reply(change)
