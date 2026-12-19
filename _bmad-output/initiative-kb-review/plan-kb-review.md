@@ -3,7 +3,7 @@ title: "原稿核对与整源隔离回归"
 type: feature
 ticket: ''
 created: '2026-12-19'
-status: built
+status: done
 baseline_revision: '5d226c1db56261834d04aa3a13eb91e1323e7f06'
 route: full
 route_source: auto
@@ -89,7 +89,7 @@ Separate synthetic evidence, actual local calls and unknowns.
   - [medium] [patch] Two scoring tests required untracked local inputs. Use controlled synthetic inputs for both and retain separate real-data runs. 8153dcc.
 
 ## Auto Run Result
-Status: built
+Status: done
 
 - Full cross-layer build. No real H1, deployment, change to existing projects, or change to automatic extraction.
 - workbench/kb_reader*.py validates both pinned protocols. kb_review.py contrasts citations. kb_service.py binds project reads. artifact_catalog.py, execution_cli.py, operation_access.py, mechanic_grill.py and service.py connect the authenticated consumers.

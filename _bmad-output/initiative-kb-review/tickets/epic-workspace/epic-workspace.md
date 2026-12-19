@@ -1,5 +1,6 @@
 ---
 type: epic
+status: done
 title: "创作者选择"
 after: ["epic-comparison"]
 ---

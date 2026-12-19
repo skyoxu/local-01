@@ -1,5 +1,6 @@
 ---
 type: epic
+status: done
 title: "原稿复核"
 after: ["epic-readers"]
 ---
