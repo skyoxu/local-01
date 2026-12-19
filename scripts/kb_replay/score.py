@@ -12,16 +12,20 @@ from .run import ALLOWED, directory, freeze, validate
 CSV_LOCK = '8a0429920465c7b8d81956f815d83d0d00356eb046d69424bdc1e0a73a9f9b88'
 
 
-def citations(row, *, allow_missing=False):
+def citations(row, *, rejected_source=None):
     raw = (ARCHIVE / row['rules']['path']).read_bytes()
     require(len(raw) == row['rules']['bytes'] and digest(raw) == row['rules']['sha256'], 'scoring_input_changed')
     rules = json.loads(raw)
     try:
         source = (ARCHIVE / row['gdd']['path']).read_bytes()
     except FileNotFoundError:
-        if allow_missing:
+        if rejected_source == 'FileNotFoundError':
             return None
         raise
+    # An input already rejected before dispatch has no comparable rule span.
+    # Never relax the rule-key check or an actual pair's source lock.
+    if rejected_source == 'gdd_mismatch' and digest(source) != row['gdd']['sha256']:
+        return None
     require(digest(source) == row['gdd']['sha256'], 'scoring_input_changed')
     text = re.split(r'\r\n?|\n', source.decode())
     lines = []
@@ -107,7 +111,8 @@ def score(folder, pilot):
     for row in rows(pilot):
         record = records[key(row)]
         unavailable = record['input']['status'] == 'input_invalid' and record['A'] is record['B'] is None
-        items.append(measure(record, citations(row, allow_missing=unavailable), answers[key(row)]))
+        reason = record['input'].get('reason') if unavailable else None
+        items.append(measure(record, citations(row, rejected_source=reason), answers[key(row)]))
     totals = {size:summarize([r for r in items if r['size']==size]) for size in ('small','big')}
     totals['all'] = summarize(items)
     suffix = 'pilot' if pilot else 'full'

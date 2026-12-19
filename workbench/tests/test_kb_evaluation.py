@@ -160,6 +160,16 @@ class Isolation(unittest.TestCase):
                 with self.assertRaises(FileNotFoundError):
                     score.score(root, True)
                 records['small-missing'] = failed
+                (root/missing['gdd']['path']).write_bytes(b'wrong before freeze')
+                with self.assertRaisesRegex(ValueError, 'scoring_input_changed'):
+                    score.score(root, True)
+                failed['input']['reason'] = 'gdd_mismatch'
+                with patch.object(score, 'freeze') as freeze:
+                    score.score(root, True)
+                    result = freeze.call_args.args[1]
+                    self.assertIsNone(result['items'][0]['rules'])
+                    self.assertEqual(result['items'][0]['reason'], 'gdd_mismatch')
+                    self.assertEqual(result['items'][1]['rules'], 1)
                 (root/missing['rules']['path']).write_bytes(b'[]')
                 with self.assertRaisesRegex(ValueError, 'scoring_input_changed'):
                     score.score(root, True)
