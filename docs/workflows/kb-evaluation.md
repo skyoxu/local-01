@@ -5,11 +5,11 @@ E15.1，ADR-0047、ADR-0053。所有命令在 Local 01 根目录运行，使用�
 ```powershell
 $py = 'runtime/venv/Scripts/python.exe'
 & $py -B -X utf8 -m unittest workbench.tests.test_kb_evaluation -v
-& $py -B -X utf8 -m scripts.kb_replay.run a2z-e15-v2 pilot
-& $py -B -X utf8 -m scripts.kb_replay.score a2z-e15-v2 pilot
-& $py -B -X utf8 -m scripts.kb_replay.run a2z-e15-v2 pilot
-& $py -B -X utf8 -m scripts.kb_replay.run a2z-e15-v2 full
-& $py -B -X utf8 -m scripts.kb_replay.score a2z-e15-v2 full
+& $py -B -X utf8 -m scripts.kb_replay.run a2z-e15-v4 pilot
+& $py -B -X utf8 -m scripts.kb_replay.score a2z-e15-v4 pilot
+& $py -B -X utf8 -m scripts.kb_replay.run a2z-e15-v4 pilot
+& $py -B -X utf8 -m scripts.kb_replay.run a2z-e15-v4 full
+& $py -B -X utf8 -m scripts.kb_replay.score a2z-e15-v4 full
 ```
 
 ## 输入、权限和复核顺序
@@ -43,3 +43,17 @@ $py = 'runtime/venv/Scripts/python.exe'
 | run.json | 34ffec9f9bc575d79a70fc9993eade2b082dda8b85f93cd1128f3c324c8bef64 |
 | pilot.json | 20fa7ebf7c262b72d59bd47a4854710c57ca336f60d537b6442c3aeb172bfa17 |
 | score-pilot.json | 7e4e12db1f6af1f2eb293009505c80397087936f5567402479e90f2b0996707a |
+
+## 审核后的复验
+第三轮 8153dcc 已跑通十稿、全量、独立评分及恢复。补齐已在派工前判明原稿摘要不符的分支后，第四轮 e2369a5 才是当前代码的复验入口。两次都没有补发模型请求。旧记录只能用各自的代码锁复跑。对缺档、摘要不符且两臂都未运行的稿件，分母标记不可用。实际配对的原件或评分键改变仍立即停止。
+
+第四轮机器输出存于 `logs/local01/verification/kb-review-5d226c1/a2z-e15-v4-*.txt`。预跑恢复 10/10，正式恢复 100/100。比较第 2、3、4 轮各 100 个冻结件，忽略时间与 run_hash 后，输入、核验投影、拒绝原因、候选和评分明细完全相同。
+
+| 文件 | 第四轮 SHA-256 |
+|---|---|
+| run.json | ce6b0889b1dbadafe29baa65d931f1326b469d5a4ec6268e39d69ec51da63ded |
+| preflight.json | 003e07ef781e213f703356d8506dfba7a0428f3269d71d8a457f97968e9f62a8 |
+| pilot.json | a55d245ac9bc0fb54f0f2a65c7e423a279d2a70f8bc0c589697ed930ec00ceaa |
+| score-pilot.json | 7d100b78a32b365e2c9b55d6c2fe487a7c96c8fafa6c2c6e228ccdffbe14e256 |
+| full.json | 4aae7f731d128f806e9218516a26df3f40da3a24b3e6c997ad8b7d361f5252a0 |
+| score-full.json | 9a5e53b724ca742a6dd711c41088a695e7b1bd1e8ab930f519726726d8c708ab |
