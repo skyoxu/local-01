@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 from unittest import TestCase, skipUnless
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from workbench import kb_reader, kb_service, observations, save_evidence
 from workbench.execution_cli import add_execution_commands, run_execution_command
@@ -18,6 +18,23 @@ from workbench.tests.pillar_fixtures import MECHANIC
 
 ROOT = Path(__file__).resolve().parents[3] / "local04"
 PACK = "背包满时不入包"
+
+
+class CancelledRead(TestCase):
+    def test_disconnected_read_does_not_retry_or_mask_other_transport_errors(self):
+        from workbench.service import WorkspaceHandler
+        for error in (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            handler = Mock(path=kb_service.ROUTE)
+            handler._send.side_effect = error
+            WorkspaceHandler._reply(handler, 200, {"result": {"status": "zero_hit"}})
+            handler._send.assert_called_once()
+            handler.path = "/other"
+            with self.assertRaises(error):
+                WorkspaceHandler._reply(handler, 200, {})
+        handler.path = kb_service.ROUTE
+        handler._send.side_effect = TimeoutError
+        with self.assertRaises(TimeoutError):
+            WorkspaceHandler._reply(handler, 200, {})
 
 
 class OperatorReview(TestCase):

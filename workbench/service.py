@@ -52,7 +52,6 @@ _BROWSER_ROUTES = {
 class WorkspaceServer(ThreadingHTTPServer):
     allow_reuse_address = False
     daemon_threads = True
-
     request_queue_size = 32
 
     def __init__(self, workspace: Workspace, port: int):
@@ -61,13 +60,7 @@ class WorkspaceServer(ThreadingHTTPServer):
         self.command_sessions = owner_identity.CommandSessions()
         self.rounds = operation_rounds.OperationRounds(workspace)
         super().__init__((LOOPBACK, port), WorkspaceHandler)
-        self.instance = Instance(
-            workspace.id,
-            uuid4().hex,
-            self.server_port,
-            os.getpid(),
-            secrets.token_urlsafe(32),
-        )
+        self.instance = Instance(workspace.id, uuid4().hex, self.server_port, os.getpid(), secrets.token_urlsafe(32))
         self.execution = ExecutionRuntime(workspace, self.instance.instance_id)
         self.execution.check_saved(self.project_index())
 
@@ -365,7 +358,11 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
 
     def _reply(self, status: HTTPStatus, result: dict) -> None:
         payload = json.dumps(result, ensure_ascii=False).encode("utf-8")
-        self._send(status, payload, "application/json; charset=utf-8")
+        try:
+            self._send(status, payload, "application/json; charset=utf-8")
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            if self.path != kb_service.ROUTE:  # An aborted lookup has no write or receipt to replay.
+                raise
 
     def _send(self, status: HTTPStatus, payload: bytes, media_type: str, policy: str | None = None, *, headers=None) -> None:
         self.send_response(status)

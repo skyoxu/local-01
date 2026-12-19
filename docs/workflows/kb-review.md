@@ -41,4 +41,4 @@ runtime/venv/Scripts/python.exe @cli --action visual-open --key visual.inventory
 runtime/venv/Scripts/python.exe -B -X utf8 -m unittest workbench.tests.test_kb_review workbench.tests.test_kb_service workbench.tests.test_mechanic_grill -v
 ```
 
-本机通过 11 项原文规则测试、5 项服务验收和 3 项原有机制访谈回归。服务验收使用合成工作稿与受控首次提取，真实环回服务、CLI 命令处理器和离线包。包含无配置、真实查询、固定重开、版本缺失、过期或非核实明细拒绝、受控观察者、轮次失效和迟到响应。逐项检查项目数据库摘要和派工次数。真实浏览器与外部 CLI 进程另见 E14.2，百稿历史回放另见 E15。
+本机通过 11 项原文规则测试、5 项服务验收、1 项取消断连测试和 3 项原有机制访谈回归。服务验收使用合成工作稿与受控首次提取，真实环回服务、CLI 命令处理器和离线包。包含无配置、真实查询、固定重开、版本缺失、过期或非核实明细拒绝、受控观察者、轮次失效和迟到响应。服务验收逐项检查项目数据库摘要和派工次数。仅当只读核对的回复连接已被取消或断开时结束返回，不自动重试，其他路由和超时仍照常报告。真实浏览器与外部 CLI 进程另见 E14.2，百稿历史回放另见 E15。
