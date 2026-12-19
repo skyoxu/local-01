@@ -6,7 +6,7 @@ import re
 # Keep conditions and decimal literals intact. Never reconstruct a missing subject
 # from a candidate. A short action is still accompanied by its full original line.
 _ACTIONS = re.compile(
-    r"[；;。\r\n]+|[.](?=\s|$)|(?:[，,]\s*)?(?:并且|并|然后|同时|接着|再)(?="
+    r"[；;。\r\n]+|[.](?=\s|$)|(?:[，,]\s*)?(?:并且|并|然后|同时|接着|(?<!不)再)(?="
     r"显示|提示|获得|增加|减少|扣除|支付|消耗|翻|抽|弃|销毁|保留|恢复|触发|移动|播放|重置|清除|结算|丢弃|返回|发放)"
     r"|[，,]\s*(?=显示|提示|播放|触发|获得|扣除|消耗|抽取|翻牌|格挡|销毁|恢复)"
     r"|(?<!\s)\s+(?:and(?:\s+then)?|then)\s+(?=gain|draw|discard|move|destroy|lose|pay|show|add|remove|attack)",
@@ -25,7 +25,7 @@ _NEGATION = re.compile(
     r"不(?:可|得|能|允许|会|再)?|禁止|无法|严禁|不得|不能够)\s*$", re.I)
 _CONDITION = re.compile(
     r"^(?:(?:if|when|unless|while|only if|only when|except when|until)\b.{1,200}?,|"
-    r"(?:当|只有|除非|若|如果|仅在|每当|仅当).{1,120}?[，,])", re.I)
+    r"(?:当|只有|除非|若|如果|仅在|每当|仅当)[^，,]{1,120}[，,])", re.I)
 _SUFFIX = re.compile(r"^\s*(?:only (?:if|when)\b|unless\b|except (?:when|for)\b|仅限|除非)", re.I)
 
 
@@ -35,10 +35,18 @@ def _coverage(source, text, detail):
     if (not excerpts or any(not part or part not in source for part in excerpts)
             or "?" in source or "？" in source or source.count(text) != 1):
         return []
-    if any(text in part for part in excerpts):
+    start = source.index(text)
+    covered = bytearray(len(source))
+    unique = []
+    for part in excerpts:
+        pos = source.index(part)
+        if pos == source.rfind(part):
+            unique.append(part)
+            covered[pos:pos+len(part)] = bytes([1]) * len(part)
+    if not unique or all(covered[start:start+len(text)]):
         return []
-    for excerpt in excerpts:
-        if excerpt not in text or source.count(excerpt) != 1:
+    for excerpt in unique:
+        if excerpt not in text:
             continue
         prefix, _, suffix = text.partition(excerpt)
         negative = _NEGATION.search(prefix)
@@ -51,10 +59,8 @@ def _coverage(source, text, detail):
             offset = len(prefix) + len(excerpt)
         if boundary:
             marker = boundary[0].strip().rstrip("，,")
-            position = source.index(text) + offset + boundary.start() + boundary[0].index(marker)
-            covered = any(source.count(part) == 1 and source.index(part) <= position
-                          and source.index(part) + len(part) >= position + len(marker) for part in excerpts)
-            if not covered:
+            position = start + offset + boundary.start() + boundary[0].index(marker)
+            if not all(covered[position:position+len(marker)]):
                 return [dict(kind="conflict" if negative else "omission", basis="source",
                              signal="negation" if negative else "scope", quote=text, excerpt=excerpt,
                              reason="原文的否定词未被同行引文覆盖，请核对动作含义。" if negative else
@@ -66,24 +72,41 @@ def _coverage(source, text, detail):
 
 
 def actions(quote):
-    return [part.strip() for part in _ACTIONS.split(quote) if part.strip()]
+    parts, start = [], 0
+    for match in _ACTIONS.finditer(quote):
+        if match[0][0] in "，," and _CONDITION.fullmatch(quote[start:match.start()+1].strip()):
+            continue
+        parts.append(quote[start:match.start()].strip())
+        start = match.end()
+    parts.append(quote[start:].strip())
+    return [part for part in parts if part]
 
 
-def _contrast(source, text, detail, result):
+# An adjacent clause may repeat the same object or elide it. Do not take
+# timing or destination from a different effect elsewhere on the line.
+_BLOCK_FOLLOW = re.compile(r"(?:在?回合(?:开始|结束)时?)?(?:不|不会)?(?:清除|清零|重置|消失|失效|保留(?:到下回合)?|跨回合保留)")
+_REWARD_FOLLOW = re.compile(r"(?:改为|不|不会|直接)?(?:销毁|丢弃|寄存|保留|退回|暂存|返还|掉落(?:在地面)?|发送至邮箱)")
+
+
+def _contrast(source, text, detail, result, following):
     origin = "source"
     question = ""
     difference = ""
     if result["status"] not in ("hit", "multiple", "zero_hit"):
         return dict(findings=[], origin="none", question="", suggestion="", difference="")
     findings = _coverage(source, text, detail)
-    if _REFUSAL.fullmatch(text):
-        if _DESTINATION.search(source):
+    clause, *tail = re.split(r"[，,]\s*", text, maxsplit=1)
+    next_clause = tail[0] if tail and not _REFUSAL.fullmatch(text) else following
+    if _REFUSAL.fullmatch(text) or _REFUSAL.fullmatch(clause):
+        if (_REWARD_FOLLOW.fullmatch(next_clause) or
+                re.search(r"奖励|物品|溢出物", next_clause) and _DESTINATION.search(next_clause)):
             difference = "不入包只约束背包数量。另有去向描述时，按原稿分别核对。"
         else:
             difference = "拒绝入包不等于销毁。销毁会增加原句没有说明的去向规则。"
             question = "背包已满时，多余奖励的去向需要明确吗？"
     elif "格挡" in text:
-        if _TIMING.search(source):
+        if (_TIMING.search(clause) and "格挡" in clause or _BLOCK_FOLLOW.fullmatch(next_clause)
+                or "格挡" in next_clause and _TIMING.search(next_clause)):
             difference = "原句已涉及格挡时效，保留原稿中的时点和例外。"
         else:
             difference = "抵消效果不能确定格挡时效。"
@@ -111,9 +134,9 @@ def review_many(pairs, lookup):
         texts = actions(source)
         if not texts or len(texts) + len(queries) > 32 or any(len(t) > 1024 for t in texts):
             return dict(status="invalid_request")
-        for text in texts:
+        for n, text in enumerate(texts):
             queries.append(dict(command="query", id=f"part-{len(queries)}", text=text, kind="all", limit=5))
-            rows.append((row, source, detail))
+            rows.append((row, source, detail, texts[n+1] if n+1 < len(texts) else ""))
     if not queries:
         return dict(status="invalid_request")
     batch = lookup(dict(command="batch", id="review", items=queries))
@@ -122,8 +145,8 @@ def review_many(pairs, lookup):
     if batch["id"] != "review" or [i["id"] for i in batch["items"]] != [q["id"] for q in queries]:
         return dict(status="invalid_result")
     items = []
-    for (row, source, detail), query, result in zip(rows, queries, batch["items"], strict=True):
-        contrast = _contrast(source, query["text"], detail, result)
+    for (row, source, detail, following), query, result in zip(rows, queries, batch["items"], strict=True):
+        contrast = _contrast(source, query["text"], detail, result, following)
         items.append(dict(result, row=row, text=query["text"], **contrast))
     return dict(batch, items=items)
 

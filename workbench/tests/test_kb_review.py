@@ -30,7 +30,8 @@ class Contrast(TestCase):
 
     def test_scope_and_negation(self):
         for line in ("背包满时不入包并销毁多余物品", "背包满时不入包，不销毁",
-                     "背包满时不入包；改为寄存", "背包满时不入包，发送至邮箱"):
+                     "背包满时不入包；改为寄存", "背包满时不入包，发送至邮箱",
+                     "背包满时，多余奖励不入包，并销毁多余奖励"):
             row = review(line, reference)["items"][0]
             self.assertNotIn("去向", row["question"])
             self.assertEqual(row["findings"], [])
@@ -133,6 +134,38 @@ class Contrast(TestCase):
             self.assertEqual(bool(row["question"]), origin != "none")
             self.assertFalse(row["findings"])
         self.assertEqual(review("格挡抵消伤害", related)["items"][0]["origin"], "source")
+
+    def test_action_split_keeps_attached_qualifiers(self):
+        for line, signal in [("奖励不再销毁多余奖励", "negation"), ("当背包已满，销毁多余奖励", "scope")]:
+            with self.subTest(line=line):
+                self.assertEqual(actions(line), [line])
+                row, = review(line, reference, "销毁多余奖励")["items"]
+                self.assertEqual(row["findings"][0]["signal"], signal)
+                self.assertEqual(row["findings"][0]["quote"], line)
+                self.assertEqual(review(line, reference, line)["items"][0]["findings"], [])
+        self.assertEqual(actions("支付盐币再翻牌"), ["支付盐币", "翻牌"])
+        self.assertEqual(actions("当库存为空，显示提示，播放音效"), ["当库存为空，显示提示", "播放音效"])
+
+    def test_unrelated_effects_do_not_answer_questions(self):
+        for line, prompt in [("格挡可以抵消伤害；回合结束时清除中毒", "何时"),
+                             ("背包满时不入包；格挡跨回合保留", "去向"),
+                             ("格挡可以抵消伤害，回合结束时清除中毒", "何时"),
+                             ("背包满时不入包；销毁陷阱", "去向")]:
+            self.assertIn(prompt, review(line, reference)["items"][0]["question"], line)
+        for line in ("格挡可以抵消伤害；回合结束时清除格挡", "格挡可以抵消伤害；回合结束时清除"):
+            self.assertNotIn("何时", review(line, reference)["items"][0]["question"])
+
+    def test_union_of_unique_excerpts_does_not_bridge_gaps_or_repeated_tokens(self):
+        line = "格挡跨回合保留"
+        for detail in ("格挡\n跨回合保留", "回合保留\n格挡跨回合", "格挡\n跨回合\n保留"):
+            self.assertEqual(review(line, reference, detail)["items"][0]["findings"], [])
+        for detail in ("格挡\n保留", "格挡\n格挡\n保留"):
+            self.assertEqual(review(line, reference, detail)["items"][0]["findings"][0]["signal"], "effect")
+        rows = review(line + "；保留", reference, "格挡跨回合\n保留")["items"]
+        self.assertEqual(rows[0]["findings"][0]["signal"], "effect")
+        self.assertFalse(any(r["findings"] for r in review(line+"；"+line, reference, "格挡")["items"]))
+        self.assertEqual(review("当背包已满，销毁多余奖励", reference,
+                                "当背包\n已满\n销毁多余奖励")["items"][0]["findings"], [])
 
     def test_bounds_and_protocol(self):
         for line in ("", " ", "a"*1025, "flip;"*33):
