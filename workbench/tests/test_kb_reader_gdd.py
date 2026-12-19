@@ -25,6 +25,36 @@ MIXED = dict(id="mixed", command="batch", items=[PACK, ALLOWED, SORT, HIDDEN, A2
 
 
 class GuardTests(unittest.TestCase):
+    def test_query_requires_exact_pinned_search_count(self):
+        rows = {"a": dict(kind="capability"), "b": dict(kind="material"), "c": dict(kind="material")}
+        for kind, expected in [("all", 3), ("capability", 1), ("material", 2)]:
+            item = dict(SORT, kind=kind)
+            result = dict(id=item["id"], status="zero_hit", searched=expected, candidates=[], truncated=False)
+            views._single(item, result, rows)
+            for count in (-1, 0, True, expected + 1, expected - 1):
+                with self.subTest(kind=kind, count=count), self.assertRaises(io.Failure):
+                    views._single(item, dict(result, searched=count), rows)
+
+    def test_exact_native_view_and_reader_failures(self):
+        base = dict(schema="local-gdd.result.v1", mode="evaluation", elapsed_us=2)
+        meta = {k: views.EVALUATION[k] for k in views._META}
+
+        def status(envelope, code):
+            return io.safe(lambda: views._verify(envelope, code, SORT, views.EVALUATION, {}))["status"]
+        for error, code, identity in [("reader_error", 7, None), ("unavailable", 4, SORT["id"])]:
+            native = dict(base, status=error, id=identity)
+            self.assertEqual(status(native, code), error)
+            for invalid in (dict(id="foreign"), dict(id=SORT["id"] if identity is None else None),
+                            dict(candidates=[]), dict(mode="author"), dict(elapsed_us=False),
+                            dict(snapshot_id="wrong"), dict(elapsed_us=-1), dict(schema="invalid")):
+                self.assertIn(status(dict(native, **invalid), code), ("invalid_result", "isolation_failed"))
+            self.assertEqual(status(native, 0), "invalid_result")
+        success = dict(base, status="zero_hit", id=SORT["id"], candidates=[], searched=1, truncated=False)
+        self.assertEqual(status(success, 0), "isolation_failed")
+        self.assertEqual(status(dict(success, **meta, id=None), 0), "invalid_result")
+        native_open = dict(base, **meta, status="unavailable", id=ALLOWED["id"])
+        self.assertEqual(views._verify(native_open, 4, ALLOWED, views.EVALUATION, {}), native_open)
+
     def test_cannot_switch_mode_or_oversize(self):
         with patch.dict(os.environ, LOCAL01_KB_ROOT=""):
             self.assertEqual(reader.gdd(PACK)["status"], "not_configured")
@@ -143,3 +173,5 @@ class ReleaseTests(unittest.TestCase):
             reject(lambda r: r["items"][0]["candidates"][0].update(source="a2z"))
             reject(lambda r: r["items"][0].update(status="hit"))
             reject(lambda r: r["items"][2].update(status="isolation_failed"))
+            reject(lambda r: r["items"][2].update(searched=0))
+            reject(lambda r: r["items"][2].update(searched=len(read.rows)))

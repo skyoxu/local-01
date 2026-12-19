@@ -80,6 +80,10 @@ def _single(item, result, rows):
     if item.get("command") == "query":
         require(status in io.QUERY and type(result["searched"]) is int)
         require(set(result) == {"id", "status", "searched", "truncated", "candidates"})
+        kind = item.get("kind", "all")
+        require(kind in ("all", "material", "capability"))
+        count = len(rows) if kind == "all" else sum(row["kind"] == kind for row in rows.values())
+        require(result["searched"] == count and count > 0)
         candidates = io.check_hits(result, item.get("limit", 10))
         require(len({row["key"] for row in candidates}) == len(candidates))
         for row in candidates:
@@ -104,11 +108,19 @@ def _verify(result, code, item, pin, rows):
     status = result["status"]
     require(result["schema"] == "local-gdd.result.v1" and _EXIT.get(status) == code)
     require(result["mode"] == pin["mode"], "isolation_failed")
-    require(result["id"] == item["id"] and type(result["elapsed_us"]) is int and result["elapsed_us"] >= 0)
-    if status in ("reader_error", "no_catalog", "snapshot_missing", "snapshot_corrupt", "isolation_failed"):
+    require(type(result["elapsed_us"]) is int and result["elapsed_us"] >= 0)
+    minimal = set(result) == {"schema", "id", "mode", "status", "elapsed_us"}
+    if status == "reader_error":
+        require(minimal and result["id"] is None)
+        raise Failure(status)
+    require(result["id"] == item["id"])
+    if minimal and status in ("unavailable", "no_catalog", "snapshot_corrupt", "isolation_failed"):
         raise Failure(status)
     require(all(result.get(k) == pin[k] for k in _META), "isolation_failed")
     row = {k: v for k, v in result.items() if k not in (*_META, "schema", "elapsed_us")}
+    if status in ("snapshot_missing", "snapshot_corrupt", "isolation_failed"):
+        require(set(row) == {"id", "status"})
+        raise Failure(status)
     if item["command"] == "batch":
         require(status == "batch" and set(row) == {"id", "status", "items"})
         require(isinstance(row["items"], list) and len(row["items"]) == len(item["items"]))
