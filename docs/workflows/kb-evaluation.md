@@ -5,11 +5,11 @@ E15.1，ADR-0047、ADR-0053。所有命令在 Local 01 根目录运行，使用�
 ```powershell
 $py = 'runtime/venv/Scripts/python.exe'
 & $py -B -X utf8 -m unittest workbench.tests.test_kb_evaluation -v
-& $py -B -X utf8 -m scripts.kb_replay.run a2z-e15-v1 pilot
-& $py -B -X utf8 -m scripts.kb_replay.score a2z-e15-v1 pilot
-& $py -B -X utf8 -m scripts.kb_replay.run a2z-e15-v1 pilot
-& $py -B -X utf8 -m scripts.kb_replay.run a2z-e15-v1 full
-& $py -B -X utf8 -m scripts.kb_replay.score a2z-e15-v1 full
+& $py -B -X utf8 -m scripts.kb_replay.run a2z-e15-v2 pilot
+& $py -B -X utf8 -m scripts.kb_replay.score a2z-e15-v2 pilot
+& $py -B -X utf8 -m scripts.kb_replay.run a2z-e15-v2 pilot
+& $py -B -X utf8 -m scripts.kb_replay.run a2z-e15-v2 full
+& $py -B -X utf8 -m scripts.kb_replay.score a2z-e15-v2 full
 ```
 
 ## 输入、权限和复核顺序
@@ -22,10 +22,24 @@ $py = 'runtime/venv/Scripts/python.exe'
 
 ## 2026-12-19 的证据
 
-8 项定向测试通过。试跑覆盖大小各 5 稿。small 为 beat_bistro、bin_bit、chalk_escape、greedy_die、mini_nonogram，big 为 afterglow、anomaly_factory、backwalker_camp、cold_case_archive、siege_deck_2d。依据旧回放记录纳入多个题材、不同大小和已知失败类型，用作流程回归。历史完成 8 份，超限 2 份。两个有效配对为 greedy_die 与 anomaly_factory，6 份在两臂均未通过严格核验。有效稿覆盖 668 行、1,326 次分句查询、1,347 个可见候选、49/49 条规则出处行，未产生可证实的检索修正。第二次运行逐稿显示 resume，哈希不变。
+首轮 `a2z-e15-v1` 的 8 项定向测试通过。试跑覆盖大小各 5 稿。small 为 beat_bistro、bin_bit、chalk_escape、greedy_die、mini_nonogram，big 为 afterglow、anomaly_factory、backwalker_camp、cold_case_archive、siege_deck_2d。依据旧回放记录纳入多个题材、不同大小和已知失败类型，用作流程回归。历史完成 8 份，超限 2 份。两个有效配对为 greedy_die 与 anomaly_factory，6 份在两臂均未通过严格核验。有效稿覆盖 668 行、1,326 次分句查询、1,347 个可见候选、49/49 条规则出处行，未产生可证实的检索修正。第二次运行逐稿显示 resume，哈希不变。
 
 | 文件 | SHA-256 |
 |---|---|
 | run.json | ef07a0994453d0a7430454af4ee979404d44beb737df88c67ecb4de98600cff3 |
 | pilot.json | 307b748adc68a2c887e1c17f4f43150fc916f2dab1da9264d1dd7fa176ff0419 |
 | score-pilot.json | a7945c5a6652b247a44a2ae2ebf5c77895edcb66c7cb18ddb33a4c3b4ac360ba |
+
+## 评分范围修正
+
+首轮百稿已冻结，`full.json` 的 SHA-256 为 `5a5559532485276d2567e923c76d58b7bdb7ace422635f89a28b540a9bdddc01`。首轮评分在 hell_casino 的跨行规则处报 bad_rule 后停止，保留原冻结件，未生成首轮全量评分。此稿的 11 个跨行区间在同一份 GDD 内逐字可核，其他 2,718 条规则为单行。原先单行限制仅适用于旧抽样数据。
+
+修正后按原件同路径、同起止行、整个区间逐字相等、两处引文相等校验。只有区间内每一行都在同一份有效投影内才计出处覆盖。独立复读全部 2,729 条规则，确认 small 869 条单行，big 1,849 条单行和 11 条跨行。另在受限进程核对实际发出的片段索引和重新生成的行、键、片段边界，诊断原始引用失配，不修改拒绝结果。10 项定向测试通过，包含跨行校验、同一范围字符变动被拒和未下发短引文的脱敏归因。
+
+因评分器也受算法锁约束，改用上述 v2 运行编号重新进行离线核验。第二轮运行的十稿产物如下，二次恢复仍为相同冻结值。
+
+| 文件 | SHA-256 |
+|---|---|
+| run.json | 34ffec9f9bc575d79a70fc9993eade2b082dda8b85f93cd1128f3c324c8bef64 |
+| pilot.json | 20fa7ebf7c262b72d59bd47a4854710c57ca336f60d537b6442c3aeb172bfa17 |
+| score-pilot.json | 7e4e12db1f6af1f2eb293009505c80397087936f5567402479e90f2b0996707a |

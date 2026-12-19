@@ -96,3 +96,34 @@ class Isolation(unittest.TestCase):
         row = prepare.rows(True)[0]
         with self.assertRaisesRegex(ValueError, 'receipt_or_marker_mismatch'):
             prepare.prepare(row, {prepare.key(row): ['wrong', None]})
+
+    def test_multiline_rule_requires_every_original_line(self):
+        row = next(r for r in prepare.rows(False) if r['game']=='hell_casino')
+        spans = score.citations(row)
+        self.assertEqual(sum(len(span)>1 for span in spans), 11)
+        self.assertIn(range(90,93), spans)
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            original = (prepare.ARCHIVE/row['gdd']['path']).read_bytes()
+            changed = original.replace(b'target. `RL-03`', b'targex. `RL-03`')
+            self.assertNotEqual(changed, original)
+            for kind, data in [('gdd',changed), ('rules',(prepare.ARCHIVE/row['rules']['path']).read_bytes())]:
+                path = root/row[kind]['path']
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            changed_row = dict(row, gdd=dict(row['gdd'], sha256=prepare.digest(changed)))
+            with patch.object(score, 'ARCHIVE', root), self.assertRaisesRegex(ValueError, 'bad_rule'):
+                score.citations(changed_row)
+
+    def test_key_error_is_attributed_to_the_original_shorthand(self):
+        data = sample()
+        answer = json.loads(data['answer'])
+        ref = answer['mechanisms'][0]['facts'][0]['source_refs'][0]
+        ref.pop('source_id')
+        ref.pop('quote')
+        ref.update(ref='unissued')
+        actual = run.worker(dict(data, answer=json.dumps(answer)), lambda _: self.fail())['A']
+        self.assertEqual(actual['reason'], 'KeyError')
+        self.assertEqual(actual['diagnostic']['first'], 'index_absent')
+        self.assertTrue(actual['diagnostic']['masked'])
+        self.assertNotIn('unissued', str(actual))

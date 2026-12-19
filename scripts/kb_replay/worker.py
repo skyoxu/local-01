@@ -1,5 +1,5 @@
 """ADR-0053. A fresh interpreter for one GDD only. This worker executes no supplied code."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 import os
@@ -77,6 +77,47 @@ def hash_bytes(value):
     return sha256(value.encode()).hexdigest()
 
 
+def diagnostics(cause, source, data, prompt):
+    """Classify failures from original references, never return untrusted keys or a salvaged projection."""
+    trace = cause.__traceback__
+    while trace.tb_next:
+        trace = trace.tb_next
+    code = trace.tb_frame.f_code
+    location = os.path.basename(code.co_filename) + ':' + str(trace.tb_lineno)
+    result = dict(location=location, function=code.co_name, indexed=bool(data['fragments']))
+    if not isinstance(cause, KeyError):
+        return result
+    index = mechanics_fragments._issued(prompt)
+    counts = Counter()
+    result.update(field='unknown', first='unknown', counts=counts)
+    if code.co_name == 'resolve':
+        result.update(field='ref', masked=cause.args == ('index_not_supplied',))
+    elif code.co_name == 'gds_reference':
+        result.update(field='source_id')
+    else:
+        return result
+    for row in mechanics_patch._rows(mechanics_patch._read(data['answer'])):
+        for ref in row['source_refs']:
+            line = ref['line']
+            if 'ref' not in ref:
+                problem = 'source_id' if ref['source_id'] != source.source_id else None
+            elif not index:
+                problem = 'index_absent'
+            elif ref['ref'] not in index:
+                problem = 'unknown_ref'
+            elif line != index[ref['ref']][0] or type(line) is not int:
+                problem = 'wrong_line'
+            elif not mechanics_fragments._allowed(ref, index):
+                problem = 'wrong_part'
+            else:
+                problem = None
+            if problem:
+                counts[problem] += 1
+                if result['first'] == 'unknown':
+                    result.update(first=problem, line=line if type(line) is int else None)
+    return result
+
+
 def project(data):
     start = perf_counter_ns()
     raw = data['gdd'].encode()
@@ -87,6 +128,11 @@ def project(data):
                 task_id=receipt['answer_sha'], operation_id='first')
     # Bind shorthand to the original issued index, never to a larger new prompt.
     prompt = '\n' + json.dumps({'fragments':data['fragments']}, separators=(',', ':'))
+    if data['fragments']:
+        issued_rows = ((n, t) for n, (_,t,_) in enumerate(source.lines(),1) if t.strip())
+        regenerated = [list(r) for r in mechanics_fragments.fragments(source, issued_rows)]
+        if regenerated != data['fragments']:
+            raise ValueError('changed_index')
     checked = mechanics_fragments.restrict(prompt, data['answer'])
     try:
         projected = source.project(task, checked)
@@ -95,7 +141,8 @@ def project(data):
         reason = type(cause).__name__
         if type(cause) is ValueError:
             reason = str(cause)[:100]
-        return dict(receipt, status='invalid_result', reason=reason, verify_us=elapsed(start))
+        return dict(receipt, status='invalid_result', reason=reason, verify_us=elapsed(start),
+                    diagnostic=diagnostics(cause, source, data, prompt))
 
     lines = defaultdict(list)
     facts = [row for group in projected['mechanisms'] for row in group['facts']]

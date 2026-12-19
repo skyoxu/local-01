@@ -21,10 +21,10 @@ def citations(row):
     lines = []
     for rule in json.loads(raw):
         ref = rule['provenance']['source']
-        n = ref['line_start']
-        require(ref['file'] == row['gdd']['upstream'] and 1 <= n == ref['line_end'] <= len(text)
-                and text[n-1] == ref['quote'] == rule['provenance']['gdd_quote'], 'bad_rule')
-        lines.append(n)
+        n, end = ref['line_start'], ref['line_end']
+        require(ref['file'] == row['gdd']['upstream'] and 1 <= n <= end <= len(text)
+                and '\n'.join(text[n-1:end]) == ref['quote'] == rule['provenance']['gdd_quote'], 'bad_rule')
+        lines.append(range(n, end+1))
     return lines
 
 
@@ -38,6 +38,7 @@ def measure(record, lines, answer):
     result.update(usage=meta['usage'], historical_s=meta['elapsed_s'], status=a['status'],
                   verify_a_us=a['verify_us'], verify_b_us=b['verify_us'], reason=a.get('reason'))
     if a['status'] != 'valid':
+        result['diagnostic'] = a['diagnostic']
         return result
     cited = {n for n,_ in a['lines']}
     checks = a['checks']
@@ -50,10 +51,12 @@ def measure(record, lines, answer):
         sources[source] = dict(appearances=len(subset), distinct=len({c['key'] for c in subset}),
                                queries=sum(any(c['source']==source for c in i['candidates']) for i in items),
                                comparison=Counter(c['comparison'] for c in subset))
-    result.update(lines=len(cited), rule_lines=sum(n in cited for n in lines), open=a['open'],
+    result.update(lines=len(cited), rule_lines=sum(cited.issuperset(span) for span in lines), open=a['open'],
                   explicit=a['explicit'], mechanisms=a['mechanisms'], facts=a['facts'], checks=checks,
                   transitions=a['transitions'], batches=len(b['batches']), reviewed_lines=len({i['line'] for i in items}),
                   review_us=b['review_us'], skipped=b['skipped'], queries=len(items), candidates=len(candidates),
+                  numeric_queries=sum(i['text'].isdigit() for i in items),
+                  numeric_candidates=sum(len(i['candidates']) for i in items if i['text'].isdigit()),
                   statuses=Counter(i['status'] for i in items), sources=sources, signals=findings,
                   questions=Counter(i['origin'] for i in items if i['question']), truncated=sum(i['truncated'] for i in items))
     return result
@@ -63,7 +66,8 @@ def summarize(items):
     posted = [r for r in items if 'usage' in r]
     valid = [r for r in posted if r['status']=='valid']
     metrics = ('rules','replay_us','verify_a_us','verify_b_us','historical_s','lines','rule_lines','open',
-               'explicit','mechanisms','facts','batches','reviewed_lines','review_us','queries','candidates','truncated')
+               'explicit','mechanisms','facts','batches','reviewed_lines','review_us','queries','candidates','truncated',
+               'numeric_queries','numeric_candidates')
     totals = {k:sum(r.get(k,0) for r in items) for k in metrics}
     totals.update(total=len(items), sent=len(posted), valid=len(valid), accepted_rules=sum(r['rules'] for r in valid),
                   skipped=sum(len(r['skipped']) for r in valid),
