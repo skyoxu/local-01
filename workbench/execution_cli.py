@@ -8,7 +8,7 @@ from .execution import EVENTS_ROUTE, PARENT_RESULT_ROUTE, RESUME_ROUTE, RUN_ROUT
 from .execution_runs import CONTROL_ROUTE
 from .gds_registry import CATALOG_ROUTE
 from .gds_workflow import GDS_ADAPTER, GDS_ADAPTER_ROUTE
-from . import handoff_cli, interview_cli, opencode_research_login
+from . import handoff_cli, interview_cli, kb_service, opencode_research_login
 from .instance import OPEN_ROUTE
 from .mechanics import MECHANICS_COMMAND, MECHANICS_ROUTE
 from .mechanics_state import DISCARD_ROUTE
@@ -21,16 +21,15 @@ from .project_chat import HISTORY_ROUTE as CHAT_HISTORY_ROUTE
 from .pillars import PILLAR_COMMAND, PILLAR_ROUTE
 from .pillars_decisions import CHOICES, DECISION_COMMAND, DECISION_ROUTE, OPTIONAL_FIELDS, REQUEST_FIELDS
 
-
-COMMANDS = ("run", "events", "stop-task", "recover-task", "cancel-unsent", "replace-session", "resume", "parent-result", "gds-catalog", "design-flow", GDS_ADAPTER,
+COMMANDS = (kb_service.COMMAND, "run", "events", "stop-task", "recover-task", "cancel-unsent", "replace-session", "resume", "parent-result", "gds-catalog", "design-flow", GDS_ADAPTER,
             MECHANICS_COMMAND, "discard-mechanic-fact", PILLAR_COMMAND, DECISION_COMMAND, PORTFOLIO_COMMAND,
             CHECK_COMMAND, CHECK_VIEW_COMMAND, *handoff_cli.COMMANDS, "options", "option-source", "option-history",
             interview_cli.COMMAND, opencode_research_login.COMMAND, opencode_research_login.CHAT_COMMAND,
             opencode_research_login.WORKSPACE_COMMAND, "chat-history")
 _TERMINAL_FIELDS = ("workspace_id", "task_id", "role", "executor", "directory", "session_id")
 
-
 def add_execution_commands(commands):
+    kb_service.add_command(commands)
     interview_cli.add_command(commands)
     commands.add_parser(opencode_research_login.WORKSPACE_COMMAND, help="Sign in to ChatGPT for Local 01.")
     for command, scope in ((opencode_research_login.COMMAND, "research task"),
@@ -210,6 +209,8 @@ def run_execution_command(instance, args, pending):
                or (args.command == "events" and args.snapshot and args.task_id is None))
     expected = login.inherited_round() if args.command == login.WORKSPACE_COMMAND else None
     instance = instance.command(observe=observe, expected=expected)
+    if args.command == kb_service.COMMAND:
+        return kb_service.run(instance, args)
     if args.command == "gds-catalog":
         return instance.request("GET", CATALOG_ROUTE)
     if args.command == login.WORKSPACE_COMMAND:

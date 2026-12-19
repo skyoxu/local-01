@@ -10,7 +10,7 @@ import os, secrets, socket
 from threading import Thread
 from uuid import uuid4
 
-from . import opencode_api, conversation_state, operation_access, operation_rounds, owner_identity
+from . import kb_service, opencode_api, conversation_state, operation_access, operation_rounds, owner_identity
 from . import delivery_owner, delivery_preflight, delivery_selection, artifact_catalog, artifact_lineage, artifact_revisions, browser_scope, navigation, request_policy
 from .browser import ASSETS, CONNECT_ROUTE, IDENTITY_ROUTE, TICKET_ROUTE, TICKET_STATUS_ROUTE
 from .browser import BrowserSessions, send_asset, send_browser_session
@@ -214,6 +214,8 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
             if getattr(self, "observing", False):
                 from . import observations
                 return observations.query(self)
+            if self.path == kb_service.SCOPE and self.browser_token is None:
+                return kb_service.command_scope(self.server.project_index(), self._json_object(4096, object_pairs_hook=_object))
             if self.path == TICKET_ROUTE:
                 return operation_access.issue(self)
             if self.path == operation_rounds.END:

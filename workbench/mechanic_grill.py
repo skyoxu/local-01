@@ -66,7 +66,7 @@ def _context(groups, focus, text):
                 detail=fact.get("detail") if fact else None, dependencies=dependencies)
 
 
-def offer(db, scope, project, items, focus):
+def _selection(db, scope, items, focus):
     fields = {"version_id", "sha256", "result_id", "group", "fact", "kind"}
     if (not isinstance(focus, dict) or set(focus) != fields | {"line"} or type(focus["line"]) is not int
             or any(not isinstance(focus[k], str) or len(focus[k]) > 256 for k in fields)):
@@ -77,6 +77,31 @@ def offer(db, scope, project, items, focus):
         _changed()
     groups, text = _report(db, scope, item, focus["result_id"])
     context = _context(groups, focus, text)
+    return item, context, groups, text
+
+
+def verified_line(db, scope, items, focus):
+    """ADR-0053. Only verified citations may seed a knowledge comparison."""
+    _, _, groups, text = _selection(db, scope, items, focus)
+    line = focus["line"]
+    excerpts = []
+    selected = False
+    for group in groups:
+        for fact in group["facts"]:
+            if fact["evidence_status"] != "verified" or fact["status"] != "explicit":
+                continue
+            for ref in fact["sources"]:
+                if ref["line"] == line:
+                    excerpts.append(ref["excerpt"])
+                    if group["id"] == focus["group"] and fact["id"] == focus["fact"]:
+                        selected = True
+    if not selected:
+        _changed()
+    return re.split(r"\r\n?|\n", text)[line-1], "\n".join(dict.fromkeys(excerpts))
+
+
+def offer(db, scope, project, items, focus):
+    item, context, _, _ = _selection(db, scope, items, focus)
     key = save_evidence.digest([scope, "mechanic", focus, context, project["revision"]])[:32]
     return dict(id=key, task_id="mechanic-"+key, stage="gds-gdd", moment="mechanic", focus=focus,
                 context=context, input_id=focus["version_id"], result_id=focus["result_id"],

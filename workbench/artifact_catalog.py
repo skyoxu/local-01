@@ -4,7 +4,7 @@ from base64 import b64decode, b64encode
 from hashlib import sha256
 import re
 
-from . import artifact_lineage, artifact_names, execution_choice, project_options
+from . import artifact_lineage, artifact_names, execution_choice, project_options, kb_service
 from .execution_intent import _check_request
 from .gds_publications import published_group_ids, timestamped, verified_groups
 from .gds_research import reusable_sources
@@ -16,7 +16,7 @@ LIST_ROUTE = "/api/projects/artifacts/list"
 READ_ROUTE = "/api/projects/artifacts/read"
 ROUTES = {LIST_ROUTE, READ_ROUTE}
 DOWNLOAD_ROUTE = "/api/projects/artifacts/download"
-OPERATOR_ROUTES = {DOWNLOAD_ROUTE, "/api/projects/artifacts/mentions"}
+OPERATOR_ROUTES = {kb_service.ROUTE, DOWNLOAD_ROUTE, "/api/projects/artifacts/mentions"}
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 
 
@@ -143,6 +143,8 @@ def query(store, body, route):
     from .artifact_revisions import history
 
     from . import artifact_mentions, delivery_frozen, gdd_editions
+    if route == kb_service.ROUTE:
+        return kb_service.request(store, body)
     if route == artifact_mentions.ROUTE:
         return artifact_mentions.query(store, body)
     fields = {"name", "project_id"}

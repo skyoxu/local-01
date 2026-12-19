@@ -1,0 +1,132 @@
+"""ADR-0035/53. Real operator service, disposable projects and synthetic saved extractions."""
+
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+from unittest import TestCase, skipUnless
+from unittest.mock import patch
+
+from workbench import kb_reader, kb_service, observations, save_evidence
+from workbench.execution_cli import add_execution_commands, run_execution_command
+from workbench.paths import ProjectError
+from workbench.projects import DATABASE
+from workbench.tests import test_delivery_repair as fixture
+from workbench.tests.pillar_fixtures import MECHANIC
+
+
+ROOT = Path(__file__).resolve().parents[3] / "local04"
+PACK = "背包满时不入包"
+
+
+class OperatorReview(TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict(os.environ, LOCAL01_KB_ROOT=""))
+        fixture.RepairTests.setUp(self)
+        self.api = self.server.instance
+        with self.server.project_index().project_observation("Harbor", self.root["project_id"]) as (db, row, path, key):
+            jobs = save_evidence.rows(db, (self.server.workspace.id, key))
+            self.db = path / DATABASE
+            self.revision = row["revision"]
+        result = next(j["result_id"] for j in jobs if j["kind"] == "mechanics")
+        self.focus = dict(version_id=self.root["version_id"], sha256=self.root["sha256"], result_id=result,
+                          group="flip", fact="pay", kind="trigger", line=12)
+        self.initial = self.calls.copy()
+        self.digest = self.state()
+
+    def state(self):
+        return sha256(self.db.read_bytes()).hexdigest()
+
+    def tearDown(self):
+        self.assertEqual(self.state(), self.digest)
+        self.assertEqual(self.initial, self.calls)
+
+    def read(self, **fields):
+        request = dict(action="review", request_id="web-1", revision=self.revision, focus=self.focus)
+        return self.post(kb_service.ROUTE, **dict(request, **fields))
+
+    def cli(self, *options):
+        parser = argparse.ArgumentParser()
+        add_execution_commands(parser.add_subparsers(dest="command"))
+        args = parser.parse_args(["kb-review", "Harbor", "--focus-json", json.dumps(self.focus), *options])
+        return run_execution_command(self.api, args, {})
+
+    def test_no_configuration_does_not_change_project_or_dispatch(self):
+        web = self.read()
+        cli = self.cli()
+        self.assertEqual(web["quote"], MECHANIC)
+        self.assertEqual(web["result"], dict(status="not_configured"))
+        self.assertNotEqual(web.pop("request_id"), cli.pop("request_id"))
+        self.assertEqual(web, cli)
+        self.assertEqual(self.read(action="visual")["result"]["status"], "not_configured")
+
+    def test_stale_unverified_and_foreign_requests_do_not_reach_reader(self):
+        self.assertNotIn(kb_service.ROUTE, observations.ROUTES)
+        from workbench.service import _BROWSER_ROUTES
+        self.assertNotIn(("POST", kb_service.SCOPE), _BROWSER_ROUTES)
+        with patch.object(kb_reader, "gdd") as reader, patch.object(kb_reader, "v1") as visual:
+            for change in [
+                dict(project_id="elsewhere"), dict(revision=self.revision+1), dict(revision=False),
+                dict(request_id=""), dict(action="batch"), dict(action="evaluation"), dict(mode="evaluation"),
+                dict(path="elsewhere"), dict(root="elsewhere"), dict(key="ignored"), dict(text="extra"),
+                dict(action="open", key="a2z:../other"), dict(action="open", key="C:/file.md"),
+                dict(action="visual-open", key="latest"), dict(action="visual", text=""),
+                dict(action="open", key="inventory.reject_full@0.1.0", snapshot="other"),
+                *[dict(focus=dict(self.focus, **delta)) for delta in [
+                    dict(group="clue"), dict(fact=""), dict(fact="guess", kind="condition"),
+                    dict(fact="overflow", kind="exception"), dict(line=14), dict(line=True),
+                    dict(sha256="a"*64), dict(result_id="a"*64), dict(version_id="a"*64), dict(extra=True)]],
+            ]:
+                with self.subTest(change=change), self.assertRaises(ProjectError):
+                    self.read(**change)
+            reader.assert_not_called()
+            visual.assert_not_called()
+
+    def test_observer_and_expired_operator_are_rejected(self):
+        rounds = self.server.rounds
+        rounds.enter(rounds.epoch, "0"*64)
+        observer = rounds.enter(rounds.epoch, "1"*64)
+        with patch.object(rounds, "enter", return_value=observer), patch.object(kb_reader, "gdd") as reader:
+            for call in (self.read, self.cli):
+                with self.assertRaises(ProjectError) as denied:
+                    call()
+                self.assertEqual(denied.exception.code, "observer_only")
+            reader.assert_not_called()
+
+        def expired(_):
+            rounds.enter(rounds.epoch).end()
+            return dict(status="not_configured")
+
+        with patch.object(kb_reader, "gdd", side_effect=expired), self.assertRaises(ProjectError) as denied:
+            self.read()
+        self.assertEqual(denied.exception.code, "round_ended")
+
+    def test_late_reply_cannot_be_rebound(self):
+        with patch.object(kb_service, "_line", side_effect=[(MECHANIC, MECHANIC), ("changed", MECHANIC)]):
+            with self.assertRaises(ProjectError) as error:
+                self.read()
+            self.assertEqual(error.exception.code, "artifact_changed")
+        with patch.object(kb_service, "_line", side_effect=[(MECHANIC, MECHANIC), (MECHANIC, "")]):
+            with self.assertRaises(ProjectError):
+                self.read()
+
+    @skipUnless((ROOT / "logs/kb/gdd-v1/bundles/author.zip").is_file(), "Local 04 release required")
+    def test_real_readers_cli_parity_and_exact_reopen(self):
+        os.environ["LOCAL01_KB_ROOT"] = str(ROOT)
+        for action, params, expected in [
+                ("review", {}, "batch"), ("visual", dict(text=PACK), "hit"),
+                ("visual-open", dict(key="visual.inventory_full@0.1.0"), "ok"),
+                ("open", dict(key="inventory.reject_full@0.1.0"), "ok"),
+                ("open", dict(key="inventory.reject_full@0.7.0"), "version_missing")]:
+            with self.subTest(action=action, params=params):
+                web = self.read(action=action, **params)
+                flags = [arg for k, v in params.items() for arg in ("--"+k, v)]
+                cli = self.cli("--action", action, *flags)
+                self.assertEqual(web["result"]["status"], expected, web["result"])
+                for data in (web, cli):
+                    data["result"].pop("elapsed_us", None)
+                    if action == "open":
+                        self.assertEqual(data["result"].pop("id"), data["request_id"])
+                    data.pop("request_id")
+                self.assertEqual(web, cli)
