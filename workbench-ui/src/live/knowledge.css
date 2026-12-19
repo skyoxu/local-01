@@ -1,0 +1,14 @@
+/* ADR-0053. References remain a separate read-only pane inside the line editor. */
+.ls-kb{margin-top:14px;border-top:1px solid var(--line);line-height:1.55}
+.ls-kb fieldset{min-width:0;margin:0;padding:0;border:0}
+.ls-kb-results{padding:12px 14px;max-height:45vh;overflow:auto;overscroll-behavior:contain;
+  border:1px solid var(--line);background:#f5f8fa;border-radius:10px}
+.ls-kb-results:focus-visible{outline:2px solid #3366a0;outline-offset:2px}
+.ls-kb-results article{border-top:1px solid var(--line);padding:10px 0}
+.ls-kb-results p{margin:6px 0}
+.ls-kb-results ul{padding-left:20px}
+.ls-kb-reference,.ls-kb-note{padding:12px;margin:10px 0;border-radius:8px;background:white}
+.ls-kb-note{background:#e2f3ec;color:#134e37}
+.ls-kb-source{margin:8px 0}
+.ls-kb-source summary{cursor:pointer;color:#174f83}
+.ls-kb-results blockquote{background:white}

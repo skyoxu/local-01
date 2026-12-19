@@ -4,9 +4,10 @@ import {Editor} from './ArtifactCatalog.tsx'
 import {revisionJournal,verifyOriginal,type Original} from './artifacts.ts'
 import type {RevisionEvents} from './useInspectionSession.ts'
 import {current} from './navigation.ts'
+import {KnowledgeReview} from './KnowledgeReview.tsx'
 import {MechanicInterview,type Focus} from './MechanicInterview.tsx'
 
-export type Target={focuses?:Record<number,{label:string;focus:Focus}[]>;pair?:boolean;stage?:'G2'|'G3'|'G4';issue:string;lines:number[];related?:boolean;external?:string}
+export type Target={focuses?:Record<number,{label:string;focus:Focus;verified?:boolean}[]>;pair?:boolean;stage?:'G2'|'G3'|'G4';issue:string;lines:number[];related?:boolean;external?:string}
 type Props={revision:RevisionEvents;target:Target;project:string;version:string;sha:string;dismiss:()=>void}
 type Check={layers:Record<string,string>;issues:{stage:string;code:string;lines:number[]}[]}
 const attempts=5
@@ -140,6 +141,21 @@ function Assist({item,target,body,change,locked}:{item:Original;target:Target;bo
         preview={token=>void suggest(false,token)}/>}
     </div>
     {focus&&!talk&&<small>访谈对象 · {options[choice].label}。提问会使用模型额度，回答和建议不会自动改稿。</small>}
+    {focus&&options[choice].verified&&!talk&&!busy&&!locked&&exact&&
+      <KnowledgeReview key={JSON.stringify([visit,line,focus,item.version_id])}
+        focus={{...focus,line,version_id:item.version_id,sha256:item.sha256}} quote={rows[line-1]}
+        adopt={suggestion=>{
+          parts[line-1]+=' '+suggestion
+          change(parts.join(body.includes('\r\n')?'\r\n':'\n'))
+          show(undefined)
+          const field=head.current?.closest('form')?.querySelector('textarea')
+          if(field)requestAnimationFrame(()=>{
+            if(!field.isConnected)return
+            const end=parts.slice(0,line).join('\n').length
+            field.focus()
+            field.setSelectionRange(end-suggestion.length,end)
+          })
+        }}/>}
     {busy&&talk&&<p role="status">正在根据访谈生成修订建议 · {progress?.attempt||1}/{attempts}</p>}
     {progress&&<div className="ls-preview-check" role="status">
       {progress.previous?.issues.map(i=><div key={i.stage}>

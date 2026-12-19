@@ -16,6 +16,7 @@ export type Original = Artifact & {markdown:string;lineage:Lineage;original_base
 export type Revision = Target & {operation_id:string;markdown:string;new_filename?:string;thread_id?:string;confirm_new_version?:true}
 type DeliveryReceipt=import('./DeliveryOwner.tsx').Owner['history'][number]
 export type Catalog = {
+  (action:'kb',body:import('./KnowledgeReview.tsx').Lookup,options:{signal:AbortSignal}):Promise<import('./KnowledgeReview.tsx').Receipt>
   (action:'export',body:{signed:DeliveryReceipt;generation:number;operation_id:string}):Promise<Blob>
   (action:'confirm',body:Record<string,unknown>):Promise<DeliveryReceipt>
   (action:'receipt',body:{operation_id:string}):Promise<{operation_id:string;status:string;receipt?:DeliveryReceipt}>

@@ -265,7 +265,23 @@ function bindWorkbenchRequest(session) {
 function bindArtifactCatalog(api, selectedProject, selection, workspace, controls) {
   const project = selectedProject(), epoch = selection(), owner = workspace();
   const current = () => !!project && selection() === epoch && workspace() === owner && selectedProject()?.id === project.id;
-  return async (action, fields = {}) => {
+  return async (action, fields = {}, {signal} = {}) => {
+    // ADR-0053. A lookup cannot use a previous selection, even on a round trip to the same project.
+    if (action === "kb") {
+      const revision = project?.revision;
+      const valid = () => current() && selectedProject().revision === revision && !signal?.aborted;
+      const stale = () => new Error("原文或项目已变化，请重新核对当前版本。");
+      if (!valid()) throw stale();
+      const {focus, request_id, action:kind, key, text} = fields;
+      const result = await api("/api/kb/review", {
+        name:project.name, project_id:project.id, revision, request_id, focus, action:kind, key, text,
+      }, {signal});
+      if (!valid() || result?.project_id !== project.id || result.revision !== revision ||
+          result.request_id !== request_id || result.action !== kind ||
+          ["fact","group","line","kind","version_id","sha256","result_id"].some(k => result.focus?.[k] !== focus[k]))
+        throw stale();
+      return {...result, valid};
+    }
     if (!["export", "confirm", "receipt", "preflight", "grill", "question", "grill-recovery", "reconcile", "tree", "select", "list", "read", "download", "revise", "reuse", "prepareValidation"].includes(action)) throw new Error("不支持的成果操作。");
     if (!current()) throw new Error("项目已切换，请重新打开摘要。");
     if (action === "export") {

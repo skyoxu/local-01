@@ -94,6 +94,8 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
       for(const line of unique(refs.map(r=>r.line))){
         const choices=result[line]??=[]
         choices.push({label:[row.title,row.id||row.type].join(' · '),
+          verified:!!row.id&&report.mechanisms.find(m=>m.id===row.group)?.facts
+            .some(f=>f.id===row.id&&f.evidence_status==='verified'&&f.sources.some(r=>r.line===line)),
           focus:{result_id:report.result_id,group:row.group,fact:row.id,kind:row.kind}})
       }
     }
