@@ -84,3 +84,11 @@ def _read(kind, text, ref, snapshot, cancel):
 
 def v1(*, kind="visual-ref", text=None, ref=None, snapshot=SNAPSHOT, cancel=None):
     return io.safe(lambda: _read(kind, text, ref, snapshot, cancel))
+
+
+
+def gdd(item, *, evaluation=False, root=None, cancel=None):
+    """Read a single query, open or batch. No release selectors in the caller's item."""
+    from .kb_reader_gdd import read
+
+    return io.safe(lambda: read(item, evaluation, root, cancel))
