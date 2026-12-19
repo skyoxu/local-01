@@ -92,6 +92,48 @@ class Contrast(TestCase):
         self.assertFalse(any(r["findings"] or r["suggestion"] for r in rows))
         self.assertEqual(rows[0]["text"], "雾光可沿梦线折返")
 
+    def test_bilingual_negation_and_condition_clipping(self):
+        for line, fragment, signal in [
+            ("The player cannot double jump.", "double jump", "negation"),
+            ("Do not spend energy while stunned.", "spend energy", "negation"),
+            ("If there are no seeds, close the field.", "close the field", "scope"),
+            ("Spawn a door only when the timer ends.", "Spawn a door", "scope"),
+            ("玩家不可复制钥匙。", "复制钥匙", "negation"),
+            ("当河面冻结时，角色可滑行。", "角色可滑行", "scope"),
+            ("除非看守离开，否则不能取走地图。", "取走地图", "negation"),
+        ]:
+            row, = review(line, reference, fragment)["items"]
+            finding, = row["findings"]
+            self.assertEqual((finding["signal"], finding["basis"]), (signal, "source"))
+            self.assertIn(finding["quote"], line)
+            self.assertEqual(finding["excerpt"], fragment)
+            self.assertEqual(review(line, reference, line)["items"][0]["findings"], [])
+
+    def test_repeated_text_and_fully_cited_condition_are_not_errors(self):
+        for line, fragment in [
+            ("If it rains, move left.", "If it rains,\nmove left"),
+            ("Draw a card when ready.", "Draw a card when ready"),
+            ("A button moves the player.", "moves the player"),
+            ("Cannot move left or move left.", "move left"),
+            ("Can I not move left?", "move left"),
+            ("Hold a knot here.", "here"),
+            ("When full, take a coin.", "take a coin\nanother line"),
+        ]:
+            self.assertFalse(any(row["findings"] for row in review(line, reference, fragment)["items"]))
+
+    def test_related_hits_do_not_force_interviews(self):
+        def related(item):
+            result = reference(item)
+            row, = result["items"]
+            row["candidates"][0]["comparison"] = "related"
+            return result
+        for lookup, origin in [(related, "none"), (reference, "candidate")]:
+            row, = review("Move the stone", lookup)["items"]
+            self.assertEqual(row["origin"], origin)
+            self.assertEqual(bool(row["question"]), origin != "none")
+            self.assertFalse(row["findings"])
+        self.assertEqual(review("格挡抵消伤害", related)["items"][0]["origin"], "source")
+
     def test_bounds_and_protocol(self):
         for line in ("", " ", "a"*1025, "flip;"*33):
             self.assertEqual(review(line, lambda _: self.fail())["status"], "invalid_request")

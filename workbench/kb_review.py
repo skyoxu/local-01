@@ -6,10 +6,10 @@ import re
 # Keep conditions and decimal literals intact. Never reconstruct a missing subject
 # from a candidate. A short action is still accompanied by its full original line.
 _ACTIONS = re.compile(
-    r"[；;。\r\n]+|[.](?=\s|$)|[，,]?\s*(?:并且|并|然后|同时|接着|再)(?="
+    r"[；;。\r\n]+|[.](?=\s|$)|(?:[，,]\s*)?(?:并且|并|然后|同时|接着|再)(?="
     r"显示|提示|获得|增加|减少|扣除|支付|消耗|翻|抽|弃|销毁|保留|恢复|触发|移动|播放|重置|清除|结算|丢弃|返回|发放)"
     r"|[，,]\s*(?=显示|提示|播放|触发|获得|扣除|消耗|抽取|翻牌|格挡|销毁|恢复)"
-    r"|\s+(?:and(?:\s+then)?|then)\s+(?=gain|draw|discard|move|destroy|lose|pay|show|add|remove|attack)",
+    r"|(?<!\s)\s+(?:and(?:\s+then)?|then)\s+(?=gain|draw|discard|move|destroy|lose|pay|show|add|remove|attack)",
     re.IGNORECASE,
 )
 _REFUSAL = re.compile(r"背包(?:已)?满时[，,]?(?:多余奖励)?不入包|满包拒收")
@@ -20,7 +20,49 @@ _TIMING = re.compile(r"跨回合|清除|清零|重置|保留|消失|失效|回�
 _EFFECT = re.compile(r"格挡跨回合保留|格挡在回合结束时清除|背包满时不入包|多余奖励不入包|销毁多余奖励")
 
 
-_NEGATED = re.compile(r"(?:格挡|背包满时|多余奖励)?(?:不|不会|禁止|不得)(销毁多余奖励|入包|跨回合保留|清除格挡)")
+_NEGATION = re.compile(
+    r"(?:\b(?:cannot|not|never|can't|doesn't|don't|won't|without|no)|"
+    r"不(?:可|得|能|允许|会|再)?|禁止|无法|严禁|不得|不能够)\s*$", re.I)
+_CONDITION = re.compile(
+    r"^(?:(?:if|when|unless|while|only if|only when|except when|until)\b.{1,200}?,|"
+    r"(?:当|只有|除非|若|如果|仅在|每当|仅当).{1,120}?[，,])", re.I)
+_SUFFIX = re.compile(r"^\s*(?:only (?:if|when)\b|unless\b|except (?:when|for)\b|仅限|除非)", re.I)
+
+
+def _coverage(source, text, detail):
+    """Identify *literal* uncited boundaries, never infer missing game logic."""
+    excerpts = detail.splitlines() if detail else []
+    if (not excerpts or any(not part or part not in source for part in excerpts)
+            or "?" in source or "？" in source or source.count(text) != 1):
+        return []
+    if any(text in part for part in excerpts):
+        return []
+    for excerpt in excerpts:
+        if excerpt not in text or source.count(excerpt) != 1:
+            continue
+        prefix, _, suffix = text.partition(excerpt)
+        negative = _NEGATION.search(prefix)
+        if negative and prefix[-1:].isascii() and not prefix[-1:].isspace():
+            negative = None
+        boundary = negative or _CONDITION.match(prefix)
+        offset = 0
+        if not boundary:
+            boundary = _SUFFIX.match(suffix)
+            offset = len(prefix) + len(excerpt)
+        if boundary:
+            marker = boundary[0].strip().rstrip("，,")
+            position = source.index(text) + offset + boundary.start() + boundary[0].index(marker)
+            covered = any(source.count(part) == 1 and source.index(part) <= position
+                          and source.index(part) + len(part) >= position + len(marker) for part in excerpts)
+            if not covered:
+                return [dict(kind="conflict" if negative else "omission", basis="source",
+                             signal="negation" if negative else "scope", quote=text, excerpt=excerpt,
+                             reason="原文的否定词未被同行引文覆盖，请核对动作含义。" if negative else
+                                    "同行引文未覆盖原文中的条件，请核对适用范围。")]
+    if _EFFECT.fullmatch(text):
+        return [dict(kind="omission", basis="source", signal="effect", quote=text,
+                     reason="本行已核实的引文未完整覆盖这段原文，请核对提取范围。")]
+    return []
 
 
 def actions(quote):
@@ -28,18 +70,12 @@ def actions(quote):
 
 
 def _contrast(source, text, detail, result):
-    findings = []
+    origin = "source"
     question = ""
     difference = ""
     if result["status"] not in ("hit", "multiple", "zero_hit"):
-        return dict(findings=[], question="", suggestion="", difference="")
-    negated = _NEGATED.fullmatch(text)
-    if negated and negated[1] in detail.splitlines() and text not in detail and not re.search(r"[?？]", source):
-        findings.append(dict(kind="conflict", quote=text,
-                             reason="引文只截取了动作，遗漏原文的否定条件，请按完整原句复核。"))
-    if detail and _EFFECT.fullmatch(text) and text not in detail and not re.search(r"[?？]", source):
-        findings.append(dict(kind="omission", quote=text,
-                             reason="本行已核实的引文未完整覆盖这段原文，请核对提取范围。"))
+        return dict(findings=[], origin="none", question="", suggestion="", difference="")
+    findings = _coverage(source, text, detail)
     if _REFUSAL.fullmatch(text):
         if _DESTINATION.search(source):
             difference = "不入包只约束背包数量。另有去向描述时，按原稿分别核对。"
@@ -55,15 +91,16 @@ def _contrast(source, text, detail, result):
     elif result["status"] == "zero_hit":
         difference = "未找到参考，可保留原有表述。"
     elif any(c["comparison"] == "different_effect" for c in result["candidates"]):
+        origin = "candidate"
         difference = "候选可能改变行为结果，请逐项回看原句。"
         question = "候选与原稿的效果差异是否符合你的设计？"
     else:
         difference = "匹配顺序不代表效果相同，核对适用范围、结果和例外。"
-        question = "这项行为的适用范围或例外还需要说明吗？"
     # Only a local question may be offered to the draft editor. Never interpolate
     # a reader's body, summary or proposed instructions in the editable text.
     suggestion = "（待确认：" + question + "）" if question else ""
-    return dict(findings=findings, question=question, suggestion=suggestion, difference=difference)
+    return dict(findings=findings, origin=origin if question else "none",
+                question=question, suggestion=suggestion, difference=difference)
 
 
 def review_many(pairs, lookup):
