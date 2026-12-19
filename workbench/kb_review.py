@@ -1,0 +1,95 @@
+"""ADR-0053. Read-only contrast over saved, verified lines, with no model dependency."""
+
+import re
+
+
+# Keep conditions and decimal literals intact. Never reconstruct a missing subject
+# from a candidate. A short action is still accompanied by its full original line.
+_ACTIONS = re.compile(
+    r"[；;。\r\n]+|[.](?=\s|$)|[，,]?\s*(?:并且|并|然后|同时|接着|再)(?="
+    r"显示|提示|获得|增加|减少|扣除|支付|消耗|翻|抽|弃|销毁|保留|恢复|触发|移动|播放|重置|清除|结算|丢弃|返回|发放)"
+    r"|[，,]\s*(?=显示|提示|播放|触发|获得|扣除|消耗|抽取|翻牌|格挡|销毁|恢复)"
+    r"|\s+(?:and(?:\s+then)?|then)\s+(?=gain|draw|discard|move|destroy|lose|pay|show|add|remove|attack)",
+    re.IGNORECASE,
+)
+_REFUSAL = re.compile(r"背包(?:已)?满时[，,]?(?:多余奖励)?不入包|满包拒收")
+_DESTINATION = re.compile(r"销毁|丢弃|掉落|地面|寄存|保留|退回|邮件|邮箱|暂存|转化|返还")
+_TIMING = re.compile(r"跨回合|清除|清零|重置|保留|消失|失效|回合(?:开始|结束)|下(?:一)?回合")
+# Only literal effects can be reported as absent from the checked citations.
+# No inference about semantic completeness or the rest of the document.
+_EFFECT = re.compile(r"格挡跨回合保留|格挡在回合结束时清除|背包满时不入包|多余奖励不入包|销毁多余奖励")
+
+
+_NEGATED = re.compile(r"(?:格挡|背包满时|多余奖励)?(?:不|不会|禁止|不得)(销毁多余奖励|入包|跨回合保留|清除格挡)")
+
+
+def actions(quote):
+    return [part.strip() for part in _ACTIONS.split(quote) if part.strip()]
+
+
+def _contrast(source, text, detail, result):
+    findings = []
+    question = ""
+    difference = ""
+    if result["status"] not in ("hit", "multiple", "zero_hit"):
+        return dict(findings=[], question="", suggestion="", difference="")
+    negated = _NEGATED.fullmatch(text)
+    if negated and negated[1] in detail.splitlines() and text not in detail and not re.search(r"[?？]", source):
+        findings.append(dict(kind="conflict", quote=text,
+                             reason="引文只截取了动作，遗漏原文的否定条件，请按完整原句复核。"))
+    if detail and _EFFECT.fullmatch(text) and text not in detail and not re.search(r"[?？]", source):
+        findings.append(dict(kind="omission", quote=text,
+                             reason="本行已核实的引文未完整覆盖这段原文，请核对提取范围。"))
+    if _REFUSAL.fullmatch(text):
+        if _DESTINATION.search(source):
+            difference = "不入包只约束背包数量。另有去向描述时，按原稿分别核对。"
+        else:
+            difference = "拒绝入包不等于销毁。销毁会增加原句没有说明的去向规则。"
+            question = "背包已满时，多余奖励的去向需要明确吗？"
+    elif "格挡" in text:
+        if _TIMING.search(source):
+            difference = "原句已涉及格挡时效，保留原稿中的时点和例外。"
+        else:
+            difference = "抵消效果不能确定格挡时效。"
+            question = "格挡何时失效，是否跨回合保留？"
+    elif result["status"] == "zero_hit":
+        difference = "未找到参考，可保留原有表述。"
+    elif any(c["comparison"] == "different_effect" for c in result["candidates"]):
+        difference = "候选可能改变行为结果，请逐项回看原句。"
+        question = "候选与原稿的效果差异是否符合你的设计？"
+    else:
+        difference = "匹配顺序不代表效果相同，核对适用范围、结果和例外。"
+        question = "这项行为的适用范围或例外还需要说明吗？"
+    # Only a local question may be offered to the draft editor. Never interpolate
+    # a reader's body, summary or proposed instructions in the editable text.
+    suggestion = "（待确认：" + question + "）" if question else ""
+    return dict(findings=findings, question=question, suggestion=suggestion, difference=difference)
+
+
+def review_many(pairs, lookup):
+    """Review one batch of (original line, cited excerpts on that line) pairs."""
+    queries = []
+    rows = []
+    for row, (source, detail) in enumerate(pairs):
+        texts = actions(source)
+        if not texts or len(texts) + len(queries) > 32 or any(len(t) > 1024 for t in texts):
+            return dict(status="invalid_request")
+        for text in texts:
+            queries.append(dict(command="query", id=f"part-{len(queries)}", text=text, kind="all", limit=5))
+            rows.append((row, source, detail))
+    if not queries:
+        return dict(status="invalid_request")
+    batch = lookup(dict(command="batch", id="review", items=queries))
+    if batch["status"] != "batch":
+        return batch
+    if batch["id"] != "review" or [i["id"] for i in batch["items"]] != [q["id"] for q in queries]:
+        return dict(status="invalid_result")
+    items = []
+    for (row, source, detail), query, result in zip(rows, queries, batch["items"], strict=True):
+        contrast = _contrast(source, query["text"], detail, result)
+        items.append(dict(result, row=row, text=query["text"], **contrast))
+    return dict(batch, items=items)
+
+
+def review(quote, lookup, detail=""):
+    return review_many([(quote, detail)], lookup)
