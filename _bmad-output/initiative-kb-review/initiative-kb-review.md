@@ -3,7 +3,7 @@ type: initiative
 title: "Local 01 原稿核对与隔离回归"
 okrs: ["OKR-7","OKR-8"]
 sources: ["execution-plans/2026-12-19-local04-gdd-integration.md"]
-companions: ["_bmad-output/initiative-kb-review/prd-kb/prd-kb.md"]
+companions: ["_bmad-output/initiative-kb-review/prd-kb/prd-kb.md", "_bmad-output/initiative-kb-review/arch-spine-kb/arch-spine-kb.md"]
 risk: high
 ---
 # Local 01 增量 SPEC
