@@ -1,0 +1,31 @@
+[[entry]]
+id = 1
+type = "story"
+title = "候选对照"
+description = "从已核实的原文区分相关行为、例外、遗漏和问题，保留证据。"
+verify = "拒收和销毁分开，格挡跨回合与未说明区分，多个行为分查，创新零命中。"
+covers = ["E13-REQ-01","CAP-13"]
+okrs = ["OKR-7"]
+invariants = ["INV-7","INV-8","INV-9"]
+context = ["_bmad-output/initiative-kb-review/initiative-kb-review.md"]
+references = ["_bmad-output/initiative-kb-review/arch-spine-kb/arch-spine-kb.md"]
+after = []
+hitl = false
+risk = "high"
+refine = false
+
+[[entry]]
+id = 2
+type = "story"
+title = "工作台与命令行服务"
+description = "在既有项目、工作稿与明细权限下提供同一只读核对与建议。"
+verify = "CLI 和网页结果等价，越权和过期请求拒绝，不触发首次提取或保存。"
+covers = ["E13-REQ-02","CAP-13"]
+okrs = ["OKR-7"]
+invariants = ["INV-7","INV-8","INV-9"]
+context = ["_bmad-output/initiative-kb-review/initiative-kb-review.md"]
+references = ["_bmad-output/initiative-kb-review/arch-spine-kb/arch-spine-kb.md"]
+after = [1]
+hitl = false
+risk = "high"
+refine = false

@@ -1,0 +1,31 @@
+[[entry]]
+id = 1
+type = "story"
+title = "交互与修订"
+description = "查看来源，选择建议进入草稿，拒绝、稍后、故障均可继续。"
+verify = "旧响应丢弃，候选文本安全，明确保存前原稿不变。"
+covers = ["E14-REQ-01","CAP-14"]
+okrs = ["OKR-7"]
+invariants = ["INV-7","INV-8","INV-9"]
+context = ["_bmad-output/initiative-kb-review/initiative-kb-review.md"]
+references = ["_bmad-output/initiative-kb-review/arch-spine-kb/arch-spine-kb.md"]
+after = []
+hitl = false
+risk = "high"
+refine = false
+
+[[entry]]
+id = 2
+type = "story"
+title = "真实入口验收"
+description = "真实 Edge、CLI、离线包完成 T09 并复验签认与历史交付。"
+verify = "隔离项目实测查询、取消、草稿、视觉和无库。历史 H1 固定件测试与真人签认分列。"
+covers = ["E14-REQ-02","CAP-14"]
+okrs = ["OKR-7"]
+invariants = ["INV-7","INV-8","INV-9"]
+context = ["_bmad-output/initiative-kb-review/initiative-kb-review.md"]
+references = ["_bmad-output/initiative-kb-review/arch-spine-kb/arch-spine-kb.md"]
+after = [1]
+hitl = false
+risk = "high"
+refine = false

@@ -1,0 +1,34 @@
+[[epic]]
+id = 12
+slug = "epic-readers"
+title = "E12 离线参考"
+description = "通过本机可信配置查询或重开 Capability、视觉和参考资料，保留协议状态与版本。固定发布件与回执，查询、打开、批量校验和隔离预检。"
+covers = ["CAP-12","E12"]
+okrs = ["OKR-7"]
+
+[[epic]]
+id = 13
+slug = "epic-comparison"
+title = "E13 原稿复核"
+description = "从已核实的原文区分相关行为、例外、遗漏和问题，保留证据。在既有项目、工作稿与明细权限下提供同一只读核对与建议。"
+covers = ["CAP-13","E13"]
+okrs = ["OKR-7"]
+after = [{ epic = 12, needs = "固定读取协议" }]
+
+[[epic]]
+id = 14
+slug = "epic-workspace"
+title = "E14 创作者选择"
+description = "查看来源，选择建议进入草稿，拒绝、稍后、故障均可继续。真实 Edge、CLI、离线包完成 T09 并复验签认与历史交付。"
+covers = ["CAP-14","E14"]
+okrs = ["OKR-7"]
+after = [{ epic = 13, needs = "已核原文的对照逻辑" }]
+
+[[epic]]
+id = 15
+slug = "epic-regression"
+title = "E15 整源隔离回归"
+description = "隔离当前单稿，校验真实首提，成对冻结后独立评分。对 50 small 和 50 big 计入失败、成本、归因、回退和未测范围。"
+covers = ["CAP-15","E15"]
+okrs = ["OKR-8"]
+after = [{ epic = 13, needs = "已核原文的对照逻辑" }]

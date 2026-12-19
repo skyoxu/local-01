@@ -1,0 +1,31 @@
+[[entry]]
+id = 1
+type = "story"
+title = "固定版本查阅"
+description = "通过本机可信配置查询或重开 Capability、视觉和参考资料，保留协议状态与版本。"
+verify = "本机真实 v1 及缺配置、错版本、损坏、超时。"
+covers = ["E12-REQ-01","CAP-12"]
+okrs = ["OKR-7"]
+invariants = ["INV-7","INV-8","INV-9"]
+context = ["_bmad-output/initiative-kb-review/initiative-kb-review.md"]
+references = ["_bmad-output/initiative-kb-review/arch-spine-kb/arch-spine-kb.md"]
+after = []
+hitl = false
+risk = "high"
+refine = false
+
+[[entry]]
+id = 2
+type = "story"
+title = "五源读取"
+description = "固定发布件与回执，查询、打开、批量校验和隔离预检。"
+verify = "T01–07 实包预检、错误视图、错过滤和批次错序拒绝。"
+covers = ["E12-REQ-02","CAP-12"]
+okrs = ["OKR-7"]
+invariants = ["INV-7","INV-8","INV-9"]
+context = ["_bmad-output/initiative-kb-review/initiative-kb-review.md"]
+references = ["_bmad-output/initiative-kb-review/arch-spine-kb/arch-spine-kb.md"]
+after = [1]
+hitl = false
+risk = "high"
+refine = false
