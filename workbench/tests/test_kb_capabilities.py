@@ -1,0 +1,46 @@
+"""ADR-0053. No caller-selected files or evaluation modes."""
+from pathlib import Path
+from unittest import TestCase, skipUnless
+from unittest.mock import patch
+
+from workbench import kb_capabilities as kb
+
+ROOT = Path(__file__).resolve().parents[3]/"local04"
+QUERIES = [dict(text=t,lines=[n]) for n,t in enumerate(
+    ["背包满时不入包", "Each turret recovers independently", "zxunseen477123"],1)]
+
+
+class ReaderTests(TestCase):
+    def setUp(self):
+        self.enterContext(patch.dict("os.environ",LOCAL01_KB_ROOT=str(ROOT)))
+
+    def test_no_fallback_or_truncation(self):
+        with patch.object(kb.io,"call") as child:
+            with patch.dict("os.environ",LOCAL01_KB_ROOT=""):
+                self.assertEqual(kb.lookup(QUERIES),dict(status="not_configured"))
+            self.assertEqual(kb.lookup(QUERIES*11),dict(status="group_limit"))
+            with patch.object(kb.io,"load",return_value=b'{"mode":"evaluation"}'):
+                self.assertEqual(kb.lookup(QUERIES),dict(status="isolation_failed"))
+            child.assert_not_called()
+
+    @skipUnless((ROOT/kb.PACK/"bundle.zip").is_file(),"requires author package")
+    def test_author_pins_and_native_result(self):
+        with patch.object(kb.io,"call", wraps=kb.io.call) as native:
+            r = kb.lookup(QUERIES)
+            self.assertIn(r["status"], ("hit","multiple"),r)
+            self.assertEqual(native.call_count,1)
+            self.assertEqual(r["snapshot_id"],kb.SNAPSHOT)
+            self.assertEqual(r["segments"],QUERIES)
+            self.assertTrue(any(a["ref"]=="inventory.reject_full@0.1.0"
+                                for m in r["candidates"] for a in m["abilities"]))
+            self.assertTrue(any(h["relation"]=="equivalent" and h["segment"]==1
+                                for m in r["candidates"] for h in m["hits"]))
+            self.assertTrue(all(h["segment"]!=2 for m in r["candidates"] for h in m["hits"]))
+            self.assertTrue(all(m["sources"][0]["revision"] for m in r["candidates"]))
+
+    def test_reject_wrong_scope_and_missing_rows(self):
+        view = dict(mode="author",snapshot_id="s",filter_sha256="z",catalog_version="v")
+        for changed in [dict(mode="evaluation"),dict(snapshot_id="x"),dict(filter_sha256="x"),{}]:
+            with self.assertRaises(kb.io.Failure):
+                kb._validate(view,QUERIES,dict(view,**changed,status="batch",items=[],
+                                               schema="local-capability.result.v2"),0)
