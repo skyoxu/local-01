@@ -25,15 +25,21 @@ def chunks(title, citations):
         parts = [prefix] if prefix else []
         size = len(prefix)
         lines, rest = set(), []
+        separators = []
+        previous = set()
         for quote in pending:
             length = size + bool(parts) + len(quote)
             if length > 1024:
                 rest.append(quote)
                 continue
+            if parts:
+                separators.append("\n" if previous and previous.isdisjoint(sources[quote]) else " ")
+            previous = sources[quote]
             parts.append(quote)
             size = length
             lines.update(sources[quote])
-        output.append(dict(text=" ".join(parts), lines=sorted(lines)))
+        query = parts[0] + "".join(sep+part for sep,part in zip(separators,parts[1:],strict=True))
+        output.append(dict(text=query, lines=sorted(lines)))
         pending, prefix = rest, ""
     return output
 

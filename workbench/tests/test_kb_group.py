@@ -13,10 +13,14 @@ class GroupTests(TestCase):
         self.assertEqual(chunks("Jump", [[ref("Space")], [ref("Jump")]])[0]["text"], "Jump Space")
         a, b, c = "甲"*700, "文"*500, "标记"
         self.assertEqual(chunks("机制", [[ref(a), ref(c,3)], [ref(b,2)], [ref(c,4)]]),
-                         [dict(text="机制 "+a+" "+c, lines=[1,3,4]), dict(text=b, lines=[2])])
+                         [dict(text="机制 "+a+"\n"+c, lines=[1,3,4]), dict(text=b, lines=[2])])
         self.assertEqual(chunks("标题", [[ref("a"*1024)]]), [dict(text="a"*1024, lines=[1])])
         with self.assertRaises(Failure):
             chunks("", [[ref("a"*1025)]])
+
+    def test_same_line_qualifier_stays_with_its_effect(self):
+        data = chunks("group",[[ref("Do not")],[ref("run")],[ref("Other rule",3)]])
+        self.assertEqual(data,[dict(text="group Do not run\nOther rule",lines=[1,3])])
 
     def test_only_explicit_and_verified(self):
         f = dict(evidence_status="verified", status="explicit", sources=[ref("go")])

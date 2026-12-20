@@ -13,4 +13,4 @@
 .ls-kb-note{background:#e2f3ec;color:#134e37}
 .ls-kb-source{margin:8px 0}
 .ls-kb-source summary{cursor:pointer;color:#174f83}
-.ls-kb-results blockquote{background:white}
+.ls-kb-results blockquote{background:white;white-space:pre-wrap}

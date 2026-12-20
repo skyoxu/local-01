@@ -47,6 +47,16 @@ class ReaderTests(TestCase):
         self.assertGreater(result["suppressed"],0)
         self.assertEqual(result["candidates"],[])
 
+    @skipUnless((ROOT/kb.PACK/"bundle.zip").is_file(),"requires author package")
+    def test_independent_lines_retain_polarity(self):
+        from workbench.kb_group import chunks
+        parts = chunks("",[[dict(line=1,excerpt="No bonus is granted")],
+                           [dict(line=2,excerpt="Poison inflicts damage over time, removing health every second.")]])
+        self.assertEqual(len(parts),1)
+        self.assertIn("\n",parts[0]["text"])
+        data = kb.lookup(parts)
+        self.assertIn("definition.o:damage_over_time@0.1.0",[x["ref"] for x in data["candidates"]])
+
     def test_reject_wrong_scope_and_missing_rows(self):
         view = dict(mode="author",snapshot_id="s",filter_sha256="z",catalog_version="v")
         for changed in [dict(mode="evaluation"),dict(snapshot_id="x"),dict(filter_sha256="x"),{}]:
