@@ -32,6 +32,11 @@ TOOL_HASH = "d0e5ea55d46d0d28e5b55029f5a960b08751594634eb75e43652aeeb0082bcba"
 BEIJING = dt.timezone(dt.timedelta(hours=8))
 
 
+# One owner-approved lease only. Its original expiry and prior extension must both match.
+_JAN_WINDOW = {"original": 1797335524, "until": 1797767524,
+               "owner_until": int(dt.datetime(2027, 1, 1, 23, 59, 59, tzinfo=BEIJING).timestamp())}
+
+
 def extend_deadline(path, original, hours):
     """Record a single owner-approved extension against an exact saved deadline."""
     saved = json.loads(path.read_text(encoding="utf-8"))
@@ -53,7 +58,9 @@ def resume_deadline(path, requested=None):
     except FileNotFoundError:
         return requested
     original = previous
-    if isinstance(previous, dict):
+    if previous == _JAN_WINDOW and all(type(v) is int for v in previous.values()):
+        original, previous = previous["original"], previous["owner_until"]
+    elif isinstance(previous, dict):
         if set(previous) != {"original", "until"}:
             raise ValueError("Invalid share extension.")
         original, previous = previous["original"], previous["until"]

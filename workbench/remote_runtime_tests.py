@@ -89,6 +89,33 @@ class DesktopTests(unittest.TestCase):
             lease.connected()
             self.assertEqual(owner.resume_deadline(path), 2000)
 
+    def test_fixed_owner_window_is_exact_and_expires(self):
+        with TemporaryDirectory() as directory, patch.object(owner.time, "time", return_value=1797767523) as now:
+            path = Path(directory) / "deadline.json"
+            end = int(owner.dt.datetime(2027, 1, 1, 23, 59, 59, tzinfo=owner.BEIJING).timestamp())
+            authorized = dict(original=1797335524, until=1797767524, owner_until=end)
+            for field, value in authorized.items():
+                for bad in (value + 1, float(value)):
+                    owner.save(path, {**authorized, field: bad})
+                    with self.assertRaises(ValueError):
+                        owner.resume_deadline(path)
+            owner.save(path, authorized)
+            with self.assertRaises(ValueError):
+                owner.extend_deadline(path, 1797335524, 1)
+            for instant in (1797767523, 1797767525, end - 1):
+                now.return_value = instant
+                lease = owner.Lease(owner.resume_deadline(path), path)
+                lease.connected()
+                self.assertTrue(lease.active())
+                self.assertEqual(lease.end, end)
+                self.assertEqual(owner.resume_deadline(path, end - 1), end - 1)
+            now.return_value = end
+            self.assertFalse(lease.active())
+            self.assertIsNone(owner.resume_deadline(path))
+            fresh = owner.Lease(path=path)
+            fresh.connected()
+            self.assertEqual(fresh.end, end + 72 * 3600)
+
     def test_bad_deadline_and_write_error_fail_closed(self):
         with TemporaryDirectory() as directory:
             path = Path(directory) / "deadline.json"
