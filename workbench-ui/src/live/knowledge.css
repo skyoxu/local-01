@@ -7,6 +7,8 @@
 .ls-kb-results article{border-top:1px solid var(--line);padding:10px 0}
 .ls-kb-results p{margin:6px 0}
 .ls-kb-results ul{padding-left:20px}
+.ls-kb-results{overflow-wrap:anywhere}
+.ls-kb-results article small{display:block}
 .ls-kb-reference,.ls-kb-note{padding:12px;margin:10px 0;border-radius:8px;background:white}
 .ls-kb-note{background:#e2f3ec;color:#134e37}
 .ls-kb-source{margin:8px 0}

@@ -61,6 +61,18 @@ async function run(){
     assert.match(await pane.innerText(),/本机未配置知识库/)
     await btn("稍后再看").click()
     await next("configured")
+    const grouped=await read("按机制组查阅","group")
+    assert.ok(grouped.result.segments.some(s=>s.text.includes(sample.quote)))
+    assert.ok(grouped.result.segments.every(s=>!s.text.includes("先支付盐币并翻牌")))
+    assert.ok(grouped.result.candidates.length>0)
+    await pane.getByText("核对本组引文与检索分段").click()
+    assert.ok((await pane.innerText()).includes(sample.quote))
+    const candidate=pane.locator("article.ls-kb-reference").first()
+    await candidate.getByText("来源与版本",{exact:true}).click()
+    assert.ok((await candidate.innerText()).includes(grouped.result.snapshot_id))
+    assert.equal(await pane.getByRole("button",{name:"追加到编辑框"}).count(),0)
+    await btn("拒绝建议").click()
+    assert.equal(await field.inputValue(),original)
     const first=await review()
     const item=first.result.items[0]
     assert.equal(first.quote,sample.quote)
@@ -142,7 +154,7 @@ async function run(){
     assert.deepEqual(writes,[])
     assert.deepEqual(errors,[])
     assert.equal(new Set(requests.map(r=>r.request_id)).size,requests.length)
-    console.log(JSON.stringify({edge:browser.version(),requests:requests.length,first,opened,visual,preview,
+    console.log(JSON.stringify({edge:browser.version(),requests:requests.length,grouped,first,opened,visual,preview,
       draft_only:true,cancelled:["request","response"],reloaded:true,zero_hit:true,unconfigured:true,controlled_interview:questions.length}))
   }catch(e){
     console.error(errors,requests.map(r=>r.action),(await editor.innerText({timeout:500}).catch(()=>"")).slice(0,620))

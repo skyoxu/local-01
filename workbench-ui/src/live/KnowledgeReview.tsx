@@ -5,7 +5,7 @@ import {current} from './navigation.ts'
 import './knowledge.css'
 
 type Detail=Focus&{version_id:string;sha256:string;line:number}
-type Action='review'|'open'|'visual'|'visual-open'
+type Action='group'|'review'|'open'|'visual'|'visual-open'
 export type Lookup={action:Action;focus:Detail;request_id:string;key?:string;text?:string}
 type Source={source:string;revision:string;path?:string}
 type Reference={key:string;title:string;summary:string;source:string;revision:string;locator:string;sha256:string
@@ -14,14 +14,14 @@ type Visual={ref:string;title:string;provenance:Source;entry_sha256:string;diffe
   reasons:string[];retired:boolean;retired_dependencies:string[];details?:{perception_cues?:string[];feedback?:{muted?:string}}}
 type Item={text:string;id:string;status:string;truncated:boolean;searched?:number;candidates?:Reference[]
   suggestion?:string;question?:string;difference?:string;findings?:{kind:string;quote:string;reason:string}[]}
-type Result={status:string;snapshot_id?:string;catalog_version?:string;reason?:string;items?:Item[]
+type Result={group?:GroupResult;status:string;snapshot_id?:string;catalog_version?:string;reason?:string;items?:Item[]
   body?:string;entry?:Reference|Visual;truncated?:boolean;searched_count?:number;candidates?:Visual[]
   missing?:{ref:string;reason:string}[]}
 export type Receipt={result:Result;quote:string;valid:()=>boolean}
 type Props={focus:Detail;quote:string;adopt:(suggestion:string)=>void}
 
 const labels:Record<string,string>={
-  invalid_configuration:'本机配置不可用',reader_corrupt:'读取器校验失败',
+  group_limit:'本组引文过多，请选择逐行查阅',invalid_configuration:'本机配置不可用',reader_corrupt:'读取器校验失败',
   not_configured:'本机未配置知识库',permission_denied:'没有读取权限',busy:'读取器正忙',timeout:'查阅超时',
   invalid_result:'未能核实返回内容',reader_error:'读取器不可用',invalid_request:'请检查当前明细和版本',
   cancelled:'已取消查阅',no_catalog:'目录不可用',snapshot_missing:'找不到此快照',snapshot_corrupt:'快照损坏',
@@ -49,6 +49,47 @@ function SourceInfo({item}:{item:Reference|Visual}){
     <small>{source.source} · {source.revision}<br/>{'ref' in item?item.provenance.path:item.locator}<br/>
       {'SHA-256 · '+('ref' in item?item.entry_sha256:item.sha256)}</small>
   </details>
+}
+
+type GroupCandidate={ref:string;title:string;summary:string;sha256:string
+  hits:{segment:number;matched:string;relation:string;basis?:string}[]
+  abilities:{ref:string;title:string;summary:string}[]
+  sources:{source:string;license:string;revision:string;locator:string}[]}
+type GroupResult={segments?:{lines:number[];text:string}[];candidates?:GroupCandidate[];suppressed?:number}
+
+function GroupReferences({data}:{data:GroupResult&Pick<Result,'status'|'snapshot_id'|'catalog_version'|'truncated'>}){
+  const rows=data.candidates||[], parts=data.segments||[]
+  if(!data.segments)return <><Status result={data}/><p>仍可继续编辑，或稍后重新查阅。</p></>
+  return <>
+    <b>整组原文 · {parts.length} 段 · {rows.length} 条参考</b>
+    {!rows.length&&<p role="status">没有可用的机制匹配，可保留原有设计。</p>}
+    {data.truncated&&<small>仅显示部分候选。</small>}
+    {!!data.suppressed&&<small>已忽略仅由作品名触发的匹配。</small>}
+    <details className="ls-kb-source">
+      <summary>核对本组引文与检索分段</summary>
+      {parts.map((part,i)=><div key={i}>
+        <small>第 {i+1} 段 · 原稿第 {part.lines.join('、')} 行</small>
+        <blockquote>{part.text}</blockquote>
+      </div>)}
+    </details>
+    {rows.map(row=><article key={row.ref} className="ls-kb-reference">
+      <b>{row.title}</b>
+      <p>{row.summary}</p>
+      {row.hits.map(h=><small key={h.segment}>
+        第 {h.segment+1} 段 · {h.matched} · {h.relation==='equivalent'?'局部规则相符':relations[h.relation]||'仅供参考'}
+      </small>)}
+      {row.abilities.length>0&&<details className="ls-kb-source">
+        <summary>关联能力 · {row.abilities.map(a=>a.title).join('、')}</summary>
+        {row.abilities.map(a=><div key={a.ref}><small>{a.ref}</small>{a.summary}</div>)}
+      </details>}
+      <details className="ls-kb-source">
+        <summary>来源与版本</summary>
+        <small>{row.ref} · {data.snapshot_id} · {data.catalog_version}</small>
+        {row.sources.map((s,i)=><small key={i}>{s.source} · {s.locator} · {s.revision} · {s.license}</small>)}
+        <small>SHA-256 · {row.sha256}</small>
+      </details>
+    </article>)}
+  </>
 }
 
 function Original({data}:{data:Result}){
@@ -120,7 +161,13 @@ export function KnowledgeReview({focus,quote,adopt}:Props){
       const result=data.result
       if(data.quote!==quote||!data.valid()||!result?.status||review&&!review.valid()||
         visualRead&&!visualRead.valid())throw new Error()
-      if(action==='review'){
+      if(action==='group'){
+        const group=result as unknown as GroupResult
+        if(['hit','multiple','zero_hit'].includes(result.status)&&
+          (!group.segments?.length||!group.candidates||!result.snapshot_id||
+           !group.segments.some(p=>p.lines.includes(focus.line))))throw new Error()
+        setReview({...data,result:{...result,group}})
+      }else if(action==='review'){
         if(result.status==='batch'&&(!result.items?.length||result.items.some((item,i)=>
           item.id!=='part-'+i||!item.text||!quote.includes(item.text))))throw new Error()
         setReview(data)
@@ -152,6 +199,7 @@ export function KnowledgeReview({focus,quote,adopt}:Props){
   return <section className="ls-kb" aria-label="原稿对照">
     <div className="ls-row">
       {!review&&!visual&&!busy&&<>
+        <button type="button" onClick={()=>void read('group')}>按机制组查阅</button>
         <button type="button" onClick={()=>void read('review')}>查阅机制参考</button>
         <button type="button" onClick={()=>void read('visual')}>查阅视觉参考</button>
       </>}
@@ -163,7 +211,7 @@ export function KnowledgeReview({focus,quote,adopt}:Props){
       </>}
     </div>
     {message&&<small role="status">{message}</small>}
-    {!(review||visual)?<small>只读查询，不消耗模型额度。未查阅或无匹配均可继续。</small>:
+    {!(review||visual)?<small>按机制组查阅同组已核实的引文。查阅机制参考仅核对当前行。均不消耗模型额度。</small>:
       <div className="ls-kb-results" ref={output} tabIndex={-1}>
         <b>外部参考 · 第 {focus.line} 行</b>
         <small>以下内容仅供对照。要讨论原文，请选择上方「进入访谈」。</small>
@@ -176,7 +224,9 @@ export function KnowledgeReview({focus,quote,adopt}:Props){
                 <button type="button" onClick={()=>void read('visual-open',v)}>查看视觉原件</button>
               </div>)}
               {review&&<button type="button" onClick={()=>setVisual(undefined)}>返回机制参考</button>}
-            </>:review&&<>
+            </>:review?.result.group?<GroupReferences data={{...review.result.group,status:review.result.status,
+              snapshot_id:review.result.snapshot_id,catalog_version:review.result.catalog_version,
+              truncated:review.result.truncated}}/>:review&&<>
               <Status result={review.result}/>
               <div><button type="button" onClick={()=>void read('visual')}>查阅视觉参考</button></div>
               {review.result.items?.map(item=><Actions key={item.id} item={item}

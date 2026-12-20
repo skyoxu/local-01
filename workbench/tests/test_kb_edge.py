@@ -80,7 +80,7 @@ class StudioTests(unittest.TestCase):
             send({})
 
         proof = harness(server, "kb", temp/"profile", configure, script=SCRIPT, quote=PACK)
-        for name in ("first", "opened", "visual", "preview"):
+        for name in ("grouped", "first", "opened", "visual", "preview"):
             web = proof.pop(name)
             args = ["kb-review", "Harbor", "--focus-json", json.dumps(web["focus"]), "--action", web["action"]]
             if "key" in web:
@@ -100,7 +100,7 @@ class StudioTests(unittest.TestCase):
         self.assertIn(PACK, prompts[0])
         self.assertNotIn("inventory.", prompts[0])
         self.assertNotIn("销毁", prompts[0])
-        print(json.dumps(dict(proof, cli_matches=4, saves=0, live_models=0), sort_keys=True))
+        print(json.dumps(dict(proof, cli_matches=5, saves=0, live_models=0), sort_keys=True))
 
     def test_historical_edge_and_offline_cli(self):
         # Existing synthetic fixture freezes revision 3, changes its live attachment,
