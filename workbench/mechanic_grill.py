@@ -80,7 +80,7 @@ def _selection(db, scope, items, focus):
     return item, context, groups, text
 
 
-def verified_line(db, scope, items, focus):
+def verified_line(db, scope, items, focus, *, grouped=False):
     """ADR-0053. Only verified citations may seed a knowledge comparison."""
     _, _, groups, text = _selection(db, scope, items, focus)
     line = focus["line"]
@@ -97,7 +97,15 @@ def verified_line(db, scope, items, focus):
                         selected = True
     if not selected:
         _changed()
-    return re.split(r"\r\n?|\n", text)[line-1], "\n".join(dict.fromkeys(excerpts))
+    quote = re.split(r"\r\n?|\n", text)[line-1]
+    if grouped:
+        from .kb_group import verified
+        from .kb_reader_io import Failure
+        try:
+            return quote, verified(next(g for g in groups if g["id"] == focus["group"]), text)
+        except Failure:
+            _changed()
+    return quote, "\n".join(dict.fromkeys(excerpts))
 
 
 def offer(db, scope, project, items, focus):

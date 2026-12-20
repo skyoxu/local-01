@@ -119,6 +119,26 @@ class OperatorReview(TestCase):
             self.read()
         self.assertEqual(denied.exception.code, "round_ended")
 
+    def test_group_is_scoped_to_verified_selected_mechanic(self):
+        from workbench import kb_capabilities
+        self.assertEqual(self.cli("--action", "group")["result"], dict(status="not_configured"))
+        with patch.object(kb_capabilities,"lookup",return_value=dict(status="zero_hit")) as lookup:
+            self.read(action="group")
+            parts = lookup.call_args.args[0]
+            self.assertEqual(len(parts),1)
+            self.assertEqual(parts[0]["lines"],[12])
+            self.assertIn("先支付盐币并翻牌",parts[0]["text"])
+            self.assertIn("翻牌后才揭示本次代价",parts[0]["text"])
+            self.assertNotIn("线索",parts[0]["text"])
+            for delta in (dict(text="override"),dict(mode="evaluation"),dict(revision=self.revision+1),
+                          dict(focus=dict(self.focus,fact="guess",kind="condition"))):
+                with self.assertRaises(ProjectError):
+                    self.read(action="group",**delta)
+            self.assertEqual(lookup.call_count,1)
+            with patch.object(kb_service,"_line",side_effect=[(MECHANIC,parts),(MECHANIC,[])]):
+                with self.assertRaises(ProjectError):
+                    self.read(action="group")
+
     def test_late_reply_cannot_be_rebound(self):
         with patch.object(kb_service, "_line", side_effect=[(MECHANIC, MECHANIC), ("changed", MECHANIC)]):
             with self.assertRaises(ProjectError) as error:
