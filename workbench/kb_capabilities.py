@@ -12,11 +12,11 @@ from . import kb_group, kb_reader_io as io
 from .kb_reader_io import require
 
 
-PACK = "logs/kb/capability-v2.2/author/"
-RECEIPT = "eedd7d93cdaf78830cfe2e6149eab501d77af840f0fec04d17b234d23c57cc37"
-SNAPSHOT = "kbc-13ba94a7ffdcd4ee67157265"
-VERSION = "2026.12.3"
-ENTRY = "reader22.py"
+PACK = "logs/kb/capability-v2.3/author/"
+RECEIPT = "30b0f3d9db827094c70bf01dfbdced185ac6950404a1ed3e47f4931d89458a7f"
+SNAPSHOT = "kbc-1daa99deb56e182cec1e3c45"
+VERSION = "2026.12.4"
+ENTRY = "reader23.py"
 
 
 def _prepare(root, temp):
@@ -28,8 +28,10 @@ def _prepare(root, temp):
     data = io.load(root, PACK+"bundle.zip", 24*1024*1024, "snapshot_corrupt")
     require(sha256(data).hexdigest()==pin["zip_sha256"], "snapshot_corrupt")
     with ZipFile(BytesIO(data)) as z:
-        for name in ("reader.py", ENTRY, "view.json"):
+        for name in ("reader.py","ranking.py","senses.py", ENTRY, "view.json"):
             raw = z.read(name)
+            if name != "view.json":
+                require(sha256(raw).hexdigest()==pin["retrieval"][name], "reader_corrupt")
             (temp/name).write_bytes(raw)
     require(sha256(raw).hexdigest()==pin["view_sha256"], "snapshot_corrupt")
     view = json.loads(raw)
@@ -56,7 +58,15 @@ def _project(view, links, match):
     relation = match["comparison"]["relation"]
     require(relation in ("related","equivalent","different_effect","insufficient"))
     require(isinstance(match["matched"],str))
-    return dict(ref=ref, matched=match["matched"], relation=relation,
+    proof = match["comparison"]
+    basis = proof.get("basis")
+    if basis == "scope":
+        key = proof["evidence"]
+        require(key in links[ref] and view["nodes"][key]["level"]=="L3")
+        require(all(proof[field]==view["nodes"][key][field] for field in ("pointer","quote")))
+    require(basis in ("title","alias","translation","capability","identifier","behavior","term",
+                      "statement","reviewed","work","scope","context"))
+    return dict(ref=ref, matched=match["matched"], relation=relation, basis=basis,
                 entry=dict(title=original["title"],summary=original["summary"],abilities=abilities,
                            sources=sources,sha256=original["sha256"]))
 

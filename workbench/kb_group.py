@@ -64,8 +64,7 @@ def combine(segments, results, limit=10):
         partial |= row["total"] > len(row["matches"])
         entries = []
         for item in row["matches"]:
-            ref, term = item["ref"], item["matched"]
-            if ref.startswith("map.") and term.casefold() == ref[4:].partition("/")[0].casefold():
+            if item["basis"] == "work":
                 suppressed += 1
                 continue
             entries.append((i, item))
@@ -77,7 +76,8 @@ def combine(segments, results, limit=10):
             i, item = hit
             ref = item["ref"]
             candidate = ordered.setdefault(ref, dict(item["entry"], ref=ref, hits=[]))
-            candidate["hits"].append(dict(segment=i, matched=item["matched"], relation=item["relation"]))
+            candidate["hits"].append(dict(segment=i, matched=item["matched"], relation=item["relation"],
+                                         basis=item["basis"]))
     return dict(status="hit" if len(ordered)==1 else "multiple" if ordered else "zero_hit",
                 candidates=list(ordered.values())[:limit], segments=segments, suppressed=suppressed,
                 truncated=partial or len(ordered)>limit)

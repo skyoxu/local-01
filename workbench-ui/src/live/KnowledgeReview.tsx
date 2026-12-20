@@ -52,10 +52,15 @@ function SourceInfo({item}:{item:Reference|Visual}){
 }
 
 type GroupCandidate={ref:string;title:string;summary:string;sha256:string
-  hits:{segment:number;matched:string;relation:string;basis?:string}[]
+  hits:{segment:number;matched:string;relation:string;basis:string}[]
   abilities:{ref:string;title:string;summary:string}[]
   sources:{source:string;license:string;revision:string;locator:string}[]}
 type GroupResult={segments?:{lines:number[];text:string}[];candidates?:GroupCandidate[];suppressed?:number}
+
+const basisLabels:Record<string,string>={
+  title:'机制名',alias:'别名',translation:'跨语言词条',capability:'关联能力',identifier:'标识',
+  behavior:'行为与上下文',context:'上下文佐证',scope:'规则适用范围',term:'术语',statement:'原句',reviewed:'已核对的局部规则',
+}
 
 function GroupReferences({data}:{data:GroupResult&Pick<Result,'status'|'snapshot_id'|'catalog_version'|'truncated'>}){
   const rows=data.candidates||[], parts=data.segments||[]
@@ -76,7 +81,7 @@ function GroupReferences({data}:{data:GroupResult&Pick<Result,'status'|'snapshot
       <b>{row.title}</b>
       <p>{row.summary}</p>
       {row.hits.map(h=><small key={h.segment}>
-        第 {h.segment+1} 段 · {h.matched} · {h.relation==='equivalent'?'局部规则相符':relations[h.relation]||'仅供参考'}
+        第 {h.segment+1} 段 · {basisLabels[h.basis]||'参考'} · {h.matched} · {h.relation==='equivalent'?'局部规则相符':relations[h.relation]||'仅供参考'}
       </small>)}
       {row.abilities.length>0&&<details className="ls-kb-source">
         <summary>关联能力 · {row.abilities.map(a=>a.title).join('、')}</summary>

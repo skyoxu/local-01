@@ -105,7 +105,9 @@ class StudioTests(unittest.TestCase):
     def test_historical_edge_and_offline_cli(self):
         # Existing synthetic fixture freezes revision 3, changes its live attachment,
         # downloads twice, and verifies every original offline after revision 4.
+        from workbench import kb_capabilities
         with patch.dict(os.environ, LOCAL01_KB_ROOT=""), \
+                patch.object(kb_capabilities, "lookup", side_effect=AssertionError("unexpected group read")), \
                 patch.object(kb_reader, "v1", side_effect=AssertionError("unexpected KB read")), \
                 patch.object(kb_reader, "gdd", side_effect=AssertionError("unexpected KB read")):
             case = delivery_export_edge.PairedExport()
@@ -129,6 +131,13 @@ class Gates(ServiceFixture, unittest.TestCase):
                 self.assertEqual(kb_reader.v1(kind="capability", **request)["status"], status)
                 self.assertEqual(self.get()["combination_id"], baseline["combination_id"])
                 self.assertEqual(self.run_review(name, budget=False)["status"], "passed")
+        from workbench import kb_capabilities
+        for name, value, expected in (("group-zero",str(KB),"zero_hit"), ("group-missing","","not_configured")):
+            with patch.dict(os.environ,LOCAL01_KB_ROOT=value):
+                data = kb_capabilities.lookup([dict(text=INNOVATION,lines=[1])])
+                self.assertEqual(data["status"],expected)
+                self.assertEqual(self.get()["combination_id"],baseline["combination_id"])
+                self.assertEqual(self.run_review(name,budget=False)["status"],"passed")
         self.assertEqual(len(self.calls), 1)
         with self.index.project_transaction(**self.address) as (db, _):
             db.execute("DELETE FROM executor_mechanics")

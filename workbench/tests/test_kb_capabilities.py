@@ -38,6 +38,15 @@ class ReaderTests(TestCase):
             self.assertTrue(all(h["segment"]!=2 for m in r["candidates"] for h in m["hits"]))
             self.assertTrue(all(m["sources"][0]["revision"] for m in r["candidates"]))
 
+    @skipUnless((ROOT/kb.PACK/"bundle.zip").is_file(),"requires author package")
+    def test_body_is_not_an_explicit_game_lookup(self):
+        result = kb.lookup([dict(text=t,lines=[i]) for i,t in enumerate(
+            ["work:Inside","Keep the control inside the panel.","Run the ledger check when a run ends.",
+             "Draw a dot at the center of each icon."],1)])
+        self.assertEqual(result["status"],"zero_hit",result)
+        self.assertGreater(result["suppressed"],0)
+        self.assertEqual(result["candidates"],[])
+
     def test_reject_wrong_scope_and_missing_rows(self):
         view = dict(mode="author",snapshot_id="s",filter_sha256="z",catalog_version="v")
         for changed in [dict(mode="evaluation"),dict(snapshot_id="x"),dict(filter_sha256="x"),{}]:

@@ -31,7 +31,8 @@ class GroupTests(TestCase):
     def test_distinct_references_round_robin_and_no_game_alias(self):
         parts = [dict(text=t, lines=[i+1]) for i,t in enumerate(["inside on board", "move"])]
         def hit(key, word, rel="related"):
-            return dict(ref=key, matched=word, entry=dict(title=key), relation=rel)
+            return dict(ref=key, matched=word, entry=dict(title=key), relation=rel,
+                        basis="work" if key.startswith("map.") else "alias")
         a = hit("A", "board")
         rows = [dict(id="0", text=parts[0]["text"], total=3,
                      matches=[hit("map.inside/story@1", "inside"),a,hit("B","on")]),
