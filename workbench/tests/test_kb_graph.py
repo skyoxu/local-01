@@ -18,6 +18,12 @@ class CandidateTests(TestCase):
                                                                sources=[dict(line=2, excerpt="Skip")])])
         self.assertEqual(graph.segments([group], "Keep\nSkip"), [dict(text="Keep", lines=[1], group="a")])
 
+    def test_unrelated_statements_do_not_change_the_match(self):
+        facts = [dict(status="explicit", evidence_status="verified", sources=[dict(line=i, excerpt=q)])
+                 for i, q in [(1,"Get a clue"), (3,"背包满时不入包")]]
+        parts = graph.segments([dict(id="a", facts=facts)], "Get a clue\n\n背包满时不入包")
+        self.assertEqual([p["lines"] for p in parts], [[1], [3]])
+
     def test_unavailable(self):
         with patch.dict("os.environ", LOCAL01_KB_ROOT=""):
             self.assertEqual(graph.lookup(PARTS, 0), {"status":"not_configured"})

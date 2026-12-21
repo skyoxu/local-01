@@ -20,8 +20,17 @@ def segments(groups, text):
     for group in groups:
         if any(f["evidence_status"] == "verified" and f["status"] == "explicit" and f["sources"]
                for f in group["facts"]):
-            for part in kb_group.verified(dict(group, title=""), text):
-                parts.append(dict(part, group=group["id"]))
+            # Adjacent facts in an extraction need not be adjacent in the GDD.
+            # Do not let an unrelated line change polarity or supply context.
+            kb_group.verified(dict(group, title=""), text)
+            by_line = {}
+            for fact in group["facts"]:
+                if fact["evidence_status"] == "verified" and fact["status"] == "explicit":
+                    for ref in fact["sources"]:
+                        by_line.setdefault(ref["line"], []).append(ref)
+            for refs in by_line.values():
+                for part in kb_group.chunks("", [refs]):
+                    parts.append(dict(part, group=group["id"]))
     return parts
 
 
