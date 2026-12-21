@@ -99,7 +99,7 @@
 
 ### 3.6 本轮专项 · 复审 424 条资料并补足能力关联
 
-**先固定复审对象。** 核对 Local 04 `kb/capabilities/v21/receipts.json`，读取旧创作包 `logs/kb/capability-v2.1/author/bundle.zip` 中的 `view.json`（目录 `2026.12.2`、快照 `kbc-dd83cc6af42017962e3613a5`）。取 `decisions` 中旧值为 `decision=material` 的全部 `key`，GDI 228 条、OGM 196 条。按键升序排列，逐键追加 LF，以 UTF-8 无 BOM 编码，SHA-256 为 `5fd10f097d2910fd6f3c26029d04e4e0f60d3dd20139a9669e6e1fe3316c40cb`。不要从修改后的分类反推清单。原 471 条中的其余 22 条新增、14 条参与合并、11 条待确认可用于查重与核对边界，不抵扣 424 条。
+**先固定复审对象。** 核对 Local 04 `kb/capabilities/v21/receipts.json`，读取旧创作包 `kb/releases/v2.1/author/bundle.zip` 中的 `view.json`（目录 `2026.12.2`、快照 `kbc-dd83cc6af42017962e3613a5`）。取 `decisions` 中旧值为 `decision=material` 的全部 `key`，GDI 228 条、OGM 196 条。按键升序排列，逐键追加 LF，以 UTF-8 无 BOM 编码，SHA-256 为 `5fd10f097d2910fd6f3c26029d04e4e0f60d3dd20139a9669e6e1fe3316c40cb`。不要从修改后的分类反推清单。原 471 条中的其余 22 条新增、14 条参与合并、11 条待确认可用于查重与核对边界，不抵扣 424 条。
 
 **审查顺序与依据。** 先看整理图谱中高频、跨游戏复用、责任边界清晰的行为，再查其余资料。覆盖低频、未进图谱及 OGM 独有定义。频率只用于排序。回看原定义、原图中具体表达和已有关联，不能仅沿用旧分组的通用理由。逐条留下原键、原分类、本次决定、可回查出处、行为边界及理由、关联目标与版本或未关联原因。允许共同理由，但应能从每条记录核对其适用依据。
 

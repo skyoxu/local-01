@@ -63,6 +63,12 @@ C/D 在 1,984 组上返回完全相同，查询中没有汉字。固定 10 对�
 
 ## 复核
 
+Local 04 `7a27d1bc` 的 `kb/releases/v2.1/evaluation/` 与 `kb/releases/v2.2/evaluation/` 各只需 `bundle.zip`、`receipt.json`。两版的信任锚是 `kb/capabilities/v21/receipts.json`、`kb/capabilities/v22/receipts.json`。保留仓库的 LF 换行规则。复核不需要 Local 04 的日志或构建目录。
+
+- 维护端依据 `v22/check22.py` 的 probes 还原 14 项，依据 `v21/verify.py` 的 bilingual 与 `v21/cases.json` 还原 16 项。两组预期按冻结视图的节点、出处、关系顺序和已标注的判定独立复算。固定输入与完整有序结果的 SHA-256 见 `scripts/kb_cd22/controls22.py`。摘要使用 `gate.encode` 编码的 items，不含末尾换行。
+- 20 条 L1 查询按 `kb/capabilities/pairs.json` 的中英文顺序生成，标签来自 `v21/expected-l1.json`。用历史 `link-only.json` 的 controls 摘要核对全部返回项，再对照标签计首位命中数。读取器只接收查询，不接收标签、预期或分数。
+- 在 Local 01 根目录运行 `runtime/venv/Scripts/python.exe -B -X utf8 -m unittest -v workbench.tests.test_kb_cd22`。测试临时构造仅含发布包和上述跟踪文件的提供端。若本机没有原始 CD22 样本，历史分数测试会跳过，不能据此声称分数复核通过。
+
 在 Local 01 根目录使用本仓 Python 依次以 `-B -m scripts.kb_cd22.` 加模块名运行 gate、replay、assess、segment、risks、link_only。需要原机历史样本和两版隔离包。计时进入冻结文件，独立重跑请在工作区副本中使用空的 cd22 目录，不覆盖本批。已冻结批次可只跑 assess、risks、link_only 复核。
 
 本机 `logs/local01/mechanics-evaluation/kb-a2z/cd22/` 保留 by-game.csv、by-group.csv、逐稿记录及摘要，不将原稿和答复纳入 Git。
@@ -70,6 +76,7 @@ C/D 在 1,984 组上返回完全相同，查询中没有汉字。固定 10 对�
 | 文件 | SHA-256 |
 |---|---|
 | evaluation/bundle.zip | `94dc439102902d3a9980b418359f0ee7d2317afd943ab8703316968aff3b5ece` |
+| gate.json | `fdfd03eb806e3a3d09a85af07fd90d372a38ad8e73d916d775557b38384da40e` |
 | frozen.json | `4b21305c557a22d88ab73bc31bcc0d83bf37d5d61a24d60b0fb1e56bb8ce8972` |
 | assessment.json | `6ce7532a4b9006d958216a05f6f335b6879db6fca00edf33f87069fa88daac26` |
 | risks.json | `8a30d9bc92b55623159c78464c8b8a05f752d2976ec998c18ec108e8468704c3` |
