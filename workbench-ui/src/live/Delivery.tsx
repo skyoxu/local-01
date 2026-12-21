@@ -19,6 +19,7 @@ import {hasUsableExtraction,rematchMechanics,reviewEntry} from './reviewEntry.ts
 import {useInspectionRoute} from './InspectionRoute.tsx'
 import {label,describe,layers,guidance} from './deliveryLabels.ts'
 import './delivery.css'
+import {VersionDialog} from './VersionDialog.tsx'
 
 type FileRef={prototype?:Gate;pending_stage?:string|null;filename:string;native_name:string;version_id:string;group_id?:string;revision:number}
 type Option={id:string;inheritance?:{origin:string;members:FileRef[]};files?:FileRef[];ids?:string[];task_id?:string;relation_id?:string}
@@ -207,14 +208,15 @@ export function useDelivery(visible:boolean){
   const feedback=exportNotice(notice,nav,error?undefined:view?.owner?.current?.snapshot_id,error?undefined:view?.owner)
   const preflightProgress=launch===owner||view?.preflight?.status==='running'
     ? error?'正在核对交付预审结果…':'正在进行交付预审…' : ''
-  return {openOwner:(kind:"sign"|"records",generation:number)=>flow.openOwner?.(kind,generation),view,busy,error,update,recovery,entry,enter,download,feedback,preflightProgress,catalog:()=>nav.artifacts}
+  // The responsive summary remounts when changing between drawer and desktop.
+  const [choosingFor,markChoice]=useState<typeof owner>()
+  useEffect(()=>markChoice(undefined),[owner,view?.root_id,visible])
+  return {choosing:choosingFor===owner,choose:(open:boolean)=>markChoice(open?owner:undefined),openOwner:(kind:"sign"|"records",generation:number)=>flow.openOwner?.(kind,generation),view,busy,error,update,recovery,entry,enter,download,feedback,preflightProgress,catalog:()=>nav.artifacts}
 }
 
 export function Delivery({controller,evidence}:{controller:ReturnType<typeof useDelivery>;evidence?:EvidenceView}){
-  const {view,busy,error,update,recovery,entry,enter}=controller
+  const {view,busy,error,update,recovery,entry,enter,choosing,choose}=controller
   const exportStatus=controller.feedback.inline||controller.feedback.summary
-  const [choosing,choose]=useState(false)
-  const modal=useRef<HTMLDialogElement>(null)
   const review=useRef<HTMLDialogElement>(null)
   const [requested,requestReview]=useState('')
   const tabs=useId()
@@ -226,7 +228,6 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
     return {id:tabs+'-panel-'+i,'aria-labelledby':tabs+'-tab-'+i,hidden:active!==i,role:'tabpanel',tabIndex:0}
   }
   const guide=view&&reviewGuide(view)
-  useEffect(()=>choose(false),[view?.root_id])
   const [message,note]=useState('')
   const openIssues=useInspectionRoute(evidence,note)
   function prepareRoot(file:FileRef){
@@ -266,7 +267,6 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
     else if(view.roots.length>1)choose(true)
   },[entry,busy,view,error])
   useLayoutEffect(()=>{
-    if(choosing&&!modal.current?.open)modal.current?.showModal()
     const dialog=review.current
     if(!requested||!dialog)return
     // Open after the parent becomes visible, even when a pending read settled on the click.
@@ -313,21 +313,11 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
     input.focus()
   }
   return <>
-    {choosing&&view&&!view.root_id&&<dialog className="ls-root-dialog" aria-labelledby="delivery-dialog-title" ref={modal}
-      onCancel={()=>choose(false)}>
-      <h3 id="delivery-dialog-title">{reviewEntry(view,evidence)?.gate==='blocked'?'查看哪份 GDD 的阻塞问题？':'本次预审使用哪份 GDD？'}</h3>
-      <p>仅匹配所选稿件的材料。有阻塞的版本将打开「查看核验」，不会启动预审。</p>
-      {view.roots.map(f=><button type="button" key={f.version_id} data-root-choice={f.version_id}
-        disabled={locked||f.pending_stage!==null||f.prototype?.state==='waiting'} onClick={()=>prepareRoot(f)}>
-        {describe(f)} · 修订 {f.revision}
-        {!f.pending_stage&&f.prototype?.state==='blocked'&&<small>查看阻塞问题 · {f.prototype.blockers}</small>}
-        {!f.pending_stage&&f.prototype?.state==='waiting'&&<small>需要重新核验</small>}
-        {!f.pending_stage&&f.prototype?.state==='choice'&&<small>多份提取结果可用 · 请选择</small>}
-        {!f.pending_stage&&f.prototype?.state==='warning'&&<small>待验证 · {f.prototype.warnings}</small>}
-        {f.pending_stage&&<small>待核对 · {label(f.pending_stage)}</small>}
-      </button>)}
-      <button type="button" onClick={()=>choose(false)}>取消</button>
-    </dialog>}
+    {choosing&&view&&!view.root_id&&<VersionDialog choices={view.roots}
+      heading={reviewEntry(view,evidence)?.gate==='blocked'?'查看哪份 GDD 的阻塞问题？':'本次预审使用哪份 GDD？'}
+      note="有阻塞的稿件将打开「查看核验」，不会启动预审。"
+      locked={f=>locked||f.pending_stage!==null||f.prototype?.state==='waiting'}
+      onPick={prepareRoot} close={()=>choose(false)}/>}
     <section className="ls-delivery" aria-label="交付记录"
       hidden={!message&&!requested&&!view?.root_id&&!view?.owner?.history.length&&!error&&!recovery&&!exportStatus} data-generation={view?.generation} data-root={view?.root_id||''}>
       <div className="ls-row"><b>交付记录</b>

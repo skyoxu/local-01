@@ -271,24 +271,23 @@ function chooseGuideFile(document, state, active, slot, selected) {
   note.textContent = picker.dataset.withdrawn === "true" ? "原" + kind + "已变化，请重新核对。草稿已保留。" : "选定后保留草稿，不会立即发送。";
   dialog.append(heading,note);
   const original = picker.dataset.choices;
+  function pick(file) {
+    if (!active(state) || state.mode !== "design" || picker.disabled || picker.dataset.choices !== original ||
+        !state.guideInputs?.[slot+"s"]?.some(i => i.version_id === file.version_id && i.sha256 === file.sha256 &&
+          (!draft || i.source_id === file.source_id))) return kind + " 或会话已变化，请关闭后重新选择。";
+    picker.value = file.version_id;
+    picker.dispatchEvent(new Event("change",{bubbles:true}));
+    if (dialog.open) dialog.close();
+    if (active(state) && picker.value === file.version_id) selected?.(file);
+  }
+  if (picker.openVersions) return picker.openVersions({slot, choices, selected:picker.value, heading:heading.textContent, note:note.textContent, pick});
   for (const file of choices) {
     const item = document.createElement("button");
     item.type = "button";
     item.dataset.version = file.version_id;
     item.textContent = file.filename + " · " + file.version_id.slice(0,10);
     item.setAttribute("aria-pressed",String(file.version_id === picker.value));
-    item.addEventListener("click",()=>{
-      if (!active(state) || state.mode !== "design" || picker.disabled || picker.dataset.choices !== original ||
-          !state.guideInputs?.[slot+"s"]?.some(i => i.version_id === file.version_id && i.sha256 === file.sha256 &&
-            (!draft || i.source_id === file.source_id))) {
-        note.textContent = kind + " 或会话已变化，请关闭后重新选择。";
-        return;
-      }
-      picker.value = file.version_id;
-      picker.dispatchEvent(new Event("change",{bubbles:true}));
-      dialog.close();
-      if (active(state) && picker.value === file.version_id) selected?.(file);
-    });
+    item.addEventListener("click",()=>{const error=pick(file); if(error) note.textContent=error;});
     dialog.append(item);
   }
   const cancel = document.createElement("button");

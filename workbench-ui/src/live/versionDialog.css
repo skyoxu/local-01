@@ -1,0 +1,60 @@
+/* Shared version dialogs. Green marks ownership, independent of selection and readiness. */
+body.ls dialog.ls-versions{
+  width:min(580px,94vw);max-width:94vw;max-height:min(82dvh,790px);padding:0;margin:auto;box-sizing:border-box;
+  border:1px solid #0000000d;border-radius:22px;background:white;color:#202020;font-size:14px;
+  box-shadow:0 18px 70px #0002,0 3px 12px #0001;overflow:hidden;line-height:1.5;text-align:left}
+body.ls .ls-versions[open]{display:flex;flex-direction:column}
+.ls-versions::backdrop{background:#14141459}
+body.ls .ls-versions>header,body.ls .ls-versions>footer{
+  flex:none;display:flex;align-items:center;justify-content:space-between;gap:15px;background:none;
+  padding:18px 20px 6px 24px;border:0;margin:0;height:auto}
+body.ls .ls-versions h3{margin:0;font-size:19px;line-height:1.4;font-weight:600;letter-spacing:-.02em}
+body.ls .ls-versions>p,.ls-versions .ls-version-list>p{margin:0;padding:0 24px 14px;color:#656565;font-size:14px}
+body.ls .ls-versions>p[data-error=true]{color:#a43227}
+body.ls .ls-versions button{font-size:14px;font-weight:400;line-height:1.5;margin:0;color:inherit;
+  box-shadow:none;white-space:normal;min-width:0;border:0;background:none;display:flex;align-items:center}
+body.ls .ls-versions>header button{width:34px;height:34px;flex:none;justify-content:center;padding:0;border-radius:50%}
+body.ls .ls-versions>footer{border-top:1px solid #ededed;padding:14px 22px;color:#666;font-size:14px}
+body.ls .ls-versions>footer button{border-radius:22px;border:1px solid #dadada;padding:7px 17px;
+  font-weight:500;flex:none;color:#222}
+body.ls .ls-versions :is(header,footer) button:hover{background:#f1f1f1}
+.ls-versions .ls-version-list{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:3px 20px 18px}
+.ls-versions .ls-version-row{border-radius:16px;border:1px solid #dfdfdf;margin:1px;overflow-wrap:anywhere}
+.ls-versions .ls-version-row+.ls-version-row{margin-top:10px}
+.ls-versions .ls-version-row[data-own=true]{border-color:#088659;box-shadow:0 0 0 1px #088659;background:#f6fcf9}
+body.ls .ls-version-row>button{width:100%;border-radius:15px;padding:14px 15px 7px;gap:12px;text-align:left;
+  justify-content:flex-start;align-items:flex-start;height:auto}
+body.ls .ls-version-row>button:disabled{opacity:1;cursor:not-allowed;color:#646464}
+body.ls .ls-version-row>button:enabled:hover{background:transparent}
+.ls-versions .ls-version-row:has(>button:enabled:hover){background:#f6f6f6}
+.ls-versions .ls-version-row[data-own=true]:has(>button:enabled:hover){background:#e9f7ef}
+body.ls .ls-versions :is(button,summary):focus-visible{outline:2px solid #336fd0;outline-offset:-3px}
+body.ls .ls-version-row>button>svg{flex:none;color:#737373;margin-top:3px}
+body.ls .ls-version-row>button>svg:last-child{align-self:center}
+body.ls .ls-version-row[data-own=true]>button>svg:first-child{color:#087853}
+.ls-versions .ls-version-body{display:grid;gap:4px;flex:1;min-width:0}
+.ls-versions .ls-version-title{display:flex;gap:5px 8px;align-items:center;flex-wrap:wrap}
+.ls-versions .ls-version-title strong{font-size:16px;font-weight:600}
+.ls-versions .ls-version-title b,.ls-versions .ls-version-title em{display:inline-flex;align-items:center;
+  font-weight:500;font-style:normal;gap:3px;background:#eee;color:#383838;padding:1px 8px;border-radius:12px}
+.ls-versions .ls-version-title b{background:#daf3e6;color:#006741}
+.ls-versions .ls-version-meta,.ls-versions .ls-version-state{color:#626262;font-size:14px}
+.ls-versions .ls-version-state[data-tone=warning]{color:#89520c}
+.ls-versions .ls-version-state[data-tone=blocked]{color:#ae352a}
+.ls-versions .ls-version-state[data-tone=ok]{color:#007552}
+.ls-versions .ls-version-state:before{content:'';display:inline-block;width:7px;height:7px;background:currentColor;
+  margin-right:7px;border-radius:50%;vertical-align:2px}
+body.ls .ls-version-row>details{margin:0;padding:0 15px 10px 45px;color:#676767;border:0;font-size:14px}
+body.ls .ls-version-row summary{cursor:pointer;display:flex;gap:4px;align-items:center;list-style:none;font-weight:400;width:fit-content;font-size:14px}
+body.ls .ls-version-row summary:hover{color:#111}
+.ls-version-row details[open] summary svg{transform:rotate(180deg)}
+.ls-versions .ls-version-meta{display:flex;flex-wrap:wrap;gap:2px 10px}
+.ls-version-row code{white-space:normal;overflow-wrap:anywhere;user-select:all;font-size:14px}
+@media(max-width:560px){
+  body.ls dialog.ls-versions{max-height:92dvh}
+  .ls-versions .ls-version-list{padding:3px 12px 14px}
+  body.ls .ls-versions>header,body.ls .ls-versions>footer{padding-inline:16px}
+  body.ls .ls-versions>p{padding-inline:16px}
+  body.ls .ls-version-row>button{gap:8px;padding-inline:12px}
+  body.ls .ls-version-row>details{padding-left:38px}
+}

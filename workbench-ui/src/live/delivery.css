@@ -83,15 +83,7 @@ body :is(#flow-summary,.ls-delivery) button.delivery-action:is(:disabled,[data-r
 @media (prefers-reduced-motion: reduce) { .ls-summary-tip { animation-duration: 1ms; } }
 
 .ls .ls-delivery[hidden]{display:none}
-.ls .ls-root-dialog{width:min(420px,88vw);max-height:80vh;box-sizing:border-box;overflow:auto;
-  background:white;color:#192621;border:1px solid var(--line);border-radius:16px;padding:18px;font-size:14px}
-.ls-root-dialog::backdrop{background:rgb(0 0 0 / 32%)}
-.ls-root-dialog h3{margin:0;font-size:16px}
-.ls .ls-root-dialog button{display:block;text-align:left;white-space:normal;overflow-wrap:anywhere;
-  padding:10px 12px;width:100%;margin:4px 0;border-radius:9px;background:var(--pale)}
-.ls .ls-root-dialog button:enabled:hover{background:#e1f3e9}
-.ls .ls-root-dialog button:last-child{background:transparent;text-align:center}
-.ls-root-dialog small,.delivery-matched small{display:block;margin-top:4px}
+.delivery-matched small{display:block;margin-top:4px}
 
 /* ADR-0031/35. Keep the next decision separate from the full provenance tree. */
 .ls .ls-review-dialog .ls-review-next{border-radius:12px;background:#eef6f2;padding:14px 18px;color:#193e30}

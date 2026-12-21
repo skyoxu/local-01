@@ -11,6 +11,7 @@ import { id,chat,childTabs,ready,childrenOpen,keyboard,observe } from './native.
 import { PillarShortcut,PrototypeQuestions,ScopedEvidence,useEvidence,VersionInspection } from './Evidence.tsx'
 import { Observer } from './Observer.tsx'
 import { Finder } from './Search.tsx'
+import {GuideVersions} from './VersionDialog.tsx'
 import {OwnerDialog} from './OwnerDialog.tsx'
 import { Delivery,useDelivery } from './Delivery.tsx'
 import { ArtifactCatalog } from './ArtifactCatalog.tsx'
@@ -238,6 +239,7 @@ function Studio(){
   return <SummaryTips.Provider value={tips.signal}><EvidenceRefresh.Provider value={refreshing}>
     {tips.layer}
     <OwnerDialog key={current().active+":"+current().generation} controller={delivery}/>
+    <GuideVersions key={JSON.stringify([current().workspace,current().active,current().generation])} tree={delivery.view}/>
     <MechanicsConfirmation/>
     <Group orientation="horizontal" className="ls-frame" onLayoutChanged={menu.save}>
       {!narrow&&<Panel id="nav" panelRef={left} collapsible defaultSize={menu.width} collapsedSize={54} minSize={menu.min}
