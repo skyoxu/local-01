@@ -5,13 +5,38 @@ from zipfile import ZipFile
 
 from .assess import samples
 from .risks import is_game
-from .gate import OUT, PACK, RELEASES, SRC, read, check, freeze, sha, native, offline, HEADER, encode
+from . import controls22, gate
+from .gate import check, freeze, sha, encode
 
 
-def main():
-    old = RELEASES/'v2.1/evaluation'
-    receipt = read(old/'receipt.json')
-    check(receipt in read(SRC/'v21/receipts.json') and receipt['mode']=='evaluation'
+# ADR-0053. Only the query fields cross into the isolated reader.
+def capability_pairs(root):
+    pairs = controls22.pairs(gate.SRC)
+    labels = controls22.pinned(gate.SRC/"v21/expected-l1.json",
+                               "6faac8e57851d784c281ea02ab09373ca8560760aaf45ee558d89213c18f3056")
+    queries, expected = [], []
+    for pair, label in zip(pairs, labels, strict=True):
+        for text in pair:
+            queries.append(dict(command="query", id=str(len(queries)), text=text, profile="D", level="L1", limit=10))
+            expected.append(label)
+    check(len(queries) == 20 and sha(encode(queries)) ==
+          "ac8cab03841ac967e85ecd11621918ace11677b19b44eeaed1ba928916694ff8", "L1 inputs")
+    # The original link-only.json pins the entire result list, not just its top hits.
+    rows = gate.checked_batch(root, queries,
+                              "34fd7c64acf1fc36839de62b4d5437b6f9b59a7b4c2da7bbdb4eb2fef418823c", "L1 controls")
+    first = 0
+    for query, label, row in zip(queries, expected, rows, strict=True):
+        refs = [match["node"]["ref"] for match in row["matches"]]
+        check(row["id"] == query["id"] and row["text"] == query["text"] and label in refs, "L1 label")
+        first += label == refs[0]
+    return first, sha(encode(rows))
+
+
+def compare():
+    old = gate.RELEASES/'v2.1/evaluation'
+    receipt = controls22.pinned(old/"receipt.json",
+                                "a8fd0e5a0ad19aabf387fdc7de02499c2a1b21e18c26072b78f3bdc62cde8d04")
+    check(receipt in gate.read(gate.SRC/'v21/receipts.json') and receipt['mode']=='evaluation'
           and receipt['zip_sha256']==sha((old/'bundle.zip').read_bytes())
           =='518c07f1f529ccc8e47cab37812681f52ebca26589727a2c551eaea972df7005', 'v2.1')
     with ZipFile(old/'bundle.zip') as z:
@@ -35,16 +60,16 @@ def main():
                     new_ids = set().union(*(m[3] for m in items))
                     counts[arm+'_'+tag].update(dict(old=bool(old_ids),new=bool(new_ids),
                         gained=not old_ids and bool(new_ids),lost=bool(old_ids) and not new_ids))
-    with offline() as root:
-        expected = read(PACK/'verified.json')['capability_pairs']
-        queries = [x['query'] for x in expected]
-        res = native(root,dict(HEADER,items=queries))['items']
-        check(len(expected)==len(res)==20 and all(r['actual']==[m['node']['ref'] for m in x['matches']]
-              for r,x in zip(expected,res)), 'L1 controls')
-        first = sum(r['expected']==x['matches'][0]['node']['ref'] for r,x in zip(expected,res))
-    print('link-only',freeze(OUT/'link-only.json',dict(counts=counts,first=first,controls=sha(encode(res)),
-                            frozen=sha((OUT/'frozen.json').read_bytes()),old=receipt['zip_sha256'])))
+    with gate.offline() as root:
+        first, controls = capability_pairs(root)
+    return dict(counts=counts, first=first, controls=controls,
+                frozen=sha((gate.OUT/'frozen.json').read_bytes()), old=receipt['zip_sha256'])
 
 
-if __name__=='__main__':
+def main():
+    result = compare()
+    print('link-only', freeze(gate.OUT/'link-only.json', result))
+
+
+if __name__ == '__main__':
     main()
