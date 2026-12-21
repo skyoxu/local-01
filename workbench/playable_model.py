@@ -1,7 +1,7 @@
 """ADR-0046. Finite state checks on source-bound observations. No code evaluation."""
 from collections import defaultdict, deque
 from .playable_frontier import Frontier
-from .playable_terms import advance, normalize_update, parse
+from .playable_terms import advance, normalize_update, parse, resource_shortage
 
 
 _SCHEMA_STRING = {"type": "string"}
@@ -263,8 +263,7 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
                     matched.add(event)
                 continue
             if failed:
-                if all(k in resources and op in {">", ">=", "=", "=="} and values[k] < val
-                       for k, op, val in failed):
+                if resource_shortage(failed, resources):
                     missing[node] = refs
                 continue
             if mode == "ordered":

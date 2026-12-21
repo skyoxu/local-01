@@ -54,6 +54,30 @@ def operand(values, term, resources):
     return value
 
 
+def resource_shortage(failed, resources):
+    """ADR-0054. Every failed guard must require more of a declared balance."""
+    if not failed or not resources:
+        return False
+    for (key, op, rhs), left, right in failed:
+        if type(left) is not int or op == "!=":
+            return False
+        # Normalize the failed comparison to available >= required (or >).
+        # Strict equality at the boundary is already a failure for > and <.
+        available, required = (key,), (rhs,)
+        if isinstance(rhs, tuple):
+            first, sign, second = rhs
+            if sign == "+":
+                required = (first, second)
+            else:
+                available, required = (key, second), (first,)
+        if op in ("<", "<=") or (op in ("=", "==") and left > right):
+            available, required = required, available
+        # A balance appearing on both sides helps only with a net positive coefficient.
+        if not any(k in resources and available.count(k) > required.count(k) for k in available):
+            return False
+    return True
+
+
 def advance(values, guards, updates, resources):
     failed = []
     for term in guards:
@@ -63,7 +87,7 @@ def advance(values, guards, updates, resources):
             raise ValueError("Inconsistent guard type")
         if not {"=": v == x, "==": v == x, "!=": v != x, "<": v < x, ">": v > x,
                 "<=": v <= x, ">=": v >= x}[op]:
-            failed.append((key, op, x))
+            failed.append((term, v, x))
     if failed:
         return None, failed
     new = values.copy()

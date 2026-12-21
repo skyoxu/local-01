@@ -117,6 +117,37 @@ class ConflictTests(unittest.TestCase):
 
 
 class ResourceTests(unittest.TestCase):
+    def test_shortage_is_independent_of_comparison_direction_and_strictness(self):
+        enter = step("begin", "enter", "shop")
+        idle = step("shop", "look", "shop")
+        earn = step("shop", "earn", "shop", "coin=0", "coin+=1")
+        for guard in ("coin>=1", "coin>0", "coin>=cost", "cost<=coin", "zero<coin",
+                      "coin>cost-1", "cost<=coin+0", "cost<=coin-zero", "coin=cost", "cost==coin"):
+            pay = step("shop", "pay", "begin", guard, "coin-=1")
+            for start in ("begin", "shop"):
+                with self.subTest(guard=guard, start=start):
+                    data = model(enter, idle, pay, initial=start, exits=[], targets=[],
+                                 values=["coin=0", "cost=1", "zero=0"])
+                    closed = gate(data)
+                    self.assertEqual(closed["state"], "blocked")
+                    self.assertEqual({i["check"] for i in closed["analysis"]["issues"]},
+                                     {"B1" if start == "shop" else "B5", "B6"})
+                    partial = gate(dict(data, complete=False))["analysis"]
+                    self.assertEqual(partial["depth"]["shortages"], 1)
+                    self.assertEqual(partial["checks"]["B6"], "warning")
+                    self.assertEqual(gate(dict(data, steps=[enter, idle, pay, earn]))["state"], "ready")
+
+    def test_other_failures_do_not_establish_a_shortage(self):
+        for guards in (["coin<0"], ["coin!=0"], ["coin>coin"], ["coin>=coin+1"],
+                       ["cost<coin-coin"], ["coin>0", "flag=on"], ["flag=coin"], ["cost<0"]):
+            with self.subTest(guards=guards):
+                action = dict(step("begin", "open", "done"), guards=guards)
+                data = model(step("begin", "wait", "begin"), action, values=["coin=0", "cost=1", "flag=off"],
+                             targets=[], exits=[])
+                self.assertEqual(gate(data)["state"], "warning")
+                self.assertEqual(gate(dict(data, complete=False))["analysis"]["depth"]["shortages"], 0)
+
+
     def test_equivalent_balance_writes_share_the_same_verdict(self):
         for full in (True, False):
             for action in ("coin-=1", "coin=coin-1", "coin+=1", "coin=coin+1", "coin=1+coin",

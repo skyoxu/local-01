@@ -4,7 +4,7 @@ from hashlib import sha256
 from threading import Lock
 
 from .playable_projection import project
-from .playable_terms import advance
+from .playable_terms import advance, resource_shortage
 
 STATE_LIMIT = 262144
 RULE_LIMIT = 1048576
@@ -137,8 +137,7 @@ def explore(start, initial, resources, steps, exits, targets, *,
             except (KeyError, ValueError):
                 return summary("invalid")
             if failed:
-                if all(k in resources and op in (">", ">=", "=", "==") and values[k] < val
-                       for k, op, val in failed):
+                if resource_shortage(failed, resources):
                     short = True
                 continue
             used.add(index)
