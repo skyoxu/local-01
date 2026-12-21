@@ -22,6 +22,18 @@ def parse(text, allowed):
     return key, op, value
 
 
+def normalize_update(term):
+    """ADR-0054. Canonicalize only additive updates using the pre-event balance."""
+    key, op, rhs = term
+    if op == "=" and isinstance(rhs, tuple):
+        left, sign, right = rhs
+        if left == key:
+            return key, sign + "=", right
+        if sign == "+" and right == key:
+            return key, "+=", left
+    return term
+
+
 def _number(values, value):
     if isinstance(value, str):
         value = values[value]

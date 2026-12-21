@@ -84,3 +84,37 @@ class ConflictTests(unittest.TestCase):
         self.assertEqual(r["checks"]["B4"], "observed")
         self.assertEqual(r["checks"]["B2"], "scoped")
         self.assertEqual([i for i, _, _ in edges], [3, 1])
+
+
+class ResourceTests(unittest.TestCase):
+    def test_equivalent_balance_writes_share_the_same_verdict(self):
+        for full in (True, False):
+            for action in ("coin-=1", "coin=coin-1", "coin+=1", "coin=coin+1", "coin=1+coin",
+                           "coin-=cost", "coin=coin-cost", "coin=cost+coin", "coin+=cost"):
+                with self.subTest(action=action, full=full):
+                    data = model(step("begin", "pay", "done", update=action),
+                                 values=["coin=0", "cost=1"], complete=full)
+                    view = gate(data)
+                    self.assertEqual(view["state"], "warning")
+                    self.assertEqual(view["analysis"]["checks"]["B6"], "warning")
+                    self.assertEqual(view["analysis"]["resource_review"], ["coin"])
+                    self.assertEqual(data["steps"][0]["updates"], [action])
+
+    def test_guarded_spending_and_non_delta_formulas_remain_distinct(self):
+        for action in ("charge-=fee", "charge=charge-fee"):
+            spend = step("begin", "pay", "after", "charge>=fee", action)
+            result = gate(model(spend, step("after", "end", "done", "charge=2"),
+                                values=["charge=5", "fee=3"], resources=["charge"]))
+            self.assertEqual(result["state"], "ready")
+        for action in ("coin=limit-cost", "coin=limit-coin", "coin=2"):
+            reset = step("begin", "reset", "done", update=action)
+            result = gate(model(reset, values=["coin=1", "limit=5", "cost=1"]))
+            self.assertEqual(result["state"], "ready")
+
+    def test_counter_diagnostics_and_projection_agree_across_spellings(self):
+        for action in ("visits+=1", "visits=visits+1", "visits=1+visits"):
+            data = model(step("begin", "end", "done", update=action),
+                         values=["visits=0"], resources=[], complete=False)
+            r = inspect(data, {"trigger"}, explain=True)
+            self.assertEqual(r["untested_counters"], ["visits"])
+            self.assertEqual(r["depth"]["hidden"], ["visits"])

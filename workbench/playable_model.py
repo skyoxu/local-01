@@ -1,7 +1,7 @@
 """ADR-0046. Finite state checks on source-bound observations. No code evaluation."""
 from collections import defaultdict, deque
 from .playable_frontier import Frontier
-from .playable_terms import advance, parse
+from .playable_terms import advance, normalize_update, parse
 
 
 _SCHEMA_STRING = {"type": "string"}
@@ -119,7 +119,7 @@ def _parse(model, verified):
             mode = row.get("mode", "deterministic" if row.get("alternative") is False else "unknown")
             _need(mode in _MODES)
             guards = list(_terms(row["guards"], {"=", "==", "!=", "<", ">", "<=", ">="}))
-            updates = list(_terms(row["updates"], {"=", "+=", "-="}))
+            updates = [normalize_update(t) for t in _terms(row["updates"], {"=", "+=", "-="})]
             if len({k for k, _, _ in updates}) != len(updates):
                 reason = "duplicate_update"
                 raise ValueError("Ambiguous simultaneous writes")
