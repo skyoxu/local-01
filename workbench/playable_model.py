@@ -39,7 +39,14 @@ PROMPT = (
     "starting values and recovery options for the modeled scope. Never invent a default or goal. "
     "Assign each resource before use, at its documented start or reset transition. Supply explicit fact IDs "
     "for those updates. Use each update key once per step. Integer operands may use a variable or one sum or "
-    "difference of two variables or integers. All updates read the same pre-event state."
+    "difference of two variables or integers. All updates read the same pre-event state. "
+    "Audit every action against its cited prerequisites. Encode documented ownership, availability, "
+    "unlock, phase and cost guards on use. Distinguish possession from current availability. "
+    "Trace each prerequisite through initialization, acquisition, consumption, carry-over and reset. "
+    "Check that changing quantities affect the documented decisions. Do not rely on event names to "
+    "enforce conditions. Attach outcome checks to the events that can trigger them, preserving priority. "
+    "For unsupported prerequisites or uncertain outcomes mark the model incomplete and use unknown "
+    "for ambiguous events. Do not invent a guard or add an unsupported fallback."
 )
 _CODES = ("B1", "B2", "B3", "B4", "B5", "B6")
 
@@ -153,7 +160,10 @@ def inspect(model, verified, *, explain=False, witnesses=None):
         parsed = _parse(model, verified)
         result = _check(*parsed, closed=model["complete"], explain=explain, witnesses=witnesses)
         if explain and "unverified_facts" not in parsed[7].values():
+            from .playable_audit import untested_counters
             result["impacts"] = _impacts(parsed[5])
+            if not result.get("omitted"):
+                result["untested_counters"] = untested_counters(parsed[5])
         return result
     except (TypeError, KeyError, ValueError):
         return dict(scope="unavailable", checks={k: "warning" for k in _CODES}, findings=[])
