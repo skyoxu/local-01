@@ -71,16 +71,16 @@ class Isolation(unittest.TestCase):
     def test_missing_or_wrong_receipt_or_zip_never_falls_back(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
-            folder = root/'logs/kb/gdd-v1/a2z100/release'
+            folder = root/'kb/releases/gdd-v1/evaluation'
             folder.mkdir(parents=True)
             with self.assertRaises(FileNotFoundError):
                 run.check_package(root)
-            receipt = folder/'evaluation.receipt.json'
+            receipt = folder/'receipt.json'
             receipt.write_bytes(prepare.canonical(dict(run.RECEIPT, mode='author')))
             with self.assertRaisesRegex(ValueError, 'wrong_receipt'):
                 run.check_package(root)
             receipt.write_bytes(prepare.canonical(run.RECEIPT))
-            (folder/'evaluation.zip').write_bytes(b'old')
+            (folder/'bundle.zip').write_bytes(b'old')
             with self.assertRaisesRegex(ValueError,'wrong_package'):
                 run.check_package(root)
 

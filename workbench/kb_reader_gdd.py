@@ -24,17 +24,16 @@ EVALUATION = dict(_BASE, mode="evaluation",
                   view_sha256="da977e8e9a3111fa2617682b61ca1aa077eff2784b20f42beda49573633f057d",
                   zip_sha256="dd54886eef4b75e29a4326d3c78704f388d3d35a44573b2bc9d78d630eba98d0")
 _READER = "4a7bdada2fc913c98383968361f4874b290a24d9fbb320656661c37a4869c9bc"
-_RELEASE = "logs/kb/gdd-v1/a2z100/release/"
+_RELEASE = "kb/releases/gdd-v1/"
 _EXIT = dict(io.EXIT, batch=0, snapshot_corrupt=3, isolation_failed=6, reader_error=7)
 _META = ("mode", "snapshot_id", "catalog_version", "index_sha256", "filter_sha256", "sources_sha256")
 _FIELDS = {"score", "matched", "comparison", "reasons"}
 
 
 def _load(root, pin):
-    if pin is EVALUATION:
-        receipt, bundle = _RELEASE+"evaluation.receipt.json", _RELEASE+"evaluation.zip"
-    else:
-        receipt, bundle = "kb/gdd/frozen/author.receipt.json", "logs/kb/gdd-v1/bundles/author.zip"
+    require(pin is AUTHOR or pin is EVALUATION, "isolation_failed")
+    release = _RELEASE + ("evaluation/" if pin is EVALUATION else "author/")
+    receipt, bundle = release+"receipt.json", release+"bundle.zip"
     try:
         actual = io.parse(io.load(root, receipt, 4096, "isolation_failed"))
     except Failure as exc:

@@ -66,12 +66,20 @@ class GuardTests(unittest.TestCase):
             self.assertEqual(reader.gdd(dict(MIXED, items=items))["status"], "invalid_request")
         self.assertEqual(reader.gdd(PACK, evaluation="false")["status"], "invalid_request")
 
+    def test_fixed_release_receipt_per_mode(self):
+        for pin, other in ((views.AUTHOR, views.EVALUATION), (views.EVALUATION, views.AUTHOR)):
+            with self.subTest(mode=pin["mode"]), patch.object(io, "load", return_value=io.encode(other)) as load:
+                with self.assertRaisesRegex(io.Failure, "isolation_failed"):
+                    views._load(ROOT, pin)
+                load.assert_called_once_with(ROOT, f"kb/releases/gdd-v1/{pin['mode']}/receipt.json",
+                                             4096, "isolation_failed")
+
     def test_missing_or_wrong_evaluation_release_never_uses_author_mode(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
-            folder = root / views._RELEASE
+            folder = root / "kb/releases/gdd-v1/evaluation"
             folder.mkdir(parents=True)
-            receipt, bundle = folder / "evaluation.receipt.json", folder / "evaluation.zip"
+            receipt, bundle = folder / "receipt.json", folder / "bundle.zip"
 
             def read():
                 return reader.gdd(PACK, root=root, evaluation=True)["status"]
@@ -88,7 +96,7 @@ class GuardTests(unittest.TestCase):
                 self.assertEqual(read(), "snapshot_corrupt")
 
 
-@unittest.skipUnless((ROOT / views._RELEASE / "evaluation.zip").is_file(), "Full exclusion release required")
+@unittest.skipUnless((ROOT / "kb/releases/gdd-v1/evaluation/bundle.zip").is_file(), "Full exclusion release required")
 class ReleaseTests(unittest.TestCase):
     def test_warm_author_excluded_then_reopen_author(self):
         result = reader.gdd(MIXED, root=ROOT)

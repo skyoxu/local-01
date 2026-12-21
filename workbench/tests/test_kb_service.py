@@ -157,7 +157,7 @@ class OperatorReview(TestCase):
             with self.assertRaises(ProjectError):
                 self.read()
 
-    @skipUnless((ROOT / "logs/kb/gdd-v1/bundles/author.zip").is_file(), "Local 04 release required")
+    @skipUnless((ROOT / "kb/releases/gdd-v1/author/bundle.zip").is_file(), "Local 04 release required")
     def test_real_readers_cli_parity_and_exact_reopen(self):
         os.environ["LOCAL01_KB_ROOT"] = str(ROOT)
         for action, params, expected in [

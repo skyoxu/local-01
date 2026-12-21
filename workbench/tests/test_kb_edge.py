@@ -50,7 +50,7 @@ def interview(prompts):
     return reply
 
 
-@unittest.skipUnless(os.name == "nt" and (KB / "logs/kb/gdd-v1/bundles/author.zip").is_file() and
+@unittest.skipUnless(os.name == "nt" and (KB / "kb/releases/gdd-v1/author/bundle.zip").is_file() and
                      (ROOT / "logs/local01/tooling/browser-test/node_modules/playwright-core").is_dir(),
                      "Windows, the pinned Local 04 package and the Edge harness are required")
 class StudioTests(unittest.TestCase):

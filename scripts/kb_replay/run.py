@@ -31,9 +31,9 @@ DENIED = dict(file='open', cross_sample='open', directory='os.listdir', metadata
 
 
 def check_package(root):
-    release = root / 'logs/kb/gdd-v1/a2z100/release'
-    require(json.loads((release / 'evaluation.receipt.json').read_bytes()) == RECEIPT, 'wrong_receipt')
-    raw = (release / 'evaluation.zip').read_bytes()
+    release = root / 'kb/releases/gdd-v1/evaluation'
+    require(json.loads((release / 'receipt.json').read_bytes()) == RECEIPT, 'wrong_receipt')
+    raw = (release / 'bundle.zip').read_bytes()
     require(digest(raw) == RECEIPT['zip_sha256'], 'wrong_package')
     with ZipFile(BytesIO(raw)) as bundle:
         view = bundle.read('view.json')
