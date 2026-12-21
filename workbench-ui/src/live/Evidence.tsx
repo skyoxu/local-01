@@ -271,13 +271,13 @@ export function VersionInspection({view:live,delivery}:{view?:Snapshot;delivery:
   if(!selected)return null
   const {project,version,sha,stage}=selected
   const data=view?.save_evidence
-  return <dialog ref={dialog} className="ls-inspection" aria-label="本版核验" data-mechanisms=""
+  return <dialog ref={dialog} className="ls-inspection ls-version-dialog" aria-label="本版核验" data-mechanisms=""
     onClose={e=>{if(e.target===e.currentTarget&&!e.currentTarget.open)close()}}>
     <PrototypeCheck {...{project,version,sha,revision,message}} report={data?.mechanics} gate={data?.prototype}
       filename={view?.source?.filename??selected.filename??''} current={view?.source_status==='current'} layers={view?.layers}
       heading={title=>view?<CheckHeading view={view} inspection={title} dismiss={()=>dialog.current?.close()}/>:title}
       recovery={data&&<InspectionReselect key={version} delivery={delivery} version={version} dismiss={()=>dialog.current?.close()}/>}
-      checks={view&&<div key={version}><InspectionRepair delivery={delivery} version={version}/><StageDetails view={view} stage={stage}/><RuleHelp/></div>}
+      checks={view&&<div key={version}><InspectionRepair delivery={delivery} version={version}/><StageDetails view={view} stage={stage}/></div>} guide={view&&<RuleHelp/>}
       empty={data&&<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
       footer={data&&<EvidenceMeta key={version} version={version} hash={sha}/>}/>
   </dialog>

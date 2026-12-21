@@ -1,8 +1,8 @@
 .ls-summary>.ls-slot{height:auto}
 .ls-summary .ls-prototype{padding:4px 0 12px;line-height:1.6;font-size:14px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
-.ls-prototype>div{display:flex;align-items:center;gap:8px}
+.ls-prototype:not(.ls-review)>div{display:flex;align-items:center;gap:8px}
 .ls-prototype h3{font-size:14px;margin:0;white-space:nowrap}
-.ls-prototype>div span{color:var(--muted);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:1}
+.ls-prototype:not(.ls-review)>div span{color:var(--muted);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex:1}
 .ls .ls-prototype button{display:grid;place-items:center;border:none;background:none;padding:6px;border-radius:7px}
 .ls .ls-prototype button:hover{background:var(--pale);color:var(--accent)}
 .ls-prototype summary{font-weight:550;cursor:pointer;padding:6px 0 2px}

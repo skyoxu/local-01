@@ -7,7 +7,9 @@ import {MechanicsTable} from './MechanicsTable.tsx'
 import {LayeredGraph} from './LayeredGraph.tsx'
 import {ruleRows,rowName,issueSources,type MechanicReport,type RuleRow} from './mechanicRows.ts'
 import {RuleObservations,type Explanations} from './RuleObservations.tsx'
+import {Check,CircleAlert,CircleCheck,Clock3,Layers3,Minus,Route,Waypoints} from 'lucide-react'
 import './prototype.css'
+import './inspectionOverview.css'
 
 type Problem={code:string;reason?:string;lines?:number[];facts?:string[];fact_ids?:string[];fact_id?:string;mechanic_id?:string;
   path?:string[];truncated?:boolean;values?:Record<string,string|number>;check?:string}
@@ -53,12 +55,12 @@ function DepthNote({graph}:{graph:Analysis}){
   const stopped:Record<string,string>={state_limit:'达到深度检查的状态上限',rule_limit:'达到规则计算上限',
     variable_limit:'变量数量超出安全范围',invalid:'部分转移无法可靠计算',ambiguous:'存在不确定分支',
     open_counter:'起点存在可无限重复的计数操作'}
-  return <p data-play-depth="">
-    {d.status==='exhausted'?<>深度检查已遍历 {d.states} 个等价状态，计算 {d.evaluations} 次。
+  return <div data-play-depth=""><div><Layers3 size={16} aria-hidden="true"/>深度检查{d.status==='exhausted'&&<span>已完成遍历</span>}</div><p>
+    {d.status==='exhausted'?<>深度检查已遍历 {d.states?.toLocaleString('zh-CN')} 个等价状态，计算 {d.evaluations?.toLocaleString('zh-CN')} 次。
       {d.rules!==graph.steps_traversed&&<>其中触发了 {d.rules} 条规则，路径图保留快速检查的原始记录。</>}
       结论仅适用于当前已建模的规则。</>:
       <>{stopped[d.status]||'深度检查未完成'}，仅保留有依据的单项结论。</>}
-  </p>
+  </p></div>
 }
 function scopedNote(graph:Analysis,key:string){
   const notes:Record<string,string>={B2:'每个可达状态都存在通往合法出口的路径。',
@@ -68,23 +70,58 @@ function scopedNote(graph:Analysis,key:string){
     B6:'已声明的资源均有赋值，未发现因资源不足而停滞的状态。'}
   return notes[key]
 }
-function PlayabilityChecks({graph}:{graph:Analysis}){
-  return <>
-    <h4>原型可执行性</h4>
+function ReviewTitle({gate,current}:{gate:Gate;current:boolean}){
+  const graph=gate.analysis
+  const waiting=gate.state==='waiting'
+  const Icon=gate.blockers?CircleAlert:waiting?Clock3:CircleCheck
+  const pending=graph?.pending.length??0
+  const numeric=graph?.findings.filter(row=>row.code==='quantity_conflict').length??0
+  const checks=Object.values(graph?.checks??{}).filter(s=>s==='warning').length
+  const other=Math.max(0,gate.warnings-pending-numeric-checks)
+  const notes=[checks&&`原型待验证 ${checks} 项`,pending&&`未决明细 ${pending} 条`,
+    numeric&&`数值提醒 ${numeric} 条`,other&&`其他待验证 ${other} 项`].filter(Boolean)
+  return <h3>
+    <Icon size={24} aria-hidden="true"/>
+    <span>{waiting?(current?'需要重新核验':'历史版本 · 核验资料不完整'):
+      gate.blockers?'阻塞问题 · '+gate.blockers:'未发现阻塞问题'}</span>
+    {!!notes.length&&<small>{notes.join('　·　')}</small>}
+  </h3>
+}
+
+function SearchStats({graph}:{graph:Analysis}){
+  if(graph.steps_total===undefined&&!graph.depth&&!graph.recovered)return null
+  return <div className="ls-search-stats">
     {graph.recovered&&<p>已从本次提取的修补记录恢复状态图，仅按本版已核实的明细复算。</p>}
-    {graph.steps_total!==undefined&&<p data-play-progress="">
-      快速检查探索了 {graph.states} 个状态，走过 {graph.steps_traversed} / {graph.steps_total} 条转移规则。
-      {graph.scope==='limit'?'已达快速检查上限，保留已走通的路径。':graph.scope==='partial'?'仅覆盖部分路径，完整流程仍需试玩验证。':''}
-    </p>}
+    {graph.steps_total!==undefined&&<div data-play-progress="">
+      <div><Route size={16} aria-hidden="true"/>快速检查<span>走通 {graph.steps_traversed} / {graph.steps_total} 条规则</span></div>
+      {!!graph.steps_total&&<progress aria-label="快速检查已走通的规则" value={graph.steps_traversed??0} max={graph.steps_total}/>}
+      <p>已探索 {graph.states?.toLocaleString('zh-CN')} 个状态{graph.scope==='limit'?'，达到快速检查上限':''}。</p>
+    </div>}
     <DepthNote graph={graph}/>
-    <div className="ls-prototype-grid">{Object.entries(graph.checks).map(([key,value])=>
-      <div key={key} data-check={key} data-tone={value}>
+  </div>
+}
+function PlayabilityChecks({graph}:{graph:Analysis}){
+  const waiting=Object.values(graph.checks).filter(value=>value==='warning').length
+  return <div className="ls-review-verdicts">
+    <div className="ls-review-label"><h4>原型可执行性</h4>
+      {!!waiting&&<small>待验证 {waiting} 项</small>}
+    </div>
+    <div className="ls-prototype-grid">{Object.entries(graph.checks).map(([key,value])=>{
+      const Icon=value==='warning'?Clock3:value==='block'?CircleAlert:value==='observed'?Waypoints:
+        value==='not_applicable'?Minus:Check
+      return <div key={key} data-check={key} data-tone={value}>
         <span>{titles[key]}</span>
-        <b>{value==='observed'?(key==='B1'?'已走通开局':'已找到路径'):labels[value]}</b>
+        <b><Icon size={16} aria-hidden="true"/>{value==='observed'?(key==='B1'?'已走通开局':'已找到路径'):labels[value]}</b>
         {value==='scoped'&&<small>{scopedNote(graph,key)}</small>}
         {value==='warning'&&<small>{graph.findings.some(f=>f.code===key&&f.reason==='conflict')?
           '已发现可能冲突的分支，请核对下方路径。':checkNote(graph,key)}</small>}
-      </div>)}</div>
+      </div>
+    })}</div>
+  </div>
+}
+
+function MoreChecks({graph}:{graph:Analysis}){
+  return <>
     {!!graph.unwitnessed?.length&&<details data-play-unwitnessed="">
       <summary>查看快速检查未走通的 {graph.unwitnessed.length} 条规则</summary>
       {graph.unwitnessed.map(item=><p key={item.step}>转移规则 #{item.step} · {item.origin} → {item.event} · {
@@ -124,10 +161,10 @@ const fixes:Record<string,{label:string;hint:string}>={
     hint:'直接写数值和单位时，「输入」留空。引用已定义的输入时填写它的编号，数值留空。请同时核对操作和单位。'},
 }
 type Props={revision:RevisionEvents;message:string;project:string;version:string;filename:string;sha:string;gate?:Gate;layers?:Layers;report?:MechanicReport
-  heading:(title:ReactNode)=>ReactNode;recovery?:ReactNode;checks:ReactNode;footer:ReactNode;empty:ReactNode;current:boolean}
+  heading:(title:ReactNode)=>ReactNode;recovery?:ReactNode;checks:ReactNode;guide?:ReactNode;footer:ReactNode;empty:ReactNode;current:boolean}
 const uniqueHints=(rows:{code:string}[])=>[...new Set(rows.map(row=>fixes[row.code]?.hint).filter(Boolean))]
 const unique=(values:number[])=>[...new Set(values)]
-export function PrototypeCheck({revision,message,project,version,filename,sha,gate,layers,report,heading,recovery,checks,footer,empty,current}:Props){
+export function PrototypeCheck({revision,message,project,version,filename,sha,gate,layers,report,heading,recovery,checks,guide,footer,empty,current}:Props){
   const [target,open]=useState<Target>()
   const [focus,point]=useState<{id:string;seq:number}>()
   const rows=report?ruleRows(report):[]
@@ -166,9 +203,8 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
         onClick={()=>point(old=>({id:f.id,seq:(old?.seq||0)+1}))}>定位明细 #{f.seq}</button>)}
     </div>
   }
-  const issues=gate&&<section className="ls-prototype" data-gate={gate.state}>
-    {heading(<h3>{gate.state==='waiting'?(current?'需要重新核验':'历史版本 · 核验资料不完整'):gate.blockers?'阻塞问题 · '+gate.blockers:'未发现阻塞问题'}
-      {gate.warnings>0&&<small>　待验证 · {gate.warnings}</small>}</h3>)}
+  const issues=gate&&<section className="ls-prototype ls-review" data-gate={gate.state}>
+    {heading(<ReviewTitle gate={gate} current={current}/>)}
     {Object.entries(gate.layers).map(([key,status])=>{
       if(['pass','not_applicable','waiting'].includes(status))return null
       const problems=layers?.[key]?.findings?.filter(f=>!['pass','not_applicable'].includes(f.status))||[]
@@ -190,9 +226,19 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
         {uniqueHints(problems).map(hint=><div key={hint}>{hint}</div>)}
       </div>
     })}
-    {graph&&<>
-      {graph.issues.map(problem)}
-      <PlayabilityChecks graph={graph}/>
+    {graph?.issues.map(problem)}
+    <div className="ls-review-overview">
+      <div className="ls-review-stages">
+        <div className="ls-review-label"><h4>文档核验</h4>
+          <small>{Object.values(gate.layers).filter(s=>s==='pass').length} 项通过</small></div>
+        {checks}
+        {graph&&<SearchStats graph={graph}/>}
+      </div>
+      {graph&&<PlayabilityChecks graph={graph}/>}
+    </div>
+    {graph&&<div className="ls-review-evidence">
+      <h4>核验依据与提醒</h4>
+      <MoreChecks graph={graph}/>
       <RuleObservations graph={graph} byId={byId} locate={current?locate:undefined}
         show={current?(lines,issue)=>open({lines,issue}):undefined}/>
       {graph.findings.filter((f:Problem&{status?:string})=>f.status==='warning').map(problem)}
@@ -200,10 +246,10 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
         {graph.pending.map(id=>{const row=byId.get(id)
           return row&&<button key={id} type="button" disabled={!current} onClick={()=>locate(row)}>
             #{row.seq} · {row.title} · {row.notes||row.type}</button>})}</details>}
-    </>}
+    </div>}
   </section>
   return <>
-    <InspectionTabs message={message} count={report?.mechanisms.length} jump={focus?.seq} checks={<>{recovery}{issues}{checks}</>} footer={footer}
+    <InspectionTabs message={message} count={report?.mechanisms.length} jump={focus?.seq} checks={<>{recovery}{issues}{!gate&&checks}{guide}</>} footer={footer}
       graph={active=>report?<LayeredGraph active={active} key={JSON.stringify([project,version,sha,report.result_id,current,focus?.seq])}
         pin={current&&report.working_gdd?{version,sha,result:report.result_id}:undefined} report={report} start={focus?.id}/>:empty}
       mechanics={report?<MechanicsTable key={report.result_id} report={report} source={{filename,version,hash:sha}}

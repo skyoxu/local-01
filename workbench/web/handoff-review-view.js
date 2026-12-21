@@ -311,8 +311,13 @@ function ruleLayerRenderer(document, view, readOriginal) {
       };
       const reason = report.status === "not_applicable" ? report.reason :
         report.status === "stale" ? "依据已变更，需重新核验。" : explanations[id];
-      const prefix = container.hasAttribute?.("data-stage-details") ? id + "　" : "";
-      detail.append(node("summary", prefix + (ruleStageNames[id] || id) + " · " + (advisory ? "数值提醒" : ruleCheckStatus[report.status])), node("p", reason));
+      const title = ruleStageNames[id] || id, outcome = advisory ? "数值提醒" : ruleCheckStatus[report.status];
+      const summary = node("summary", title + " · " + outcome);
+      if (container.hasAttribute?.("data-stage-details")) {
+        summary.replaceChildren(node("span", id), node("span", title), node("b", outcome));
+        if (advisory) summary.dataset.advisory = "true";
+      }
+      detail.append(summary, node("p", reason));
       const applies = {applicable:"适用", excluded:"有依据地不适用", unknown:"适用性待核对"};
       const next = {pass:"保留核验依据", issue:"修订所示原文后再核验", pending:"补充规则或说明不适用的理由",
         not_applicable:"保留原文理由", stale:"按本版规则重新核验"};

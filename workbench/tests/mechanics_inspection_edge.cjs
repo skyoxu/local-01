@@ -54,7 +54,19 @@ async function run(){
       }
       const checks=modal.locator('.ls-prototype-grid');
       assert.equal(await checks.locator('[data-check]').count(),6);
+      const overview=modal.locator('.ls-review-overview');
+      const fits=el=>el.scrollWidth<=el.clientWidth+1;
+      assert.ok(await overview.evaluate(fits));
+      assert.ok(await checks.locator('[data-check]>span').evaluateAll(nodes=>
+        nodes.length===6&&nodes.every(n=>n.scrollWidth<=n.clientWidth+1)));
       if(sample.excluded){
+        assert.match(await modal.locator('.ls-inspection-heading').innerText(),/原型待验证 1 项/);
+        const original=page.viewportSize();
+        await page.setViewportSize({width:390,height:780});
+        assert.ok(await overview.evaluate(fits),'narrow review must fit without horizontal scrolling');
+        assert.ok(await overview.evaluate(el=>el.lastElementChild.getBoundingClientRect().top>=
+          el.firstElementChild.getBoundingClientRect().bottom),'stack the two groups on narrow screens');
+        await page.setViewportSize(original);
         assert.equal(await checks.locator('[data-tone=warning]').count(),1);
         assert.equal(await checks.locator('[data-tone=scoped]').count(),3);
         assert.equal(await checks.locator('[data-tone=observed]').count(),2);
