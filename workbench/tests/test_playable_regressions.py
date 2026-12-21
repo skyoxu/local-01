@@ -30,6 +30,36 @@ class ProgressTests(unittest.TestCase):
                 self.assertEqual({f["reason"] for f in view["analysis"]["findings"]}, {"stuck", "starved"})
                 self.assertEqual(gate(dict(data, complete=False))["state"], "warning")
 
+    def test_initial_resource_trap_has_the_same_verdict_with_idle_actions(self):
+        leave = step("begin", "unlock", "hall", "keys>=1", "keys-=1")
+        for idle in ([], [step("begin", "look", "begin")],
+                     [step("begin", "refresh", "begin", update="keys=0")]):
+            with self.subTest(idle=idle):
+                data = model(*idle, leave, values=["keys=0"], resources=["keys"], exits=[], targets=[])
+                view = gate(data)
+                self.assertEqual(view["state"], "blocked")
+                self.assertEqual({i["check"] for i in view["analysis"]["issues"]}, {"B1", "B6"})
+                self.assertEqual(gate(dict(data, complete=False))["state"], "warning")
+
+    def test_trap_depends_on_the_path_to_it_not_an_unrelated_unknown(self):
+        enter = step("begin", "enter", "shop")
+        extra = dict(step("begin", "other", "begin"), mode="unknown")
+        idle = step("shop", "inspect", "shop")
+        pay = step("shop", "pay", "begin", "coin>=1", "coin-=1")
+        for moves in ([enter, extra], [extra, enter]):
+            data = model(*moves, idle, pay, exits=[], targets=[])
+            view = gate(data)
+            self.assertEqual(view["state"], "blocked")
+            self.assertEqual({i["check"] for i in view["analysis"]["issues"]}, {"B5", "B6"})
+            for item in view["analysis"]["issues"]:
+                self.assertEqual(item["path"], ["begin", "enter", "shop"])
+        possible = model(dict(enter, mode="unknown"), idle, pay, exits=[], targets=[])
+        self.assertEqual(gate(possible)["state"], "warning")
+        for escape in (step("shop", "back", "begin"), step("shop", "earn", "shop", "coin=0", "coin+=1")):
+            self.assertEqual(gate(model(enter, idle, pay, escape, exits=[], targets=[]))["state"], "ready")
+            self.assertEqual(gate(model(enter, idle, pay, dict(escape, mode="unknown"),
+                                        exits=[], targets=[]))["state"], "warning")
+
     def test_endless_play_allows_progress_at_the_same_location(self):
         data = model(step("begin", "fill", "begin", "coin=0", "coin+=1"),
                      step("begin", "spend", "begin", "coin>=1", "coin-=1"), exits=[], targets=[])

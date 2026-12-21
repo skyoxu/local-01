@@ -73,9 +73,10 @@ class Judgments(unittest.TestCase):
     def test_nonprogress_is_not_a_resource_or_mobility_pass(self):
         data = model(step("begin", "look", "begin"), step("begin", "buy", "done", "coin>=2"))
         checks = inspect(data, {"trigger"})["checks"]
+        self.assertEqual(checks["B1"], "block")
         self.assertEqual(checks["B2"], "block")
         self.assertEqual(checks["B5"], "warning")
-        self.assertEqual(checks["B6"], "warning")
+        self.assertEqual(checks["B6"], "block")
 
     def test_repeating_route_and_stall_are_separate(self):
         data = model(step("begin", "go", "hub"), step("hub", "return", "begin"), complete=False)

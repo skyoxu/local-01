@@ -331,8 +331,6 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
         findings.append(dict(code=code, status=status, reason=reason, path=trail[:33] + list(suffix),
                              truncated=len(trail)>33, facts=list(dict.fromkeys(facts))[:32],
                              values=dict(node[1])))
-    if closed and not edges[root] and (root[0] not in exits or steps[root[0]]):
-        add("B1", root, "no_start", [r for step in steps[root[0]] for r in step[2]])
     if conflicts:
         node, event, refs = next((c for c in conflicts if c[0] in certain), conflicts[0])
         add("B3", node, "conflict", refs, [event])
@@ -348,16 +346,18 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
         checks["B6"] = "not_applicable" if closed else "warning"
     endpoints = {n for n in prior if n[0] in exits}
     for node in sorted(prior, key=lambda n: n not in certain):
-        if not closed or node in endpoints or any(dst != node for dst, _, _ in edges[node]):
+        # ADR-0046/0054. Any possible change prevents a proof of stalling.
+        # add() checks the path to this node, independent of uncertainty elsewhere.
+        if not closed or any(dst != node for dst, _, _ in edges[node]):
             continue
-        # ADR-0054. An unchanged state is not progress, even without declared exits.
-        # Preserve the initial idle-state caution; a reachable resource trap remains
-        # a dead end even when an inspection or idempotent update is available.
-        if edges[node] and (node == root or node not in missing or not complete):
-            if checks["B5"] == "pass":
-                checks["B5"] = "warning"
-            if node in missing and checks["B6"] == "pass":
-                checks["B6"] = "warning"
+        if node == root and (not edges[node] or node in missing) and (
+                node not in endpoints or (not edges[node] and steps[node[0]])):
+            add("B1", node, "no_start", [r for step in steps[node[0]] for r in step[2]])
+        if node in endpoints:
+            continue
+        if edges[node] and (node == root or node not in missing) and checks["B5"] == "pass":
+            checks["B5"] = "warning"
+        if edges[node] and node not in missing:
             continue
         if node in missing and not any(f["code"]=="B6" for f in findings):
             add("B6", node, "starved", missing[node])
@@ -377,7 +377,7 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
     reached = {n[0] for n in certain}
     if not complete:
         # A witnessed path is useful even when absence of a path cannot be proved.
-        if known[root]:
+        if known[root] and checks["B1"] != "block":
             checks["B1"] = "observed"
         if targets and "targets" not in incomplete and reached.issuperset(targets):
             checks["B4"] = "observed"
