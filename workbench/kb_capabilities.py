@@ -12,7 +12,7 @@ from . import kb_group, kb_reader_io as io
 from .kb_reader_io import require
 
 
-PACK = "logs/kb/capability-v2.6/author/"
+PACK = "kb/releases/v2.6/author/"
 RECEIPT = "57199c9b2551bef1c091c0757c4ed7611e9ab1c3f6720882e2021f5becbc12a4"
 SNAPSHOT = "kbc-365d668d7e98551589fe43b8"
 VERSION = "2026.12.6"

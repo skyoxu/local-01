@@ -15,17 +15,22 @@ class ReaderTests(TestCase):
         self.enterContext(patch.dict("os.environ",LOCAL01_KB_ROOT=str(ROOT)))
 
     def test_author_catalog_is_pinned_to_v26(self):
-        self.assertEqual(kb.PACK, "logs/kb/capability-v2.6/author/")
+        self.assertEqual(kb.PACK, "kb/releases/v2.6/author/")
         self.assertEqual(kb.SNAPSHOT, "kbc-365d668d7e98551589fe43b8")
         self.assertEqual(kb.VERSION, "2026.12.6")
+
+    def test_reject_evaluation_receipt_before_opening_bundle(self):
+        with patch.object(kb.io, "load", return_value=b'{"mode":"evaluation"}') as load, \
+                patch.object(kb.io, "call") as child:
+            self.assertEqual(kb.lookup(QUERIES), dict(status="isolation_failed"))
+            load.assert_called_once_with(ROOT, "kb/releases/v2.6/author/receipt.json", 32768, "isolation_failed")
+            child.assert_not_called()
 
     def test_no_fallback_or_truncation(self):
         with patch.object(kb.io,"call") as child:
             with patch.dict("os.environ",LOCAL01_KB_ROOT=""):
                 self.assertEqual(kb.lookup(QUERIES),dict(status="not_configured"))
             self.assertEqual(kb.lookup(QUERIES*11),dict(status="group_limit"))
-            with patch.object(kb.io,"load",return_value=b'{"mode":"evaluation"}'):
-                self.assertEqual(kb.lookup(QUERIES),dict(status="isolation_failed"))
             child.assert_not_called()
 
     @skipUnless((ROOT/kb.PACK/"bundle.zip").is_file(),"requires author package")
