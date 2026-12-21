@@ -13,14 +13,36 @@ _CACHE = OrderedDict()
 _LOCK = Lock()
 
 
+def _disjoint(left, right):
+    """Only rule out overlap using literal integer intervals on the same key."""
+    intervals = {}
+    for k, op, n in left + right:
+        if type(n) is not int or op == "!=":
+            continue
+        lo, hi = intervals.get(k, (float("-inf"), float("inf")))
+        if op in (">", ">=", "=", "=="):
+            lo = max(lo, n + (op == ">"))
+        if op in ("<", "<=", "=", "=="):
+            hi = min(hi, n - (op == "<"))
+        if lo > hi:
+            return True
+        intervals[k] = lo, hi
+    return False
+
+
 def static_conflicts(steps, modes):
-    """One deterministic result per event needs no path enumeration."""
+    """Check event groups without assuming every event is deterministic."""
     if "unknown" in modes.values():
         return False
     for origin, rows in steps.items():
-        counts = Counter(row[0] for row in rows if modes[origin, row[0]] == "deterministic")
-        if any(n > 1 for n in counts.values()):
-            return False
+        prior = {}
+        for event, _, _, guards, *_ in rows:
+            if modes[origin, event] != "deterministic":
+                continue
+            others = prior.setdefault(event, [])
+            if any(not _disjoint(g, guards) for g in others):
+                return False
+            others.append(guards)
     return True
 
 

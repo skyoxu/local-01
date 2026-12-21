@@ -16,7 +16,7 @@ ASPECTS = {"individual_validation": "逐项核对支柱", "whole_set_coverage": 
            "additional_pillar": "补充支柱", "proposed_rewrite": "建议改写"}
 LAYERS = {"G1": "文档结构与引用", "G2": "数值与单位一致性", "G3": "规则分支与场景", "G4": "数值叠加与复算"}
 CHECKS = {"B1": "初始化", "B2": "循环与恢复", "B3": "规则冲突", "B4": "必要目标可达性", "B5": "运行中软锁", "B6": "必要资源"}
-STATUS = {"pass": "通过", "not_applicable": "不适用", "block": "阻塞", "warning": "待验证",
+STATUS = {"scoped": "已建模范围内通过", "pass": "通过", "not_applicable": "不适用", "block": "阻塞", "warning": "待验证",
           "explicit": "原文", "inferred": "推断", "pending": "未决", "covered": "已覆盖",
           "no_gap": "未发现缺口", "issue": "建议核对", "mixed": "部分匹配", "tension": "存在分歧", "proposed": "建议改写"}
 

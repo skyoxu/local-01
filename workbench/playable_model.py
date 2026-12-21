@@ -167,6 +167,8 @@ def inspect(model, verified, *, explain=False, witnesses=None):
     try:
         parsed = _parse(model, verified)
         result = _check(*parsed, closed=model["complete"], explain=explain, witnesses=witnesses)
+        from .playable_judgment import refine
+        refine(result, parsed, model["complete"])
         if explain and "unverified_facts" not in parsed[7].values():
             from .playable_audit import untested_counters
             result["impacts"] = _impacts(parsed[5])
@@ -339,6 +341,15 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
             add("B6", node, "starved", missing[node])
         if node != root and not any(f["code"]=="B5" for f in findings):
             add("B5", node, "stuck", [r for step in steps[node[0]] for r in step[2]])
+    if complete and exits:
+        # A menu or inspection action alone cannot demonstrate progress.
+        for node in prior:
+            if node in endpoints or not edges[node] or any(dst != node for dst, _, _ in edges[node]):
+                continue
+            if checks["B5"] == "pass":
+                checks["B5"] = "warning"
+            if node in missing and checks["B6"] == "pass":
+                checks["B6"] = "warning"
     trapped = set()
     if not exits:
         checks["B2"] = "not_applicable" if closed else "warning"

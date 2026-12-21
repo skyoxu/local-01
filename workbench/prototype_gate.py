@@ -115,6 +115,8 @@ def describe(layers, receipt, analysis):
         warnings.extend(analysis["pending"])
         warnings.extend(f["code"] for f in analysis.get("findings", ()) if f["code"]=="quantity_conflict")
         warnings.extend(k for k,v in analysis["checks"].items() if v=="warning")
+        if "scoped" in analysis["checks"].values() and "warning" not in analysis["checks"].values():
+            warnings.append("partial_model")
     state = ("blocked" if blocked else "waiting" if "waiting" in states.values() or not analysis
              else "warning" if warnings else "ready")
     return dict(state=state, layers=states, blockers=len(blocked), warnings=len(warnings), analysis=analysis)
