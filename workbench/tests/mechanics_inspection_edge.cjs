@@ -54,7 +54,12 @@ async function run(){
       }
       const checks=modal.locator('.ls-prototype-grid');
       assert.equal(await checks.locator('[data-check]').count(),6);
-      if(sample.incomplete){
+      if(sample.excluded){
+        assert.equal(await checks.locator('[data-tone=warning]').count(),4);
+        await inspect('data-play-unwitnessed',/转移规则 #4 .*无法满足 energy<=0/);
+        await inspect('data-play-counters',/uses/);
+        assert.equal(await modal.locator('[data-play-omitted]').count(),0);
+      }else if(sample.incomplete){
         assert.match(await checks.innerText(),/已走通开局/);
         assert.match(await checks.innerText(),/已找到路径/);
         assert.equal(await checks.locator('[data-tone=warning]').count(),4);
@@ -81,7 +86,7 @@ async function run(){
       await nodes.nth(2).click();
       assert.match(await loop.locator('article').innerText(),/原稿 · 第 \d+ 行\s*查看反馈/);
       assert.equal(await loop.locator('.lc-arrow').count(),4);
-      assert.match(await path.innerText(),sample.incomplete?/已走通步骤 3 . 4/:/已走通步骤 3 . 3/);
+      assert.match(await path.innerText(),sample.incomplete||sample.excluded?/已走通步骤 3 . 4/:/已走通步骤 3 . 3/);
       await path.getByRole('button',{name:/#2 · draw/}).click();
       await path.getByText('回到起始状态').waitFor();
       await path.locator('summary').first().click();

@@ -14,6 +14,8 @@ type Problem={code:string;reason?:string;lines?:number[];facts?:string[];fact_id
 export type Gate={state:string;usable_extractions?:number;layers:Record<string,string>;blockers:number;warnings:number;source_id?:string
   analysis?:Explanations & {steps_total?:number;steps_traversed?:number;states?:number;recovered?:boolean
     targets_total?:number;targets_reached?:number;missing_values?:string[];incomplete?:string[]
+    untested_counters?:string[]
+    unwitnessed?:{step:number;origin:string;event:string;reason:string;guard?:string}[]
     omitted?:{step:number;reason:string}[];checks:Record<string,string>;scope:string;pending:string[];issues:Problem[];findings:Problem[]}}
 type Ref={name:string;sha256:string;line:number;excerpt:string}
 type Layers=Record<string,{status:string;applicability?:string;findings?:{status:string;code:string;sources?:Ref[]}[]}>
@@ -51,6 +53,19 @@ function PlayabilityChecks({graph}:{graph:Analysis}){
         {value==='warning'&&<small>{graph.findings.some(f=>f.code===key&&f.reason==='conflict')?
           '已发现可能冲突的分支，请核对下方路径。':checkNote(graph,key)}</small>}
       </div>)}</div>
+    {!!graph.unwitnessed?.length&&<details data-play-unwitnessed="">
+      <summary>查看 {graph.unwitnessed.length} 条未走通的规则</summary>
+      {graph.unwitnessed.map(item=><p key={item.step}>转移规则 #{item.step} · {item.origin} → {item.event} · {
+        item.reason==='guard_excluded'?<>按当前提取的规则，进入该状态时无法满足 <code>{item.guard}</code>。</>:
+        item.reason==='budget'?'本次计算达到上限，尚未找到路径。':
+        item.reason==='uncertain'?'存在未确定的分支，尚无可核实路径。':'当前提取的规则中尚未找到路径。'}</p>)}
+      <small>仅解释当前状态模型，建议对照原稿核查触发时机和前置条件。</small>
+    </details>}
+    {!!graph.untested_counters?.length&&<details data-play-counters="">
+      <summary>有 {graph.untested_counters.length} 个计数器发生变化，但未参与条件判断</summary>
+      <p>{graph.untested_counters.join('、')}</p>
+      <small>若这些数量决定操作是否可用，请核对持有、消耗或解锁条件。仅用于记录的数值可以忽略。</small>
+    </details>}
     {!!graph.missing_values?.length&&<p>需要核对首次使用前的取值 · {graph.missing_values.join('、')}</p>}
     {!!graph.omitted?.length&&<details data-play-omitted="">
       <summary>查看 {graph.omitted.length} 条未能完整计算的规则</summary>
