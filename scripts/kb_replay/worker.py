@@ -12,7 +12,9 @@ from time import perf_counter_ns
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from workbench import kb_review, mechanics_fragments, mechanics_patch, playable_model
+# ADR-0053. Preload the verifier's lazy dependencies before sealing all imports.
+from workbench import kb_review, mechanics_effects, mechanics_fragments, mechanics_patch, playable_model
+from workbench import playable_audit, playable_cycles, playable_guards, playable_judgment
 from workbench.gds_sources import DesignInput
 from workbench.mechanics import MechanicSource
 from workbench.native import NativeOutcome
