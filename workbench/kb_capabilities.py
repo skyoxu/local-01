@@ -1,4 +1,4 @@
-"""ADR-0053. Author-only Local 04 capability lookup over saved groups."""
+"""ADR-0053. Shared Local 04 author catalog for group and graph lookups."""
 
 from collections import defaultdict
 from hashlib import sha256
@@ -12,23 +12,24 @@ from . import kb_group, kb_reader_io as io
 from .kb_reader_io import require
 
 
-PACK = "logs/kb/capability-v2.3/author/"
-RECEIPT = "30b0f3d9db827094c70bf01dfbdced185ac6950404a1ed3e47f4931d89458a7f"
-SNAPSHOT = "kbc-1daa99deb56e182cec1e3c45"
-VERSION = "2026.12.4"
-ENTRY = "reader23.py"
+PACK = "logs/kb/capability-v2.6/author/"
+RECEIPT = "57199c9b2551bef1c091c0757c4ed7611e9ab1c3f6720882e2021f5becbc12a4"
+SNAPSHOT = "kbc-365d668d7e98551589fe43b8"
+VERSION = "2026.12.6"
+ENTRY = "reader25.py"
+BATCH_LIMIT = 32
 
 
-def _prepare(root, temp, *, pack=PACK, receipt_hash=RECEIPT, snapshot=SNAPSHOT, version=VERSION, readers=(ENTRY,)):
-    receipt = io.load(root, pack+"receipt.json", 32768, "isolation_failed")
-    require(sha256(receipt).hexdigest()==receipt_hash, "isolation_failed")
+def _prepare(root, temp):
+    receipt = io.load(root, PACK+"receipt.json", 32768, "isolation_failed")
+    require(sha256(receipt).hexdigest()==RECEIPT, "isolation_failed")
     pin = io.parse(receipt)
-    require(pin["mode"]=="author" and pin["snapshot_id"]==snapshot and pin["catalog_version"]==version,
+    require(pin["mode"]=="author" and pin["snapshot_id"]==SNAPSHOT and pin["catalog_version"]==VERSION,
             "isolation_failed")
-    data = io.load(root, pack+"bundle.zip", 24*1024*1024, "snapshot_corrupt")
+    data = io.load(root, PACK+"bundle.zip", 24*1024*1024, "snapshot_corrupt")
     require(sha256(data).hexdigest()==pin["zip_sha256"], "snapshot_corrupt")
     with ZipFile(BytesIO(data)) as z:
-        for name in ("reader.py","ranking.py","senses.py", *readers, "view.json"):
+        for name in ("reader.py","ranking.py","senses.py", ENTRY, "evidence.py", "view.json"):
             raw = z.read(name)
             if name != "view.json":
                 require(sha256(raw).hexdigest()==pin["retrieval"][name], "reader_corrupt")
@@ -91,9 +92,9 @@ def _validate(view, queries, result, code):
     return rows
 
 
-def _lookup(segments):
+def author_batch(segments):
     root = io.root()
-    require(0<len(segments)<=32, "group_limit")
+    require(0<len(segments)<=BATCH_LIMIT, "group_limit")
     queries = [dict(command="query",id=str(i),text=s["text"],level="L2",profile="D",limit=10)
                for i,s in enumerate(segments)]
     with TemporaryDirectory() as directory:
@@ -103,6 +104,11 @@ def _lookup(segments):
         result, code = io.call(directory,[ENTRY,"--mode","author","--view-sha256",pin["view_sha256"]],
                                body,timeout=22)
         rows = _validate(view,queries,result,code)
+    return view, rows, result["items"]
+
+
+def _lookup(segments):
+    _, rows, _ = author_batch(segments)
     return dict(kb_group.combine(segments, rows), snapshot_id=SNAPSHOT, catalog_version=VERSION)
 
 

@@ -79,6 +79,11 @@ async function run(){
     await inspector.getByRole("tab",{name:/玩家操作与规则/}).click()
     await open()
     const grouped=await read("按机制组查阅","group")
+    assert.equal(result.catalog_version,"2026.12.6")
+    assert.equal(result.snapshot_id,"kbc-365d668d7e98551589fe43b8")
+    assert.equal(grouped.result.catalog_version,result.catalog_version)
+    assert.equal(grouped.result.snapshot_id,result.snapshot_id)
+    assert.ok(grouped.result.candidates.some(c=>c.abilities.some(a=>a.ref===ability.ref)))
     assert.ok(grouped.result.segments.some(s=>s.text.includes(sample.quote)))
     assert.ok(grouped.result.segments.every(s=>!s.text.includes("先支付盐币并翻牌")))
     assert.ok(grouped.result.candidates.length>0)
@@ -92,6 +97,7 @@ async function run(){
     const candidate=pane.locator("article.ls-kb-reference").first()
     await candidate.getByText("来源与版本",{exact:true}).click()
     assert.ok((await candidate.innerText()).includes(grouped.result.snapshot_id))
+    assert.ok((await candidate.innerText()).includes(result.catalog_version))
     assert.equal(await pane.getByRole("button",{name:"追加到编辑框"}).count(),0)
     await btn("拒绝建议").click()
     assert.equal(await field.inputValue(),original)
@@ -177,6 +183,7 @@ async function run(){
     assert.deepEqual(errors,[])
     assert.equal(new Set(requests.map(r=>r.request_id)).size,requests.length)
     console.log(JSON.stringify({edge:browser.version(),requests:requests.length,grouped,first,opened,visual,preview,
+      shared_catalog:result.catalog_version,shared_snapshot:result.snapshot_id,shared_ability:ability.ref,
       draft_only:true,cancelled:["request","response"],reloaded:true,zero_hit:true,unconfigured:true,controlled_interview:questions.length}))
   }catch(e){
     console.error(errors,requests.map(r=>r.action),(await editor.innerText({timeout:500}).catch(()=>"")).slice(0,620))

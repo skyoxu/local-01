@@ -1,19 +1,8 @@
 """ADR-0053. Bounded, author-only capability candidates for the dependency viewer."""
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
-
 from . import kb_capabilities as kb, kb_group, kb_reader_io as io
 from .kb_reader_io import require
 from . import kb_graph_terms as localized
-
-PACK = "logs/kb/capability-v2.6/author/"
-RECEIPT = "57199c9b2551bef1c091c0757c4ed7611e9ab1c3f6720882e2021f5becbc12a4"
-SNAPSHOT = "kbc-365d668d7e98551589fe43b8"
-VERSION = "2026.12.6"
-ENTRY = "reader25.py"
-PAGE = 32
-
 
 def segments(groups, text):
     # Never treat a generated title as a quote. Keep source lines on each query.
@@ -82,19 +71,10 @@ def _map(view, parts, rows, raw):
 
 def _page(parts, offset):
     require(0 <= offset < len(parts), "invalid_request")
-    selected = parts[offset:offset + PAGE]
-    queries = [dict(command="query", id=str(i), text=part["text"], level="L2", profile="D", limit=10)
-               for i, part in enumerate(selected)]
-    with TemporaryDirectory() as directory:
-        pin, view = kb._prepare(io.root(), Path(directory), pack=PACK, receipt_hash=RECEIPT,
-                                snapshot=SNAPSHOT, version=VERSION, readers=(ENTRY, "evidence.py"))
-        body = dict(schema="local-capability.request.v2", mode="author", snapshot_id=SNAPSHOT,
-                    filter_sha256=pin["filter_sha256"], items=queries)
-        result, code = io.call(directory, [ENTRY, "--mode", "author", "--view-sha256", pin["view_sha256"]],
-                               body, timeout=22)
-        rows = kb._validate(view, queries, result, code)
-        edges = _map(view, selected, rows, result["items"])
-    return dict(status="ok", snapshot_id=SNAPSHOT, catalog_version=VERSION, edges=edges,
+    selected = parts[offset:offset + kb.BATCH_LIMIT]
+    view, rows, items = kb.author_batch(selected)
+    edges = _map(view, selected, rows, items)
+    return dict(status="ok", snapshot_id=kb.SNAPSHOT, catalog_version=kb.VERSION, edges=edges,
                 offset=offset, scanned=len(selected), total=len(parts),
                 truncated=any(r["total"] > len(r["matches"]) for r in rows))
 

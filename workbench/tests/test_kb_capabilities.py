@@ -14,6 +14,11 @@ class ReaderTests(TestCase):
     def setUp(self):
         self.enterContext(patch.dict("os.environ",LOCAL01_KB_ROOT=str(ROOT)))
 
+    def test_author_catalog_is_pinned_to_v26(self):
+        self.assertEqual(kb.PACK, "logs/kb/capability-v2.6/author/")
+        self.assertEqual(kb.SNAPSHOT, "kbc-365d668d7e98551589fe43b8")
+        self.assertEqual(kb.VERSION, "2026.12.6")
+
     def test_no_fallback_or_truncation(self):
         with patch.object(kb.io,"call") as child:
             with patch.dict("os.environ",LOCAL01_KB_ROOT=""):
@@ -30,6 +35,7 @@ class ReaderTests(TestCase):
             self.assertIn(r["status"], ("hit","multiple"),r)
             self.assertEqual(native.call_count,1)
             self.assertEqual(r["snapshot_id"],kb.SNAPSHOT)
+            self.assertEqual(r["catalog_version"],kb.VERSION)
             self.assertEqual(r["segments"],QUERIES)
             self.assertTrue(any(a["ref"]=="inventory.reject_full@0.1.0"
                                 for m in r["candidates"] for a in m["abilities"]))

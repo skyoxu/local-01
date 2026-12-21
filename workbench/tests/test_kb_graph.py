@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
-from workbench import kb_graph as graph
+from workbench import kb_capabilities as kb, kb_graph as graph
 
 ROOT = Path(__file__).resolve().parents[3] / "local04"
 PARTS = [dict(group=str(i), lines=[i+1], text=t, facts=[str(i)]) for i, t in enumerate(
@@ -51,12 +51,12 @@ class CandidateTests(TestCase):
         self.assertEqual(len(edges), 1)
         self.assertEqual([a["ref"] for a in edges[0]["abilities"]], ["a","b"])
 
-    @skipUnless((ROOT/graph.PACK/"bundle.zip").is_file(), "requires frozen author package")
+    @skipUnless((ROOT/kb.PACK/"bundle.zip").is_file(), "requires frozen author package")
     def test_native_batch(self):
         with patch.dict("os.environ", LOCAL01_KB_ROOT=str(ROOT)):
             result = graph.lookup(PARTS, 0)
         self.assertEqual(result["status"], "ok", result)
-        self.assertEqual(result["snapshot_id"], graph.SNAPSHOT)
+        self.assertEqual(result["snapshot_id"], kb.SNAPSHOT)
         self.assertEqual(result["scanned"], 4)
         self.assertEqual({e["group"] for e in result["edges"]}, {"0","1"})
         self.assertIn("inventory.reject_full@0.1.0", [a["ref"] for e in result["edges"] for a in e["abilities"]])
@@ -86,7 +86,7 @@ class CandidateTests(TestCase):
         self.assertFalse(graph.localized.ambiguous("Block", "格挡", texts[0]))
         self.assertTrue(graph.localized.ambiguous("Shield", "格挡", texts[0]))
 
-    @skipUnless((ROOT/graph.PACK/"bundle.zip").is_file(), "requires frozen author package")
+    @skipUnless((ROOT/kb.PACK/"bundle.zip").is_file(), "requires frozen author package")
     def test_chinese_verbs_find_supported_english_candidates(self):
         parts = [dict(PARTS[0], group=str(i), text=t) for i,t in enumerate([
             "从抽牌堆抽五张牌进入手牌", "选一张加入牌组", "敌方生命值降至0", "三选一奖励", "格挡"])]
