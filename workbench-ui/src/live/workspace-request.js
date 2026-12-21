@@ -272,13 +272,13 @@ function bindArtifactCatalog(api, selectedProject, selection, workspace, control
       const valid = () => current() && selectedProject().revision === revision && !signal?.aborted;
       const stale = () => new Error("原文或项目已变化，请重新核对当前版本。");
       if (!valid()) throw stale();
-      const {focus, request_id, action:kind, key, text} = fields;
+      const {focus, request_id, action:kind, key, text, offset} = fields;
       const result = await api("/api/kb/review", {
-        name:project.name, project_id:project.id, revision, request_id, focus, action:kind, key, text,
+        name:project.name, project_id:project.id, revision, request_id, focus, action:kind, key, text, ...(kind==="graph"?{offset}:{}),
       }, {signal});
       if (!valid() || result?.workspace_id !== owner || result.name !== project.name ||
           result.project_id !== project.id || result.revision !== revision || result.key !== key || result.text !== text ||
-          result.request_id !== request_id || result.action !== kind ||
+          result.request_id !== request_id || result.action !== kind || result.offset !== offset ||
           ["fact","group","line","kind","version_id","sha256","result_id"].some(k => result.focus?.[k] !== focus[k]))
         throw stale();
       return {...result, valid};

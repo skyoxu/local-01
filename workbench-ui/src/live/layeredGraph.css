@@ -1,0 +1,36 @@
+/* ADR-0031. Keep the path compact and the full fact graph independently navigable. */
+.lg-tabs,.lg-bar,.lg-path,.lg-path>div,.lg-bar strong{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.lg-tabs{margin-bottom:10px}
+.lg-pane:not([hidden]){display:flex;flex:1;min-height:365px}
+.lg-pane[hidden]{display:none!important}
+.lg-body{color:#263950;overflow-wrap:anywhere;min-height:0;overflow:auto;padding:4px 2px 18px}
+body.ls :is(.lg-tabs,.lg-body) button,.lg-body :is(input,select){
+  display:inline-flex;align-items:center;gap:6px;background:white;color:#234873;border:1px solid #d2deec;
+  border-radius:9px;padding:7px 11px;margin:0;font:14px/1.45 system-ui,"Microsoft YaHei",sans-serif;
+  text-align:left;max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}
+body.ls :is(.lg-tabs,.lg-body) button:enabled:hover{background:#eaf3ff;color:#16396a;border-color:#82afe5}
+body.ls :is(.lg-tabs,.lg-body) button[aria-pressed=true]{background:#e7f1ff;color:#134c98;border-color:#8eb5ed;font-weight:600}
+body.ls .lg-body button.lg-run{background:#215bbb;color:#fff}
+body.ls .lg-body button.lg-run:enabled:hover{background:#13458e;color:white}
+.lg-body button:disabled{opacity:.6}
+.lg-body :is(label,select){min-width:0;max-width:100%}
+.lg-body select{max-width:min(50vw,480px)}
+.lg-body :is(p,span,small),.lg-tabs svg{color:#536682;font-size:14px}
+.lg-body small{display:block;font-weight:400;overflow-wrap:anywhere}
+:is(.lg-tabs,.lg-body) svg{width:17px;height:17px;flex:none}
+.lg-path{align-items:flex-start;margin:18px 0}
+.lg-path>div{flex:1;align-items:flex-start;flex-wrap:nowrap;min-width:min(100%,220px)}
+.lg-path>div>svg{margin-top:40px;color:#3371bf}
+.lg-step,.lg-map>div{background:#f6f9fe;border:1px solid #dae4f2;border-radius:14px;padding:14px;min-width:0}
+.lg-step{flex:1;border-top:3px solid #4479cc;line-height:1.65}
+.lg-step b,.lg-map b{display:block;margin:4px 0 8px;font-size:16px}
+.lg-body summary{cursor:pointer;color:#195baa;margin-top:8px}
+.lg-source,.lg-link{margin-top:10px;background:white;padding:10px;border:1px solid #dde6f1;border-radius:10px}
+.lg-source span{display:block;margin-top:6px}
+body.ls .lg-body :is(.lg-source,.lg-link) button{margin:6px 4px 0 0}
+.lg-map{display:grid;grid-template-columns:1fr 1fr 1.6fr;gap:10px;align-items:start}
+.lg-map>div{display:flex;flex-direction:column;gap:6px;max-height:46dvh;overflow:auto}
+body.ls .lg-body .lg-map>div>button{display:block;width:100%;flex-shrink:0}
+.lg-map .lg-bar{margin-top:10px}
+@media(max-width:850px){.lg-map{grid-template-columns:1fr 1fr}.lg-map>div:last-child{grid-column:1/-1}
+.lg-path{flex-direction:column}.lg-path>div{width:100%}.lg-path>div>svg{transform:rotate(90deg)}}

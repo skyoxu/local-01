@@ -6,7 +6,7 @@ import './knowledge.css'
 
 type Detail=Focus&{version_id:string;sha256:string;line:number}
 type Action='group'|'review'|'open'|'visual'|'visual-open'
-export type Lookup={action:Action;focus:Detail;request_id:string;key?:string;text?:string}
+export type Lookup={action:Action|'graph';offset?:number;focus:Detail;request_id:string;key?:string;text?:string}
 type Source={source:string;revision:string;path?:string}
 type Reference={key:string;title:string;summary:string;source:string;revision:string;locator:string;sha256:string
   reasons:string[];difference:string;scope:string;comparison:string;question:string;matched:string[]}
@@ -14,7 +14,7 @@ type Visual={ref:string;title:string;provenance:Source;entry_sha256:string;diffe
   reasons:string[];retired:boolean;retired_dependencies:string[];details?:{perception_cues?:string[];feedback?:{muted?:string}}}
 type Item={text:string;id:string;status:string;truncated:boolean;searched?:number;candidates?:Reference[]
   suggestion?:string;question?:string;difference?:string;findings?:{kind:string;quote:string;reason:string}[]}
-type Result={group?:GroupResult;status:string;snapshot_id?:string;catalog_version?:string;reason?:string;items?:Item[]
+type Result=import('./graphLayers.ts').GraphPage & {group?:GroupResult;status:string;snapshot_id?:string;catalog_version?:string;reason?:string;items?:Item[]
   body?:string;entry?:Reference|Visual;truncated?:boolean;searched_count?:number;candidates?:Visual[]
   missing?:{ref:string;reason:string}[]}
 export type Receipt={result:Result;quote:string;valid:()=>boolean}

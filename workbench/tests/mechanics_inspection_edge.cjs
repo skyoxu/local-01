@@ -64,6 +64,29 @@ async function run(){
       }else{
         assert.equal(await checks.locator('[data-tone=pass]').count(),6);
       }
+      const graphRequests=[];
+      page.on('request',request=>{if(request.url().endsWith('/api/kb/review'))graphRequests.push(request)});
+      await modal.getByRole('tab',{name:'依赖关系图'}).click();
+      const path=modal.getByRole('region',{name:'游玩路径'});
+      await path.waitFor();
+      assert.match(await path.innerText(),sample.incomplete?/有据步骤 3 . 4/:/有据步骤 3 . 3/);
+      await path.getByRole('button',{name:/#2 · draw/}).click();
+      await path.getByText('回到起始状态').waitFor();
+      await path.locator('summary').first().click();
+      assert.match(await path.locator('.lg-source').first().innerText(),/第 1 行\s*抽牌/);
+      await path.getByText('定位明细').first().click();
+      await modal.locator('.rg-anchor .rg-card').waitFor();
+      assert.match(await modal.locator('.rg-anchor .rg-card').getAttribute('data-hint'),/^draw/);
+      await modal.getByText('聚焦机制的能力').click();
+      const map=modal.getByRole('region',{name:'能力与机制'});
+      await map.waitFor();
+      assert.equal(graphRequests.length,0);
+      assert.equal(await map.getByText('匹配本版能力').isDisabled(),true);
+      assert.match(await map.innerText(),/仅当前工作稿/);
+      await map.getByRole('searchbox').fill('能量');
+      await map.getByRole('button',{name:/触发 · turn/}).click();
+      await modal.locator('.rg-anchor .rg-card[data-hint^=turn]').waitFor();
+      await modal.getByRole('tab',{name:'GDD各阶段核验'}).click();
       const impact=await inspect('data-rule-impacts',/energy[\s\S]*写入[\s\S]*读取条件/);
       assert.ok((await impact.locator('button:enabled').count())>=2);
       const cycles=await inspect('data-play-cycles',/自环 · 有可达出口/);

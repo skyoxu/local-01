@@ -4,7 +4,7 @@ import {InspectionEdit,type Target} from './InspectionEdit.tsx'
 import type {RevisionEvents} from './useInspectionSession.ts'
 import {InspectionTabs} from './InspectionTabs.tsx'
 import {MechanicsTable} from './MechanicsTable.tsx'
-import {DependencyGraph} from './DependencyGraph.tsx'
+import {LayeredGraph} from './LayeredGraph.tsx'
 import {ruleRows,rowName,issueSources,type MechanicReport,type RuleRow} from './mechanicRows.ts'
 import {RuleObservations,type Explanations} from './RuleObservations.tsx'
 import './prototype.css'
@@ -157,7 +157,8 @@ export function PrototypeCheck({revision,message,project,version,filename,sha,ga
   </section>
   return <>
     <InspectionTabs message={message} count={report?.mechanisms.length} jump={focus?.seq} checks={<>{recovery}{issues}{checks}</>} footer={footer}
-      graph={active=>report?<DependencyGraph active={active} key={report.result_id+':'+focus?.seq} report={report} start={focus?.id}/>:empty}
+      graph={active=>report?<LayeredGraph active={active} key={JSON.stringify([project,version,sha,report.result_id,current,focus?.seq])}
+        pin={current&&report.working_gdd?{version,sha,result:report.result_id}:undefined} report={report} start={focus?.id}/>:empty}
       mechanics={report?<MechanicsTable key={report.result_id} report={report} source={{filename,version,hash:sha}}
         edit={current?locate:undefined}/>:empty}/>
     {target&&<InspectionEdit {...{target,project,version,sha}} revision={{saving:revision.saving,saved:draft=>{

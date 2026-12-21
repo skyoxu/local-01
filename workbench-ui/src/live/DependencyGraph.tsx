@@ -17,7 +17,7 @@ function Depth({label,value,change}:{label:string;value:number;change:(v:number)
   </select></label>
 }
 
-export function DependencyGraph({report,active,start}:{report:MechanicReport;active:boolean;start?:string}){
+export function DependencyGraph({report,active,start,related}:{report:MechanicReport;active:boolean;start?:string;related?:(id:string)=>void}){
   const rows=useMemo(()=>ruleRows(report),[report])
   const index=useMemo(()=>indexGraph(rows),[rows])
   const initial=(start&&index.items.get(start))||index.roots[0]||[...index.items.values()].find(r=>index.down.get(r.id)?.length)||index.items.values().next().value
@@ -27,7 +27,7 @@ export function DependencyGraph({report,active,start}:{report:MechanicReport;act
   const [guide,showGuide]=useState(false)
   const guideButton=useRef<HTMLButtonElement>(null)
   const entry=history.current[cursor],view=entry.view
-  const [picked,select]=useState<string|undefined>(start)
+  const [picked,select]=useState<string|undefined>(start?'n:'+start:undefined)
   const graph=useMemo(()=>projectGraph(index,view),[index,view])
   const focusRow=index.items.get(view.focus)
   const focusId=view.mode==='overview'||!focusRow?undefined:view.grouped?'g:'+focusRow.group:'n:'+focusRow.id
@@ -87,6 +87,9 @@ export function DependencyGraph({report,active,start}:{report:MechanicReport;act
           <BookOpen/>使用说明和实例</button>
       </div>
       <div className="mg-actions">
+        {related&&!guide&&!overview&&focusRow&&<button type="button" onClick={()=>{
+          maximize(false);related(focusRow.group)
+        }}>聚焦机制的能力</button>}
         {guide?<button type="button" onClick={resume}><ArrowLeft/>返回{modes.find(([id])=>id===view.mode)?.[1]}</button>:<>
           <button type="button" aria-label="后退" data-hint="后退" disabled={!cursor} onClick={()=>move(cursor-1)}><ArrowLeft/></button>
           <button type="button" aria-label="前进" data-hint="前进" disabled={cursor===history.current.length-1} onClick={()=>move(cursor+1)}><ArrowRight/></button>

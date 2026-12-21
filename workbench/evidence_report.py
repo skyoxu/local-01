@@ -157,6 +157,8 @@ def project(db, scope, source, docs, current, prior, worker, interrupted):
             result["mechanics"] = {key:report[key] for key in
                 ("result_id", "source", "mechanisms", "quantities", "verified_fact_count")}
             result["mechanics"].update(_transitions(report, projection, analysis))
+            from .gds_sources import _source_id
+            result["mechanics"]["working_gdd"] = source["id"] == _source_id(scope[1], "generated", job["version_id"])
             result["mechanics"]["comparison"] = payload.get("comparison", {})
         except (ValueError, KeyError, TypeError, ProjectError):
             card.update(state="unknown", diagnostic="evidence_changed")

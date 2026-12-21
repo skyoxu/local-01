@@ -2,7 +2,8 @@
 type Ref = {name:string; line_text?:string; line:number; excerpt:string}
 type Fact = {id:string; kind:string; status:'explicit'|'inferred'|'open'; detail:string|null
   quantity_id?:string|null; sources:Ref[]; evidence_status:string; depends_on:string[]}
-export type MechanicReport={result_id:string;mechanisms:{id:string;title:string;facts:Fact[]}[]
+export type MechanicReport={result_id:string;transitions?:import('./graphLayers.ts').Transition[];transition_total?:number;working_gdd?:boolean;
+  mechanisms:{id:string;title:string;facts:Fact[]}[]
     comparison?:{affected?:{id:string;reason:string;dependency?:string}[]}
   quantities?:{id:string;label:string}[]}
 const kinds:Record<string,string>={trigger:'触发',condition:'条件',result:'结果',constraint:'限制',exception:'例外',
