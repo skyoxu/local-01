@@ -30,12 +30,15 @@ export function useAbilityMap(index:ReturnType<typeof sourceIndex>,pin?:Pin){
         version_id:pin.version,sha256:pin.sha,result_id:pin.result}
       const {artifacts}=current()
       const edges:Link[]=[]
+      const checks:Array<()=>boolean>=[]
+      const pinned=()=>checks.every(check=>check())
       let offset=0,total=0,truncated=false
       do{
         const response=await artifacts('kb',{action:'graph',focus,offset,request_id:crypto.randomUUID()},{signal})
         if(signal.aborted)return
         const {result:r,valid}=response
-        if(!valid()){say(stale);return}
+        checks.push(valid)
+        if(!pinned()){say(stale);return}
         if(r.status!=='ok'){say(errors[r.status]||'无法核实 v2.6 创作包或查询结果。');return}
         if(r.snapshot_id!=='kbc-365d668d7e98551589fe43b8'||r.catalog_version!=='2026.12.6'||
           !r.edges||r.offset!==offset||!r.scanned||r.scanned<1||r.scanned>32||
@@ -44,7 +47,7 @@ export function useAbilityMap(index:ReturnType<typeof sourceIndex>,pin?:Pin){
         }
         edges.push(...r.edges)
         total=r.total;offset+=r.scanned;truncated ||= !!r.truncated
-        if(offset===total)set({edges,valid,version:r.catalog_version,truncated})
+        if(offset===total)set({edges,valid:pinned,version:r.catalog_version,truncated})
         else say('正在比对原文 · '+offset+' / '+total)
       }while(offset<total)
       say('')

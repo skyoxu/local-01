@@ -7,22 +7,28 @@ from unittest.mock import patch
 from workbench import kb_graph as graph
 
 ROOT = Path(__file__).resolve().parents[3] / "local04"
-PARTS = [dict(group=str(i), lines=[i+1], text=t) for i, t in enumerate(
+PARTS = [dict(group=str(i), lines=[i+1], text=t, facts=[str(i)]) for i, t in enumerate(
     ["背包满时不入包", "Each turret recovers independently", "work:Inside", "All turrets share a cooldown"])]
 
 
 class CandidateTests(TestCase):
     def test_verified_only(self):
-        item = dict(status="explicit", evidence_status="verified", sources=[dict(line=1, excerpt="Keep")])
+        item = dict(id="x", status="explicit", evidence_status="verified", sources=[dict(line=1, excerpt="Keep")])
         group = dict(id="a", title="Generated", facts=[item, dict(item, evidence_status="withdrawn",
                                                                sources=[dict(line=2, excerpt="Skip")])])
-        self.assertEqual(graph.segments([group], "Keep\nSkip"), [dict(text="Keep", lines=[1], group="a")])
+        self.assertEqual(graph.segments([group], "Keep\nSkip"), [dict(text="Keep", lines=[1], group="a", facts=["x"])])
 
     def test_unrelated_statements_do_not_change_the_match(self):
-        facts = [dict(status="explicit", evidence_status="verified", sources=[dict(line=i, excerpt=q)])
+        facts = [dict(id=str(i), status="explicit", evidence_status="verified", sources=[dict(line=i, excerpt=q)])
                  for i, q in [(1,"Get a clue"), (3,"背包满时不入包")]]
         parts = graph.segments([dict(id="a", facts=facts)], "Get a clue\n\n背包满时不入包")
         self.assertEqual([p["lines"] for p in parts], [[1], [3]])
+
+    def test_same_line_different_claims(self):
+        facts = [dict(id=k, status="explicit", evidence_status="verified", sources=[dict(line=1, excerpt=q)])
+                 for k, q in [("a", "draw"), ("b", "discard"), ("c", "draw")]]
+        parts = graph.segments([dict(id="a", facts=facts)], "draw then discard")
+        self.assertEqual([p["facts"] for p in parts], [["a","c"], ["b"]])
 
     def test_unavailable(self):
         with patch.dict("os.environ", LOCAL01_KB_ROOT=""):

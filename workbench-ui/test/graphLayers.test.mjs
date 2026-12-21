@@ -24,8 +24,10 @@ test('same label cannot bridge different resource balances',()=>{
   assert.deepEqual(trace(steps[0],from),[steps[0]])
 })
 test('full reference versions remain distinct and many-to-many',()=>{
-  const link={group:'m',abilities:[{ref:'a@1'},{ref:'a@2'}]}
-  const {abilities,byGroup}=mapLinks([link,link,{...link,group:'n'}])
+  const link={facts:['draw'],group:'m',abilities:[{ref:'a@1',title:'Draw'},{ref:'a@2',title:'Draw'}]}
+  const {abilities,byGroup,byFact}=mapLinks([link,link,{...link,group:'n'}])
+  assert.deepEqual([...byFact.get('draw')],['Draw'])
+  assert.ok(!byFact.has('discard'))
   assert.equal(abilities.size,2)
   assert.deepEqual([...abilities.get('a@2').groups],['m','n'])
   assert.equal(byGroup.get('m').length,2)

@@ -3,7 +3,7 @@ import type {MechanicReport} from './mechanicRows.ts'
 
 export type Transition={step:number;origin:string;event:string;destination:string;mode:string
   facts:string[];guards:string[];updates:string[]}
-export type Link={group:string;ref:string;title:string;lines:number[];abilities:{ref:string;title:string}[]
+export type Link={facts:string[];group:string;ref:string;title:string;lines:number[];abilities:{ref:string;title:string}[]
   basis:string;relation:string;strength:string;signals:string[];reason:string;matched:string}
 export type GraphPage={status:string;snapshot_id?:string;catalog_version?:string;edges?:Link[]
   offset?:number;scanned?:number;total?:number;truncated?:boolean}
@@ -43,6 +43,7 @@ export function trace(start:Move,from:Map<number,Move[]>){
 
 export function mapLinks(edges:Link[]){
   const byGroup=new Map<string,Link[]>()
+  const byFact=new Map<string,Set<string>>()
   const abilities=new Map<string,{title:string;groups:Set<string>}>()
   for(const link of edges){
     const list=byGroup.get(link.group)||[]
@@ -50,9 +51,14 @@ export function mapLinks(edges:Link[]){
     byGroup.set(link.group,list)
     for(const a of link.abilities){
       const item=abilities.get(a.ref)||{title:a.title,groups:new Set<string>()}
+      for(const fact of link.facts){
+        const labels=byFact.get(fact)||new Set<string>()
+        labels.add(a.title)
+        byFact.set(fact,labels)
+      }
       item.groups.add(link.group)
       abilities.set(a.ref,item)
     }
   }
-  return {byGroup,abilities}
+  return {byGroup,abilities,byFact}
 }

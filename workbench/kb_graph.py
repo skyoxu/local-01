@@ -23,14 +23,14 @@ def segments(groups, text):
             # Adjacent facts in an extraction need not be adjacent in the GDD.
             # Do not let an unrelated line change polarity or supply context.
             kb_group.verified(dict(group, title=""), text)
-            by_line = {}
+            indexed = {}
             for fact in group["facts"]:
                 if fact["evidence_status"] == "verified" and fact["status"] == "explicit":
                     for ref in fact["sources"]:
-                        by_line.setdefault(ref["line"], []).append(ref)
-            for refs in by_line.values():
-                for part in kb_group.chunks("", [refs]):
-                    parts.append(dict(part, group=group["id"]))
+                        key = (ref["line"], ref["excerpt"])
+                        indexed.setdefault(key, {})[fact["id"]] = None
+            for (line, quote), facts in indexed.items():
+                parts.append(dict(text=quote.strip(), lines=[line], group=group["id"], facts=list(facts)))
     return parts
 
 
@@ -46,7 +46,7 @@ def _map(view, parts, rows, raw):
             entry = hit["entry"]
             abilities = [dict(ref=a["ref"], title=a["title"]) for a in entry["abilities"]
                          if (hit["ref"], a["ref"]) in supports]
-            edges.append(dict(group=part["group"], lines=part["lines"], ref=hit["ref"],
+            edges.append(dict(group=part["group"], lines=part["lines"], facts=part["facts"], ref=hit["ref"],
                               title=entry["title"], sha256=entry["sha256"], abilities=abilities,
                               matched=hit["matched"], basis=hit["basis"], relation=hit["relation"],
                               strength=evidence["strength"], candidate_only=evidence.get("candidate_only", True),

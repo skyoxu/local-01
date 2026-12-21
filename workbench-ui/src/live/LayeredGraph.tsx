@@ -24,16 +24,17 @@ export function LayeredGraph({report,active,start,pin}:Props){
   const [ability,filter]=useState('')
   const [query,search]=useState('')
   const kb=useAbilityMap(index,pin)
-  const {byGroup,abilities}=useMemo(()=>mapLinks(kb.data?.edges||[]),[kb.data])
+  const {byGroup,abilities,byFact}=useMemo(()=>mapLinks(kb.data?.edges||[]),[kb.data])
   const current=(selected&&from.get(selected.before)?.find(s=>s.step===selected.step))||steps.find(s=>s.facts.some(id=>facts.get(id)?.f.kind==='core_loop'))||steps[0]
   const route=current?trace(current,from):[]
   const last=route.at(-1)
   const next=last?from.get(last.after)||[]:[]
   const eligible=abilities.get(ability)?.groups
+  const matches=(id:string)=>(byGroup.get(id)||[]).filter(e=>!eligible||e.abilities.some(a=>a.ref===ability))
   const groups=report.mechanisms.filter(g=>(!eligible||eligible.has(g.id))&&
-    [g.title,...(byGroup.get(g.id)||[]).map(e=>e.title)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+    [g.title,...matches(g.id).map(e=>e.title)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
   const chosen=groups.find(g=>g.id===group)||groups[0]
-  const links=(byGroup.get(chosen?.id)||[]).filter(e=>!eligible||e.abilities.some(a=>a.ref===ability))
+  const links=matches(chosen?.id)
   function drill(id:string){focus(old=>({id,key:old.key+1}));switchTo('detail')}
   function related(id:string){search('');filter('');choose(id);switchTo('ability')}
   function sources(ids:string[]){
@@ -54,7 +55,7 @@ export function LayeredGraph({report,active,start,pin}:Props){
     for(const id of s.facts){
       const g=facts.get(id)!.group
       titles.add(g.title)
-      for(const e of byGroup.get(g.id)||[])for(const a of e.abilities)names.add(a.title)
+      for(const title of byFact.get(id)||[])names.add(title)
     }
     return <div className="lg-step" key={s.step}>
       <span>#{s.step} · {modeLabels[s.mode]||'规则转移'}</span>
@@ -123,7 +124,7 @@ export function LayeredGraph({report,active,start,pin}:Props){
             {!e.abilities.length&&<small>尚无直接关联的能力</small>}
             <details><summary>匹配依据 · 引文行 {e.lines.join('、')}</summary>
               <div>{e.matched} · {e.signals.join('、')}</div><div>{e.reason}</div>
-              {chosen.facts.filter(f=>facts.has(f.id)).flatMap(f=>f.sources)
+              {chosen.facts.filter(f=>facts.has(f.id)&&e.facts.includes(f.id)).flatMap(f=>f.sources)
                 .filter(r=>e.lines.includes(r.line)).map((r,j)=><p key={j}>第 {r.line} 行　{r.excerpt}</p>)}
             </details>
           </div>)}
