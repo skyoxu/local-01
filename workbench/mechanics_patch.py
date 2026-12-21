@@ -120,7 +120,7 @@ def _collect(source, raw, normalized):
     for fact in facts.values():
         fact["depends_on"] = [key for key in fact["depends_on"] if key in facts]
     rules._verify_dependencies(facts, report)
-    rules.verify_distinct_claims(groups, lines, report)
+    rules.verify_distinct_claims(groups, lines, report, labels=existing)
     if not problems:
         return None
     plan = dict(base=raw, source=source.metadata, issues={k:sorted(v) for k,v in problems.items()},

@@ -181,7 +181,9 @@ def _verify_mode_transition(references, start, end, words, event, complete):
             raise ValueError("The mode transition needs a separate input event and state conditions.")
 
 
-def verify_distinct_claims(mechanisms, lines, report=None):
+def verify_distinct_claims(mechanisms, lines, report=None, *, labels=None):
+    from .mechanics_effects import independent
+
     def conflict(left, right, reason):
         if report is None:
             raise ValueError(reason)
@@ -203,11 +205,12 @@ def verify_distinct_claims(mechanisms, lines, report=None):
                 if fact["kind"] in _ACTION_FACTS:
                     claims = ownership[(fact["kind"], ref["source_id"], ref["line"])]
                     shared = fact["kind"] == "trigger" and mechanism["id"] in grounded
-                    for old_start, old_end, owner, other in claims:
+                    for old_start, old_end, owner, prior, citation in claims:
                         if (start < old_end and old_start < end and owner != mechanism["id"]
-                                and not (shared and owner in grounded)):
-                            conflict(other, fact["id"], "Overlapping action evidence belongs to more than one mechanism.")
-                    claims.append((start, end, mechanism["id"], fact["id"]))
+                                and not (shared and owner in grounded)
+                                and not independent(prior, citation, fact, ref, labels)):
+                            conflict(prior["id"], fact["id"], "Overlapping action evidence belongs to more than one mechanism.")
+                    claims.append((start, end, mechanism["id"], fact, ref))
                     number = ref["line"]
                     if number not in line_words:
                         line_words[number] = _normalized(lines[number - 1][1])

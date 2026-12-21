@@ -121,7 +121,7 @@ def _inspect(source, plan):
         if not facts:
             return None
         rules._verify_dependencies(facts, isolate)
-        rules.verify_distinct_claims(retained, lines, isolate)
+        rules.verify_distinct_claims(retained, lines, isolate, labels={q["id"]: q["label"] for q in raw["quantities"]})
         if not any(f.get("review_reason") for f in facts.values()):
             break
     verified, isolated = [], []

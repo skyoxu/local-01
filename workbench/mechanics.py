@@ -194,7 +194,7 @@ class MechanicSource:
                 verify_row(facts.values(), lines, row["line"], roles, row["row_id"],
                            scope_lines=self.review.connected_lines, complete=not review_metadata["review_lines"])
         _verify_dependencies(facts)
-        verify_distinct_claims(mechanisms.values(), lines)
+        verify_distinct_claims(mechanisms.values(), lines, labels=quantities)
         warnings = quantity_warnings(facts.values(), lines)
         bound_row = scope.get("focused_row") or (
             {"row_id": scope["row_id"], "line": scope["line"]} if scope["kind"] == "table_row" else None
