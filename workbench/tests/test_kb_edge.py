@@ -74,7 +74,7 @@ class StudioTests(unittest.TestCase):
         server.execution.adapters = {"opencode": interview(prompts)}
 
         def configure(expect, send):
-            expect("configured")
+            expect("configured", check_pairing=True)
             self.assertEqual(counts["dispatches"], initial)
             os.environ["LOCAL01_KB_ROOT"] = str(KB)
             send({})

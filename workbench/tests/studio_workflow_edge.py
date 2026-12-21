@@ -34,18 +34,27 @@ def harness(server, suite, profile, exercise, *, script=None, **data):
             def send(payload):
                 print(json.dumps(payload), file=proc.stdin, flush=True)
 
-            def expect(stage):
+            # ADR-0035/53. A long Edge exercise may outlive its single-use launch ticket.
+            pairing_checked = False
+
+            def expect(stage, *, check_pairing=False):
+                nonlocal pairing_checked
                 phase = proc.stdout.readline().strip()
                 if phase != stage:
                     proc.wait(timeout=12)
                     raise AssertionError(f"{suite}/{stage} got {phase}: {proc.stderr.read()[-2400:]}")
+
+                if check_pairing:
+                    assert server.browser_sessions.used(ticket)
+                    pairing_checked = True
 
             send(dict(stage=suite, bootstrap=pair.as_uri(), profile=str(profile), **data))
             exercise(expect, send)
             stdout, stderr = proc.communicate(timeout=50)
             if proc.returncode:
                 raise AssertionError(stderr[-2400:])
-            assert server.browser_sessions.used(ticket)
+            if not pairing_checked:
+                assert server.browser_sessions.used(ticket)
             return json.loads(stdout)
         finally:
             timer.cancel()
