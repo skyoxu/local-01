@@ -21,3 +21,17 @@ class ExtractionAudit(unittest.TestCase):
         self.assertNotIn("untested_counters", inspect(data, {"trigger"}, explain=True))
         data["steps"][-1]["facts"] = ["unverified"]
         self.assertNotIn("untested_counters", inspect(data, {"trigger"}, explain=True))
+
+    def test_resource_review_separates_open_balances_from_telemetry(self):
+        from workbench.playable_model import _parse
+        from workbench.playable_audit import resource_review
+        data = model(step("begin", "mine", "begin", update="ore+=1"),
+                     step("begin", "report", "done", update="visits+=1"),
+                     step("begin", "use", "done", "ore>=1", "ore-=1"),
+                     values=["ore=0", "visits=0"], resources=["ore"])
+        steps = _parse(data, {"trigger"})[5]
+        self.assertEqual(resource_review(steps, {"ore"}, False), ["visits"])
+        self.assertEqual(resource_review(steps, {"ore"}, True), [])
+        self.assertEqual(resource_review(steps, {"ore", "visits"}, True), ["visits"])
+        self.assertIn("eligibility and affordability", PROMPT)
+        self.assertIn("spent or reserved", PROMPT)

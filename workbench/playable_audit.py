@@ -34,3 +34,11 @@ def untested_counters(steps):
                 needed.update(inputs)
         if len(needed) == before:
             return sorted(counters - needed)
+
+
+def resource_review(steps, resources, declared):
+    """ADR-0054. Separate an unused counter from a proven missing prerequisite."""
+    counters = set(untested_counters(steps))
+    # A closed description may include telemetry. On an open description
+    # we cannot tell which independent balances were meant to gate actions.
+    return sorted(counters & resources if declared else counters)
