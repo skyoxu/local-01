@@ -73,6 +73,37 @@ def mechanics_change(db, scope, job, source):
                 affected=affected, changed_lines=impact["review_lines"])
 
 
+def _transitions(report, projection, analysis):
+    """ADR-0046/47. Project declared steps only, without asserting reachability or closing a loop."""
+    from . import playable_model
+
+    model = report.get("playability")
+    rows = model.get("steps") if isinstance(model, dict) else None
+    if (not isinstance(rows, list) or report["source"] != report["origin_source"]
+            or report.get("input_scope", {}).get("kind") != "complete_gdd"):
+        return dict(transition_total=0, transitions=[])
+    view = dict(transition_total=len(rows), transitions=[])
+    if analysis["scope"] == "unavailable":
+        return view
+    verified = {f["id"] for m in projection["mechanisms"] for f in m["facts"]}
+    # Use the same bounded parser and group semantics as the inspection. In particular,
+    # dropping a rejected earlier option cannot make its fallback an independent step.
+    parsed = playable_model._parse(model, verified)
+    modes = parsed[6]
+    omitted = {item["step"] for item in analysis.get("omitted", ())}
+    for branches in parsed[5].values():
+        for event, destination, facts, _, _, _, index in branches:
+            if index + 1 in omitted:
+                continue
+            row = rows[index]
+            origin = row["origin"]
+            view["transitions"].append(dict(step=index + 1, origin=origin, event=event,
+                                            destination=destination, facts=facts, mode=modes[origin, event],
+                                            guards=row["guards"], updates=row["updates"]))
+    view["transitions"].sort(key=lambda edge: edge["step"])
+    return view
+
+
 def project(db, scope, source, docs, current, prior, worker, interrupted):
     if source is None:
         return {}
@@ -119,12 +150,13 @@ def project(db, scope, source, docs, current, prior, worker, interrupted):
                 card.update(state="historical", retry=False)
                 continue
             from .prototype_gate import classify
-            _, analysis = classify({**report, "task_id": job["task_id"]}, source, docs[0], explain=True,
+            projection, analysis = classify({**report, "task_id": job["task_id"]}, source, docs[0], explain=True,
                                    history=(db, scope))
             result["analysis"] = analysis
             result["mechanics_ready"] = not analysis["issues"]
             result["mechanics"] = {key:report[key] for key in
                 ("result_id", "source", "mechanisms", "quantities", "verified_fact_count")}
+            result["mechanics"].update(_transitions(report, projection, analysis))
             result["mechanics"]["comparison"] = payload.get("comparison", {})
         except (ValueError, KeyError, TypeError, ProjectError):
             card.update(state="unknown", diagnostic="evidence_changed")

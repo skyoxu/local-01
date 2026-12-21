@@ -1,0 +1,76 @@
+"""ADR-0046/47. Only declared, source-bound steps appear in the inspection graph."""
+import json
+from unittest import TestCase
+
+from workbench.tests.evidence_service import EvidenceService
+from workbench.tests.test_mechanics import GDD, native_result
+from workbench.tests.test_mechanics_patch import source
+from workbench.tests.test_playable_model import model, step
+from workbench.tests import test_save_evidence as samples
+
+
+class Transitions(EvidenceService, TestCase):
+    graph = None
+
+    def respond(self, work, directory):
+        reply = samples.Delivery.respond(self, work, directory)
+        if work.pillars or self.graph is None:
+            return reply
+        return {"text": json.dumps(dict(native_result(self.sent[-1]), playability=self.graph))}
+
+    def read(self):
+        self.save(GDD)
+        jobs = self.wait_for(lambda rows: len(rows) == 3 and all(j["state"] == "completed" for j in rows))
+        view = self.report(jobs[0])["save_evidence"]
+        self.assertEqual(self.report(jobs[0])["save_evidence"]["mechanics"], view["mechanics"])
+        self.assertEqual(len(self.sent), 1)
+        return view["mechanics"]
+
+    def test_old_report_never_turns_dependencies_into_steps(self):
+        report = self.read()
+        self.assertTrue(any(f["depends_on"] for m in report["mechanisms"] for f in m["facts"]))
+        self.assertEqual((report["transitions"], report["transition_total"]), ([], 0))
+
+    def test_preserves_directed_choice_and_only_exact_verified_fact_ids(self):
+        self.graph = model(
+            dict(step("begin", "choose", "loot", "coin>=0", "coin+=1"), mode="choice",
+                 facts=["trigger", "result"], private="omit"),
+            dict(step("loot", "back", "begin"), facts=["trigger", "early"]),
+            dict(step("begin", "choose", "map"), mode="choice", facts=["map"]),
+            dict(step("map", "back", "begin"), facts=["overflow"]),
+            dict(step("map", "return", "begin"), facts=["missing"]))
+        report = self.read()
+        self.assertEqual(report["transition_total"], 5)
+        self.assertEqual(report["transitions"], [
+            dict(step=1, origin="begin", event="choose", destination="loot", mode="choice",
+                 guards=["coin>=0"], updates=["coin+=1"], facts=["trigger", "result"]),
+            dict(step=3, origin="begin", event="choose", destination="map", mode="choice",
+                 guards=[], updates=[], facts=["map"])])
+        facts = {f["id"]: f for m in report["mechanisms"] for f in m["facts"]}
+        for edge in report["transitions"]:
+            for key in edge["facts"]:
+                self.assertEqual(facts[key]["evidence_status"], "verified")
+                self.assertTrue(facts[key]["sources"])
+
+    def test_incomplete_branch_does_not_create_a_fallback(self):
+        self.graph = model(dict(step("begin", "go", "other"), mode="ordered", facts=["missing"]),
+                           dict(step("begin", "go", "done"), mode="ordered"),
+                           step("begin", "look", "map"))
+        report = self.read()
+        self.assertEqual(report["transition_total"], 3)
+        edge, = report["transitions"]
+        self.assertEqual((edge["step"], edge["event"], edge["mode"]), (3, "look", "deterministic"))
+
+    def test_revised_origin_or_unavailable_evidence_never_replays_old_steps(self):
+        from workbench.evidence_report import _transitions
+        original = dict(source_id="draft", revision=1)
+        report = dict(source=original, origin_source=original, input_scope=dict(kind="complete_gdd"),
+                      playability=model(step("begin", "go", "done")))
+        self.assertEqual(_transitions(report, {}, dict(scope="unavailable"))["transitions"], [])
+        report["source"] = dict(original, revision=2)
+        self.assertEqual(_transitions(report, {}, dict(scope="complete"))["transitions"], [])
+
+    def test_prompt_retains_exceptions_and_requires_explicit_transitions(self):
+        prompt = source().prompt("").splitlines()[0]
+        for instruction in ("exceptions", "failure", "decision", "explicit fact IDs", "never infer a return"):
+            self.assertIn(instruction, prompt)
