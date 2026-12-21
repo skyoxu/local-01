@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 from . import kb_capabilities as kb, kb_group, kb_reader_io as io
 from .kb_reader_io import require
+from . import kb_graph_terms as localized
 
 PACK = "logs/kb/capability-v2.6/author/"
 RECEIPT = "57199c9b2551bef1c091c0757c4ed7611e9ab1c3f6720882e2021f5becbc12a4"
@@ -36,14 +37,22 @@ def segments(groups, text):
 
 def _map(view, parts, rows, raw):
     supports = {(e["from"], e["to"]) for e in view["edges"] if e["kind"] == "supports"}
+    direct = {}
+    for ref, key in supports:
+        if view.get("nodes", {}).get(key, {}).get("level") == "L1":
+            direct.setdefault(ref, set()).add(key)
     edges = []
     for part, row, result in zip(parts, rows, raw, strict=True):
+        start = len(edges)
+        rejected = {hit["ref"] for hit in row["matches"] if hit["relation"] in ("different_effect", "insufficient")}
         for hit, original in zip(row["matches"], result["matches"], strict=True):
             evidence = original["comparison"]
             if (hit["basis"] == "work" or evidence["strength"] not in ("strong", "reviewed")
                     or hit["relation"] not in ("related", "equivalent")):
                 continue
             entry = hit["entry"]
+            if localized.ambiguous(entry["title"], hit["matched"], part["text"]):
+                continue
             abilities = [dict(ref=a["ref"], title=a["title"]) for a in entry["abilities"]
                          if (hit["ref"], a["ref"]) in supports]
             edges.append(dict(group=part["group"], lines=part["lines"], facts=part["facts"], ref=hit["ref"],
@@ -52,6 +61,22 @@ def _map(view, parts, rows, raw):
                               strength=evidence["strength"], candidate_only=evidence.get("candidate_only", True),
                               query_lines=evidence.get("lines", []), signals=evidence.get("signals", []),
                               reason=evidence["reason"]))
+        # Complement exact labels with action/object evidence, never projected game instances.
+        seen = {e["ref"] for e in edges[start:]}
+        for ref, matched in localized.hints(part["text"]):
+            node = view.get("nodes", {}).get(ref)
+            if ref in seen or ref in rejected or not node or node["level"] != "L2":
+                continue
+            abilities = [dict(ref=key, title=view["nodes"][key]["title"])
+                         for key in sorted(direct.get(ref, ()))]
+            if not abilities:
+                continue
+            seen.add(ref)
+            edges.append(dict(group=part["group"], lines=part["lines"], facts=part["facts"], ref=ref,
+                              title=node["title"], sha256=node["sha256"], abilities=abilities,
+                              matched=matched, basis="localized", relation="related", strength="candidate",
+                              candidate_only=True, query_lines=[], signals=["中文动作与对象"],
+                              reason="同一条已核实原文中出现相关动作与对象，仅作为候选。"))
     return edges
 
 

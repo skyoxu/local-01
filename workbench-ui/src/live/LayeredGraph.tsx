@@ -8,7 +8,7 @@ import {useAbilityMap,type Pin} from './useAbilityMap.ts'
 import type {MechanicReport} from './mechanicRows.ts'
 import './layeredGraph.css'
 
-const layers=[['loop','核心循环',Repeat2],['ability','能力',Boxes],['detail','机制依赖',Network]] as const
+const layers=[['loop','核心循环',Repeat2],['ability','Capability',Boxes],['detail','机制依赖',Network]] as const
 type Layer=typeof layers[number][0]
 type Props={report:MechanicReport;active:boolean;start?:string;pin?:Pin}
 const modeLabels:Record<string,string>={choice:'玩家选择',random:'随机分支',ordered:'按序判断',unknown:'顺序未定',deterministic:'规则转移'}
@@ -47,7 +47,7 @@ export function LayeredGraph({report,active,start,pin}:Props){
         <strong>{g.title} · {role[f.kind]||f.kind}</strong>
         {f.sources.map((r,i)=><div key={i}><span>{r.name} · 第 {r.line} 行</span> {r.excerpt}</div>)}
         <button type="button" onClick={()=>drill(id)}><Focus/>定位明细</button>
-        {layer==='loop'&&<button type="button" onClick={()=>related(g.id)}>查看关联能力</button>}
+        {layer==='loop'&&<button type="button" onClick={()=>related(g.id)}>查看关联 Capability</button>}
       </div>
     })
   }
@@ -62,7 +62,7 @@ export function LayeredGraph({report,active,start,pin}:Props){
       <span>#{s.step} · {modeLabels[s.mode]||'规则转移'}</span>
       <b>{[...titles].join('、')}</b>
       <div>{s.origin} → {s.event} → {s.destination}</div>
-      {!!names.size&&<small>能力候选 · {[...names].slice(0,2).join('、')}{names.size>2?' 等':''}</small>}
+      {!!names.size&&<small> Capability 候选 · {[...names].slice(0,2).join('、')}{names.size>2?' 等':''}</small>}
       {!!s.guards.length&&<div>条件　{s.guards.join(' 且 ')}</div>}
       {!!s.updates.length&&<div>变化　{s.updates.join('、')}</div>}
       <details><summary>原文依据 · {s.facts.length}</summary>{sources(s.facts)}</details>
@@ -110,18 +110,18 @@ export function LayeredGraph({report,active,start,pin}:Props){
       {!!cues.length&&<details open={!steps.length&&!design.length}><summary>核心循环与反馈原文 · {cues.length}</summary>
         {sources(cues.map(e=>e.f.id))}</details>}
     </section>}
-    {layer==='ability'&&<section className="lg-body" aria-label="能力与机制">
+    {layer==='ability'&&<section className="lg-body" aria-label="Capability 与机制">
       <div className="lg-bar">
         <button type="button" className="lg-run" disabled={!kb.available||kb.busy} onClick={()=>{
           filter('');kb.load()
-        }}>{kb.busy?'正在匹配…':kb.data?'重新匹配':'匹配本版能力'}</button>
+        }}>{kb.busy?'正在匹配…':kb.data?'重新匹配':'匹配本版 Capability'}</button>
         <span role="status">{kb.message||(!kb.available?'仅当前工作稿的已核实原文可匹配。':kb.data?
-          'Local 04 v2.6 · '+kb.data.version+' · '+abilities.size+' 项能力候选'+(kb.data.truncated?' · 每段仅取前 10 项':''):
+          'Local 04 v2.6 · '+kb.data.version+' · '+abilities.size+' 项 Capability 候选 · 涉及 '+[...byGroup.values()].filter(list=>list.some(e=>e.abilities.length)).length+' / '+report.mechanisms.length+' 项机制'+(kb.data.truncated?' · 目录每段取前 10 项，另补中文动作匹配':''):
           '按原文在本机比对 Local 04 v2.6，不调用模型，不改稿。')}</span>
       </div>
-      <p>能力与机制可以多对多关联。仅列出候选，未匹配的独立设计仍保留。</p>
+      <p>Capability 与机制可以多对多关联。仅列出候选，未匹配的独立设计仍保留。</p>
       <div className="lg-map">
-        <div><b>能力 · {abilities.size}</b>
+        <div><b>Capability · {abilities.size}</b>
           <button type="button" aria-pressed={!eligible} onClick={()=>{filter('');search('')}}>全部机制 · {report.mechanisms.length}</button>
           {[...abilities].map(([ref,a])=><button type="button" key={ref} aria-pressed={ability===ref}
             onClick={()=>{filter(ref);search('')}}>{a.title} · {a.groups.size}<small>{ref}</small></button>)}
@@ -134,9 +134,9 @@ export function LayeredGraph({report,active,start,pin}:Props){
         </div>
         <div>{chosen?<><b>{chosen.title}</b>
           {links.map((e,i)=><div key={i} className="lg-link">
-            <strong>{e.title}</strong><small>{e.ref}</small>
+            <strong>{e.title}</strong>{e.basis==='localized'&&<small>中文动作匹配 · 候选</small>}<small>{e.ref}</small>
             {e.abilities.map(a=><button key={a.ref} type="button" onClick={()=>{filter(a.ref);search('')}}>{a.title}</button>)}
-            {!e.abilities.length&&<small>尚无直接关联的能力</small>}
+            {!e.abilities.length&&<small>尚无直接关联的 Capability</small>}
             <details><summary>匹配依据 · 引文行 {e.lines.join('、')}</summary>
               <div>{e.matched} · {e.signals.join('、')}</div><div>{e.reason}</div>
               {chosen.facts.filter(f=>facts.has(f.id)&&e.facts.includes(f.id)).flatMap(f=>f.sources)

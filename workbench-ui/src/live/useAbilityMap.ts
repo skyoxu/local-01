@@ -52,7 +52,7 @@ export function useAbilityMap(index:ReturnType<typeof sourceIndex>,pin?:Pin){
       }while(offset<total)
       say('')
     }catch{
-      if(!signal.aborted)say('未能核对当前稿的能力候选，请确认操作权限和原稿版本后重试。')
+      if(!signal.aborted)say('未能核对当前稿的 Capability 候选，请确认操作权限和原稿版本后重试。')
     }finally{
       if(!signal.aborted){wait(false);pending.current=undefined}
     }

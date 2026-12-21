@@ -58,7 +58,7 @@ type GroupCandidate={ref:string;title:string;summary:string;sha256:string
 type GroupResult={segments?:{lines:number[];text:string}[];candidates?:GroupCandidate[];suppressed?:number}
 
 const basisLabels:Record<string,string>={
-  title:'机制名',alias:'别名',translation:'跨语言词条',capability:'关联能力',identifier:'标识',
+  title:'机制名',alias:'别名',translation:'跨语言词条',capability:'关联 Capability',identifier:'标识',
   behavior:'行为与上下文',context:'上下文佐证',scope:'规则适用范围',term:'术语',statement:'原句',reviewed:'已核对的局部规则',
 }
 
@@ -84,7 +84,7 @@ function GroupReferences({data}:{data:GroupResult&Pick<Result,'status'|'snapshot
         第 {h.segment+1} 段 · {basisLabels[h.basis]||'参考'} · {h.matched} · {h.relation==='equivalent'?'局部规则相符':relations[h.relation]||'仅供参考'}
       </small>)}
       {row.abilities.length>0&&<details className="ls-kb-source">
-        <summary>关联能力 · {row.abilities.map(a=>a.title).join('、')}</summary>
+        <summary>关联 Capability · {row.abilities.map(a=>a.title).join('、')}</summary>
         {row.abilities.map(a=><div key={a.ref}><small>{a.ref}</small>{a.summary}</div>)}
       </details>}
       <details className="ls-kb-source">

@@ -77,11 +77,11 @@ async function run(){
       await path.getByText('定位明细').first().click();
       await modal.locator('.rg-anchor .rg-card').waitFor();
       assert.match(await modal.locator('.rg-anchor .rg-card').getAttribute('data-hint'),/^draw/);
-      await modal.getByText('聚焦机制的能力').click();
-      const map=modal.getByRole('region',{name:'能力与机制'});
+      await modal.getByText('聚焦机制的 Capability').click();
+      const map=modal.getByRole('region',{name:'Capability 与机制'});
       await map.waitFor();
       assert.equal(graphRequests.length,0);
-      assert.equal(await map.getByText('匹配本版能力').isDisabled(),true);
+      assert.equal(await map.getByText('匹配本版 Capability').isDisabled(),true);
       assert.match(await map.innerText(),/仅当前工作稿/);
       await map.getByRole('searchbox').fill('能量');
       await map.getByRole('button',{name:/触发 · turn/}).click();

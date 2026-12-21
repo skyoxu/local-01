@@ -60,3 +60,40 @@ class CandidateTests(TestCase):
         self.assertEqual(result["scanned"], 4)
         self.assertEqual({e["group"] for e in result["edges"]}, {"0","1"})
         self.assertIn("inventory.reject_full@0.1.0", [a["ref"] for e in result["edges"] for a in e["abilities"]])
+
+    def test_localized_hints_require_direct_catalog_support_and_positive_evidence(self):
+        ref = "definition.g:card-draw-hand-management@0.1.0"
+        key = "card.hand@0.1.0"
+        view = dict(nodes={ref: dict(level="L2", title="Draw", sha256="hash"),
+                           key: dict(level="L1", title="Hand management")},
+                    edges=[{"kind":"supports", "from":ref, "to":key}])
+
+        def match(text):
+            return graph._map(view, [dict(PARTS[0], text=text)], [dict(matches=[])], [dict(matches=[])])
+
+        edge, = match("回合开始抽 5 张牌进入手牌")
+        self.assertEqual(edge["abilities"], [dict(ref=key, title="Hand management")])
+        self.assertTrue(edge["candidate_only"])
+        self.assertEqual(edge["basis"], "localized")
+        for text in ["本轮不能抽牌", "抽牌堆", "手牌", "选一张牌", "不采用抽牌"]:
+            self.assertEqual(match(text), [])
+        view["edges"].clear()
+        self.assertEqual(match("抽牌"), [])
+
+    def test_catalog_disagreement_and_shared_block_alias(self):
+        texts = ["每次防御获得4点格挡", "在完美格挡窗口内招架"]
+        self.assertEqual([graph.localized.ambiguous("Parry", "格挡", text) for text in texts], [True, False])
+        self.assertFalse(graph.localized.ambiguous("Block", "格挡", texts[0]))
+        self.assertTrue(graph.localized.ambiguous("Shield", "格挡", texts[0]))
+
+    @skipUnless((ROOT/graph.PACK/"bundle.zip").is_file(), "requires frozen author package")
+    def test_chinese_verbs_find_supported_english_candidates(self):
+        parts = [dict(PARTS[0], group=str(i), text=t) for i,t in enumerate([
+            "从抽牌堆抽五张牌进入手牌", "选一张加入牌组", "敌方生命值降至0", "三选一奖励", "格挡"])]
+        with patch.dict("os.environ", LOCAL01_KB_ROOT=str(ROOT)):
+            result = graph.lookup(parts, 0)
+        self.assertEqual(result["status"], "ok")
+        for i,title in enumerate(["Hand management","Deck building","Health management","Upgrade choice","Block"]):
+            names = {a["title"] for e in result["edges"] if e["group"]==str(i) for a in e["abilities"]}
+            self.assertIn(title, names)
+            self.assertNotIn("Parry", names)

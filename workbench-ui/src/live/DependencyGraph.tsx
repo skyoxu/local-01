@@ -89,7 +89,7 @@ export function DependencyGraph({report,active,start,related}:{report:MechanicRe
       <div className="mg-actions">
         {related&&!guide&&!overview&&focusRow&&<button type="button" onClick={()=>{
           maximize(false);related(focusRow.group)
-        }}>聚焦机制的能力</button>}
+        }}>聚焦机制的 Capability</button>}
         {guide?<button type="button" onClick={resume}><ArrowLeft/>返回{modes.find(([id])=>id===view.mode)?.[1]}</button>:<>
           <button type="button" aria-label="后退" data-hint="后退" disabled={!cursor} onClick={()=>move(cursor-1)}><ArrowLeft/></button>
           <button type="button" aria-label="前进" data-hint="前进" disabled={cursor===history.current.length-1} onClick={()=>move(cursor+1)}><ArrowRight/></button>

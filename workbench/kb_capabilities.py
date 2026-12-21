@@ -53,8 +53,7 @@ def _project(view, links, match):
     for key in links[ref]:
         target = view["nodes"][key]
         if target["level"]=="L1":
-            names = target.get("translations") or [target["title"]]
-            abilities.append(dict(ref=key,title=names[0],summary=target["summary"]))
+            abilities.append(dict(ref=key,title=target["title"],summary=target["summary"]))
     relation = match["comparison"]["relation"]
     require(relation in ("related","equivalent","different_effect","insufficient"))
     require(isinstance(match["matched"],str))
