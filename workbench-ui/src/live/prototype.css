@@ -14,7 +14,7 @@ body.ls .ls-inspection-heading button.ls-recheck:enabled:is(:hover,:focus-visibl
   padding:10px 14px;border-radius:10px}
 .ls-prototype-grid small{grid-column:1/-1;line-height:1.5;color:var(--muted)}
 .ls-prototype [data-tone=observed] b{color:#1759ad}
-.ls-prototype [data-tone=pass] b{color:#0a7454}
+.ls-prototype [data-tone=pass] b,.ls-prototype [data-tone=scoped] b{color:#0a7454}
 .ls-prototype [data-tone=block] b,.ls-prototype[data-gate=blocked] h3{color:#a12620}
 .ls-prototype [data-tone=warning] b,.ls-stages [data-status=warning] b{color:#865111}
 .ls-rule-issue{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;

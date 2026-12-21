@@ -14,20 +14,28 @@ type Problem={code:string;reason?:string;lines?:number[];facts?:string[];fact_id
 export type Gate={state:string;usable_extractions?:number;layers:Record<string,string>;blockers:number;warnings:number;source_id?:string
   analysis?:Explanations & {steps_total?:number;steps_traversed?:number;states?:number;recovered?:boolean
     targets_total?:number;targets_reached?:number;missing_values?:string[];incomplete?:string[]
-    untested_counters?:string[]
+    untested_counters?:string[];resource_review?:string[];conflict_method?:string
+    depth?:{status:string;states?:number;evaluations?:number;rules?:number;stalls?:number
+      shortages?:number;without_exit?:number;conflicts?:number}
     unwitnessed?:{step:number;origin:string;event:string;reason:string;guard?:string}[]
     omitted?:{step:number;reason:string}[];checks:Record<string,string>;scope:string;pending:string[];issues:Problem[];findings:Problem[]}}
 type Ref={name:string;sha256:string;line:number;excerpt:string}
 type Layers=Record<string,{status:string;applicability?:string;findings?:{status:string;code:string;sources?:Ref[]}[]}>
 const titles:Record<string,string>={G1:'文档结构与引用',G2:'数值与单位一致性',G3:'规则分支与场景',G4:'数值叠加与复算',
   B1:'初始化',B2:'循环与恢复',B3:'规则冲突',B4:'必要目标可达性',B5:'运行中软锁',B6:'必要资源'}
-const labels:Record<string,string>={pass:'通过',not_applicable:'不适用',block:'阻塞',warning:'待验证'}
+const labels:Record<string,string>={pass:'通过',scoped:'已建模范围内通过',not_applicable:'不适用',block:'阻塞',warning:'待验证'}
 type Analysis=NonNullable<Gate['analysis']>
 const skipped:Record<string,string>={invalid_step:'无法解析规则表达式',unverified_facts:'缺少已核实的原文依据',
   duplicate_update:'同一步多次修改同一变量，结算顺序不明确',incomplete_event:'同一事件有未核实的分支',
   missing_value:'读取时尚未赋值',invalid_value:'变量类型不一致或数值超出范围'}
 function checkNote(graph:Analysis,key:string){
   if(graph.scope==='unavailable')return '没有可核实的状态转移记录。'
+  if(key==='B6'&&graph.resource_review?.length)return '有 '+graph.resource_review.length+' 个数量未参与决策，请核对持有和使用条件。'
+  const d=graph.depth
+  if(key==='B2'&&d?.without_exit)return '有 '+d.without_exit+' 个状态没有找到通往已声明出口的路径。'
+  if(key==='B5'&&d?.stalls)return '有 '+d.stalls+' 个非终止状态未找到能改变状态的操作。'
+  if(key==='B6'&&d?.shortages)return '有 '+d.shortages+' 个停滞状态涉及资源不足。'
+  if(key==='B3'&&d?.conflicts)return '同一事件存在不同的确定性结果，请核对条件和优先级。'
   const notes:Record<string,string>={
     B1:'尚未找到从初始状态出发的明确操作。',
     B2:'尚无法确认所有循环都能退出或恢复。',
@@ -38,23 +46,47 @@ function checkNote(graph:Analysis,key:string){
     B6:'尚无法确认所有路径上的资源都足以继续。'}
   return notes[key]
 }
+// ADR-0054. Raw path evidence and the compressed proof use different budgets.
+function DepthNote({graph}:{graph:Analysis}){
+  const d=graph.depth
+  if(!d)return null
+  const stopped:Record<string,string>={state_limit:'达到深度检查的状态上限',rule_limit:'达到规则计算上限',
+    variable_limit:'变量数量超出安全范围',invalid:'部分转移无法可靠计算',ambiguous:'存在不确定分支',
+    open_counter:'起点存在可无限重复的计数操作'}
+  return <p data-play-depth="">
+    {d.status==='exhausted'?<>深度检查已遍历 {d.states} 个等价状态，计算 {d.evaluations} 次。
+      {d.rules!==graph.steps_traversed&&<>其中触发了 {d.rules} 条规则，路径图保留快速检查的原始记录。</>}
+      结论仅适用于当前已建模的规则。</>:
+      <>{stopped[d.status]||'深度检查未完成'}，仅保留有依据的单项结论。</>}
+  </p>
+}
+function scopedNote(graph:Analysis,key:string){
+  const notes:Record<string,string>={B2:'每个可达状态都存在通往合法出口的路径。',
+    B3:graph.conflict_method==='static'?'确定性事件没有互相重叠的分支。':'遍历中未发现同一事件产生互斥结果。',
+    B4:'已在压缩后的状态中找到全部已声明目标。',
+    B5:'每个非终止状态都有改变状态的后续操作。',
+    B6:'已声明的资源均有赋值，未发现因资源不足而停滞的状态。'}
+  return notes[key]
+}
 function PlayabilityChecks({graph}:{graph:Analysis}){
   return <>
     <h4>原型可执行性</h4>
     {graph.recovered&&<p>已从本次提取的修补记录恢复状态图，仅按本版已核实的明细复算。</p>}
     {graph.steps_total!==undefined&&<p data-play-progress="">
-      探索了 {graph.states} 个状态，走过 {graph.steps_traversed} / {graph.steps_total} 条转移规则。
-      {graph.scope==='limit'?'已达计算上限，保留已走通的路径。':graph.scope==='partial'?'仅覆盖部分路径，完整流程仍需试玩验证。':''}
+      快速检查探索了 {graph.states} 个状态，走过 {graph.steps_traversed} / {graph.steps_total} 条转移规则。
+      {graph.scope==='limit'?'已达快速检查上限，保留已走通的路径。':graph.scope==='partial'?'仅覆盖部分路径，完整流程仍需试玩验证。':''}
     </p>}
+    <DepthNote graph={graph}/>
     <div className="ls-prototype-grid">{Object.entries(graph.checks).map(([key,value])=>
       <div key={key} data-check={key} data-tone={value}>
         <span>{titles[key]}</span>
         <b>{value==='observed'?(key==='B1'?'已走通开局':'已找到路径'):labels[value]}</b>
+        {value==='scoped'&&<small>{scopedNote(graph,key)}</small>}
         {value==='warning'&&<small>{graph.findings.some(f=>f.code===key&&f.reason==='conflict')?
           '已发现可能冲突的分支，请核对下方路径。':checkNote(graph,key)}</small>}
       </div>)}</div>
     {!!graph.unwitnessed?.length&&<details data-play-unwitnessed="">
-      <summary>查看 {graph.unwitnessed.length} 条未走通的规则</summary>
+      <summary>查看快速检查未走通的 {graph.unwitnessed.length} 条规则</summary>
       {graph.unwitnessed.map(item=><p key={item.step}>转移规则 #{item.step} · {item.origin} → {item.event} · {
         item.reason==='guard_excluded'?<>按当前提取的规则，进入该状态时无法满足 <code>{item.guard}</code>。</>:
         item.reason==='budget'?'本次计算达到上限，尚未找到路径。':

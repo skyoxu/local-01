@@ -55,7 +55,13 @@ async function run(){
       const checks=modal.locator('.ls-prototype-grid');
       assert.equal(await checks.locator('[data-check]').count(),6);
       if(sample.excluded){
-        assert.equal(await checks.locator('[data-tone=warning]').count(),4);
+        assert.equal(await checks.locator('[data-tone=warning]').count(),1);
+        assert.equal(await checks.locator('[data-tone=scoped]').count(),3);
+        assert.equal(await checks.locator('[data-tone=observed]').count(),2);
+        assert.match(await checks.locator('[data-check=B6]').innerText(),/待验证/);
+        assert.match(await checks.locator('[data-check=B6]').innerText(),/持有和使用条件/);
+        assert.match(await checks.locator('[data-check=B3]').innerText(),/已建模范围内通过/);
+        assert.match(await modal.locator('[data-play-depth]').innerText(),/深度检查已遍历/);
         await inspect('data-play-unwitnessed',/转移规则 #4 .*无法满足 energy<=0/);
         await inspect('data-play-counters',/uses/);
         assert.equal(await modal.locator('[data-play-omitted]').count(),0);
