@@ -296,3 +296,22 @@ test("prior mechanics corrections resume at the next round or confirm a pinned e
     await request;
   }
 });
+
+test("pending extraction checks only the original operation without dispatch or retry",async()=>{
+  const job={kind:"mechanics",state:"unknown",source_id:"gdd",event_id:"old",version_id:"v",attempt:7,
+    task_id:"original",operation_id:"op",generation:0,diagnostic:"write_outcome_review"};
+  const view={...current,save_evidence:{jobs:[job]}};
+  const h=await panel(view), controls=h.get("rule-checks");
+  await assert.rejects(controls.reconcileMechanics({...job,task_id:"other"}));
+  const check=controls.reconcileMechanics(job);
+  await assert.rejects(controls.reconcileMechanics(job));
+  assert.equal(h.last().route,"/api/projects/execution/control");
+  assert.equal(h.last().body.action,"reconcile");
+  assert.equal(h.last().body.task_id,"original");
+  h.last().resolve({project_id:"one",operation_id:"op",task_id:"original",run:{generation:0},status:"completed"});
+  await next();
+  assert.equal(h.last().route,read);
+  h.last().resolve(current);
+  assert.equal(await check,true);
+  assert.deepEqual(h.requests.map(r=>r.route),[read,"/api/projects/execution/control",read]);
+});

@@ -14,6 +14,7 @@ export const reasons:Record<string,string>={invalid_prototype_focus:'回答内�
   pillar_source_too_large:'原稿和机制超出评审输入上限',invalid_executor:'原执行器不可用',
   executor_unavailable:'执行器不可用',assessment_failed:'核验未完成',invalid_mechanics_result:'提取结果无法按原文核实',
   provider_free_limit:'免费额度已达上限',model_call_failed:'模型调用失败',outcome_unknown:'请先核对原任务回执',
+  write_outcome_review:'原回执需要重新核对，尚未采用。',
   rules_changed:'核验规则已更新',save_interrupted:'保存后检查中断',access_expired:'原操作授权已失效'}
 
 
@@ -24,7 +25,12 @@ export function oversized(job:Job){
   return job.kind==='mechanics'&&job.diagnostic==='mechanics_input_too_large'
 }
 
+export function canReadReceipt(job:Job){
+  return job.kind==='mechanics'&&job.state==='unknown'&&
+    (job.diagnostic==='outcome_unknown'||job.diagnostic==='write_outcome_review')
+}
+
 export function inspectionJob(job:Job){
   return job.kind==='mechanics'&&(job.can_recheck||job.state!=='completed'&&
-    (oversized(job)||job.retry||job.correction))
+    (canReadReceipt(job)||oversized(job)||job.retry||job.correction))
 }

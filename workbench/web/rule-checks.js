@@ -109,6 +109,25 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       return receipt.recovered;
     });
   };
+  panel.reconcileMechanics = async job => {
+    const request = openRequest();
+    if (!request || !isCurrent(request) || request.projectId !== panel.evidence?.project_id ||
+        panel.evidence.source_status !== "current" || !panel.evidence.save_evidence?.jobs.includes(job) ||
+        job.kind!=="mechanics" || job.state!=="unknown" || !job.task_id || !job.operation_id ||
+        !Number.isInteger(job.generation) || !["outcome_unknown","write_outcome_review"].includes(job.diagnostic))
+      throw new Error("请核对原任务和所选版本。");
+    const {task_id,operation_id,generation}=job;
+    const result = await panel.runMechanics(request,job.source_id,async()=>{
+      const receipt=await api("/api/projects/execution/control",{
+        name:request.name,project_id:request.projectId,task_id,operation_id,generation,action:"reconcile",
+      });
+      if (receipt.project_id!==request.projectId || receipt.task_id!==task_id ||
+          receipt.operation_id!==operation_id || receipt.run?.generation!==generation)
+        throw new Error("原任务回执不匹配。");
+      return receipt.status;
+    });
+    return result==="completed";
+  };
   panel.retryEvidence = async (job, verify) => {
     const request = openRequest();
     if (job.kind==="mechanics") {

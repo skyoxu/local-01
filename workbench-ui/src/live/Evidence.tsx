@@ -12,7 +12,7 @@ import { chat, id } from './native.ts'
 import {InspectionRepair,InspectionReselect} from './InspectionRoute.tsx'
 import type { useDelivery, DeliveryView } from './Delivery.tsx'
 import './evidence.css'
-import {type Job,states,reasons,stages,verdicts,oversized,inspectionJob} from './evidenceJob.ts'
+import {type Job,states,reasons,stages,verdicts,canReadReceipt,oversized,inspectionJob} from './evidenceJob.ts'
 import type {MechanicReport} from './mechanicRows.ts'
 type Evidence = {version_id:string; prototype?:Gate; jobs:Job[]
   comparison?:{changed?:string[];reused?:Record<string,{inputs:string;rule:string}>;parent_version?:string}
@@ -25,7 +25,7 @@ export type Snapshot = {active_evidence?:string[];source_status?:'current'|'hist
   layers?:Record<string,{status:string}>;save_evidence?:Evidence}
 type Panel = HTMLDetailsElement & {selectSource:(id:string)=>boolean; evidence?:Snapshot; pillarReview:(job:Job, list:HTMLOListElement)=>void
    renderLayers?:(container:HTMLElement,reports:Snapshot['layers'])=>void
-   refreshPrototype?:(receipt:string)=>void;retryEvidence?:(job:Job)=>Promise<void>}
+   refreshPrototype?:(receipt:string)=>void;reconcileMechanics?:(job:Job)=>Promise<boolean>;retryEvidence?:(job:Job)=>Promise<void>}
 const panel=()=>id('rule-checks') as Panel
 const read=()=>panel()?.evidence
 // AD-10/11. Pin visible details to the same project, source and version as the delivery tree.
@@ -193,7 +193,11 @@ function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
   const title={layers:'阶段核验',mechanics:'机制提取',pillars:'支柱评审'}[job.kind]
   async function retry(){
     wait(true);fail('')
-    try{await panel().retryEvidence!(job)}
+    try{
+      if(canReadReceipt(job)){
+        if(!await panel().reconcileMechanics!(job))fail('原结果仍待核对，本次没有重新提取。')
+      }else await panel().retryEvidence!(job)
+    }
     catch{fail('重试未确认，请核对当前版本、操作权与原任务。')}
     finally{wait(false)}
   }
@@ -209,6 +213,8 @@ function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
     </>}
     {job.diagnostic&&<div>{reasons[job.diagnostic]??job.diagnostic}</div>}
     {job.preview&&<MechanicsPreview view={job.preview}/>}
+    {canReadReceipt(job)&&read()?.source_status==='current'&&
+      <button type="button" disabled={locked} onClick={retry}>{busy?'正在核对…':'核对原回执'}</button>}
     {job.can_refresh&&job.state==='completed'&&read()?.source_status==='current'&&
       <button type="button" disabled={locked} onClick={retry}>重新提取机制</button>}
     {job.can_recheck&&<button type="button" disabled={locked} onClick={retry}>重新核验已保存的回包</button>}
