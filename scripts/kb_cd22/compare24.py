@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 from .compare23 import HERE, BUNDLE, PIN, FILES, TARGET
 from .controls23 import CHECKS, EXTRA
-from .gate import SRC, check, encode, ENV, freeze, items, OUT, read, sha
+from .gate import RELEASES, SRC, check, encode, ENV, freeze, items, OUT, read, sha
 from .replay import run
 from .queries24 import inputs
 
@@ -17,10 +17,15 @@ ZIP = "519eded7d858defef31884ad7ffe50e91ccb58444721fbe9c93ec7b133897cd3"
 
 
 def install(temp,version):
+    check(version in ("23", "24"), "unsupported comparison version")
     latest = version=="24"
-    path = BUNDLE.parents[1]/"capability-v2.4/evaluation" if latest else BUNDLE
+    path = RELEASES/"v2.4/evaluation" if latest else BUNDLE
     pin = ZIP if latest else PIN
-    r = read(path/"receipt.json")
+    receipt = (path/"receipt.json").read_bytes()
+    expected = ("a60192eea17fbb7600f224638762aca3828d55155520a7c85fc645b8f94ca630" if latest else
+                "45c532ffbad08b13278d36ee0512c1a17c94d53ea8da25c3264d0de69155db27")
+    check(sha(receipt) == expected, "wrong release receipt")
+    r = json.loads(receipt)
     check(r in read(SRC/("v"+version)/"receipts.json") and r["mode"]=="evaluation"
           and r["zip_sha256"]==pin==sha((path/"bundle.zip").read_bytes()),"release")
     folder = Path(temp)/version
@@ -66,6 +71,10 @@ def controls(folder,r):
 
 
 def main():
+    for package in (BUNDLE, RELEASES/"v2.4/evaluation"):
+        for name in ("receipt.json", "bundle.zip"):
+            if not (package/name).is_file():
+                raise FileNotFoundError(package/name)
     work = list(inputs())
     sizes = {key:sum(len(fields[key]) for _,_,fields in work) for key in "CDEHSN"}
     check(len(work)==100 and sizes["E"]==24590 and sizes["H"]==3246 and sizes["N"]==sizes["S"]

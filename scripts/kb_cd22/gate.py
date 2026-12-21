@@ -11,7 +11,8 @@ from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[2]
 KB = ROOT.parent / 'local04'
-PACK = KB / 'logs/kb/capability-v2.2/evaluation'
+RELEASES = KB / 'kb/releases'
+PACK = RELEASES / 'v2.2/evaluation'
 SRC = KB / 'kb/capabilities'
 BASE = ROOT / 'logs/local01/mechanics-evaluation/kb-a2z'
 AB = BASE / 'details-ab1'

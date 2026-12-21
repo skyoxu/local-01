@@ -9,14 +9,14 @@ from zipfile import ZipFile
 
 from .assess import samples
 from .controls23 import CHECKS, EXTRA
-from .gate import SRC, check, encode, ENV, freeze, items, OUT, PACK, read, sha
+from .gate import SRC, check, encode, ENV, freeze, items, OUT, RELEASES, read, sha
 from .replay import run
 import json
 
 
 HERE = Path(__file__).resolve().parent
 TARGET = OUT.parent/"cd23-9937884c"
-BUNDLE = PACK.parents[1]/"capability-v2.3/evaluation"
+BUNDLE = RELEASES/"v2.3/evaluation"
 FILES = ["reader.py","ranking.py","senses.py","reader23.py","view.json"]
 PIN = "9937884c7e05c0eacf0fd9b07e4a842609e2b4383f2a89f5d5e18bf612899f95"
 

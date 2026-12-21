@@ -37,8 +37,12 @@ def bundle():
 
 
 def samples():
-    meta = read(OUT/'frozen.json')
-    check(meta['stamp']==stamp() and meta['parity']==sha((OUT/'parity.json').read_bytes())
+    raw = (OUT/'frozen.json').read_bytes()
+    meta = json.loads(raw)
+    # Read-only historical evidence predates the release-path migration. Never resume it as a new run.
+    historical = sha(raw) == '4b21305c557a22d88ab73bc31bcc0d83bf37d5d61a24d60b0fb1e56bb8ce8972'
+    expected = '1e55eb9739132689f41cb5ae6cd627cbc8cc61ab58bb4cbdc2b0b2e151a8e53d' if historical else stamp()
+    check(meta['stamp']==expected and meta['parity']==sha((OUT/'parity.json').read_bytes())
           and len(meta['pairs'])==100, 'manifest')
     for name, digest in meta['pairs'].items():
         path = OUT/(name+'.json')

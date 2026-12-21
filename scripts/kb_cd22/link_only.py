@@ -5,11 +5,11 @@ from zipfile import ZipFile
 
 from .assess import samples
 from .risks import is_game
-from .gate import OUT, PACK, SRC, read, check, freeze, sha, native, offline, HEADER, encode
+from .gate import OUT, PACK, RELEASES, SRC, read, check, freeze, sha, native, offline, HEADER, encode
 
 
 def main():
-    old = PACK.parents[1]/'capability-v2.1/evaluation'
+    old = RELEASES/'v2.1/evaluation'
     receipt = read(old/'receipt.json')
     check(receipt in read(SRC/'v21/receipts.json') and receipt['mode']=='evaluation'
           and receipt['zip_sha256']==sha((old/'bundle.zip').read_bytes())

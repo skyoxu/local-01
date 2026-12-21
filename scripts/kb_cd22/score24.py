@@ -2,6 +2,7 @@
 from collections import defaultdict, Counter
 from itertools import zip_longest
 import csv
+import json
 from io import StringIO
 from statistics import median
 
@@ -61,8 +62,12 @@ def update(c, before, now):
 
 
 def score():
-    manifest = read(DEST/"manifest.json")
+    raw = (DEST/"manifest.json").read_bytes()
+    manifest = json.loads(raw)
     stamp = sha(encode([PIN,ZIP]+[sha((HERE/(n+"24.py")).read_bytes()) for n in ("queries","compare","worker")]))
+    # Only the exact sealed pre-migration manifest may use its original producer stamp.
+    if sha(raw) == "421a285ef1f9d827ee79678a2c0436386c498e0323d23252902839dea7097776":
+        stamp = "aa475daa095d6e2f9e38f86ee6d9d0a1c897106441b186713022b15d59f95e4d"
     check(manifest["stamp"]==stamp and manifest["pins"]==[PIN,ZIP],"manifest")
     prev = read(TARGET/"manifest.json")
     check(sha((TARGET/"manifest.json").read_bytes())=="f13c047abc9d9f155620940a1e5c70e5839c1a55184e7c26f93d581031b1e771"
