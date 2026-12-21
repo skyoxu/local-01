@@ -1,5 +1,6 @@
 """ADR-0046. Finite state checks on source-bound observations. No code evaluation."""
 from collections import defaultdict, deque
+from .playable_frontier import Frontier
 from .playable_terms import advance, parse
 
 
@@ -162,8 +163,8 @@ def inspect(model, verified, *, explain=False, witnesses=None):
         if explain and "unverified_facts" not in parsed[7].values():
             from .playable_audit import untested_counters
             result["impacts"] = _impacts(parsed[5])
-            if not result.get("omitted"):
-                result["untested_counters"] = untested_counters(parsed[5])
+            if not result.get("omitted") and (counters := untested_counters(parsed[5])):
+                result["untested_counters"] = counters
         return result
     except (TypeError, KeyError, ValueError):
         return dict(scope="unavailable", checks={k: "warning" for k in _CODES}, findings=[])
@@ -216,11 +217,11 @@ def _cycle(paths, transitions, trapped):
 
 def _check(start, targets, exits, initial, resources, steps, modes, rejected, total, incomplete, closed, explain, witnesses=None):
     omitted = dict(rejected)
-    missing_values, traversed = set(), set()
+    missing_values = set()
     limited = False
     root = (start[0], tuple(sorted(initial.items())))
     prior = {root: None}
-    queue = deque([root])
+    queue = Frontier(root, steps)
     edges, incoming = defaultdict(list), defaultdict(set)
     known = defaultdict(list)
     observed = []
@@ -255,7 +256,6 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
                 continue
             if mode == "ordered":
                 matched.add(event)
-            traversed.add(index)
             other = dest, tuple(sorted(new.items()))
             if mode == "deterministic":
                 if event in events and events[event][0] != other:
@@ -267,13 +267,14 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
                 uncertain = True
             else:
                 known[node].append(edge)
-                if witnesses is not None:
-                    observed.append((index, node, other))
+                observed.append((index, node, other))
             incoming[other].add(node)
             if other not in prior:
                 prior[other] = (node, event, refs)
                 queue.append(other)
     certain = _known_paths(root, known) if uncertain else prior
+    traversed = {index for index, node, other in observed
+                 if node in certain and other in certain and index not in omitted}
     if witnesses is not None:
         # States include all variable values. Emit only reachable, unambiguous transitions.
         ids = {node: i for i, node in enumerate(certain)}

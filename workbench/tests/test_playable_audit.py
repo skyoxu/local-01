@@ -18,6 +18,6 @@ class ExtractionAudit(unittest.TestCase):
         data = model(step("begin", "move", "mid", update="coin+=1"),
                      step("mid", "total", "end", update="price=coin+1"),
                      step("end", "open", "done", guard="price=2"))
-        self.assertEqual(inspect(data, {"trigger"}, explain=True)["untested_counters"], [])
+        self.assertNotIn("untested_counters", inspect(data, {"trigger"}, explain=True))
         data["steps"][-1]["facts"] = ["unverified"]
         self.assertNotIn("untested_counters", inspect(data, {"trigger"}, explain=True))

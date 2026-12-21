@@ -30,6 +30,8 @@ class Explanations(TestCase):
             result = inspect(raw,{"trigger"},explain=True)
             rows = result.pop("cycles",[])
             result.pop("impacts",None)
+            if "untested_counters" in result:
+                self.assertEqual(result.pop("untested_counters"), ["coin"])
             self.assertEqual(result,inspect(raw,{"trigger"}))
             return {(row["kind"],row["exit"]) for row in rows}
         loop = step("begin","wait","begin")
