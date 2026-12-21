@@ -2,6 +2,7 @@
 
 from collections import Counter
 from datetime import datetime, timezone
+import argparse
 import json
 from pathlib import Path
 import subprocess
@@ -25,9 +26,11 @@ from workbench.tests.test_gds_execution import native_text
 
 PLOT = "盟友背叛改变核心体验中的承诺与代价取舍。"
 NARRATIVE = "gds-create-narrative"
+OUTCOME = "Turning the dial opens the door."
+GAME = DRAFT.replace("Turn a dial.", "Turn a dial.\n" + OUTCOME)
 
 
-def run_sample(server, counts):
+def run_sample(server, counts, *, trigger_only):
     calls, roots, branches, briefs = [], [], {}, {}
 
     def respond(work, _):
@@ -46,7 +49,9 @@ def run_sample(server, counts):
             ref = dict(source_id=work.mechanics.source_id, line=5, quote="Turn a dial.")
             fact = dict(id="turn", kind="trigger", status="explicit", detail=None, quantity_id=None,
                         depends_on=[], source_refs=[ref])
-            mechanism = dict(id="dial", title="Turn a dial", facts=[fact])
+            outcome = dict(fact, id="open", kind="result", depends_on=["turn"],
+                           source_refs=[dict(ref, line=6, quote=OUTCOME)])
+            mechanism = dict(id="dial", title="Turn a dial", facts=[fact] if trigger_only else [fact, outcome])
             return {"text": json.dumps(dict(mechanisms=[mechanism], quantities=[]))}
         if work.design_flow:
             guide = work.design_flow.creator_context["guide"]
@@ -62,7 +67,7 @@ def run_sample(server, counts):
         if role == "gds-gdd":
             assert run.selected_brief == review(DATA)
             roots.append(task)
-            body = DRAFT + ("\n## Narrative\n" + PLOT if len(roots) == 1 else "\nOther dial.")
+            body = (DRAFT if trigger_only else GAME) + ("\n## Narrative\n" + PLOT if len(roots) == 1 else "\nOther dial.")
             output = json.loads(native_text("completed", run.steps[0], artifacts=run.filenames)["text"])
             next(i for i in output["artifacts"] if i["name"] == "gdd.md")["markdown"] = body
             return {"text": json.dumps(output)}
@@ -81,7 +86,13 @@ def run_sample(server, counts):
         assert run.mode == ux_progress.MODE
         if finish:
             return native_text("completed", step, artifacts=run.filenames)
-        return native_text("awaiting_answer", step, question=f"Check {step}?")
+        # Supply native answer choices so this fixture tests the UX workflow itself.
+        options = {"actions": ["Rotate dial", "Tap a mark"], "hierarchy": ["Show time first", "Show goal first"],
+                   "states": ["Disable while rotating", "Allow cancellation"],
+                   "feedback": ["Flash when locked", "Play a chime"]}
+        data = json.loads(native_text("awaiting_answer", step, question=f"Check {step}?")["text"])
+        data["answer_options"] = [dict(step=step, answers=options[step], recommended=1)]
+        return {"text": json.dumps(data)}
 
     api = server.instance
     server.execution.adapters = {"opencode": respond}
@@ -92,7 +103,7 @@ def run_sample(server, counts):
     ticket = api.request("POST", TICKET_ROUTE, {"source": "launcher"})["ticket"]
     file = server.workspace.path / "pair.html"
     file.write_text(bootstrap_form(server.instance.url, ticket), encoding="utf-8", newline="\n")
-    browser = dict(bootstrap=file.as_uri(), project=project["id"], plot=PLOT, labels=ux_progress.LABELS)
+    browser = dict(bootstrap=file.as_uri(), project=project["id"], plot=PLOT, labels=ux_progress.LABELS, triggerOnly=trigger_only)
     # Pause only the test driver at each boundary. No monitoring endpoint or production state changes.
     measurements = {}
     with subprocess.Popen(["node", str(Path(__file__).with_suffix(".cjs"))], cwd=ROOT, stdin=subprocess.PIPE,
@@ -101,7 +112,7 @@ def run_sample(server, counts):
         timer.start()
         try:
             print(json.dumps(browser), file=run.stdin, flush=True)
-            for phase in ("before", "after"):
+            for phase in (() if trigger_only else ("before", "after")):
                 if run.stdout.readline().strip() != phase:
                     raise AssertionError(phase + " " + run.stderr.read()[-2800:] + str(calls))
                 state = snapshot(server, [scope], counts)
@@ -116,6 +127,10 @@ def run_sample(server, counts):
             timer.join()
     assert server.browser_sessions.used(ticket)
     view = json.loads(stdout)
+    if trigger_only:
+        assert calls.count("local01-extract-mechanics") == 1
+        assert view["ready"] is False and view["issues"] == [{"code": "core_action_missing"}]
+        return dict(browser=view, counts=dict(counts), controlled_requests=dict(Counter(calls)))
     before, after = measurements.values()
     assert set(before["counts"]) == {"dispatches", "publication_hooks", "result_writes", "adapter_requests"}
     delta = {key: after["counts"][key] - value for key, value in before["counts"].items()}
@@ -153,7 +168,8 @@ def run_sample(server, counts):
             pin = view[name][kind]
             assert pin["sha256"] == originals[pin["version_id"]]["sha256"]
             assert (pin["version_id"] == view[kind]) == (name != "alternate")
-    assert all(counts[key] == len(calls) for key in ("dispatches", "publication_hooks", "result_writes"))
+    for key in ("dispatches", "publication_hooks", "result_writes"):
+        assert counts[key] == len(calls), (key, counts, Counter(calls))
     assert calls.count("local01-extract-mechanics") == 2
     reviews = calls.count("local01-review-pillars")
     assert reviews == 2
@@ -165,7 +181,7 @@ def run_sample(server, counts):
                 reload={**measurements, "delta": delta})
 
 
-def main():
+def main(trigger_only=False):
     run = uuid4().hex
     counts = Counter()
     with TemporaryDirectory(dir=ROOT / "logs", prefix="guided-design-edge-") as tmp:
@@ -173,10 +189,10 @@ def main():
         private = root / "private"
         private.mkdir()
         with service(Workspace(root, run, private / "service.json"), counts) as server:
-            evidence = run_sample(server, counts)
+            evidence = run_sample(server, counts, trigger_only=trigger_only)
     output = ROOT / "logs/local01/workflow-build/checks" / f"8.2-edge-{run}.json"
     output.parent.mkdir(parents=True, exist_ok=True)
-    report = dict(run_id=run, story="8.2", finished_utc=datetime.now(timezone.utc).isoformat(),
+    report = dict(run_id=run, trigger_only=trigger_only, story="8.2", finished_utc=datetime.now(timezone.utc).isoformat(),
                   real="Windows Edge, pairing, Studio, service, SQLite, installed GDS manifests",
                   controlled="Synthetic projects, isolated login status, synthetic adapter and replies",
                   live_login_tested=False, external_search_requests=0,
@@ -186,4 +202,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--trigger-only", action="store_true", help="Confirm that an action without an outcome still needs review.")
+    main(parser.parse_args().trigger_only)

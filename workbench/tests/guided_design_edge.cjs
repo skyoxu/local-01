@@ -138,11 +138,40 @@ async function run() {
     assert.equal(await at("#guide-draft-row").isVisible(),false);
     stage="saved GDD";
     await at('#project-flow [data-step=draft][data-status=done]').waitFor();
+    const snapshot=await at("#rule-checks").evaluate(el=>{
+      const saved=el.evidence.save_evidence;
+      const job=saved.jobs.find(j=>j.kind==="mechanics");
+      return {version:saved.version_id,ready:saved.mechanics_ready,issues:saved.prototype?.analysis?.issues,
+        sameResult:!!job?.result_id&&job.result_id===saved.mechanics?.result_id,dispatches:job?.dispatches};
+    });
+    if(sample.triggerOnly){
+      assert.deepEqual(snapshot,{version:draft,ready:false,issues:[{code:"core_action_missing"}],sameResult:true,dispatches:1});
+      const step=at('#project-flow [data-step=mechanics][data-status=answer]');
+      await step.waitFor();
+      assert.match(await step.getAttribute("aria-label"),/已提取，待核对/);
+      assert.deepEqual(errors,[]);
+      process.stdout.write(JSON.stringify(snapshot));
+      return;
+    }
+    assert.deepEqual(snapshot,{version:draft,ready:true,issues:[],sameResult:true,dispatches:1});
     await at('#project-flow [data-step=mechanics][data-status=done]').waitFor();
     await actions.locator(".action-go").filter({hasText:"核对视觉与交互"}).waitFor();
     assert.match(await chat("-guide-text").innerText(),/下一步 · 核对视觉与交互/);
     assert.doesNotMatch(await actions.innerText(),/开始编写 GDD/);
     stage="multiple briefs";
+    const main=at(".ls-inside .ls-item[aria-current=true] button").first();
+    const originTitle=await main.getAttribute('title');
+    const reopen=async()=>{
+      await at(".ls-inside .ls-item button").filter({hasText:originTitle}).first().click();
+      await chat("-mode-label").waitFor();
+      await options("guide-draft",2);
+    };
+    const startChat=async()=>{
+      await page.getByRole("button",{name:"新建会话 · Harbor",exact:true}).click();
+      await chat("-mode-label").waitFor({state:"hidden"});
+      await mode("design");
+    };
+    await startChat();
     await createBrief("Create brief B","Two rooms");
     assert.equal(await options("guide-brief",2),"");
     const count=calls.length;
@@ -151,6 +180,7 @@ async function run() {
     const dialog=page.getByRole("dialog",{name:"使用哪份游戏简报？"});
     await dialog.waitFor();
     assert.equal(await at("#guide-brief-row").isVisible(),false);
+    await dialog.locator(".ls-version-list[aria-busy=false]").waitFor();
     assert.equal(await dialog.locator("[data-version]").count(),2);
     assert.equal(calls.length,count);
     await dialog.locator("[data-version='"+brief+"']").click();
@@ -162,8 +192,19 @@ async function run() {
     assert.equal(calls.length,count);
     await chat("-text").fill("");
     await saved();
-    await press("另建一版 GDD");
+    const allow=page.waitForEvent("dialog").then(async confirm=>{
+      assert.match(confirm.message(),/独立版本/);
+      await confirm.accept();
+    });
+    await Promise.all([allow,press("另建一版 GDD")]);
     await artifact("Other dial.");
+    stage="original conversation";
+    await reopen();
+    await stageRow("brief").click();
+    await press("切换简报");
+    await dialog.locator("[data-version='"+brief+"']").click();
+    await dialog.waitFor({state:"hidden"});
+    await stageRow("draft").click();
     assert.equal(await options("guide-draft",2),"");
     stage="select original draft";
     const chooseDraft = page.getByRole("dialog",{name:"使用哪份 GDD？"});
@@ -172,6 +213,7 @@ async function run() {
     const beforePick=calls.length;
     await send("Create narrative");
     await chooseDraft.waitFor();
+    await chooseDraft.locator(".ls-version-list[aria-busy=false]").waitFor();
     assert.equal(await chooseDraft.locator("button[data-version]").count(),2);
     await chooseDraft.getByRole("button",{name:"取消"}).click();
     assert.equal(await at("#guide-draft").inputValue(),"");
@@ -196,10 +238,7 @@ async function run() {
     for (const item of Object.values(original)) assert.match(item.sha256,/^[a-f0-9]{64}$/);
     await saved();
     const atSwitch=calls.length;
-    const main=at(".ls-inside .ls-item button").first();
-    await page.getByRole("button",{name:"新建会话 · Harbor",exact:true}).click();
-    await chat("-mode-label").waitFor({state:"hidden"});
-    await mode("design");
+    await startChat();
     for (const slot of ["brief","draft"]) {
       const id="guide-"+slot;
       assert.equal(await options(id,2),"");
@@ -218,9 +257,7 @@ async function run() {
     }
     await saved();
     const alternate=await readPins();
-    await main.click();
-    await at("#guide-draft").waitFor({state:"attached"});
-    await options("guide-draft",2);
+    await reopen();
     const returned=await readPins();
     assert.deepEqual(returned,original);
     assert.equal(await chat("-text").inputValue(),"");
@@ -294,12 +331,21 @@ async function run() {
     assert.equal(selectedSources[1],before.branchInput.source_id);
     assert.equal(calls.length,prior);
     assert.deepEqual(errors,[]);
-    process.stdout.write(JSON.stringify({brief,draft,selectedSources,prototypeBySource:true,before,after,original,alternate,returned,switchRequests,restoreRequests:after.requests-before.requests,
+    process.stdout.write(JSON.stringify({brief,draft,mechanics:snapshot,selectedSources,prototypeBySource:true,before,after,original,alternate,returned,switchRequests,restoreRequests:after.requests-before.requests,
       operations:calls.length}));
   } catch(error) {
     const details=await Promise.all(["-note","-guide-note","-child-note","-actions","-child-timeline","-timeline"].map(
       id=>chat(id).textContent({timeout:500}).catch(()=>"")));
-    throw new Error([stage,error,...errors,...details.map(d=>d.slice(-300))].join("\n"));
+    const evidence=await page.evaluate(()=>{
+      const flow=document.getElementById('project-flow'),saved=document.getElementById('rule-checks').evidence?.save_evidence;
+      const step=flow.querySelector('[data-step=mechanics]');
+      return {lamp:step?.dataset.status,label:step?.getAttribute("aria-label"),ready:saved?.mechanics_ready,
+        jobs:saved?.jobs.map(j=>[j.kind,j.state,j.diagnostic,j.dispatches]),
+        gate:saved?.prototype?.state,issues:saved?.prototype?.analysis?.issues?.slice(0,3),
+        roots:flow.delivery?.roots?.map(r=>[r.version_id===saved?.version_id,r.pending_stage,r.prototype?.state]),
+        dialog:document.querySelector('dialog[open]')?.innerText.slice(0,210)};
+    }).catch(()=>null);
+    throw new Error([stage,error,...errors,...details.map(d=>d.slice(-210)),JSON.stringify(evidence)].join("\n"));
   } finally {
     await browser.close();
   }
