@@ -1,0 +1,22 @@
+/* Keep arrows outside the hit areas. Numbered nodes remain in reading and tab order. */
+.lc-chart{margin:10px 0 14px}
+.lc-scroll{overflow:auto;background:radial-gradient(#dbe4f1 .8px,transparent 1px) 0 0/16px 16px,#f6f9ff;border:1px solid #dce6f3;border-radius:14px}
+.lc-grid{display:grid;gap:58px 54px;padding:20px;max-width:940px;margin:auto}
+.lc-node{position:relative;min-width:0}
+body.ls .lg-body .lc-node button{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;width:100%;height:100%;border-radius:13px;padding:12px 15px;box-shadow:0 3px 8px #2445720b}
+body.ls .lg-body .lc-node button[aria-pressed=true]{border-color:#3170ce;background:#edf5ff;box-shadow:0 0 0 2px #3170ce24}
+.lc-node b{display:flex;align-items:center;gap:9px;font-size:16px}
+.lc-node i{font:600 14px/24px system-ui;flex:none;width:24px;background:#205aac;color:white;border-radius:50%;text-align:center}
+.lc-node span{line-height:1.6;font-weight:400;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lc-arrow,.lc-repeat{display:flex;align-items:center;justify-content:center;color:#4274b6;font-size:14px;gap:6px}
+.lc-arrow{position:absolute;pointer-events:none}
+.lg-body .lc-arrow svg{width:34px;height:34px;stroke-width:1.7}
+.lc-right,.lc-left{top:0;bottom:0;width:54px}
+.lc-right{left:100%}.lc-left{right:100%}
+.lc-back,.lc-down{top:100%;height:58px;left:0;right:0}
+.lc-down{left:50%;transform:translateX(-50%)}
+.lc-back,.lc-repeat{font-weight:600;color:#0a7859}
+.lc-repeat{margin:8px}
+.lc-detail{margin-top:8px;line-height:1.65}
+.lc-detail>article{border-left:3px solid #5791de;padding:6px 12px}
+.lc-detail>article>b{color:#21569a;margin-right:10px}

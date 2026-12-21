@@ -1,6 +1,7 @@
 // ADR-0031/47/53. Preserve the original dependency explorer and its deep links.
 import {useMemo,useState} from 'react'
-import {ArrowRight,Boxes,Focus,Network,Repeat2,RotateCcw} from 'lucide-react'
+import {Boxes,Focus,Network,Repeat2} from 'lucide-react'
+import {LoopChart} from './LoopChart.tsx'
 import {DependencyGraph} from './DependencyGraph.tsx'
 import {sourceIndex,mapLinks,trace,type Move} from './graphLayers.ts'
 import {useAbilityMap,type Pin} from './useAbilityMap.ts'
@@ -17,7 +18,7 @@ const role:Record<string,string>={trigger:'触发',condition:'条件',constraint
 export function LayeredGraph({report,active,start,pin}:Props){
   const index=useMemo(()=>sourceIndex(report),[report])
   const {steps,facts,from}=index
-  const [layer,switchTo]=useState<Layer>(start||!steps.length?'detail':'loop')
+  const [layer,switchTo]=useState<Layer>(start||(!steps.length&&!report.loop_outline?.length)?'detail':'loop')
   const [target,focus]=useState({id:start,key:0})
   const [selected,pick]=useState<{step:number;before:number}>()
   const [group,choose]=useState('')
@@ -68,31 +69,45 @@ export function LayeredGraph({report,active,start,pin}:Props){
     </div>
   }
   const cues=[...facts.values()].filter(({f})=>['core_loop','feedback'].includes(f.kind))
+  const outline=report.loop_outline||[]
+  const design=outline.map(({line,text})=>{
+    const clean=text.replace(/\*\*|__/g,'')
+    const parts=clean.split(/[，。；！？：,;:]/).filter(Boolean)
+    const heading=parts[0].length>22?parts[0].slice(0,21)+'…':parts[0]
+    const ids=[...facts.values()].filter(({f})=>f.sources.some(r=>r.line===line&&text.includes(r.excerpt))).map(({f})=>f.id)
+    return {heading,body:parts[0].length>22||!parts[1]?clean:clean.slice(parts[0].length+1),key:String(line),
+      detail:<article><b>原稿 · 第 {line} 行</b>{clean}
+        {!!ids.length&&<details><summary>查看关联明细 · {ids.length}</summary>{sources(ids)}</details>}</article>}
+  })
+  const path=route.map(s=>({heading:facts.get(s.facts[0])!.group.title,
+    body:s.origin+' → '+s.event+' → '+s.destination,key:s.step+'-'+s.before,detail:stepCard(s)}))
   return <>
     <div className="lg-tabs" role="group" aria-label="依赖关系层级">
       {layers.map(([id,label,Icon],i)=><button key={id} type="button" aria-pressed={layer===id}
         onClick={()=>switchTo(id)}><Icon/>{i+1} · {label}</button>)}
     </div>
     {layer==='loop'&&<section className="lg-body" aria-label="游玩路径">
+      {!!design.length&&<>
+        <div className="lg-bar"><strong>设计循环</strong><span>按 GDD 的核心循环章节绘制，点击节点查看原文。回路表示玩法意图。</span></div>
+        <LoopChart points={design} returnLabel="下一轮"/>
+      </>}
       {!!steps.length&&<>
+        <strong>验证器实走路径</strong>
         <div className="lg-bar">
           <label>从这里看　<select value={current.step} onChange={e=>pick(steps.find(s=>s.step===Number(e.target.value)))}>
             {steps.map(s=><option key={s.step} value={s.step}>#{s.step} · {facts.get(s.facts[0])!.group.title} · {s.origin} → {s.event} → {s.destination}</option>)}
           </select></label>
           <span>已走通步骤 {steps.length} / {report.transition_total??steps.length}</span>
         </div>
-        <p>按本版验证器走过的路径展开，最多三步。分支由你选择，未走通的规则可在机制依赖中查看。</p>
-        <div className="lg-path">{route.map((s,i)=><div key={s.before}>
-          {i>0&&<ArrowRight aria-hidden/>}{stepCard(s)}</div>)}</div>
+        <LoopChart points={path} returnLabel={last?.after===current.before?'回到起始状态':undefined}/>
         <div className="lg-bar">
-          {last?.after===current.before&&<strong><RotateCcw/> 回到起始状态</strong>}
           {next.length?<><span>接下来</span>{next.map(s=><button key={s.step} type="button"
             onClick={()=>pick(s)}>#{s.step} · {s.event} → {s.destination}</button>)}</>:
             <span>没有更多可核实的后续步骤。</span>}
         </div>
       </>}
       {!steps.length&&<p>本版没有可展示的已走通步骤。可查看已有机制和原文，明细依赖不会自动串成玩法。</p>}
-      {!!cues.length&&<details open={!steps.length}><summary>核心循环与反馈原文 · {cues.length}</summary>
+      {!!cues.length&&<details open={!steps.length&&!design.length}><summary>核心循环与反馈原文 · {cues.length}</summary>
         {sources(cues.map(e=>e.f.id))}</details>}
     </section>}
     {layer==='ability'&&<section className="lg-body" aria-label="能力与机制">
