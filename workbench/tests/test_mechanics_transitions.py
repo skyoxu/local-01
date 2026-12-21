@@ -61,6 +61,21 @@ class Transitions(EvidenceService, TestCase):
         edge, = report["transitions"]
         self.assertEqual((edge["step"], edge["event"], edge["mode"]), (3, "look", "deterministic"))
 
+    def test_no_fallback_when_an_earlier_guard_cannot_be_evaluated(self):
+        self.graph = model(dict(step("begin", "go", "other", "energy=0"), mode="ordered"),
+                           dict(step("begin", "go", "done"), mode="ordered"))
+        self.assertEqual(self.read()["transitions"], [])
+
+    def test_starved_return_is_not_a_loop(self):
+        self.graph = model(step("begin", "shop", "stall"), step("stall", "buy", "begin", "coin>=1"))
+        view = self.read()
+        self.assertEqual(view["witnesses"], [[1, 0, 1]])
+        self.assertEqual([edge["event"] for edge in view["transitions"]], ["shop"])
+
+    def test_same_location_with_changed_resources_is_a_different_state(self):
+        self.graph = model(step("begin", "use", "begin", "coin>=1", "coin-=1"), values=["coin=1"])
+        self.assertEqual(self.read()["witnesses"], [[1, 0, 1]])
+
     def test_revised_origin_or_unavailable_evidence_never_replays_old_steps(self):
         from workbench.evidence_report import _transitions
         original = dict(source_id="draft", revision=1)

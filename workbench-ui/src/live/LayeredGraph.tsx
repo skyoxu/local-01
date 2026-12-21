@@ -2,7 +2,7 @@
 import {useMemo,useState} from 'react'
 import {ArrowRight,Boxes,Focus,Network,Repeat2,RotateCcw} from 'lucide-react'
 import {DependencyGraph} from './DependencyGraph.tsx'
-import {sourceIndex,mapLinks,trace,type Transition} from './graphLayers.ts'
+import {sourceIndex,mapLinks,trace,type Move} from './graphLayers.ts'
 import {useAbilityMap,type Pin} from './useAbilityMap.ts'
 import type {MechanicReport} from './mechanicRows.ts'
 import './layeredGraph.css'
@@ -19,16 +19,16 @@ export function LayeredGraph({report,active,start,pin}:Props){
   const {steps,facts,from}=index
   const [layer,switchTo]=useState<Layer>(start||!steps.length?'detail':'loop')
   const [target,focus]=useState({id:start,key:0})
-  const [selected,pick]=useState<number>()
+  const [selected,pick]=useState<{step:number;before:number}>()
   const [group,choose]=useState('')
   const [ability,filter]=useState('')
   const [query,search]=useState('')
   const kb=useAbilityMap(index,pin)
   const {byGroup,abilities}=useMemo(()=>mapLinks(kb.data?.edges||[]),[kb.data])
-  const current=steps.find(s=>s.step===selected)||steps.find(s=>s.facts.some(id=>facts.get(id)?.f.kind==='core_loop'))||steps[0]
+  const current=(selected&&from.get(selected.before)?.find(s=>s.step===selected.step))||steps.find(s=>s.facts.some(id=>facts.get(id)?.f.kind==='core_loop'))||steps[0]
   const route=current?trace(current,from):[]
   const last=route.at(-1)
-  const next=last?from.get(last.destination)||[]:[]
+  const next=last?from.get(last.after)||[]:[]
   const eligible=abilities.get(ability)?.groups
   const groups=report.mechanisms.filter(g=>(!eligible||eligible.has(g.id))&&
     [g.title,...(byGroup.get(g.id)||[]).map(e=>e.title)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
@@ -49,7 +49,7 @@ export function LayeredGraph({report,active,start,pin}:Props){
       </div>
     })
   }
-  function stepCard(s:Transition){
+  function stepCard(s:Move){
     const titles=new Set<string>(),names=new Set<string>()
     for(const id of s.facts){
       const g=facts.get(id)!.group
@@ -75,22 +75,22 @@ export function LayeredGraph({report,active,start,pin}:Props){
     {layer==='loop'&&<section className="lg-body" aria-label="游玩路径">
       {!!steps.length&&<>
         <div className="lg-bar">
-          <label>从这里看　<select value={current.step} onChange={e=>pick(Number(e.target.value))}>
+          <label>从这里看　<select value={current.step} onChange={e=>pick(steps.find(s=>s.step===Number(e.target.value)))}>
             {steps.map(s=><option key={s.step} value={s.step}>#{s.step} · {facts.get(s.facts[0])!.group.title} · {s.origin} → {s.event} → {s.destination}</option>)}
           </select></label>
-          <span>有据步骤 {steps.length} / {report.transition_total??steps.length}</span>
+          <span>已走通步骤 {steps.length} / {report.transition_total??steps.length}</span>
         </div>
-        <p>按原稿声明的状态连接，最多展开三步。分支由你选择，实际能否走通请看原型可执行性。</p>
-        <div className="lg-path">{route.map((s,i)=><div key={s.step}>
+        <p>按本版验证器走过的路径展开，最多三步。分支由你选择，未走通的规则可在机制依赖中查看。</p>
+        <div className="lg-path">{route.map((s,i)=><div key={s.before}>
           {i>0&&<ArrowRight aria-hidden/>}{stepCard(s)}</div>)}</div>
         <div className="lg-bar">
-          {last?.destination===current.origin&&<strong><RotateCcw/> 回到起始状态</strong>}
+          {last?.after===current.before&&<strong><RotateCcw/> 回到起始状态</strong>}
           {next.length?<><span>接下来</span>{next.map(s=><button key={s.step} type="button"
-            onClick={()=>pick(s.step)}>#{s.step} · {s.event} → {s.destination}</button>)}</>:
+            onClick={()=>pick(s)}>#{s.step} · {s.event} → {s.destination}</button>)}</>:
             <span>没有更多可核实的后续步骤。</span>}
         </div>
       </>}
-      {!steps.length&&<p>本版没有可核实的状态转移。可查看已有机制和原文，明细依赖不会自动串成玩法。</p>}
+      {!steps.length&&<p>本版没有可展示的已走通步骤。可查看已有机制和原文，明细依赖不会自动串成玩法。</p>}
       {!!cues.length&&<details open={!steps.length}><summary>核心循环与反馈原文 · {cues.length}</summary>
         {sources(cues.map(e=>e.f.id))}</details>}
     </section>}

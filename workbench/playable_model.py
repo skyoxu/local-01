@@ -147,11 +147,11 @@ def _impacts(steps):
             for key in sorted(writers.keys() & readers.keys())]
 
 
-def inspect(model, verified, *, explain=False):
+def inspect(model, verified, *, explain=False, witnesses=None):
     """Bound the joint state space. Never treat an unexplored edge as impossible."""
     try:
         parsed = _parse(model, verified)
-        result = _check(*parsed, closed=model["complete"], explain=explain)
+        result = _check(*parsed, closed=model["complete"], explain=explain, witnesses=witnesses)
         if explain and "unverified_facts" not in parsed[7].values():
             result["impacts"] = _impacts(parsed[5])
         return result
@@ -204,7 +204,7 @@ def _cycle(paths, transitions, trapped):
     return node, trail[start:], [ref for group in facts[start:] for ref in group]
 
 
-def _check(start, targets, exits, initial, resources, steps, modes, rejected, total, incomplete, closed, explain):
+def _check(start, targets, exits, initial, resources, steps, modes, rejected, total, incomplete, closed, explain, witnesses=None):
     omitted = dict(rejected)
     missing_values, traversed = set(), set()
     limited = False
@@ -213,6 +213,7 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
     queue = deque([root])
     edges, incoming = defaultdict(list), defaultdict(set)
     known = defaultdict(list)
+    observed = []
     missing, conflicts = {}, []
     uncertain = False
     budget = 16384
@@ -256,11 +257,18 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
                 uncertain = True
             else:
                 known[node].append(edge)
+                if witnesses is not None:
+                    observed.append((index, node, other))
             incoming[other].add(node)
             if other not in prior:
                 prior[other] = (node, event, refs)
                 queue.append(other)
     certain = _known_paths(root, known) if uncertain else prior
+    if witnesses is not None:
+        # States include all variable values. Emit only reachable, unambiguous transitions.
+        ids = {node: i for i, node in enumerate(certain)}
+        witnesses.extend((index + 1, ids[node], ids[other]) for index, node, other in observed
+                         if node in ids and other in ids and index not in omitted)
     # Missing declarations that are never assigned on any explored path are not verified.
     untouched = resources.difference(initial)
     if untouched:

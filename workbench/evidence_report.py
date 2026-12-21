@@ -73,8 +73,8 @@ def mechanics_change(db, scope, job, source):
                 affected=affected, changed_lines=impact["review_lines"])
 
 
-def _transitions(report, projection, analysis):
-    """ADR-0046/47. Project declared steps only, without asserting reachability or closing a loop."""
+def _transitions(report, projection, analysis, witnesses=()):
+    """ADR-0046/47. Link only observed transitions in this exact revision."""
     from . import playable_model
 
     model = report.get("playability")
@@ -90,10 +90,11 @@ def _transitions(report, projection, analysis):
     # dropping a rejected earlier option cannot make its fallback an independent step.
     parsed = playable_model._parse(model, verified)
     modes = parsed[6]
-    omitted = {item["step"] for item in analysis.get("omitted", ())}
+    view["witnesses"] = witnesses
+    observed = {number for number, _, _ in witnesses}
     for branches in parsed[5].values():
         for event, destination, facts, _, _, _, index in branches:
-            if index + 1 in omitted:
+            if index + 1 not in observed:
                 continue
             row = rows[index]
             origin = row["origin"]
@@ -150,13 +151,14 @@ def project(db, scope, source, docs, current, prior, worker, interrupted):
                 card.update(state="historical", retry=False)
                 continue
             from .prototype_gate import classify
+            witnesses = []
             projection, analysis = classify({**report, "task_id": job["task_id"]}, source, docs[0], explain=True,
-                                   history=(db, scope))
+                                            history=(db, scope), witnesses=witnesses)
             result["analysis"] = analysis
             result["mechanics_ready"] = not analysis["issues"]
             result["mechanics"] = {key:report[key] for key in
                 ("result_id", "source", "mechanisms", "quantities", "verified_fact_count")}
-            result["mechanics"].update(_transitions(report, projection, analysis))
+            result["mechanics"].update(_transitions(report, projection, analysis, witnesses))
             from .gds_sources import _source_id
             result["mechanics"]["working_gdd"] = source["id"] == _source_id(scope[1], "generated", job["version_id"])
             result["mechanics"]["comparison"] = payload.get("comparison", {})

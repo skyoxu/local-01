@@ -58,7 +58,7 @@ def _model(result, source, history):
         return None, False
 
 
-def classify(result, source, doc, *, explain=False, history=None):
+def classify(result, source, doc, *, explain=False, history=None, witnesses=None):
     from .handoff_evidence import _selected_mechanics
 
     ids = [m["id"] for m in result["mechanisms"]]
@@ -76,7 +76,7 @@ def classify(result, source, doc, *, explain=False, history=None):
             f["kind"] in ("result","feedback") for f in verified.values()):
         hard.append(dict(code="core_action_missing"))
     model, recovered = _model(result, source, history)
-    analysis = playable_model.inspect(model, verified, explain=explain)
+    analysis = playable_model.inspect(model, verified, explain=explain, witnesses=witnesses)
     if recovered and analysis["scope"] != "unavailable":
         analysis["recovered"] = True
     for item in analysis["findings"]:

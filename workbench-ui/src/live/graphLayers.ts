@@ -13,23 +13,28 @@ export function sourceIndex(report:MechanicReport){
     .filter(f=>f.evidence_status==='verified'&&f.status==='explicit'&&f.sources.length)
     .map(f=>({group,f})))
   const facts=new Map(evidence.map(e=>[e.f.id,e]))
-  const steps=(report.transitions||[]).filter(s=>s.facts.length&&s.facts.every(id=>facts.has(id)))
-  const from=new Map<string,Transition[]>()
-  for(const step of steps){
-    const list=from.get(step.origin)||[]
-    list.push(step)
-    from.set(step.origin,list)
+  const declared=new Map((report.transitions||[]).filter(s=>s.facts.length&&s.facts.every(id=>facts.has(id))).map(s=>[s.step,s]))
+  const from=new Map<number,Move[]>(),first=new Map<number,Move>()
+  for(const [number,before,after] of report.witnesses||[]){
+    const step=declared.get(number)
+    if(!step)continue
+    const move={...step,before,after}
+    const list=from.get(before)||[]
+    list.push(move)
+    from.set(before,list)
+    if(!first.has(number))first.set(number,move)
   }
+  const steps=[...first.values()].sort((a,b)=>a.step-b.step)
   return {facts,steps,from}
 }
 
-export function trace(start:Transition,from:Map<string,Transition[]>){
+export type Move=Transition&{before:number;after:number}
+export function trace(start:Move,from:Map<number,Move[]>){
   const path=[start]
   while(path.length<3){
     const last=path[path.length-1]
-    if(last.destination===start.origin)break
-    const choices=(from.get(last.destination)||[]).filter(s=>!path.includes(s))
-    // Do not pick a winner at a fork.
+    if(path.some(s=>s.before===last.after))break
+    const choices=from.get(last.after)||[]
     if(choices.length!==1)break
     path.push(choices[0])
   }

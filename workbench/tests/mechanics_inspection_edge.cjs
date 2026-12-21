@@ -69,7 +69,7 @@ async function run(){
       await modal.getByRole('tab',{name:'依赖关系图'}).click();
       const path=modal.getByRole('region',{name:'游玩路径'});
       await path.waitFor();
-      assert.match(await path.innerText(),sample.incomplete?/有据步骤 3 . 4/:/有据步骤 3 . 3/);
+      assert.match(await path.innerText(),sample.incomplete?/已走通步骤 3 . 4/:/已走通步骤 3 . 3/);
       await path.getByRole('button',{name:/#2 · draw/}).click();
       await path.getByText('回到起始状态').waitFor();
       await path.locator('summary').first().click();
