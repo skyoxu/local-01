@@ -69,6 +69,18 @@ async function run(){
       await modal.getByRole('tab',{name:'依赖关系图'}).click();
       const path=modal.getByRole('region',{name:'游玩路径'});
       await path.waitFor();
+      const loop=path.locator('.lc-chart').first();
+      await loop.getByText('下一轮',{exact:true}).waitFor();
+      const nodes=loop.getByRole('button');
+      assert.equal(await nodes.count(),4);
+      const [a,b,c,d]=await nodes.evaluateAll(items=>items.map(item=>{
+        const {x,y}=item.getBoundingClientRect();
+        return {x,y};
+      }));
+      assert.ok(a.x<b.x && b.y<c.y && c.x>d.x && d.y>a.y);
+      await nodes.nth(2).click();
+      assert.match(await loop.locator('article').innerText(),/原稿 · 第 \d+ 行\s*查看反馈/);
+      assert.equal(await loop.locator('.lc-arrow').count(),4);
       assert.match(await path.innerText(),sample.incomplete?/已走通步骤 3 . 4/:/已走通步骤 3 . 3/);
       await path.getByRole('button',{name:/#2 · draw/}).click();
       await path.getByText('回到起始状态').waitFor();

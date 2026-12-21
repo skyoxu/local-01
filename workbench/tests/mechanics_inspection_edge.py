@@ -55,7 +55,8 @@ def run(partial, incomplete=False):
         case.setUp()
         case.partial = partial
         case.incomplete = incomplete
-        case.save(TEXT+"\n\n能量初始为零。每次恢复到一点，出牌消耗一点后结束。\n\n"+_TEXT)
+        case.save(TEXT+"\n\n能量初始为零。每次恢复到一点，出牌消耗一点后结束。\n\n"+_TEXT+
+                  "\n## 核心循环\n1. 查看手牌，决定如何出牌。\n2. 执行动作。\n3. 查看反馈。\n4. 进入下一轮。")
         expected = ["mechanics"]*6 if partial else ["mechanics","pillars"]
         jobs = case.wait_for(lambda rows: len(rows) >= 2 and case.sent == expected and
                              not case.server.execution.running)
