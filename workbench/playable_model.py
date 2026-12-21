@@ -335,21 +335,21 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
         checks["B6"] = "not_applicable" if closed else "warning"
     endpoints = {n for n in prior if n[0] in exits}
     for node in sorted(prior, key=lambda n: n not in certain):
-        if not closed or edges[node] or node in endpoints:
+        if not closed or node in endpoints or any(dst != node for dst, _, _ in edges[node]):
+            continue
+        # ADR-0054. An unchanged state is not progress, even without declared exits.
+        # Preserve the initial idle-state caution; a reachable resource trap remains
+        # a dead end even when an inspection or idempotent update is available.
+        if edges[node] and (node == root or node not in missing or not complete):
+            if checks["B5"] == "pass":
+                checks["B5"] = "warning"
+            if node in missing and checks["B6"] == "pass":
+                checks["B6"] = "warning"
             continue
         if node in missing and not any(f["code"]=="B6" for f in findings):
             add("B6", node, "starved", missing[node])
         if node != root and not any(f["code"]=="B5" for f in findings):
             add("B5", node, "stuck", [r for step in steps[node[0]] for r in step[2]])
-    if complete and exits:
-        # A menu or inspection action alone cannot demonstrate progress.
-        for node in prior:
-            if node in endpoints or not edges[node] or any(dst != node for dst, _, _ in edges[node]):
-                continue
-            if checks["B5"] == "pass":
-                checks["B5"] = "warning"
-            if node in missing and checks["B6"] == "pass":
-                checks["B6"] = "warning"
     trapped = set()
     if not exits:
         checks["B2"] = "not_applicable" if closed else "warning"
