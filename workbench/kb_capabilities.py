@@ -19,16 +19,16 @@ VERSION = "2026.12.4"
 ENTRY = "reader23.py"
 
 
-def _prepare(root, temp):
-    receipt = io.load(root, PACK+"receipt.json", 32768, "isolation_failed")
-    require(sha256(receipt).hexdigest()==RECEIPT, "isolation_failed")
+def _prepare(root, temp, *, pack=PACK, receipt_hash=RECEIPT, snapshot=SNAPSHOT, version=VERSION, readers=(ENTRY,)):
+    receipt = io.load(root, pack+"receipt.json", 32768, "isolation_failed")
+    require(sha256(receipt).hexdigest()==receipt_hash, "isolation_failed")
     pin = io.parse(receipt)
-    require(pin["mode"]=="author" and pin["snapshot_id"]==SNAPSHOT and pin["catalog_version"]==VERSION,
+    require(pin["mode"]=="author" and pin["snapshot_id"]==snapshot and pin["catalog_version"]==version,
             "isolation_failed")
-    data = io.load(root, PACK+"bundle.zip", 24*1024*1024, "snapshot_corrupt")
+    data = io.load(root, pack+"bundle.zip", 24*1024*1024, "snapshot_corrupt")
     require(sha256(data).hexdigest()==pin["zip_sha256"], "snapshot_corrupt")
     with ZipFile(BytesIO(data)) as z:
-        for name in ("reader.py","ranking.py","senses.py", ENTRY, "view.json"):
+        for name in ("reader.py","ranking.py","senses.py", *readers, "view.json"):
             raw = z.read(name)
             if name != "view.json":
                 require(sha256(raw).hexdigest()==pin["retrieval"][name], "reader_corrupt")

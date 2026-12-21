@@ -69,6 +69,15 @@ class OperatorReview(TestCase):
         args = parser.parse_args(["kb-review", "Harbor", "--focus-json", json.dumps(self.focus), *options])
         return run_execution_command(self.api, args, {})
 
+    def test_graph_requires_pinned_source(self):
+        self.assertEqual(self.read(action="graph", offset=0)["result"], {"status":"not_configured"})
+        with patch("workbench.kb_graph.lookup") as lookup:
+            for bad in [dict(offset=True), dict(offset=-1), dict(revision=self.revision+1),
+                        dict(focus=dict(self.focus, result_id="other")), dict(text="untrusted")]:
+                with self.assertRaises(ProjectError):
+                    self.read(action="graph", **bad)
+            lookup.assert_not_called()
+
     def test_no_configuration_does_not_change_project_or_dispatch(self):
         web = self.read()
         cli = self.cli()

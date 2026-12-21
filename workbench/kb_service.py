@@ -12,7 +12,7 @@ from .paths import ProjectError
 COMMAND = "kb-review"
 ROUTE = "/api/kb/review"
 SCOPE = "/api/kb/scope"
-_ACTIONS = ("review", "open", "visual", "visual-open", "group")
+_ACTIONS = ("review", "open", "visual", "visual-open", "group", "graph")
 _REF = re.compile(r"[a-z0-9][a-z0-9._-]*@[0-9]+\.[0-9]+\.[0-9]+")
 _MATERIAL = re.compile(r"(?:gdi|glb|ogm|genres|a2z):[a-zA-Z0-9@_./-]+")
 _FIELDS = {"name", "project_id", "revision", "request_id", "focus", "action"}
@@ -35,7 +35,10 @@ def _validate(body):
     if action not in _ACTIONS:
         _invalid()
     opening = action in ("open", "visual-open")
-    _check_request(body, _FIELDS | ({"key"} if opening else set()), {"text"} if action == "visual" else set())
+    options = {"text"} if action == "visual" else {"offset"} if action == "graph" else set()
+    _check_request(body, _FIELDS | ({"key"} if opening else set()), options)
+    if "offset" in body and (type(body["offset"]) is not int or body["offset"] < 0):
+        _invalid()
     if (not isinstance(body["request_id"], str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", body["request_id"])
             or type(body["revision"]) is not int or not isinstance(body["focus"], dict)
             or not isinstance(body["focus"].get("version_id"), str)):
@@ -60,7 +63,8 @@ def _line(store, body):
         selected = body["focus"]["version_id"]
         if gdd_editions.editions(items).get(selected, (None, None))[1] != selected:
             raise ProjectError("artifact_changed", "Open the current working GDD.")
-        return mechanic_grill.verified_line(db, store.scope, items, body["focus"], grouped=body["action"]=="group")
+        return mechanic_grill.verified_line(db, store.scope, items, body["focus"],
+                                            grouped=body["action"]=="group", graph=body["action"]=="graph")
 
 
 def request(store, body):
@@ -69,7 +73,10 @@ def request(store, body):
     operation_access.check_write()
     quote, excerpts = _line(store, body)
     action = body["action"]
-    if action == "group":
+    if action == "graph":
+        from . import kb_graph
+        result = kb_graph.lookup(excerpts, body.get("offset", 0))
+    elif action == "group":
         from . import kb_capabilities
         result = kb_capabilities.lookup(excerpts)
     elif action == "review":
