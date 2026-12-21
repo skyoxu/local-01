@@ -124,7 +124,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       const latest = panel.evidence?.save_evidence?.jobs?.find(j=>j.event_id===job.event_id);
       if (controller!==scope || !latest || latest.task_id!==job.task_id || latest.attempt!==job.attempt ||
           latest.correction!==job.correction || latest.generation!==job.generation ||
-          latest.state!==job.state || latest.can_recheck!==job.can_recheck || latest.can_correct!==job.can_correct)
+          latest.state!==job.state || latest.result_id!==job.result_id || latest.can_refresh!==job.can_refresh || latest.can_recheck!==job.can_recheck || latest.can_correct!==job.can_correct)
         throw new Error("任务已变化，请核对最新结果。");
       await panel.runMechanics(request,job.source_id,()=>retry(request,latest));
       return true;
@@ -134,8 +134,17 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
   };
   async function retry(request,job) {
     if (!request || !isCurrent(request) || !panel.evidence?.save_evidence.jobs.includes(job) ||
-        job.source_id !== picker.value || !(job.retry || job.can_recheck)) throw new Error("重新核对所选版本。");
+        job.source_id !== picker.value || !(job.retry || job.can_recheck || job.can_refresh)) throw new Error("重新核对所选版本。");
     const { source_id, version_id, event_id, attempt } = job;
+    if (job.can_refresh && job.kind==="mechanics" && job.state==="completed") {
+      const receipt = await api("/api/projects/execution/retry-evidence", {
+        name:request.name,project_id:request.projectId,source_id,version_id,event_id,attempt,
+        task_id:job.task_id,result_id:job.result_id,confirm_refresh:true,
+      });
+      if (receipt.project_id!==request.projectId || receipt.event_id!==event_id ||
+          !receipt.task_id || receipt.task_id===job.task_id) throw new Error("新提取回执未确认，请核对本版任务。");
+      return;
+    }
     if (job.can_recheck) {
       const {task_id, operation_id, generation} = job;
       const checked = await api("/api/projects/execution/retry-evidence", {

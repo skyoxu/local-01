@@ -104,3 +104,41 @@ def start(runtime, store, body):
                            (access.epoch, access.subject, *store.scope, job["event_id"], task["task_id"]))
             runtime._schedule(store, task, "")
             return dict(project_id=store.project_id, event_id=job["event_id"], task=task, recovered=False)
+
+
+def refresh(runtime, store, body):
+    """Refresh a completed report once under a new operator grant. Keep its original publication."""
+    from . import evidence_report, rule_checks
+
+    keys = {"event_id", "version_id", "source_id", "attempt", "task_id", "result_id"}
+    _check_request(body, keys | {"name", "project_id", "confirm_refresh"})
+    if (body["confirm_refresh"] is not True or type(body["attempt"]) is not int or
+            not all(isinstance(body[k], str) and body[k] for k in keys - {"attempt"})):
+        raise ProjectError("invalid_request", "Confirm the existing mechanics receipt first.")
+    access = operation_access.participation()
+    if not access or access.rounds.workspace_id != store.workspace_id:
+        raise ProjectError("access_expired", "An active operator is required.")
+    with runtime.recovery_lock, operation_access.commit():
+        access.check(write=True)
+        with store.index.project_transaction(store.name, store.project_id, include_path=True) as (db, project, path):
+            artifact_catalog.require_visible(store.index, path)
+            job = evidence_runtime._find(db, store, body["event_id"])
+            if (runtime.stop.is_set() or job["kind"] != "mechanics" or job["state"] != "completed"
+                    or any(job[key] != body[key] for key in keys)
+                    or not rule_checks._current(db, store.scope, dict(id=job["source_id"], revision=job["source_revision"]))):
+                raise ProjectError("operation_conflict", "Check the latest GDD and extraction.")
+            docs = evidence_runtime.check_input(db, store.scope, project, job)
+            evidence_report._extract(db, store.scope, job, docs[0])
+            db.execute("""CREATE TABLE IF NOT EXISTS mechanics_refresh (
+                workspace_id TEXT, project_id TEXT, task_id TEXT, operation_id TEXT, result_id TEXT,
+                version_id TEXT, event_id TEXT, attempt INTEGER,
+                PRIMARY KEY(workspace_id, project_id, task_id))""")
+            db.execute("INSERT INTO mechanics_refresh VALUES(?,?,?,?,?,?,?,?)",
+                       (*store.scope, job["task_id"], job["operation_id"], job["result_id"],
+                        job["version_id"], job["event_id"], job["attempt"]))
+            task = evidence_runtime.register_native(db, store, project, job, job["attempt"] + 1)
+            db.execute("""UPDATE save_evidence SET epoch=?, subject=?, result_id=NULL
+                          WHERE workspace_id=? AND project_id=? AND event_id=? AND task_id=?""",
+                       (access.epoch, access.subject, *store.scope, job["event_id"], task["task_id"]))
+        runtime._schedule(store, task, "")
+    return dict(project_id=store.project_id, event_id=job["event_id"], task_id=task["task_id"])

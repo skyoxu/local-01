@@ -1,6 +1,6 @@
 // ADR-0047. Keep inspection and summary notices consistent, even with an older service.
 export type Job = {kind:'layers'|'mechanics'|'pillars'; mechanics_result_id?:string; focus_task_id?:string
-  review?:{result_id:string;dispositions:unknown[]}; state:string; dispatches:number; retry?:boolean; can_recheck?:boolean
+  review?:{result_id:string;dispositions:unknown[]}; state:string; dispatches:number; retry?:boolean; can_refresh?:boolean; can_recheck?:boolean
   preview?:{isolated:number;prior?:boolean;excluded?:{number:number;reason:string}[]
     verified:{number?:number;sources:{line:number;excerpt:string}[]}[]}
   can_correct?:boolean; correction?:number; correction_limit?:number

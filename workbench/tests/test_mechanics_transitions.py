@@ -76,6 +76,32 @@ class Transitions(EvidenceService, TestCase):
         self.graph = model(step("begin", "use", "begin", "coin>=1", "coin-=1"), values=["coin=1"])
         self.assertEqual(self.read()["witnesses"], [[1, 0, 1]])
 
+    def test_refresh_is_one_shot_and_keeps_previous_publication(self):
+        from workbench import evidence_runtime, pillar_feedback, mechanics_state, evidence_report
+        from workbench.paths import ProjectError
+        old = self.read()
+        job = next(j for j in self.rows() if j["kind"] == "mechanics")
+        body = dict(self.scope, confirm_refresh=True, **{k: job[k] for k in
+                    ("event_id", "version_id", "source_id", "attempt", "task_id", "result_id")})
+        for bad in [dict(confirm_refresh=False), dict(attempt=0), dict(result_id="wrong"), dict(source_id="wrong")]:
+            with self.assertRaises(ProjectError):
+                self.api.request("POST", evidence_runtime.RETRY, dict(body, **bad))
+        self.graph = model(step("begin", "play", "done"))
+        result = self.api.request("POST", evidence_runtime.RETRY, body)
+        self.assertNotEqual(result["task_id"], job["task_id"])
+        self.wait_for(lambda rows:any(r["task_id"] == result["task_id"] and r["state"] == "completed" for r in rows))
+        with self.assertRaises(ProjectError):
+            self.api.request("POST", evidence_runtime.RETRY, body)
+        new = self.report(job)["save_evidence"]["mechanics"]
+        self.assertNotEqual(old["result_id"], new["result_id"])
+        self.assertEqual(len(new["transitions"]), 1)
+        self.assertEqual(len(self.sent), 2)
+        with self.server.project_index().project_observation(**self.scope) as (db, _, _, identity):
+            scope = (self.workspace.id, identity)
+            original = mechanics_state.load(db, scope, job["task_id"])
+            payload = evidence_report._extract(db, scope, job, original.document)
+            pillar_feedback.require_publication(db, scope, job["task_id"], payload, original)
+
     def test_revised_origin_or_unavailable_evidence_never_replays_old_steps(self):
         from workbench.evidence_report import _transitions
         original = dict(source_id="draft", revision=1)

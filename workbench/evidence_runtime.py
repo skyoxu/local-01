@@ -187,6 +187,8 @@ def summary(db, scope, job, worker=None, interrupted=()):
     item = {k: job[k] for k in ("event_id", "version_id", "source_id", "source_revision", "kind", "input_hash",
                                 "rule_hash", "attempt", "task_id", "operation_id", "result_id", "dispatches",
                                 "state", "diagnostic")}
+    if job["kind"] == "mechanics" and job["state"] == "completed" and job["rule_hash"] == ledger.rules("mechanics"):
+        item["can_refresh"] = True
     if job["task_id"]:
         item.update(native_state(db, scope, job, worker))
     elif job["state"] == "pending" and job["event_id"] in interrupted:
@@ -328,6 +330,9 @@ def consume(runtime, store, key, retry=None):
 
 
 def retry(runtime, store, body):
+    if "confirm_refresh" in body:
+        from .mechanism_repeat import refresh
+        return refresh(runtime, store, body)
     if "confirm_recheck" in body:
         from .mechanics_revalidation import recheck
         return recheck(runtime, store, body)

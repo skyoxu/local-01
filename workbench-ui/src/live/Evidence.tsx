@@ -209,6 +209,8 @@ function JobCard({job,children}:{job:Job;children?:React.ReactNode}){
     </>}
     {job.diagnostic&&<div>{reasons[job.diagnostic]??job.diagnostic}</div>}
     {job.preview&&<MechanicsPreview view={job.preview}/>}
+    {job.can_refresh&&job.state==='completed'&&read()?.source_status==='current'&&
+      <button type="button" disabled={locked} onClick={retry}>重新提取机制</button>}
     {job.can_recheck&&<button type="button" disabled={locked} onClick={retry}>重新核验已保存的回包</button>}
     {job.retry&&!oversized(job)&&!job.can_recheck&&<button type="button" disabled={locked} onClick={retry}>仅重试{title}</button>}
     {error&&<p role="alert">{error}</p>}

@@ -15,6 +15,12 @@ def require_publication(db, scope, task_id, payload, original):
 
     jobs = [j for j in ledger.rows(db, scope, payload["source"]["source_id"])
             if j["kind"] == "mechanics" and j["task_id"] == task_id]
+    if not jobs and "version_id" in payload and gds_sources._present(db, "mechanics_refresh"):
+        archived = db.execute("""SELECT task_id,operation_id,result_id,version_id FROM mechanics_refresh
+            WHERE workspace_id=? AND project_id=? AND task_id=? AND result_id=?""",
+            (*scope, task_id, payload["result_id"])).fetchone()
+        if archived:
+            jobs = [dict(archived, state="completed")]
     if not jobs and "version_id" not in payload:
         return  # Direct extractions and targeted rechecks do not own a save event.
     if (len(jobs) != 1 or jobs[0]["state"] != "completed"
