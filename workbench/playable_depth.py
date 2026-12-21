@@ -1,0 +1,139 @@
+"""ADR-0054. Independent finite-model checks, separate from raw path witnesses."""
+from collections import Counter, OrderedDict, deque
+from hashlib import sha256
+from threading import Lock
+
+from .playable_projection import project
+from .playable_terms import advance
+
+STATE_LIMIT = 262144
+RULE_LIMIT = 1048576
+CELL_LIMIT = 2400000
+_CACHE = OrderedDict()
+_LOCK = Lock()
+
+
+def static_conflicts(steps, modes):
+    """One deterministic result per event needs no path enumeration."""
+    if "unknown" in modes.values():
+        return False
+    for origin, rows in steps.items():
+        counts = Counter(row[0] for row in rows if modes[origin, row[0]] == "deterministic")
+        if any(n > 1 for n in counts.values()):
+            return False
+    return True
+
+
+def _finish(incoming, terminals):
+    reached = set(terminals)
+    queue = deque(reached)
+    while queue:
+        for parent in incoming[queue.popleft()]:
+            if parent not in reached:
+                reached.add(parent)
+                queue.append(parent)
+    return len(incoming) - len(reached)
+
+
+def explore(start, initial, resources, steps, exits, targets, *,
+            limit=STATE_LIMIT, budget=RULE_LIMIT, compress=True):
+    projection = project(start, initial, steps, resources) if compress else None
+    if projection is None:
+        names = set(initial) | {k for rows in steps.values() for row in rows for k, _, _ in row[4]}
+        if len(names) > 64:
+            return {"status": "variable_limit"}
+        labels = tuple(sorted(names))
+        keys = {loc: labels for loc in set(steps) | {r[1] for rows in steps.values() for r in rows}}
+        graph = {loc: [(e, d, g, u, mode, i) for e, d, _, g, u, mode, i in rows]
+                 for loc, rows in steps.items()}
+        hidden = []
+    else:
+        graph, keys, hidden = projection
+    # Preserve distinct outcomes even if the differing writes would be dead.
+    if compress and any(n > 1 for n in Counter((loc, row[0]) for loc, rows in steps.items()
+                                               for row in rows if row[5] == "deterministic").values()):
+        return explore(start, initial, resources, steps, exits, targets,
+                       limit=limit, budget=budget, compress=False)
+    limit = min(limit, CELL_LIMIT // (1 + max(map(len, keys.values()), default=0)))
+
+    def encode(loc, values):
+        return loc, tuple(map(values.get, keys.get(loc, ())))
+
+    root = encode(start, initial)
+    ids = {root: 0}
+    nodes = [root]
+    incoming = [[]]
+    terminals, seen, assigned = set(), set(), set(initial)
+    tested = stalls = shortages = conflicts = 0
+    used = set()
+
+    def summary(status):
+        return dict(status=status, states=len(ids), evaluations=tested, hidden=hidden,
+                    state_limit=limit, rule_limit=budget, conflicts=conflicts, stalls=stalls,
+                    shortages=shortages, targets=sorted(set(targets) & seen),
+                    unassigned=sorted(resources - assigned), rules=len(used))
+
+    # Append to the list while iterating: positions are also compact predecessor IDs.
+    for pos, (loc, data) in enumerate(nodes):
+        seen.add(loc)
+        if loc in exits:
+            terminals.add(pos)
+        values = {k: v for k, v in zip(keys.get(loc, ()), data) if v is not None}
+        taken, results = set(), {}
+        progress = short = False
+        for event, dest, guards, updates, mode, index in graph.get(loc, ()):
+            if event in taken:
+                continue
+            if tested >= budget:
+                return summary("rule_limit")
+            tested += 1
+            if mode == "unknown":
+                return summary("ambiguous")
+            try:
+                after, failed = advance(values, guards, updates, resources)
+            except (KeyError, ValueError):
+                return summary("invalid")
+            if failed:
+                if all(k in resources and op in (">", ">=", "=", "==") and values[k] < val
+                       for k, op, val in failed):
+                    short = True
+                continue
+            used.add(index)
+            assigned.update(k for k, _, _ in updates)
+            if mode == "ordered":
+                taken.add(event)
+            child = encode(dest, after)
+            if mode == "deterministic" and results.setdefault(event, child) != child:
+                conflicts += 1
+            idx = ids.get(child)
+            if idx is None:
+                if len(nodes) >= limit:
+                    return summary("state_limit")
+                idx = len(nodes)
+                ids[child] = idx
+                nodes.append(child)
+                incoming.append([])
+            if pos != idx:
+                progress = True
+                incoming[idx].append(pos)
+        if not progress and loc not in exits:
+            stalls += 1
+            shortages += int(short)
+    result = summary("exhausted")
+    if exits:
+        result["without_exit"] = _finish(incoming, terminals)
+    return result
+
+
+def cached_explore(start, initial, resources, steps, exits, targets):
+    """Only cache summary counts for an exact parsed input. Never retain state graphs."""
+    signature = repr((start, sorted(initial.items()), sorted(resources), list(steps.items()),
+                      sorted(exits), sorted(targets))).encode("utf8")
+    key = sha256(signature).digest()
+    with _LOCK:
+        if key not in _CACHE:
+            _CACHE[key] = explore(start, initial, resources, steps, exits, targets)
+            if len(_CACHE) > 16:
+                _CACHE.popitem(last=False)
+        _CACHE.move_to_end(key)
+        return {k: list(v) if isinstance(v, list) else v for k, v in _CACHE[key].items()}
