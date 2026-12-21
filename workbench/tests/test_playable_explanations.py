@@ -30,6 +30,8 @@ class Explanations(TestCase):
             result = inspect(raw,{"trigger"},explain=True)
             rows = result.pop("cycles",[])
             result.pop("impacts",None)
+            for item in result.pop("unwitnessed", []):
+                self.assertEqual(item["reason"], "uncertain")
             if "untested_counters" in result:
                 self.assertEqual(result.pop("untested_counters"), ["coin"])
             self.assertEqual(result,inspect(raw,{"trigger"}))

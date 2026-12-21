@@ -358,6 +358,10 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
                       missing_values=sorted(missing_values), targets_reached=len(reached.intersection(targets)),
                       targets_total=len(targets), states=len(prior), incomplete=sorted(incomplete),
                       declared_complete=declared_complete)
+    if explain and not complete and len(traversed) + len(omitted) < total:
+        from .playable_guards import explain_missing
+        result["unwitnessed"] = explain_missing(start[0], initial, steps, modes, traversed,
+                                                omitted, limited, uncertain)
     if explain and not limited:
         from .playable_cycles import explain_cycles
         result["cycles"] = explain_cycles(prior,edges,certain,known,exits,closed,trapped,_reverse)
