@@ -24,7 +24,7 @@ def refine(report, parsed, declared):
     if review and checks["B6"] != "block":
         report["resource_review"] = review
         checks["B6"] = "warning"
-    if report["scope"] == "complete" or "unknown" in modes.values():
+    if (report["scope"] == "complete" and checks["B3"] != "block") or "unknown" in modes.values():
         return
     if static_conflicts(steps, modes) and checks["B3"] == "warning":
         checks["B3"] = "scoped"

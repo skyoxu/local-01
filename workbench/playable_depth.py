@@ -57,6 +57,27 @@ def _finish(incoming, terminals):
     return len(incoming) - len(reached)
 
 
+def _certain_evidence(incoming, nodes, keys, resources):
+    """Only needed on a collision, when projection is already disabled."""
+    children = [[] for _ in nodes]
+    for child, parents in enumerate(incoming):
+        for parent in parents:
+            children[parent].append(child)
+    reached, queue = {0}, deque([0])
+    seen, assigned = set(), set()
+    while queue:
+        pos = queue.popleft()
+        loc, data = nodes[pos]
+        seen.add(loc)
+        if not resources <= assigned:
+            assigned.update(k for k, v in zip(keys[loc], data) if v is not None)
+        for child in children[pos]:
+            if child not in reached:
+                reached.add(child)
+                queue.append(child)
+    return seen, assigned
+
+
 def explore(start, initial, resources, steps, exits, targets, *,
             limit=STATE_LIMIT, budget=RULE_LIMIT, compress=True):
     projection = project(start, initial, steps, resources) if compress else None
@@ -101,7 +122,7 @@ def explore(start, initial, resources, steps, exits, targets, *,
         if loc in exits:
             terminals.add(pos)
         values = {k: v for k, v in zip(keys.get(loc, ()), data) if v is not None}
-        taken, results = set(), {}
+        taken, results, ambiguous, changes = set(), {}, set(), []
         progress = short = False
         for event, dest, guards, updates, mode, index in graph.get(loc, ()):
             if event in taken:
@@ -126,6 +147,7 @@ def explore(start, initial, resources, steps, exits, targets, *,
                 taken.add(event)
             child = encode(dest, after)
             if mode == "deterministic" and results.setdefault(event, child) != child:
+                ambiguous.add(event)
                 conflicts += 1
             idx = ids.get(child)
             if idx is None:
@@ -136,11 +158,18 @@ def explore(start, initial, resources, steps, exits, targets, *,
                 nodes.append(child)
                 incoming.append([])
             if pos != idx:
+                changes.append((event, idx))
+        # Retain possible states for universal checks. Only unambiguous events
+        # can prove progress, recovery or reachability, including the first match.
+        for event, idx in changes:
+            if event not in ambiguous:
                 progress = True
                 incoming[idx].append(pos)
         if not progress and loc not in exits:
             stalls += 1
             shortages += int(short)
+    if conflicts:
+        seen, assigned = _certain_evidence(incoming, nodes, keys, resources)
     result = summary("exhausted")
     if exits:
         result["without_exit"] = _finish(incoming, terminals)

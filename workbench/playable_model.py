@@ -240,14 +240,16 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
     while queue and not limited:
         node = queue.popleft()
         values, events = dict(node[1]), {}
-        matched = set()
-        for event, dest, refs, guards, updates, _, index in steps[node[0]]:
+        matched, ambiguous, candidates = set(), set(), []
+        rows = steps[node[0]]
+        for offset, (event, dest, refs, guards, updates, _, index) in enumerate(rows):
             mode = modes[node[0], event]
             if event in matched:
                 continue
             budget -= 1
             if budget < 0 or len(prior) >= 2048:
                 limited = True
+                ambiguous.update(row[0] for row in rows[offset:] if row[5] == "deterministic")
                 break
             try:
                 new, failed = advance(values, guards, updates, resources)
@@ -255,6 +257,8 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
                 if isinstance(error, KeyError):
                     missing_values.add(error.args[0])
                 omitted[index] = "missing_value" if isinstance(error, KeyError) else "invalid_value"
+                if mode == "deterministic":
+                    ambiguous.add(event)
                 if mode in ("ordered", "unknown"):
                     matched.add(event)
                 continue
@@ -268,6 +272,7 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
             other = dest, tuple(sorted(new.items()))
             if mode == "deterministic":
                 if event in events and events[event][0] != other:
+                    ambiguous.add(event)
                     conflicts.append((node, event, events[event][1] + refs))
                 events[event] = other, refs
             edge = (other, event, refs)
@@ -275,13 +280,19 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
             if mode == "unknown":
                 uncertain = True
             else:
-                known[node].append(edge)
-                observed.append((index, node, other))
+                candidates.append((index, edge))
             incoming[other].add(node)
             if other not in prior:
                 prior[other] = (node, event, refs)
                 queue.append(other)
-    certain = _known_paths(root, known) if uncertain else prior
+        # ADR-0054. Keep all possible edges for negative checks, but wait for the
+        # entire event group before publishing any outcome as a path witness.
+        for index, edge in candidates:
+            if edge[1] in ambiguous:
+                continue
+            known[node].append(edge)
+            observed.append((index, node, edge[0]))
+    certain = _known_paths(root, known) if uncertain or conflicts or limited or omitted else prior
     traversed = {index for index, node, other in observed
                  if node in certain and other in certain and index not in omitted}
     if witnesses is not None:
@@ -292,14 +303,16 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
     # Missing declarations that are never assigned on any explored path are not verified.
     untouched = resources.difference(initial)
     if untouched:
-        for _, entries in prior:
+        for _, entries in certain:
             untouched.difference_update(k for k,_ in entries)
             if not untouched:
                 break
         missing_values.update(untouched)
     declared_complete = closed
     closed = closed and not omitted and not limited and not incomplete
-    complete = closed and not uncertain
+    # An exhaustive search can prove a collision without proving either outcome.
+    exhaustive = closed and not uncertain
+    complete = exhaustive and not conflicts
     findings = []
     checks = {k: "pass" if complete else "warning" for k in _CODES}
 
@@ -368,7 +381,7 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
             checks["B1"] = "observed"
         if targets and "targets" not in incomplete and reached.issuperset(targets):
             checks["B4"] = "observed"
-    result = dict(scope="limit" if limited else "complete" if complete else "partial",
+    result = dict(scope="limit" if limited else "complete" if exhaustive else "partial",
                   checks=checks, findings=findings)
     if not complete or untouched:
         result.update(steps_total=total, steps_traversed=len(traversed),
@@ -379,7 +392,7 @@ def _check(start, targets, exits, initial, resources, steps, modes, rejected, to
     if explain and not complete and len(traversed) + len(omitted) < total:
         from .playable_guards import explain_missing
         result["unwitnessed"] = explain_missing(start[0], initial, steps, modes, traversed,
-                                                omitted, limited, uncertain)
+                                                omitted, limited, uncertain or bool(conflicts))
     if explain and not limited:
         from .playable_cycles import explain_cycles
         result["cycles"] = explain_cycles(prior,edges,certain,known,exits,closed,trapped,_reverse)
