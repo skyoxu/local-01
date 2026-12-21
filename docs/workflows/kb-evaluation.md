@@ -14,6 +14,26 @@ $py = 'runtime/venv/Scripts/python.exe'
 & $py -B -X utf8 -m scripts.kb_replay.score a2z-e15-releases-v1 full
 ```
 
+## 按原版本复核 Capability 实验输入
+
+在 Local 01 根目录运行下列命令。读取同级 Local 04 的 `kb/releases/<版本>/evaluation/`，仅使用固定的 `receipt.json` 和 `bundle.zip`。无需历史日志、模型、API 或构建步骤。Windows 建议正常克隆 Local 04。若做精简检出，先保留根目录 `.gitattributes`，再检出 `kb/releases/`。该文件固定 JSON 为 LF，避免自动转换行尾导致回执字节摘要不匹配。
+
+```powershell
+$py = 'runtime/venv/Scripts/python.exe'
+& $py -B -X utf8 -m scripts.kb_replay.capability
+& $py -B -X utf8 -m unittest workbench.tests.test_kb_releases -v
+```
+
+| 原实验 | 版本 | 标准机制定义 | 反例 |
+| --- | --- | ---: | ---: |
+| A | v2.4 | 545 | 0 |
+| B | v2.5 | 564 | 0 |
+| C | v2.6 | 564 | 37 |
+
+复测入口 `catalog(version, root)` 返回定义、反例和视图摘要。B 和 C 的定义视图相同，仍分别检查回执、压缩包与反例归属。此项只验证原始实验输入及来源隔离。原模型答复、被其他脚本按摘要引用的旧实验脚本和打分结果保持封存，不能用旧脚本代替新入口。复算既有结果还需对应的历史答复与校验清单。
+
+早期 `scripts/kb_cd22` 的 v2.1 至 v2.3 对照仍按原版本读取同一发布目录格式。`6357670a` 未分发这三个版本，缺少原包时停止。复跑 v2.3 与 v2.4 的成对实验需要两份隔离包，不自动改用新版。已封存的原始对照表可按指定清单摘要只读复核。
+
 ## 输入、权限和复核顺序
 
 1. 受信准备器检查 `a2z100-sol-high` 的 manifest、收集脚本、每稿 GDD、原始回执和发送标记摘要。以 `74343b5` 的输入和 `d6a0255` 历史提示常量重建请求，核对原模型、high、128 KiB、完整行号及正文、body_sha、发出前后元数据。只读取旧收集代码的摘要。超限要求无发送标记。没有可证实的原始响应则计缺失或无效，不补发。每份本机历史回执和标记的锁在 `scripts/kb_replay/receipts.json`。评分时另查历史 CSV 的答复哈希。
