@@ -27,10 +27,31 @@ def require(condition, status="invalid_result"):
         raise Failure(status)
 
 
+_WORKBENCH = Path(__file__).absolute().parents[1]
+_SIBLING = Path("..") / "local04"
+
+
+def configure(workspace):
+    """ADR-0053. Optional host-only opt-in, never read config from a selected project."""
+    if workspace != _WORKBENCH or "LOCAL01_KB_ROOT" in os.environ:
+        return
+    try:
+        config = parse(load(_WORKBENCH, "runtime/kb.local.json", 1024, "invalid_configuration"))
+        value = config.get("LOCAL01_KB_ROOT")
+        if isinstance(value, str) and Path(value) == _SIBLING:
+            os.environ["LOCAL01_KB_ROOT"] = value
+    except (Failure, OSError, ValueError, RecursionError):
+        # An unavailable local catalog must never prevent the service from starting.
+        return
+
+
 def root(value=None):
     value = os.environ.get("LOCAL01_KB_ROOT") if value is None else value
     require(value, "not_configured")
     path = Path(value)
+    if path == _SIBLING:
+        # No cwd dependence or link resolution before the component checks below.
+        path = _WORKBENCH.parent / _SIBLING.name
     require(path.is_absolute() and not str(path).startswith(("\\\\", "//")), "invalid_configuration")
     for part in (*reversed(path.parents), path):
         info = part.lstat()

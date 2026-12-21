@@ -384,6 +384,8 @@ def serve(workspace_path: str) -> int:
     with workspace.claim() as acquired:
         if not acquired:
             return 0
+        from . import kb_reader_io
+        kb_reader_io.configure(workspace.path)
         try:
             server = WorkspaceServer(workspace, PREFERRED_PORT)
         except OSError as error:  # An occupied exclusive port can report either Windows error.

@@ -30,6 +30,33 @@ class HostTests(unittest.TestCase):
         with patch.object(io, "root", side_effect=PermissionError):
             self.assertEqual(reader.v1(text=PACK)["status"], "permission_denied")
 
+    def test_repo_relative_host_config(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ):
+            home = Path(tmp) / "local01"
+            config = home / "runtime" / "kb.local.json"
+            config.parent.mkdir(parents=True)
+            sibling = home.parent / "local04"
+            sibling.mkdir()
+            os.environ.pop("LOCAL01_KB_ROOT", None)
+            with patch.object(io, "_WORKBENCH", home):
+                config.write_text('{"LOCAL01_KB_ROOT":"../local04"}', encoding="utf-8")
+                io.configure(sibling)
+                self.assertNotIn("LOCAL01_KB_ROOT", os.environ)
+                io.configure(home)
+                self.assertEqual(os.environ["LOCAL01_KB_ROOT"], "../local04")
+                self.assertEqual(io.root(), sibling)
+                for bad in ("../other", "../../local04", "local04", "../local04/../other"):
+                    with self.assertRaises(io.Failure):
+                        io.root(bad)
+                os.environ["LOCAL01_KB_ROOT"] = ""
+                io.configure(home)
+                self.assertEqual(io.safe(io.root), {"status":"not_configured"})
+                del os.environ["LOCAL01_KB_ROOT"]
+                for bad in ('{"LOCAL01_KB_ROOT":"../other"}', '{'):
+                    config.write_text(bad, encoding="utf-8")
+                    io.configure(home)
+                    self.assertNotIn("LOCAL01_KB_ROOT", os.environ)
+
     def test_transport(self):
         with tempfile.TemporaryDirectory() as stage:
             for payload in ["b'{}{}'", "b'{\"x\":1,\"x\":2}'", "b'\\xff'", "b'1e999'", "b'['",
