@@ -227,7 +227,7 @@ function studioNavigation() {
     item.navigation?.project_id === row.navigation?.project_id);
   const stale = "项目列表已变化，请刷新页面。";
   return {
-    projects: listedProjects, active: selectedProject()?.id, selectedName: selectedProject()?.name,
+    refresh: scan, projects: listedProjects, active: selectedProject()?.id, selectedName: selectedProject()?.name,
     clearSelection() {
       clearActiveProject();
       // An explicit empty selection overrides automatic resume in this tab only.

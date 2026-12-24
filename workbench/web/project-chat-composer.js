@@ -305,6 +305,8 @@ function bindChatBranches(document, api, active, scope, validate, open, render, 
     current = state;
     parent.hidden = !state.branch || Boolean(state.navigation?.hidden.includes(state.branch.parent_thread_id));
     parent.disabled = Boolean(state.request || state.forking);
+    if (state.branch?.edition_warning && !note.textContent)
+      feedback("仅复制了分支起点前能核实的稿件。请在摘要核对缺少的内容。");
     if (state.branch) parent.title = "分支起点 · " + state.branch.title;
   }
   parent.addEventListener("click", () => {

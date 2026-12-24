@@ -3,12 +3,13 @@ import { useEffect,useRef,useState } from 'react'
 import * as Menu from '@radix-ui/react-dropdown-menu'
 import * as Dialog from '@radix-ui/react-dialog'
 import {Ellipsis,Folder,FolderOpen,FolderPlus,GitFork,MessageCircle,Pencil,Pin,PinOff,SquarePen,Trash2,X} from 'lucide-react'
+import {NewEdition} from './WorkingVersions.tsx'
 import {useUnread} from './useUnread.ts'
 import {buttons,id} from './native.ts'
 import {current,projects,children,recent,label,title,type Project,type Thread} from './navigation.ts'
 
 type Target={project:Project;thread?:Thread}
-type Prompt={kind:'pick'}|({kind:'rename'|'hide'}&Target)
+type Prompt={kind:'pick'}|{kind:'edition';project:Project}|({kind:'rename'|'hide'}&Target)
 const key=(p:Project)=>p.navigation?.project_id||p.directory_id||p.name
 const name=({project,thread}:Target)=>thread?title(project,thread):label(project)
 const pinned=({project,thread}:Target)=>!!(thread?thread.pinned:project.navigation?.pinned)
@@ -71,6 +72,17 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
     setExpanded(prev=>new Set(prev).add(key(p)))
     void run(()=>nav.open(p,t),'thread')
   }
+  function newEdition(project:Project){
+    if(!project.navigation){open(project);return}
+    setExpanded(prev=>new Set(prev).add(key(project)))
+    if(active===project&&!pending.current){ask({kind:'edition',project});return}
+    void run(async()=>{
+      await nav.open(project)
+      if(current().active!==project.navigation?.project_id||!pending.current||pending.current.superseded)return
+      pending.current.superseded=true
+      ask({kind:'edition',project})
+    },'folder')
+  }
   function start(){
     // A late response from an earlier navigation must not dismiss the new picker.
     if(pending.current){
@@ -107,7 +119,7 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
   }
   function threadName(p:Project,t:Thread,inRecent=false){
     return <>{t.parent_thread_id?<GitFork aria-label="分支会话"/>:inRecent&&<MessageCircle/>}
-      <span>{title(p,t)}</span></>
+      <span>V{t.sequence} · {title(p,t)}</span></>
   }
   const unread=useUnread(nav)
   function indicator(p:Project,t:Thread){
@@ -151,13 +163,13 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
               <FolderIcon/><span>{label(p)}</span>{p.navigation?.pinned&&<Pin className="ls-mark"/>}
             </button>
             {menu({project:p})}
-            <button title="新建会话" aria-label={'新建会话 · '+label(p)} onClick={()=>open(p,null)}><SquarePen/></button>
+            <button title="新建版本" aria-label={'新建版本 · '+label(p)} onClick={()=>newEdition(p)}><SquarePen/></button>
           </div>
           {folder&&<div className="ls-inside" role="group" aria-label={label(p)+' 的会话'}>
             {!items.length&&<small>{p.navigation_error?'暂时无法读取会话':p.status==='ready'?'暂无会话':'请先打开项目'}</small>}
             {items.map(t=>{
               const target={project:p,thread:t}
-              return <div key={t.thread_id} className="ls-item" aria-current={selected(p,t)}>
+              return <div key={t.thread_id} data-thread-id={t.thread_id} className="ls-item" aria-current={selected(p,t)}>
                 <button title={title(p,t)} onClick={()=>open(p,t.thread_id)}>
                   {threadName(p,t)}
                 </button>
@@ -174,7 +186,8 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
     </section>
     {error&&!prompt&&<p role="alert">{error}</p>}
   </div>
-  const dialog=prompt&&<Dialog.Root open onOpenChange={open=>{if(!open&&!busy)ask(null)}}><Dialog.Portal>
+  const dialog=prompt?.kind==='edition'?<NewEdition project={prompt.project}
+    close={created=>{ask(null);if(created)closeDrawer()}}/>:prompt&&<Dialog.Root open onOpenChange={open=>{if(!open&&!busy)ask(null)}}><Dialog.Portal>
     <Dialog.Overlay className="ls-shade"/><Dialog.Content className="ls-prompt" aria-describedby={undefined} onCloseAutoFocus={finishPicker}>
       <div className="ls-row"><Dialog.Title>{prompt.kind==='pick'?'选择已有项目':
         (prompt.kind==='rename'?'重命名':'删除')+(prompt.thread?'会话':'项目')}</Dialog.Title>
@@ -182,7 +195,7 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
       {prompt.kind==='pick'?<div className="ls-pick">
         {!rows.length&&<p>暂无项目，请先新建项目。</p>}
         <div className="ls-pick-list">{rows.map(p=>
-          <button key={key(p)} title={label(p)} disabled={busy} onClick={()=>open(p,null)}><Folder/><span>{label(p)}</span></button>)}
+          <button key={key(p)} title={label(p)} disabled={busy} onClick={()=>newEdition(p)}><Folder/><span>{label(p)}</span></button>)}
         </div>
         <div className="ls-pick-footer">
           <Dialog.Close disabled={busy} onClick={()=>{createAfterPick.current=true}}><FolderPlus/>新建项目</Dialog.Close>
@@ -204,5 +217,7 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
       {error&&<p role="alert">{error}</p>}
     </Dialog.Content>
   </Dialog.Portal></Dialog.Root>
-  return {tree,dialog,start,heading:active?label(active):id('active-title').textContent}
+  const owner=active?.navigation?.threads.find(t=>t.thread_id===nav.thread)
+  const heading=active?label(active)+(owner?' · V'+owner.sequence+' · '+title(active,owner):''):id('active-title').textContent
+  return {tree,dialog,start,heading}
 }

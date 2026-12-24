@@ -10,6 +10,7 @@ export type Project = {
 export type Navigation = {
   generation:number; workspace:string; journalWorkspace:string; artifacts:import('./artifacts.ts').Catalog
   projects:Project[]; active?:string; selectedName?:string; thread?:string|null
+  refresh:()=>Promise<unknown>
   clearSelection:()=>void
   setRight:(show:boolean)=>void
   open:(project:Project,thread?:string|null)=>Promise<void>

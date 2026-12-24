@@ -25,7 +25,9 @@ export type Catalog = {
     version_id:string;filename:string;sha256:string;seen:string;markdown:string}>
   (action:'tree'):Promise<import('./Delivery.tsx').DeliveryView>
   (action:'select',body:{action:string;generation:number;operation_id:string}):Promise<import('./Delivery.tsx').DeliveryView>
-  (action:'list'):Promise<{artifacts:Artifact[];unverified_count:number}>
+  (action:'list'):Promise<{artifacts:Artifact[];unverified_count:number;versions:import('./editions.ts').Edition[]}>
+  (action:'revise',body:import('./editions.ts').Create):Promise<{thread_id:string;operation_id:string}>
+  (action:'revise',body:import('./editions.ts').Save):Promise<{artifact:Artifact}>
   (action:'read',body:Pick<Target,'version_id'>):Promise<{artifact:Original}>
   (action:'download',body:Reference):Promise<{artifact:Reference;bytes_base64:string}>
   (action:'revise',body:Revision):Promise<{artifact:Artifact}>

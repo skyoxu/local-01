@@ -14,6 +14,7 @@ import { Finder } from './Search.tsx'
 import {GuideVersions} from './VersionDialog.tsx'
 import {OwnerDialog} from './OwnerDialog.tsx'
 import { Delivery,useDelivery } from './Delivery.tsx'
+import {EditionSummary} from './WorkingVersions.tsx'
 import { ArtifactCatalog } from './ArtifactCatalog.tsx'
 import { guardArtifactCommands } from './artifacts.ts'
 import { current } from './navigation.ts'
@@ -107,6 +108,8 @@ function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useA
     <div className="ls-row"><NotebookText/>对话摘要
     <button aria-label="关闭摘要" onClick={close}><X/></button></div>
     <h2>{id('active-title').textContent}</h2>
+    {nav.active&&nav.thread&&<EditionSummary key={JSON.stringify([nav.workspace,nav.active,nav.generation,nav.thread])}
+      thread={nav.thread}/>}
     <PrototypeQuestions tree={delivery.view} view={view}/>
     {nav.active&&<PillarShortcut tree={delivery.view} view={view}/>}
     <Slot node={id("flow-summary")}/>
