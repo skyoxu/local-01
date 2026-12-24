@@ -45,7 +45,10 @@ test('reuse keeps exact operation and version references without saving text, cr
   assert.equal(store.entries.size,0)
 })
 
-test('artifact events and thread changes reread the open reuse results without writing or interrupting edits',async()=>{
+// ADR-0055. Working files are read-only in the old catalog. Other publications still support its editor.
+for(const file of ['brief.md','gdd.md','domain-research.md'])test('refresh catalog without replacing a working file or interrupting an edit: '+file,async()=>{
+  const working=file!=='domain-research.md'
+  const target={...source,version_id:'2'.repeat(64),artifact_id:'b'.repeat(64),native_name:file,filename:file}
   const events=new EventTarget(),props={thread:'first'},calls=[],saved=receipt(request())
   let reuses=[],verified
   const api=async(action,body)=>{
@@ -68,7 +71,12 @@ test('artifact events and thread changes reread the open reuse results without w
     assert.deepEqual(calls.splice(0),expected)
     await verified.promise
     await tick()
-    assert.deepEqual(view('ArtifactLineage').item.lineage.reuses,reuses)
+    if(working){
+      assert.equal(view('ArtifactLineage'),undefined)
+      assert.equal(view('button',p=>p.children==='修订此版本'),undefined)
+      assert.equal(view('pre',p=>p['aria-label']==='版本原文').children,target.markdown)
+      assert.ok(view('button',p=>p.children==='下载此版本'))
+    }else assert.deepEqual(view('ArtifactLineage').item.lineage.reuses,reuses)
   }
   view('section')
   await tick()
@@ -78,6 +86,10 @@ test('artifact events and thread changes reread the open reuse results without w
   reuses=[]
   props.thread='second'
   await read(()=>view('section'),['list','read'])
+  if(working){
+    assert.deepEqual(calls,[])
+    return
+  }
   view('button',p=>p.children==='修订此版本').onClick()
   const editor=view('Editor')
   reuses=[saved]
