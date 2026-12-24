@@ -57,6 +57,28 @@ def dispatch(method):
     return call
 
 
+def standalone(db, scope, items):
+    """A standalone command may still use unowned inputs. A Studio conversation cannot adopt them."""
+    from . import gds_sources, operation_access
+
+    if operation_access.browser_action() or any(
+            i.get("thread_id") and i["native_name"] in ("brief.md", "gdd.md") for i in items.values()):
+        return False
+    return not (gds_sources._present(db, "working_version") and db.execute(
+        "SELECT 1 FROM working_version WHERE workspace_id=? AND project_id=? LIMIT 1", scope).fetchone())
+
+
+def references(db, scope, request):
+    """Preserve standalone command pins without ever falling back for a working edition."""
+    from contextlib import nullcontext
+    from . import operation_access
+
+    owner = request.get("thread_id")
+    if not owner and not operation_access.browser_action() and not versioned(db, scope):
+        return nullcontext()
+    return bind(owner)
+
+
 def versioned(db, scope):
     from . import project_chat_context, gds_sources
     if gds_sources._present(db, "working_version") and db.execute(

@@ -69,8 +69,8 @@ def matches(db, scope, operation, guard):
     return saved["guard"] == guard
 
 
-def _read(db, scope, project, use, selected):
-    available = choices.options_for(db, scope, project, use)
+def _read(db, scope, project, use, selected, *, child=None):
+    available = choices.options_for(db, scope, project, use, child=child)
     result = []
     for pin in selected:
         item = available.get(pin["version_id"])
@@ -100,8 +100,8 @@ def bind(db, scope, guard, draft, operation, slot, text, *, task=None, selection
         if versions:
             _changed()
         return
-    from .edition_scope import bind as context
-    with context(guard.get("thread_id")):
+    from .edition_scope import references
+    with references(db, scope, guard):
         _bind(db, scope, guard, operation, slot, text, task, selection, versions)
 
 
@@ -120,7 +120,7 @@ def _bind(db, scope, guard, operation, slot, text, task, selection, versions):
         state = active(db, scope)
         if state["root_id"]:
             use = (*use, state["root_id"], state["generation"])
-    _read(db, scope, project, use, selected)
+    _read(db, scope, project, use, selected, child=guard.get("child"))
     _store(db, scope, operation, {"guard": guard, "use": use})
 
 
@@ -150,9 +150,10 @@ def content(db, scope, project, operation, *, workflow=None):
         return []
     if workflow and saved["use"][0] != workflow:
         _changed()
-    from .edition_scope import bind as context
-    with context(saved["guard"].get("thread_id")):
-        return _read(db, scope, project, saved["use"], saved["guard"]["mentions"])
+    from .edition_scope import references
+    with references(db, scope, saved["guard"]):
+        return _read(db, scope, project, saved["use"], saved["guard"]["mentions"],
+                     child=saved["guard"].get("child"))
 
 
 def checked(db, scope, project, turn):

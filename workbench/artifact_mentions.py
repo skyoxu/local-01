@@ -153,7 +153,8 @@ def purpose(db, scope, project, slot, text, pins, task, point, *, sending=False,
         # Before an intent is entered the design composer is a discussion. Recheck the actual intent on send.
         return DISCUSS, None, None
     if stage == GDD or stage in design_drafts.BRANCHES:
-        choices = guide_inputs.choices(db, scope, project, thread=thread)
+        from .edition_scope import scoped
+        choices = guide_inputs.choices(db, scope, project, thread=thread if scoped() else None)
         if stage == GDD:
             brief = _chosen(choices, "brief", pins).get("version_id")
             draft = _chosen(choices, "draft", pins) if pins.get("draft") else {}
@@ -163,7 +164,7 @@ def purpose(db, scope, project, slot, text, pins, task, point, *, sending=False,
     return stage, None, None
 
 
-def eligible(db, scope, project, materials, use):
+def eligible(db, scope, project, materials, use, *, child=None):
     from . import delivery_selection
 
     if use[0] in (RESEARCH, PUBLIC_CHECK):
@@ -175,6 +176,17 @@ def eligible(db, scope, project, materials, use):
     if edition_scope.scoped():
         owned = edition_scope.materials(scope, materials[0], edition_scope.thread())
         regular = _eligible(db, scope, project, materials, use[:3])
+        if child and use[0] == GDD and use[2] in regular and not regular[use[2]].get("thread_id"):
+            # The standalone checkpoint may cite its own immutable input only. No ownership transfer.
+            from .conversation_state import _child, _validate_thread
+            owner = edition_scope.thread()
+            task = _child(db, scope, owner, _validate_thread(db, scope, owner), child)
+            if task and task.get("external") and task.get("workflow_id") == GDD:
+                row = gds_execution_state.read(db, scope, task["task_id"])
+                point = json.loads(row["checkpoint"])
+                gds_execution_state.verify_dispatch(db, scope, row, point)
+                if point.get("gdd_brief") == gds_sources.brief_reference(regular[use[2]]):
+                    owned[use[2]] = regular[use[2]]
         return {k: v for k, v in regular.items() if k in owned}
     if "snapshot_id" in state["pins"]:
         from .delivery_frozen import references
@@ -247,10 +259,10 @@ def check_generation(db, scope, request):
             raise ProjectError("artifact_changed", "Refresh delivery selection before choosing references.")
 
 
-def options_for(db, scope, project, use):
+def options_for(db, scope, project, use, *, child=None):
     from .delivery_selection import active
     frozen = use[0] == DISCUSS and "snapshot_id" in active(db, scope)["pins"]
-    return eligible(db, scope, project, None if frozen else catalog(db, scope, project), use)
+    return eligible(db, scope, project, None if frozen else catalog(db, scope, project), use, child=child)
 
 
 def query(store, body):
@@ -270,11 +282,11 @@ def query(store, body):
         thread = body["thread_id"]
         main = conversation_state._validate_thread(db, store.scope, thread)
         task = conversation_state._child(db, store.scope, thread, main, child) if child else None
-        from .edition_scope import bind
-        with bind(thread):
+        from .edition_scope import references
+        with references(db, store.scope, body):
             check_generation(db, store.scope, body)
             use = purpose(db, store.scope, project, slot, body["text"], pins, task, point, thread=thread)
-            options = options_for(db, store.scope, project, use)
+            options = options_for(db, store.scope, project, use, child=child)
         return {"workspace_id": store.workspace_id, "project_id": store.project_id,
                 "artifacts": [metadata(i) for i in options.values()]}
 
