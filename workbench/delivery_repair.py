@@ -2,7 +2,7 @@
 from contextlib import ExitStack
 import json
 
-from . import artifact_catalog, artifact_revisions, delivery_match, delivery_receipts, delivery_selection
+from . import edition_scope, artifact_catalog, artifact_revisions, delivery_match, delivery_receipts, delivery_selection
 from . import delivery_repair_text, execution_results, execution_runs, gds_sources, operation_access, save_evidence
 from .execution_intent import ExecutionIntent, _check_request, _operation
 from .execution_schema import initialize
@@ -44,6 +44,12 @@ def _eligible(project, view):
 def _latest(db, scope, view):
     if not view.get("root_id") or not gds_sources._present(db, "delivery_repair"):
         return None
+    if edition_scope.scoped():
+        return db.execute("""SELECT r.*, t.status, t.diagnostic, t.worker_id, t.base_revision FROM delivery_repair r
+            JOIN executor_task t USING (workspace_id,project_id,task_id,operation_id)
+            WHERE r.workspace_id=? AND r.project_id=? AND t.role=? AND
+            (r.root_id=? OR r.version_id=?) ORDER BY r.seq DESC LIMIT 1""",
+            (*scope, ROLE, view["root_id"], view["root_id"])).fetchone()
     return db.execute("""SELECT r.*, t.status, t.diagnostic, t.worker_id, t.base_revision FROM delivery_repair r
         JOIN executor_task t USING (workspace_id,project_id,task_id,operation_id)
         WHERE r.workspace_id=? AND r.project_id=? AND t.role=? AND
@@ -194,18 +200,31 @@ def _advance(runtime, store):
         progress = _checks(db, scope, version)
         if progress == "waiting":
             return
-        original = _view(store, db, project, path)
+        if edition_scope.scoped():
+            if state["root_id"] != version:
+                return
+            items, _ = artifact_revisions.history(db, scope, project)
+            if (items[version].get("parent") or {}).get("version_id") != row["root_id"]:
+                return
+            from .design_drafts import brief_lineage
+            expected = (brief_lineage(db, scope, items, items.get(row["root_id"])) or {}).get("version_id")
+        else:
+            original = _view(store, db, project, path)
+            if not _eligible(project, original):
+                progress = "blocked"
+            expected = state["pins"].get("brief", {}).get("id")
         stage = delivery_match.stage_map(db, scope, project, version).get(version, "missing")
         new, _ = delivery_match.evaluate(db, scope, project, path, version, {}, match=True)
         reason = stage
-        if progress != "ready" or not _eligible(project, original):
+        if progress != "ready":
             reason = "evidence"
-        elif new["pins"].get("brief", {}).get("id") != state["pins"]["brief"]["id"]:
+        elif not expected or new["pins"].get("brief", {}).get("id") != expected:
             reason = "brief"
         if reason:
             db.execute("UPDATE delivery_repair SET phase='blocked',reason=? WHERE seq=?", (reason,row["seq"]))
             return
-        generation = delivery_selection.record(db, scope, state, "select-"+key, digest([key, version]), new)
+        generation = state["generation"] if edition_scope.scoped() else delivery_selection.record(
+            db, scope, state, "select-"+key, digest([key, version]), new)
         db.execute("UPDATE delivery_repair SET phase='reviewed' WHERE seq=?", (row["seq"],))
         if not new["eligible"]:
             return

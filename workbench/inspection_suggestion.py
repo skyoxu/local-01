@@ -93,6 +93,9 @@ def _source(db, scope, project, path, data, feedback=None):
     retry = {"retry":feedback} if feedback else {}
     key = data["version_id"]
     records, _ = artifact_revisions.history(db, scope, project, key)
+    from . import edition_scope
+    if edition_scope.scoped() and edition_scope.current(db, scope, items=records)["gdd"] != key:
+        raise ProjectError("artifact_changed", "Reopen this conversation's current GDD.")
     item = records.get(key)
     if (not item or item["publication"] == "original" or item["native_name"] != "gdd.md"
             or item["sha256"] != data["sha256"] or item.get("project_id") != scope[1]):

@@ -1,6 +1,4 @@
-"""A conversation owns a working GDD. Receipts still address immutable revisions (ADR-0031/35)."""
-
-from .paths import ProjectError
+"""A conversation owns a working GDD. Receipts still address immutable revisions (ADR-0031/35/55)."""
 
 
 def editions(items):
@@ -33,25 +31,12 @@ def archived(items):
     return {key for key, (_, head) in editions(items).items() if key != head}
 
 
-def require_current(db, scope, items, parent, thread):
-    from .conversation_state import _validate_thread
-
-    if thread:
-        _validate_thread(db, scope, thread)
-    key = parent["version_id"]
-    if key in archived(items):
-        raise ProjectError("artifact_changed", "Open the current GDD before saving changes.")
-    if thread and thread != parent["thread_id"] and any(
-            item["native_name"] == "gdd.md" and item["thread_id"] == thread
-            and item["publication"] in ("current", "manual") for item in items.values()):
-        raise ProjectError("gdd_thread_occupied", "Open this conversation's existing GDD first.")
-
-
 def release_selection(db, scope, parent, draft):
     """Return an edited delivery root to selection, never transfer approval or pins to changed bytes."""
     from . import delivery_selection
 
-    if parent["thread_id"] and parent["thread_id"] != draft["thread_id"]:
+    # ADR-0055: scoped readers resolve the head directly. Leave earlier roots and receipts intact.
+    if draft["thread_id"]:
         return
     state = delivery_selection.active(db, scope)
     if state["root_id"] == parent["version_id"] and "snapshot_id" not in state["pins"]:

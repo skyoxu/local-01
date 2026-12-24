@@ -119,7 +119,7 @@ def _inspect(db, project, scope, thread, main, view, prior=None):
     pins = {k: v for k, v in view.get("design_inputs", {}).items()
             if v and (prior is None or v != prior.get("design_inputs", {}).get(k))}
     if pins:
-        choices = guide_inputs.choices(db, scope, project)
+        choices = guide_inputs.choices(db, scope, project, thread=thread)
         for slot, pin in pins.items():
             if not any(pin.items() <= item.items() for item in choices[slot + "s"]):
                 if prior is not None:

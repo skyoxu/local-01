@@ -121,7 +121,15 @@ def binding(db, scope, revision, source, workflow, documents, *, dispatched=None
     items, _ = history(db, scope, project)
     root_id = parent["members"][0]["version_id"]
     root = items.get(root_id)
-    if dispatched is not None:
+    if root and root.get("thread_id"):
+        from .working_versions import heads
+        active = heads(items, root["thread_id"])
+        if active["gdd"] != root_id:
+            raise ProjectError("design_draft_changed", "The current GDD changed before dispatch.")
+        brief = brief_lineage(db, scope, items, root)
+        if not brief or brief["version_id"] != active["brief"]:
+            raise ProjectError("gdd_brief_changed", "Open the brief belonging to this GDD.")
+    elif dispatched is not None:
         brief = brief_lineage(db, scope, items, root, relation_id=dispatched.get("relation_id"),
                               version_id=dispatched["version_id"])
     else:

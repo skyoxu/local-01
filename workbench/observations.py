@@ -22,6 +22,8 @@ def query(handler):
         fields.add("root_id")
     if route == artifact_catalog.READ_ROUTE:
         fields.add("version_id")
+    if route == delivery_selection.READ:
+        optional = {"thread_id"}
     if route == delivery_selection.READ and "seen" in body:
         fields.update(("seen", "version_id", "sha256"))
     if route == project_chat.HISTORY_ROUTE:
@@ -39,9 +41,14 @@ def query(handler):
         scope = index.workspace_id, project_id
         result = {"workspace_id": index.workspace_id, "project_id": project_id}
         if route == delivery_selection.READ:
-            if "seen" in body:
-                return delivery_selection.evidence(db, scope, row, path, handler.server.execution.worker_id, body)
-            return delivery_selection.observed(db, scope, row, path, handler.server.execution.worker_id)
+            from . import edition_scope
+            from contextlib import nullcontext
+            explicit = "thread_id" in body
+            thread = body.pop("thread_id", navigation.read(db, scope).get("main_thread_id"))
+            with edition_scope.bind(thread) if explicit or edition_scope.versioned(db, scope) else nullcontext():
+                if "seen" in body:
+                    return delivery_selection.evidence(db, scope, row, path, handler.server.execution.worker_id, body)
+                return delivery_selection.observed(db, scope, row, path, handler.server.execution.worker_id)
         if route == OPEN_ROUTE:
             return {"status": "opened", "project": {
                 "name": path.name, "id": project_id, "status": "ready", "revision": row["revision"],

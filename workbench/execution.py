@@ -223,9 +223,11 @@ class ExecutionStore:
             sources = list_design_inputs(connection, self.project_id, self.workspace_id)
             context = project_chat_context.read(connection, self.scope, task["task_id"])
             if context is not None:
-                children = project_chat_context.child_task_ids(connection, self.scope)
-                verified = [(identity, payload) for identity, payload in verified if identity not in children]
-                sources = [item for item in sources if item.get("task_id") not in children]
+                from .edition_scope import source_id
+                owner = artifact_catalog._origins(connection, self.scope).get(task["task_id"])
+                source = source_id(connection, self.scope, project, owner)
+                verified = []
+                sources = [item for item in sources if item["id"] == source]
             return DesignFlowTurn.build(task, sources, verified, routes, context, db=connection, scope=self.scope)
 
     def delegate(self, parent, request, creator_input, *, recovered=False):

@@ -116,7 +116,7 @@ def _chosen(choices, key, pins):
     return rows[0] if len(rows) == 1 else {}
 
 
-def purpose(db, scope, project, slot, text, pins, task, point, *, sending=False):
+def purpose(db, scope, project, slot, text, pins, task, point, *, sending=False, thread=None):
     if slot == "research":
         return RESEARCH, None, None
     if slot == "chat":
@@ -153,7 +153,7 @@ def purpose(db, scope, project, slot, text, pins, task, point, *, sending=False)
         # Before an intent is entered the design composer is a discussion. Recheck the actual intent on send.
         return DISCUSS, None, None
     if stage == GDD or stage in design_drafts.BRANCHES:
-        choices = guide_inputs.choices(db, scope, project)
+        choices = guide_inputs.choices(db, scope, project, thread=thread)
         if stage == GDD:
             brief = _chosen(choices, "brief", pins).get("version_id")
             draft = _chosen(choices, "draft", pins) if pins.get("draft") else {}
@@ -171,6 +171,11 @@ def eligible(db, scope, project, materials, use):
     state = delivery_selection.active(db, scope)
     if len(use) > 3 and (state["root_id"], state["generation"]) != tuple(use[3:]):
         raise ProjectError("artifact_changed", "The delivery selection changed. Reselect references.")
+    from . import edition_scope
+    if edition_scope.scoped():
+        owned = edition_scope.materials(scope, materials[0], edition_scope.thread())
+        regular = _eligible(db, scope, project, materials, use[:3])
+        return {k: v for k, v in regular.items() if k in owned}
     if "snapshot_id" in state["pins"]:
         from .delivery_frozen import references
         frozen = references(db, scope, state["pins"]["snapshot_id"])
@@ -262,12 +267,14 @@ def query(store, body):
         raise ProjectError("invalid_request", "Choose an original composer.")
     with store.index.project_observation(store.name, store.project_id) as (db, project, path, _):
         artifact_catalog.require_visible(store.index, path)
-        check_generation(db, store.scope, body)
         thread = body["thread_id"]
         main = conversation_state._validate_thread(db, store.scope, thread)
         task = conversation_state._child(db, store.scope, thread, main, child) if child else None
-        use = purpose(db, store.scope, project, slot, body["text"], pins, task, point)
-        options = options_for(db, store.scope, project, use)
+        from .edition_scope import bind
+        with bind(thread):
+            check_generation(db, store.scope, body)
+            use = purpose(db, store.scope, project, slot, body["text"], pins, task, point, thread=thread)
+            options = options_for(db, store.scope, project, use)
         return {"workspace_id": store.workspace_id, "project_id": store.project_id,
                 "artifacts": [metadata(i) for i in options.values()]}
 

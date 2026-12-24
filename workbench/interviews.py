@@ -236,6 +236,11 @@ def request(index, body, *, worker_id=None):
             from . import artifact_catalog, guided_grill
 
             artifact_catalog.require_visible(index, project_path)
+            if "thread_id" in body:
+                from . import edition_scope
+                body = dict(body)
+                with edition_scope.bind(body.pop("thread_id")):
+                    return guided_grill.request(connection, project, project_path, scope, body, worker_id)
             return guided_grill.request(connection, project, project_path, scope, body, worker_id)
         if body.keys() == keys:
             return view(connection, project, scope, worker_id)

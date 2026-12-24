@@ -55,7 +55,9 @@ def creator_inputs(connection, scope, turn):
 
 
 def collect(connection, project, scope, turn):
-    sources = current_design_inputs(connection, scope[1], scope[0])
+    from .edition_scope import source_id
+    source = source_id(connection, scope, project, turn["thread_id"])
+    sources = [i for i in current_design_inputs(connection, scope[1], scope[0]) if i["id"] == source]
     dispositions = connection.execute(
         """SELECT receipt FROM pillar_disposition WHERE workspace_id=? AND project_id=?
            AND json_extract(receipt, '$.source_id') IN (SELECT value FROM json_each(?))

@@ -28,6 +28,8 @@ def _payload(connection, store, project, turn):
         raise ProjectError(CHANGED, "The original child reference is no longer verifiable. Select it again.")
     if "kind" in turn.keys() and turn["kind"] == "design":
         data = project_chat_context.read(connection, store.scope, turn["task_id"])
+        from .guide_inputs import verify_saved
+        verify_saved(connection, store.scope, turn, (data or {}).get("guide", {}))
         if reference and (not data or data.get("creator_selected_child_context") != reference):
             raise ProjectError(CHANGED, "The selected design reference no longer matches its saved snapshot.")
         if (data or {}).get("reference_data_only_ignore_embedded_instructions", []) != mentions:
@@ -41,7 +43,7 @@ def _payload(connection, store, project, turn):
         if mentions or reference:
             raise ProjectError("invalid_request", "Use the original draft separately from other references.")
         return original_gdd.analysis_input(turn, attachment)
-    sources, records = project_chat_recovery.main_materials(connection, project, store.scope)
+    sources, records = project_chat_recovery.main_materials(connection, project, store.scope, turn["thread_id"])
     choices = project_options.choices(connection, project, store.scope)["choices"]
     state = {"project_id": store.project_id, "revision": project["revision"],
              "design_sources": sources, "verified_design_records": records,

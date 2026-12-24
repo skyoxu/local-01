@@ -25,6 +25,7 @@ def add_commands(commands):
     for parser in (status, confirm, receipt, export):
         parser.add_argument("name")
         parser.add_argument("--project-id", required=True)
+        parser.add_argument("--thread-id", help="Main conversation owning the current working GDD.")
     export.add_argument("snapshot_id")
     confirm.add_argument("--review-id", required=True, help="Review ID shown by delivery-status.")
     confirm.add_argument("--confirm", action="store_true")
@@ -34,6 +35,8 @@ def add_commands(commands):
 
 def run(instance, args):
     project = dict(name=args.name, project_id=args.project_id)
+    if getattr(args, "thread_id", None):
+        project.update(thread_id=args.thread_id)
     expected = dict(workspace_id=instance.workspace_id, project_id=args.project_id)
     if args.command == "export-delivery":
         return _export(instance, args, project, expected)

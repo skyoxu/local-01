@@ -87,6 +87,8 @@ def run(index, scope, body, *, event=None, on_evaluate=None, replay_only=False):
     operation, base = _operation(body), _revision(body)
     fingerprint = sha256(_json((CHECK_COMMAND, base, body["source_id"], body["source_revision"])).encode()).hexdigest()
     with index.project_transaction(body["name"], scope[1], include_path=True) as (connection, project, project_path):
+        from .edition_scope import require_source
+        require_source(connection, scope, body["source_id"])
         _initialize(connection)
         earlier = connection.execute(
             """SELECT fingerprint, payload FROM local_gdd_check
@@ -147,6 +149,8 @@ def reconcile_edit(connection, scope, project_path, predecessor, revision):
 def read_original(index, scope, body):
     _check_request(body, _SCOPE | rule_check_originals._FIELDS)
     with index.project_transaction(body["name"], scope[1], include_path=True) as (connection, _, project_path):
+        from .edition_scope import require_source
+        require_source(connection, scope, body["source_id"])
         documents, source = load_source(connection, scope, body)
 
         def current_documents():
@@ -188,6 +192,8 @@ def observe(connection, scope, project_path, body):
     """Use the same current material and return flags for the UI and its optional model task."""
     from .handoff_passages import passage_receipts, resolve_passages, review_lineages
 
+    from .edition_scope import require_source
+    require_source(connection, scope, body["source_id"])
     document_inputs, source = load_source(connection, scope, body)
     current = _current(connection, scope, source)
     history = rule_check_lineage.check_history(connection, scope, source)

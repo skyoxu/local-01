@@ -274,6 +274,16 @@ def request(db, project, path, scope, body, worker_id):
     items, _ = artifact_revisions.history(db, scope, project)
     if not isinstance(body["stage_task"], str):
         raise ProjectError("invalid_request", "Select an original stage task.")
+    from . import edition_scope
+    if edition_scope.scoped() and not body["stage_task"].startswith("delivery-"):
+        edition_scope.current(db, scope, items=items)
+        owned = edition_scope.materials(scope, items, edition_scope.thread())
+        if focused:
+            if not isinstance(body["focus"], dict) or body["focus"].get("version_id") not in owned:
+                raise ProjectError("interview_source_changed", "Reopen the current GDD in this conversation.")
+        elif not any(i["task_id"] == body["stage_task"] and i.get("thread_id") == edition_scope.thread()
+                     for i in owned.values()):
+            raise ProjectError("interview_source_changed", "Review this conversation's current publication.")
     if focused:
         from .mechanic_grill import offer as focused_offer
         if "view_guard" in body or body.get("action") not in (None, "accept", "pause", "resume", "answer", "end"):

@@ -100,6 +100,12 @@ def bind(db, scope, guard, draft, operation, slot, text, *, task=None, selection
         if versions:
             _changed()
         return
+    from .edition_scope import bind as context
+    with context(guard.get("thread_id")):
+        _bind(db, scope, guard, operation, slot, text, task, selection, versions)
+
+
+def _bind(db, scope, guard, operation, slot, text, task, selection, versions):
     choices.check_generation(db, scope, guard)
     selected = guard["mentions"]
     if (not operation or not isinstance(selected, list) or not selected
@@ -107,7 +113,8 @@ def bind(db, scope, guard, draft, operation, slot, text, *, task=None, selection
             or [i["version_id"] for i in selected] != versions):
         _changed()
     project = db.execute("SELECT * FROM project WHERE singleton=1").fetchone()
-    use = choices.purpose(db, scope, project, slot, text, selection or {}, task, guard.get("checkpoint"), sending=True)
+    use = choices.purpose(db, scope, project, slot, text, selection or {}, task, guard.get("checkpoint"), sending=True,
+                          thread=guard.get("thread_id"))
     if use[0] not in (choices.RESEARCH, choices.PUBLIC_CHECK):
         from .delivery_selection import active
         state = active(db, scope)
@@ -143,7 +150,9 @@ def content(db, scope, project, operation, *, workflow=None):
         return []
     if workflow and saved["use"][0] != workflow:
         _changed()
-    return _read(db, scope, project, saved["use"], saved["guard"]["mentions"])
+    from .edition_scope import bind as context
+    with context(saved["guard"].get("thread_id")):
+        return _read(db, scope, project, saved["use"], saved["guard"]["mentions"])
 
 
 def checked(db, scope, project, turn):

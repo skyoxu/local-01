@@ -328,7 +328,7 @@ def history(store, body, previews):
             row = _turn(connection, store.scope, operation) if exists else None
             return {**_scope(store), "turn": _receipt(store, connection, row, previews, history=True) if row is not None else None}
         if before is None and threads_before is None and skills_before is None:
-            result["guide_inputs"] = guide_inputs.choices(connection, store.scope, project, interview_worker=store.worker_id)
+            result["guide_inputs"] = guide_inputs.choices(connection, store.scope, project, thread=thread or main_thread, interview_worker=store.worker_id)
         if not exists:
             if thread is not None:
                 raise ProjectError("unknown_chat_thread", "This conversation does not belong to the selected project.")

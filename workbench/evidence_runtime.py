@@ -58,6 +58,8 @@ def require_grant(scope, job):
 
 
 def check_input(db, scope, project, job):
+    from .edition_scope import require_source
+    require_source(db, scope, job['source_id'])
     key = ledger.digest([*scope, job["version_id"], job["kind"], job["input_hash"], job["rule_hash"]])
     if job["kind"] == "pillars":
         _, docs = pillar_feedback.verify(db, scope, job)

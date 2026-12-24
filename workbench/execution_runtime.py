@@ -8,7 +8,7 @@ from contextvars import copy_context
 from contextlib import contextmanager, nullcontext
 import json
 
-from . import artifact_catalog, artifact_lineage, artifact_revisions, execution_answers, execution_results, execution_runs, interview_recovery, interview_rounds, interviews, rule_checks
+from . import edition_scope, artifact_catalog, artifact_lineage, artifact_revisions, execution_answers, execution_results, execution_runs, interview_recovery, interview_rounds, interviews, rule_checks
 from . import delivery_owner, delivery_preflight, delivery_receipts, delivery_repair, delivery_selection, material_delegation, evidence_runtime, gdd_focus, operation_access, opencode_readback, project_chat, project_chat_branch, request_policy, session_replacement
 from .codex_native import run_codex
 from .design_flow import DESIGN_FLOW_ROLE, DESIGN_FLOW_ROUTE
@@ -50,7 +50,6 @@ class ExecutionRuntime:
         self.adapters = {"opencode": run_opencode, "codex": run_codex} if adapters is None else adapters
 
         self.interrupted_evidence = {}
-
     def check_saved(self, index):
         self.interrupted_evidence = evidence_runtime.startup(index)
 
@@ -99,6 +98,7 @@ class ExecutionRuntime:
             with self.running_lock:
                 self.evidence_submissions.discard(key)
 
+    @edition_scope.dispatch
     def dispatch(self, route, index, body):
         if any(not isinstance(body.get(field), str) for field in ("name", "project_id")):
             raise ProjectError("invalid_request", "Select an initialized project.")

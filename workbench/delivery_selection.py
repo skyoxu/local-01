@@ -1,8 +1,8 @@
-"""Serial, replay-safe delivery selection and observations (AD-6/7/8/11, ADR-0031/32/35)."""
+"""Serial, replay-safe delivery selection and observations (AD-6/7/8/11, ADR-0031/32/35/55)."""
 
 import json
 
-from . import artifact_catalog, artifact_lineage, delivery_match, delivery_tree, delivery_frozen
+from . import edition_scope, artifact_catalog, artifact_lineage, delivery_match, delivery_tree, delivery_frozen
 from . import artifact_mentions, gds_sources, operation_access, project_options, rule_checks, save_evidence
 from .execution_intent import _check_request, _json, _operation
 from .paths import ProjectError
@@ -60,7 +60,12 @@ def chose_mechanics(db, scope, root, name, pin):
 
 
 def active(db, scope):
-    return _read(db, scope) or dict(generation=0, root_id=None, pins={})
+    """Never consult a sibling's selections, even when a blank edition has no root."""
+    if not edition_scope.scoped():
+        return _read(db, scope) or dict(generation=0, root_id=None, pins={})
+    root = edition_scope.current(db, scope)["gdd"]
+    row = _read(db, scope, target=root) if root else None
+    return dict(generation=row["generation"] if row else 0, root_id=root, pins={})
 
 
 def references(db, scope, project, items, state):
@@ -80,7 +85,10 @@ def current(db, scope, project, path, *, material_pins=None):
     """Recompute for every read or subsequent manual transition. No registration or model call."""
     state = active(db, scope)
     view, composition = delivery_match.evaluate(db, scope, project, path, state["root_id"], state["pins"],
-                                                material_pins=material_pins)
+                                                material_pins=material_pins, match=edition_scope.scoped(),
+                                                first_prepare=edition_scope.scoped())
+    if edition_scope.scoped():
+        view.update(roots=[], thread_id=edition_scope.thread())
     view.update(generation=state["generation"], workspace_id=scope[0], project_id=scope[1])
     return view, composition
 
@@ -218,6 +226,12 @@ def request(store, route, body):
     def read():
         from . import delivery_export
         state = active(db, scope)
+        if "snapshot_id" in body:
+            key = body["snapshot_id"]
+            if not isinstance(key, str):
+                _changed()
+            delivery_frozen.read(db, scope, key)
+            state.update(root_id="snapshot:" + key, pins={"snapshot_id": key})
         if "snapshot_id" in state["pins"]:
             view = delivery_frozen.view(db, scope, state)
         else:
@@ -238,12 +252,14 @@ def request(store, route, body):
             artifact_catalog.require_visible(store.index, path)
             if "seen" in body:
                 return evidence(db, scope, project, path, store.worker_id, body)
-            _check_request(body, _FIELDS)
+            _check_request(body, _FIELDS, {"snapshot_id"})
             return read()
     operation_access.check_write()
     action = body.get("action")
     if not isinstance(action, str) or action not in _ACTIONS or type(body.get("generation")) is not int:
         raise ProjectError("invalid_request", "Choose a delivery action and its observed generation.")
+    if edition_scope.scoped():
+        _changed()
     _check_request(body, _FIELDS | {"action", "generation", "operation_id"} | _ACTIONS[action])
     operation, fingerprint = _operation(body), save_evidence.digest(body)
     with operation_access.commit(), store.index.project_transaction(

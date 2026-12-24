@@ -1,4 +1,4 @@
-"""Resolve explicit guide choices before any native request (AD-6, AD-8, AD-9, ADR-0031)."""
+"""Resolve explicit guide choices before any native request (AD-6, AD-8, AD-9, ADR-0031/55)."""
 
 import re
 
@@ -7,19 +7,20 @@ from .paths import ProjectError
 from .material_intent import verification
 
 
-def choices(db, scope, project, *, interview_worker=None):
+def choices(db, scope, project, *, thread=None, interview_worker=None):
     from .artifact_revisions import history
     from .handoff_evidence import _direction_blockers
     from .portfolio_excerpts import direction
 
     items, _ = history(db, scope, project)
-    from .gdd_editions import archived
+    from .working_versions import heads
+    from .edition_scope import materials
     from .delivery_inheritance import prior
     from .artifact_mentions import _design
-    hidden = archived(items)
+    active = heads(items, thread)
     rows = {}
     for i in items.values():
-        if i["version_id"] in hidden:
+        if i["version_id"] != active["gdd"]:
             continue
         key = i.get("design_id")
         if i["native_name"] == "gdd.md" and i["publication"] == "manual":
@@ -33,10 +34,11 @@ def choices(db, scope, project, *, interview_worker=None):
             if not item or design["revision"] != project["revision"]:
                 continue
             document = gds_sources.select_design_input(db, scope[1], design["revision"], design["id"], scope[0])[0]
-            verified = bool(design_drafts.brief_lineage(db, scope, items, item))
+            brief = design_drafts.brief_lineage(db, scope, items, item)
+            verified = bool(brief and brief["version_id"] == active["brief"])
             # AD-6/9. A suggestion or an old task is not a published branch of this draft.
             editions = {design["id"], *filter(None, (_design(scope, old) for old in prior(items, item)))}
-            narrative = any(i["native_name"] == "narrative-design.md" and i.get("source_id") in editions
+            narrative = any(i.get("thread_id") == thread and i["native_name"] == "narrative-design.md" and i.get("source_id") in editions
                             and i["publication"] == "current" and i["status"] not in ("review", "draft")
                             and i.get("origin_status") != "unverified" for i in items.values())
             visual = direction(dict(kind="design_file", source_id=design["id"], revision=design["revision"],
@@ -48,10 +50,14 @@ def choices(db, scope, project, *, interview_worker=None):
                            "source_id": design["id"], "version_id": item["version_id"], "filename": item["filename"],
                            "sha256": document.sha256, "brief_verified": verified,
                            "ready": status == "ready"})
-    result = {"briefs": [gds_sources.brief_reference(i) for i in gds_sources.brief_choices(items)], "drafts": drafts}
+    result = {"briefs": [gds_sources.brief_reference(i) for i in gds_sources.brief_choices(items)
+                         if i["version_id"] == active["brief"]], "drafts": drafts}
     if interview_worker is not None:
         from .guided_grill import views
-        result["interviews"] = views(db, scope, project, items, interview_worker)
+        owned = materials(scope, items, thread)
+        tasks = {i["task_id"] for i in owned.values() if i.get("thread_id") == thread and i["task_id"]}
+        result["interviews"] = {k: v for k, v in views(db, scope, project, owned, interview_worker).items()
+                                if k in tasks}
         result["original_gdd"] = True
     return result
 
@@ -131,20 +137,22 @@ def public_check(text, selected=None):
     return True
 
 
-def _delivery_branch(db, scope, project, selected):
+def _delivery_branch(db, scope, project, selected, thread):
     if not selected or "delivery_brief" not in selected:
         return
-    from . import artifact_revisions, delivery_selection, delivery_tree
-    state = delivery_selection.active(db, scope)
-    brief = state["pins"].get("brief")
+    from . import artifact_revisions, delivery_tree, working_versions
     items, _ = artifact_revisions.history(db, scope, project)
-    root = delivery_tree.roots(scope, items).get(state["root_id"])
-    if (not root or state["root_id"] != selected["draft"] or not brief or brief["id"] != selected["delivery_brief"]
-            or delivery_tree.brief_choices(db, scope, items, root).get(brief["id"]) != brief):
+    head = working_versions.heads(items, thread)
+    root = delivery_tree.roots(scope, items).get(head["gdd"])
+    if (not root or head["gdd"] != selected["draft"] or head["brief"] != selected["delivery_brief"]
+            or head["brief"] not in delivery_tree.brief_choices(db, scope, items, root)):
         raise ProjectError("design_draft_changed", "Recheck the selected delivery draft and brief.")
 
 
 def prepare(db, scope, turn, context, guided, selected):
+    thread = turn["thread_id"] if "thread_id" in turn.keys() else None
+    if brief_progress.creates_brief(turn["text"]) or selected and "original_gdd" in selected:
+        _check_brief_lock(db, scope, thread)
     if selected and "original_gdd" in selected:
         from .original_gdd import first_source
         if _target(turn["text"], guided) != brief_progress.ID:
@@ -163,12 +171,12 @@ def prepare(db, scope, turn, context, guided, selected):
             raise ProjectError("design_target_required", "Select a brief only when requesting a GDD.")
         context["guide"]["selection"] = selected
     if target == "gds-gdd":
-        context["guide"]["gdd_brief"], _ = gds_sources.select_brief(db, scope, (selected or {}).get("brief"))
+        context["guide"]["gdd_brief"] = _brief(db, scope, thread, (selected or {}).get("brief"))
     elif target in design_drafts.BRANCHES:
         project = db.execute("SELECT * FROM project WHERE singleton=1").fetchone()
         project_options.require_workflow(project, target)
-        _delivery_branch(db, scope, project, selected)
-        drafts = choices(db, scope, project)["drafts"]
+        _delivery_branch(db, scope, project, selected, thread)
+        drafts = choices(db, scope, project, thread=thread)["drafts"]
         if selected:
             drafts = [d for d in drafts if d["version_id"] == selected["draft"]]
         if len(drafts) != 1:
@@ -190,21 +198,67 @@ def matches(db, scope, turn, selected):
     return saved.get("guide", {}).get("selection") == selected
 
 
+def _check_brief_lock(db, scope, thread):
+    from .edition_scope import bind, current
+    with bind(thread):
+        if current(db, scope)["gdd"]:
+            raise ProjectError("brief_locked", "A GDD already locks this conversation's brief.")
+
+
+def _brief(db, scope, thread, supplied=None):
+    from .edition_scope import bind, current
+    with bind(thread):
+        key = current(db, scope)["brief"]
+    if supplied is not None and supplied != key:
+        raise ProjectError("gdd_brief_changed", "Use this conversation's current brief.")
+    if not key:
+        raise ProjectError("gdd_brief_required", "Prepare a brief in this conversation before creating a GDD.")
+    return gds_sources.select_brief(db, scope, key)[0]
+
+
+def verify_saved(db, scope, turn, guide):
+    """A pending design request cannot use a superseded input after editing or restoring."""
+    thread = turn["thread_id"]
+    if guide.get("target") == brief_progress.ID:
+        _check_brief_lock(db, scope, thread)
+    if guide.get("gdd_brief") and _brief(db, scope, thread) != guide["gdd_brief"]:
+        raise ProjectError("gdd_brief_changed", "The brief changed since this request.")
+    if guide.get("draft"):
+        from .edition_scope import bind, current
+        with bind(thread):
+            if current(db, scope)["gdd"] != guide["draft"]["version_id"]:
+                raise ProjectError("design_draft_changed", "Open this conversation's current GDD.")
+
+
 def delegated_brief(db, scope, main_task_id, request):
     from .project_chat_context import read
 
-    guide = (read(db, scope, main_task_id) or {}).get("guide", {})
+    context = read(db, scope, main_task_id)
+    if context is None:
+        return
+    from .artifact_catalog import _origins
+    from .edition_scope import source_id
+    thread = _origins(db, scope).get(main_task_id)
+    guide = context.get("guide", {})
+    verify_saved(db, scope, {"thread_id": thread}, guide)
+    project = db.execute("SELECT * FROM project WHERE singleton=1").fetchone()
+    if request.source_id and request.source_id != source_id(db, scope, project, thread):
+        raise ProjectError("design_draft_changed", "Choose this conversation's current GDD.")
+    if request.id == brief_progress.ID:
+        _check_brief_lock(db, scope, thread)
+    if request.id == "gds-gdd" and request.mode != "validate" and not guide.get("gdd_brief"):
+        return _brief(db, scope, thread)["version_id"]
     if guide.get("draft"):
         if request.id != guide["target"] or request.source_id != guide["draft"]["source_id"]:
             raise ProjectError("design_draft_changed", "The branch proposal differs from the chosen GDD.")
         draft = guide["draft"]
         project = db.execute("SELECT * FROM project WHERE singleton=1").fetchone()
-        _delivery_branch(db, scope, project, guide.get("selection"))
+        _delivery_branch(db, scope, project, guide.get("selection"), thread)
         # Progress may change while a parallel branch is waiting for delegation.
         def identity(item):
             return {key: value for key, value in item.items() if key not in ("narrative_ready", "direction_ready", "stage_status", "missing_fields")}
 
-        if not any(identity(draft) == identity(item) for item in choices(db, scope, project)["drafts"]):
+        if not any(identity(draft) == identity(item) for item in choices(db, scope, project, thread=thread)["drafts"]):
             raise ProjectError("design_draft_changed", "The selected GDD has changed since the request.")
     if guide.get("gdd_brief"):
         if request.id != "gds-gdd" or request.mode == "validate" or request.source_id:

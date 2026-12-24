@@ -50,6 +50,8 @@ def initialize(connection):
 
 
 def register(connection, scope, task_id, intent, executor):
+    from .edition_scope import require_source
+    require_source(connection, scope, intent.mechanics_source)
     inputs = current_design_inputs(connection, scope[1], scope[0])
     reference = next((item for item in inputs if item["id"] == intent.mechanics_source), None)
     if reference is None:

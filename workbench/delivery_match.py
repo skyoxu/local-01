@@ -1,6 +1,6 @@
 """Deterministic delivery composition, independent of review authority (AD-6/10/11, ADR-0031/32/35)."""
 
-from . import artifact_mentions, artifact_revisions, delivery_tree, design_drafts, design_portfolio
+from . import edition_scope, artifact_mentions, artifact_revisions, delivery_tree, design_drafts, design_portfolio
 from . import gds_sources, handoff_actions, handoff_evidence as evidence, handoff_review, project_options
 from . import rule_check_lineage, rule_checks, save_evidence
 from . import prototype_gate
@@ -62,12 +62,16 @@ def _mechanics(db, scope, source, document, pins, options, gaps, match, view, pa
                  for key, issues in details.items() if not any(i["code"] == "full_extraction_required" for i in issues)]
     if conflicts and extractions:
         view["conflicts"] = conflicts
+    if edition_scope.scoped() and extractions:
+        # Verified publications are in sequence order. Manual selections belong to standalone delivery.
+        latest = next(reversed(extractions))
+        options["mechanics"] = {latest: options["mechanics"][latest]}
     pin = pins.get("mechanics")
     valid = bool(pin and pin == options["mechanics"].get(pin["id"]))
     blocked = bool(pin and any(c["id"] == pin["id"] for c in conflicts))
     explicit = choosing or (valid and chose_mechanics(db, scope, view["root_id"], path.name, pin))
     # ADR-0046. Count only usable whole-document results. A read never changes stored selections.
-    if len(extractions) > 1 and not explicit and (not pin or valid or blocked):
+    if not edition_scope.scoped() and len(extractions) > 1 and not explicit and (not pin or valid or blocked):
         gaps.append(gap("mechanics", "one_version", "conflicting_extractions", "select"))
         return None, None, None
     if len(extractions) == 1 and (not pin or blocked):
@@ -140,6 +144,9 @@ def _materials(db, scope, items, root, source, docs, narrative, pins, gaps, matc
         if kind == "ux":
             # Only sufficient pairs can be matched. A complete optional pair is still checked on selection.
             allowed = {k: v for k, v in allowed.items() if not evidence._direction_blockers(body, pairs[k])}
+        if edition_scope.scoped() and len(allowed) > 1:
+            latest = next(reversed(allowed))
+            allowed = {latest: allowed[latest]}
         options[kind] = allowed
         if kind == "ux" and chosen and needed and not allowed and not pins.get("ux"):
             damaged_pairs = list(delivery_tree.incomplete_pairs(db, scope, root, chosen))
@@ -201,7 +208,7 @@ def pending_stage(db, scope, items, root, narrative, current, diagnostics=None, 
         analysis = next((a for a in reports if not a["issues"]), reports[0])
         gate = prototype_gate.describe(rules["layers"], rules["receipt"], analysis)
         gate["usable_extractions"] = sum(not a["issues"] for a in reports)
-        if gate["state"] in ("ready", "warning") and gate["usable_extractions"] > 1:
+        if not edition_scope.scoped() and gate["state"] in ("ready", "warning") and gate["usable_extractions"] > 1:
             gate["state"] = "choice"
         diagnostics[root["version_id"]] = {**gate, "source_id": identity}
         diagnostics[root["version_id"]].pop("analysis")
@@ -248,8 +255,12 @@ def evaluate(db, scope, project, path, root_id, saved, *, match=False, material_
     items, _ = artifact_revisions.history(db, scope, project)
     roots = delivery_tree.roots(scope, items)
     from .gdd_editions import archived
+    if edition_scope.scoped():
+        if edition_scope.current(db, scope, items=items)["gdd"] != root_id:
+            raise ProjectError("delivery_changed", "Reopen the active GDD in this conversation.")
+        roots = {root_id: roots[root_id]} if root_id in roots else {}
     hidden = archived(items) if not root_id else set()
-    pins = dict(saved)
+    pins = {} if edition_scope.scoped() else dict(saved)
     view = dict(root_id=root_id, pins=pins, eligible=False, files=[], members=[], options={}, gaps=[],
                 roots=[] if root_id else [delivery_tree.member(i) for k, i in roots.items() if k not in hidden])
     gaps = view["gaps"]

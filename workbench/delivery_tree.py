@@ -71,6 +71,10 @@ def _inputs(db, scope, items, root, groups):
                 briefs.setdefault(version, {"relation_id": link["relation_id"]})
             else:
                 reports[version] = {"relation_id": link["relation_id"]}
+    if root.get("thread_id"):
+        from .working_versions import heads
+        active = heads(items, root["thread_id"])["brief"]
+        briefs = {k: v for k, v in briefs.items() if k == active}
     return briefs, reports, sorted(invalid)
 
 
@@ -143,6 +147,8 @@ def graph(db, scope, items, root, portfolio, narrative):
 
     def branch(group, lineage, origin):
         files = [items[i["version_id"]] for i in lineage["members"]]
+        if root.get("thread_id") and any(f.get("thread_id") != root["thread_id"] for f in files):
+            return None
         identity = artifact_mentions._design(scope, origin)
         if not identity or any(f["source_id"] != identity or f["base_revision"] != origin["base_revision"]
                                or f.get("origin_status") == "unverified" for f in files):
