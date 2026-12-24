@@ -132,7 +132,7 @@ export function useNavigation(closeDrawer:()=>void,create:()=>void){
   const latest=recent(rows)
   const tree=<div className="ls-tree">
     <section aria-label="近期会话">
-      <button className="ls-add-recent" aria-label="最近会话 · 新建会话" title="新建会话" onClick={start}><SquarePen/></button>
+      <button className="ls-add-recent" aria-label="最近会话 · 新建版本" title="新建版本" onClick={start}><SquarePen/></button>
       <details open><summary className="ls-section">近期会话</summary>
       {!latest.length&&<small>暂无回复</small>}
       {latest.slice(0,limit).map(({project:p,thread:t})=>

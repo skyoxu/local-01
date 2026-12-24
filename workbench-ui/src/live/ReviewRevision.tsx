@@ -53,7 +53,7 @@ export function ReviewRevision({view,disabled,children}:{view:DeliveryView;disab
         <button type="button" aria-label="关闭修订" onClick={close}>×</button></header>
       <div className="ls-inspection-body">
         {saved?<div role="status"><h3>已保存修改 · {saved.filename}</h3>
-          <p>已保留历史记录。核验完成后，请重新选择修订后的 GDD 进行预审。</p>
+          <p>已保留历史记录。请先对新稿重新核验。</p>
           <button type="button" onClick={close}>关闭修订结果</button></div>:item&&
           <div className="ls-revision-columns">
             <div><h3>本版待办</h3>
@@ -61,7 +61,7 @@ export function ReviewRevision({view,disabled,children}:{view:DeliveryView;disab
               {children}
             </div>
             <div><h3>{item.filename}</h3>
-              <small>关闭后可在当前选材中继续。刷新页面或切换项目、选材前请先保存。保存后会重新核验，可能使用模型额度。</small>
+              <small>关闭后可在当前选材中继续。刷新页面或切换项目、选材前请先保存。保存后需手动重新核验。</small>
               <Editor item={item} api={api} journal={journal} prior={null} saved={done}
                 cancel={close} reset={()=>{}} review/>
             </div>

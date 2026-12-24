@@ -27,9 +27,11 @@ function mergeDesignInputs(current, incoming, order = beginDesignRead(), minimum
       revision < Math.max(minimumRevision, same ? current.revision ?? 0 : 0, previous?.revision ?? 0) ||
       order <= (previous?.order ?? 0) ||
       (cursor !== undefined && (!Number.isSafeInteger(cursor) || cursor < (previous?.cursor ?? 0)))) return saved;
+  // ADR-0055. A manual edit or a copy belongs to an edition without a generating task.
+  const manual = item => item.task_id === null && typeof item.thread_id === "string" && item.thread_id.length > 0;
   if (received.some(item => !item?.id || !item.filename || !Number.isSafeInteger(item.revision) ||
       item.revision < 0 || item.revision > revision || !["generated", "intake", "recovered"].includes(item.kind) ||
-      (item.kind === "generated" && typeof item.task_id !== "string")) ||
+      (item.kind === "generated" && typeof item.task_id !== "string" && !manual(item))) ||
       new Set(received.map(item => item.id)).size !== received.length) return saved;
   const next = [...received];
   designObservations.set(next, { revision, cursor: cursor ?? previous?.cursor, order });
@@ -93,53 +95,25 @@ function guideCreatesGDD(text) {
       /包含|包括|带有|加入|含有|涵盖|with|including|containing|的\s*$/i.test(prefix));
 }
 
-function guidePicker(document, id, project, items, active, disabled, title, state, changed) {
-  const row = document.getElementById(id + "-row");
-  const picker = document.getElementById(id);
-  if (!row || !picker) return;
-  const onDemand = id === "guide-brief" || id === "guide-draft";
-  row.hidden = !active || onDemand;
-  picker.disabled = !active || disabled;
-  const slot = id.slice("guide-".length);
-  const pin = state?.designInputs?.[slot];
-  const scoped = pin !== undefined;
-  const owner = state ? JSON.stringify([state.workspace, project, state.threadId === undefined ? "" : state.threadId]) : project;
-  const key = JSON.stringify([owner, items, pin, scoped]);
-  picker.saveGuide = state && (item => {
-    state.designInputs = {...state.designInputs, [slot]:item ? {version_id:item.version_id, sha256:item.sha256} : null};
-    state.saveDraft(state);
-    changed();
-  });
-  if (picker.dataset.choices === key) return;
-  const same = picker.dataset.owner === owner;
-  const old = scoped ? pin?.version_id : same && picker.value;
-  const retained = old && items.find(i => i.version_id === old &&
-    (scoped ? i.sha256 === pin.sha256 : !i.sha256 || picker.dataset.digest === i.sha256));
-  const retainExact = retained && (scoped || items.length === 1 || picker.dataset.explicit === old);
-  const option = (value, label) => {
-    const node = document.createElement("option");
-    node.value = value;
-    node.textContent = label;
-    return node;
-  };
-  const withdrawn = scoped ? pin && !retained : same && (old && !retained || !old && picker.dataset.withdrawn === "true");
-  const text = withdrawn ? "原版本失效，请重选" : items.length ? "请选择" + title + "版本" : "请先整理" + title;
-  picker.replaceChildren(...(onDemand && !withdrawn ? [] : [option("", text)]), ...items.map(item =>
-    option(item.version_id, item.filename + " · " + item.version_id.slice(0, 12))));
-  picker.value = retainExact ? old : !scoped && !withdrawn && items.length === 1 ? items[0].version_id : "";
-  if (!same || !picker.value) picker.dataset.explicit = "";
-  const digest = () => { picker.dataset.digest = items.find(i => i.version_id === picker.value)?.sha256 || ""; };
-  digest();
-  if (!picker.dataset.listening) {
-    picker.addEventListener("change", () => {
-      picker.dataset.explicit = picker.value;
-      const item = JSON.parse(picker.dataset.choices)[1].find(i => i.version_id === picker.value);
-      picker.dataset.digest = item?.sha256 || "";
-      picker.saveGuide?.(item);
-    });
-    picker.dataset.listening = "1";
+// ADR-0055. These hidden controls carry a single exact reference for the existing dispatch guard.
+function guidePicker(document,id,project,items,active,disabled,title,state){
+  const row=document.getElementById(id+"-row"), picker=document.getElementById(id);
+  if(!row||!picker)return;
+  const item=items.length===1?items[0]:undefined;
+  const key=JSON.stringify([project,state?.threadId,item]);
+  row.hidden=true;
+  picker.disabled=!active||disabled;
+  if(picker.dataset.choices===key)return;
+  picker.dataset.choices=key;
+  picker.dataset.digest=item?.sha256||"";
+  picker.replaceChildren();
+  if(item){
+    const option=document.createElement("option");
+    option.value=item.version_id;
+    option.textContent=item.filename;
+    picker.append(option);
   }
-  Object.assign(picker.dataset, {choices:key, owner, withdrawn:String(Boolean(withdrawn))});
+  picker.value=item?.version_id||"";
 }
 
 function bindGDSControls(document, api) {
@@ -176,7 +150,7 @@ function bindGDSControls(document, api) {
     }
     const isGDD = workflows.value === "gds-gdd";
     const research = workflows.value === "gds-domain-research";
-    guidePicker(document, "gds-brief", project?.id, project?.option_state?.guide_inputs?.briefs || [],
+    guidePicker(document, "gds-brief", project?.id, api.gddGuide?.()?.briefs || [],
       isGDD && mode.value !== "validate", false, "简报");
     const needsSource = ["gds-prd", "gds-ux", "gds-create-narrative"].includes(workflows.value) ||
       isGDD && mode.value === "validate";
@@ -235,7 +209,8 @@ function bindGDSControls(document, api) {
       const sameProject = project?.id === current?.id;
       project = current;
       if (project && !loaded) loadCatalog();
-      const saved = project?.design_inputs || [];
+      const saved = (project?.design_inputs || []).filter(item=>!api.gddThread||
+        !item.thread_id||item.thread_id===api.gddThread()&&item.id===api.gddGuide?.()?.drafts?.[0]?.source_id);
       const signature = JSON.stringify([project?.id, saved]);
       if (signature !== sourceSignature) {
         // AD-6. A renamed original may keep its row ID. Reuse only the exact displayed choice.
@@ -243,7 +218,7 @@ function bindGDSControls(document, api) {
         withdrawn = sameProject && (withdrawn || Boolean(source.value && !previous));
         sourceSignature = signature;
         source.replaceChildren(option("", "未选择"), ...saved.map(item => {
-          const origin = item.kind === "generated" ? ` · 候选 ${item.task_id.slice(0, 8)}` :
+          const origin = item.kind === "generated" && item.task_id ? ` · 候选 ${item.task_id.slice(0, 8)}` :
             item.kind === "recovered" ? " · 原件捕获" : "";
           const choice = option(item.id, `v${item.revision} · ${item.filename}${origin}`);
           choice.dataset.choice = gddChoiceKey(item);

@@ -45,7 +45,7 @@ function ReadProject({selection}:{selection:Selection}){
           api<History>('/api/projects/chat/history',{...scope,thread_id:thread,before:page}),
           api<Progress>('/api/projects/execution/events',scope),
           api<{artifacts:Artifact[]}>('/api/projects/artifacts/list',scope),
-          api<DeliveryView>('/api/projects/delivery/tree',scope).then(row=>
+          api<DeliveryView>('/api/projects/delivery/tree',{...scope,thread_id:thread??project.navigation?.main_thread_id??null}).then(row=>
             row.project_id===scope.project_id&&row.workspace_id===api.pairedWorkspace&&row.owner?row:undefined
           ).catch(()=>undefined)
         ])
@@ -108,7 +108,7 @@ function ReadProject({selection}:{selection:Selection}){
         {version&&original&&original.version_id===version&&<pre>{original.markdown}</pre>}
         <h3>交付</h3>
         <small>{reason}</small>
-        {data.delivery?<ObserverDelivery name={project.name} initial={data.delivery}/>:<p>交付进度暂不可用。请刷新进度。</p>}
+        {data.delivery?<ObserverDelivery thread={thread??project.navigation?.main_thread_id} name={project.name} initial={data.delivery}/>:<p>交付进度暂不可用。请刷新进度。</p>}
       </>}
     </aside>
   </>

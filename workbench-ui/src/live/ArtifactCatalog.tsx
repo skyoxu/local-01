@@ -15,6 +15,7 @@ const workflows:Record<string,string>={
   'gds-create-narrative':'叙事设计','gds-ux':'视觉与交互','gds-prd':'需求文档','gds-brainstorm-game':'创意发散',
 }
 const errors:Record<string,string>={
+  artifact_read_only:'此稿已锁定，请从所属会话核对工作稿。',
   version_confirmation_required:'创建独立版本需要你先确认。尚未写入。',
   gdd_thread_occupied:'本会话已有 GDD。请在项目成果中打开本会话的工作稿，避免覆盖已有修改。',
   unknown_chat_thread:'此会话已不可用，请重新打开所属会话。',
@@ -51,9 +52,9 @@ type EditorProps={saving?:(busy:boolean)=>void;assist?:(body:string,change:(valu
   saved:(draft:Artifact)=>void;cancel:()=>void;reset:()=>void}
 
 export function Editor({item,api,journal,prior,saved,cancel,reset,review,assist,saving}:EditorProps){
-  const gdd=item.native_name==='gdd.md'&&!prior?.request.new_filename
+  const gdd=item.native_name==='gdd.md'
   const [thread]=useState(()=>prior?prior.request.thread_id:gdd?current().thread:null)
-  const fork=gdd&&!!thread&&!!item.thread_id&&thread!==item.thread_id
+  const foreign=gdd&&(!thread||thread!==item.thread_id)
   const confirm=useRef<HTMLDialogElement>(null)
   const [body,change]=useState(prior?.request.markdown??item.markdown)
   const [name,rename]=useState(prior?.request.new_filename??'')
@@ -66,21 +67,21 @@ export function Editor({item,api,journal,prior,saved,cancel,reset,review,assist,
     if(sending.current||unchanged)return
     if(!pending&&new TextEncoder().encode(body).byteLength>64*1024){fail(errors.input_too_large);return}
     if(!pending&&name.trim().length>255){fail(errors.invalid_name);return}
-    if(!pending&&gdd&&(current().thread??null)!==(thread??null)){
+    if((gdd||pending?.request.thread_id)&&(current().thread??null)!==(thread??null)){
       fail('已切换会话。请回到原会话保存，当前修改仍在编辑框内。')
       return
     }
-    if(!pending&&gdd&&item.thread_id&&thread===null){
-      fail('请先在新会话发送一条消息建立会话，再确认是否创建独立版本。')
+    if(foreign){
+      fail('请从所属会话的摘要打开当前工作稿。')
       return
     }
-    if(!pending&&(fork||!gdd)&&!approved){
+    if(!pending&&!approved){
       confirm.current?.showModal()
       return
     }
     const operation=pending??{artifact_id:item.artifact_id,request:{
       filename:item.filename,version_id:item.version_id,sha256:item.sha256,markdown:body,
-      operation_id:crypto.randomUUID(),...(fork?{confirm_new_version:true as const}:{}),...(gdd&&thread?{thread_id:thread}:{}),...(name.trim()?{new_filename:name.trim()}:{}),
+      operation_id:crypto.randomUUID(),...(gdd&&thread?{thread_id:thread}:{}),...(name.trim()?{new_filename:name.trim()}:{}),
     }}
     const request=operation.request
     try{
@@ -102,7 +103,7 @@ export function Editor({item,api,journal,prior,saved,cancel,reset,review,assist,
       const {status,code}=reason as {status?:number;code?:string}
       const rejected=(!pending&&status===400&&['artifact_unavailable','artifact_changed'].includes(code??''))||
         (status===400&&code==='invalid_request')||status&&status>=400&&status<500&&code&&
-        ['version_confirmation_required','gdd_thread_occupied','unknown_chat_thread','artifact_name_conflict','invalid_name','invalid_artifact_text','input_too_large','restricted_request'].includes(code)
+        ['artifact_read_only','operation_conflict','version_confirmation_required','gdd_thread_occupied','unknown_chat_thread','artifact_name_conflict','invalid_name','invalid_artifact_text','input_too_large','restricted_request'].includes(code)
       if(rejected){
         try{journal.clear(request.operation_id)}
         catch(error){remember(operation);fail(message(error));return}
@@ -116,10 +117,10 @@ export function Editor({item,api,journal,prior,saved,cancel,reset,review,assist,
     }finally{sending.current=false;if(mounted.current){saving?.(false);setBusy(false)}}
   }
   return <form className="ls-artifact-edit" onSubmit={event=>{event.preventDefault();void submit()}}>
-    {(fork||!gdd)&&<dialog ref={confirm} className="ls-version-confirm" aria-label="创建新版本"
+    <dialog ref={confirm} className="ls-version-confirm" aria-label={gdd?"确认修订":"创建新版本"}
       onClose={event=>event.stopPropagation()} onCancel={event=>event.stopPropagation()}>
-      <h3>确认创建新版本？</h3>
-      <p>{fork?'将在本会话创建一份独立的 GDD，之后的修改只更新本会话工作稿。':
+      <h3>{gdd?"确认保存修改？":"确认创建新版本？"}</h3>
+      <p>{gdd?'本版核验和机制提取结果将失效，需重新核验。':
         '将另存一份新版本文档'+(name.trim()?'「'+name.trim()+'」':'，文件名按保存时间生成')+'。'}</p>
       <p>原稿「{item.filename}」和已签认的快照保持不变。</p>
       <div className="ls-row">
@@ -128,11 +129,10 @@ export function Editor({item,api,journal,prior,saved,cancel,reset,review,assist,
           if(!confirm.current?.open)return
           confirm.current.close()
           void submit(true)
-        }}>确认创建</button>
+        }}>{gdd?'确认保存':'确认创建'}</button>
       </div>
-    </dialog>}
-    {gdd?<p>{fork?'此稿来自其他会话。保存后将在本会话建立独立工作稿，原会话不变。':
-      '更新当前 GDD，保留修订历史和已签认快照。'}</p>:<>
+    </dialog>
+    {gdd?<p>更新当前 GDD，保留修订历史和已签认快照。</p>:<>
       <p>另存为草稿，原件及已签版本保持不变。</p>
       <label>新文件名（可选）<input disabled={busy||!!pending} value={name} placeholder="留空按保存时间命名"
         onChange={event=>rename(event.target.value)}/></label>
@@ -144,7 +144,7 @@ export function Editor({item,api,journal,prior,saved,cancel,reset,review,assist,
     {error&&<p role="alert">{error}</p>}
     <div className="ls-row">
       <button type="button" disabled={busy||!!pending} onClick={cancel}>{assist?'返回核验':review?'返回预审':'取消'}</button>
-      <button className="primary" disabled={busy||unchanged||!body.trim()}>{busy?'正在保存…':pending?'核对原保存':fork?'在本会话创建 GDD':gdd?'保存修改':'保存新版本'}</button>
+      <button className="primary" disabled={busy||unchanged||!body.trim()}>{busy?'正在保存…':pending?'核对原保存':gdd?'保存修改':'保存新版本'}</button>
     </div>
   </form>
 }
@@ -258,9 +258,11 @@ export function ArtifactCatalog({thread,prepared}:{thread?:string|null;prepared?
     if(item.native_name==='gdd.md')document.dispatchEvent(new CustomEvent('local01-artifacts'))
     void open(item,true)
   }
-  const visible=items?.filter(row=>!row.edition_head||row.version_id===row.edition_head)
-  const archive=items?.filter(row=>row.edition_head&&row.version_id!==row.edition_head)??[]
+  const belongs=(row:Artifact)=>!row.thread_id||row.thread_id===thread||row.native_name==='domain-research.md'
+  const visible=items?.filter(row=>belongs(row)&&(!row.edition_head||row.version_id===row.edition_head))
+  const archive=items?.filter(row=>belongs(row)&&row.edition_head&&row.version_id!==row.edition_head)??[]
   const selected=detail&&items&&withOriginalStatus(detail,items)
+  const working=selected&&['brief.md','gdd.md'].includes(selected.native_name)
   const parent=pending&&items?.find(item=>item.version_id===pending.request.version_id&&
     item.filename===pending.request.filename&&item.sha256===pending.request.sha256&&item.artifact_id===pending.artifact_id)
   return <section className="ls-artifacts" aria-label="项目成果">
@@ -272,9 +274,9 @@ export function ArtifactCatalog({thread,prepared}:{thread?:string|null;prepared?
     {issue&&<p role="alert">{issue}</p>}
     {pending&&!editing&&<div>
       <p role="status">有一份保存回执待核对 · {pending.request.filename} · <Identifier label="版本" value={pending.request.version_id}/></p>
-      {parent?<button type="button" disabled={reading} onClick={()=>void open(parent,false,true)}>恢复待核对的修订</button>:
+      {parent&&(!pending.request.thread_id||pending.request.thread_id===thread)?<button type="button" disabled={reading} onClick={()=>void open(parent,false,true)}>恢复待核对的修订</button>:
         items&&<details>
-          <summary>暂时无法核实原件。刷新目录或取回修订正文</summary>
+          <summary>请回到原会话核对待保存操作，或取回修订正文</summary>
           <p>原保存可能已生效。退出只会清除此标签页的待核对记录，请先复制正文和操作编号。</p>
           <code>{pending.request.operation_id}</code>
           <textarea readOnly aria-label="待核对的修订正文" value={pending.request.markdown}/>
@@ -305,12 +307,12 @@ export function ArtifactCatalog({thread,prepared}:{thread?:string|null;prepared?
           show(null)
           if(selected)void open(selected)
         }}/>:
-        selected?<>{selected.edition_head&&selected.edition_head!==selected.version_id?
+        selected?<>{working?<p role="status">{selected.thread_id===thread&&thread?'请在摘要的工作版本中查看当前稿和保存历史。':'历史原件，只读。'}</p>:selected.edition_head&&selected.edition_head!==selected.version_id?
           <p role="status">历史修订，只读。请在当前工作稿上继续修改。</p>:selected.publication!=='original'&&
           <button className="primary" disabled={!!pending||!!issue} onClick={startEdit}>修订此版本</button>}
           <button type="button" disabled={reading} onClick={()=>void download(selected)}>下载此版本</button>
           <pre aria-label="版本原文">{detail.markdown}</pre>
-          {(!selected.edition_head||selected.edition_head===selected.version_id)&&selected.lineage&&<ArtifactLineage key={selected.version_id} item={selected} items={items!} api={api}
+          {!working&&(!selected.edition_head||selected.edition_head===selected.version_id)&&selected.lineage&&<ArtifactLineage key={selected.version_id} item={selected} items={items!} api={api}
             journal={reuseJournal(workspace,project,selected.version_id)} prepared={prepared} linked={next=>{listSeq.current++;readSeq.current++;wait(false);show(next)
               announce('已追加复用记录，原依据保持不变。')}}/>}</>:<p role="status">请刷新目录，重新选择已核实的版本。</p>}
     </article>:<>

@@ -104,7 +104,11 @@ test("An overlapping summary refresh keeps the current main-thread delivery answ
   page.chat.update();
   await page.response();
   const flow=page.element("project-flow"),note=page.get("-guide-note");
-  const signedView={...tree,project_id:"a",reason:"修订 3 · 单独导出"};
+  // ADR-0055. A tree from another thread is stale even inside the same project.
+  flow.delivery={...tree,project_id:"a",thread_id:"other",reason:"Another edition"};
+  flow.changedDelivery();
+  assert.equal(flow.delivery,undefined);
+  const signedView={...tree,project_id:"a",thread_id:null,reason:"修订 3 · 单独导出"};
   flow.delivery=signedView;
   flow.changedDelivery();
   flow.refreshDelivery=async()=>undefined; // Studio already has an in-flight read.

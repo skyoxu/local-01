@@ -216,9 +216,9 @@ function projectChatNextAction(state, project, revision, designSource) {
       reason: pausedResearch(inProgress) ? "回到主会话查看暂停的研究，不会重新搜索。" :
         stageQuestion(state,inProgress) || canAnswerGDSCheckpoint(task) ? "在步骤卡里答复，主聊天可以继续讨论。" : "在右侧子会话查看任务状态。" };
   }
-  const savedResearch = started || !state.isMain || state.branch ? null : project.option_state?.research_task;
+  const savedResearch = started || !state.defaultResearch ? null : project.option_state?.research_task;
   const last = state.turns.findLast(turn => turn.kind === "research")?.activity;
-  if (!started && state.isMain && !state.branch && state.research?.choice === "enabled" && closedResearchReason(last) &&
+  if (!started && state.defaultResearch && state.research?.choice === "enabled" && closedResearchReason(last) &&
       last.option_current !== false && (!savedResearch || savedResearch.current && savedResearch.task_id === last.task_id))
     return {key:"compose", mode:"research", label:"新建公开研究", reason:"可先讨论游戏、目标和范围，确认主题后再搜索。"};
   if (savedResearch?.current && savedResearch.task_id && !state.turns.some(t => t.activity?.task_id === savedResearch.task_id && obsoleteResearchStart(state,t)) &&
@@ -226,15 +226,11 @@ function projectChatNextAction(state, project, revision, designSource) {
     key: "saved-research", taskId: savedResearch.task_id, label: "查看已保存的公开研究",
     reason: "在主会话查看已保存的内容，再决定是否激活公开研究。",
   };
-  const hasDraft = project.design_inputs?.some(input => input.revision === revision) ||
-    (project.design_preview?.status === "ready" && project.revision === revision);
-  if (designSource === null) return {key:"checks", designSource, label:"查看 GDD 核验", reason:"已有设计稿，查看核验时可选择具体版本。"};
   const draft = state.guideInputs?.drafts?.find(d => designSource && d.source_id === designSource);
   if (draft && draftStage(draft) !== "ready") return {key:"checks", designSource, label:"查看 GDD 核验", reason:draftAdvice(draft)};
-  if (designSource || hasDraft) return { key: "checks", designSource, label: "查看 GDD 核验",
+  if (designSource) return { key: "checks", designSource, label: "查看 GDD 核验",
     reason: "当前修订已有 GDD。先查看原稿核验结果，再处理需要修改的地方。" };
-  const brief = state.guideInputs?.briefs?.length || state.turns.some(turn => turn.activity?.gds?.workflow_id === "gds-create-game-brief" &&
-    turn.activity.status === "completed" && turn.activity.option_current !== false);
+  const brief = state.guideInputs?.briefs?.length;
   if (brief) return {key:"compose", mode:"design", label:"继续设计", reason:"简报已保存。可以开始编写 GDD，或继续讨论设计。"};
   if (state.needsResearch && (state.mode === "design" || !state.suggested)) return {
     key: "research", mode: "research", label: "填写公开研究主题", reason: "可以从同类游戏的玩法或玩家反馈入手。只填写适合公开检索的主题。",
@@ -261,7 +257,8 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
     guide.hidden = !checkpoint && ((!state.loaded && !state.turns.length) || !state.isMain && !designing || state.mode === "research");
     const navigation = projectChatPanels.get(document);
     const project = navigation?.project() || state.project;
-    state.needsResearch = state.isMain && !state.branch && !designStarted(state) && state.research?.choice === "enabled" &&
+    state.defaultResearch = state.isMain&&!state.branch&&(!state.mainThreadId||state.threadId===state.mainThreadId);
+    state.needsResearch = state.defaultResearch && !designStarted(state) && state.research?.choice === "enabled" &&
       !project.option_state?.research_task && !state.turns.some(turn => turn.kind === "research");
     const briefs = state.guideInputs?.briefs || [];
     const changed = () => {
@@ -270,27 +267,26 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
       if (state.refreshDraftStatus && globalThis.bindChatActions) state.refreshDraftStatus();
       else render(state, blocked);
     };
-    guidePicker(document, "guide-brief", project.id, briefs, designing && briefs.length > 0, blocked, "简报", state, changed);
+    // ADR-0055. Only verified heads from this chat history can feed the composer.
     const drafts = state.guideInputs?.drafts || [];
-    guidePicker(document, "guide-draft", project.id, drafts, designing && (drafts.length > 0 || !!state.designInputs?.draft), blocked, "GDD", state, () => {
-      // Only an explicit draft choice may replace a deliberate historical inspection.
-      if (active(state)) state.revealDraft = state.designInputs?.draft?.version_id;
-      changed();
-    });
-    const draftChoice = drafts.find(d => d.version_id === document.getElementById("guide-draft").value);
-    const designSource = draftChoice?.source_id ?? (drafts.length || state.designInputs?.draft ? null : undefined);
-    if (state.loaded) {
-      const flow = document.getElementById("project-flow");
-      const briefVersion = document.getElementById("guide-brief").value;
-      state.guideSource = designSource; state.guideBrief = briefVersion;
-      flow?.observe?.({designSource, briefVersion, draftVersion:draftChoice?.version_id});
-      if (flow?.observe && designSource && state.revealDraft === draftChoice.version_id &&
-          document.getElementById("rule-checks")?.selectSource?.(designSource)) delete state.revealDraft;
-    }
+    guidePicker(document,"guide-brief",project.id,briefs,designing,blocked,"简报",state);
+    guidePicker(document,"guide-draft",project.id,drafts,designing,blocked,"GDD",state);
+    const draftChoice = drafts.length===1?drafts[0]:undefined;
+    const designSource = draftChoice?.source_id;
+    const briefVersion = briefs.length===1?briefs[0].version_id:"";
+    state.guideSource = designSource; state.guideBrief = briefVersion;
+    const thread = state.threadId ?? null;
+    if(flow?.delivery && flow.delivery.thread_id!==thread)delete flow.delivery;
+    flow?.observe?.({thread,designSource,briefVersion,draftVersion:draftChoice?.version_id,
+      guide:state.guideInputs||{drafts:[],briefs:[]},ownTasks:state.turns.filter(t=>!t.inherited).map(t=>t.activity?.task_id).filter(Boolean)});
     recommendation = projectChatNextAction(state, project, navigation?.revision(project) ?? project.revision, designSource);
     state.hasDesign = recommendation.key === "checks";
     const progress = flow?.readProgress?.(project.id);
-    state.designNext = state.hasDesign && (!delivery(state) || progress?.needsMechanics) && designStep(progress,draftChoice);
+    state.designNext = state.hasDesign && designStep(progress,draftChoice);
+    const checking = delivery(state);
+    const recheck = checking && checking.root_id===draftChoice?.version_id &&
+      checking.prototype?.state==="waiting" && !checking.options?.mechanics?.length;
+    if(recheck)state.designNext={id:"check",key:"checks",designSource,label:"重新核验",reason:"请重新核验当前 GDD，再提取本版机制。"};
     if (state.designNext) recommendation = state.designNext;
     if (flow?.readProgress) flow.refreshGuide = ()=>{ if (active(state) && state.loaded) state.refreshDraftStatus?.(); };
     if (designing && !guide.hidden) {
@@ -313,7 +309,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
       state.deliveryAnswer?.(flow.delivery?.project_id === state.project.id ? flow.delivery : undefined);
     };
     if (flow) flow.prepareDelivery = () => active(state) && state.loaded && !blocked && !!delivery(state) && focusMode("design");
-    if (delivery(state)) {
+    if (delivery(state)&&(!state.designNext||delivery(state).owner?.current)) {
       recommendation = {key:"delivery", label:delivery(state).owner?.current ? "在摘要核对签认版本与导出" : "查看预审材料", reason:delivery(state).reason};
       state.guidance = recommendation.reason;
     }
@@ -322,7 +318,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
     next.disabled = !state.loaded || (["compose", "research"].includes(recommendation.key) && blocked);
     hint.textContent = checkpoint ? "请在下方核对当前步骤，也可以继续在主会话讨论。" :
       designing ? state.guidance : recommendation.reason;
-    skip.hidden = !state.isMain || designStarted(state) || recommendation.key !== "research" &&
+    skip.hidden = !state.defaultResearch || designStarted(state) || recommendation.key !== "research" &&
       (state.research?.choice !== "undecided" || recommendation.key !== "compose");
     skip.disabled = blocked || pending;
     visibility(state, checkpoint?.activity || recommendation.task);
@@ -353,7 +349,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
   });
   skip.addEventListener("click", async () => {
     const state = shown;
-    if (!state?.isMain || !active(state) || skip.disabled || pending) return;
+    if (!state?.defaultResearch || !active(state) || skip.disabled || pending) return;
     const choice = state.research;
     if (!["undecided", "enabled"].includes(choice?.choice)) return;
     const namespace = ["local01.chat.research-skip", state.workspace, state.project.id, choice.generation].join(".") + (api.cacheScope || "");
@@ -384,21 +380,19 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
     state.designSelection = null;
     const kind = guideIntent(state, text, attachment, message => { notice.textContent = message; });
     if (kind === "public") return "design";
-    if (kind === "design" && delivery(state)) return deliveryBranch(state, text, delivery(state), notice);
+    if (kind === "design" && delivery(state) && /^(核对视觉与交互|创建叙事)$/.test(text.trim()) &&
+        delivery(state).gaps?.some(g=>g.location===(text.trim()==="创建叙事"?"narrative":"ux")))
+      return deliveryBranch(state, text, delivery(state), notice);
     const briefRequest = /(?:新建|创建|生成|编写|制作|整理|起草|撰写|写|\b(?:create|draft|write|generate|prepare)\b)([^，。！？,;；!?\n]*?)(?:简报|\bbrief\b)(?!中的|里的|的)/i.exec(text);
     if (briefRequest && !/根据|基于|利用|参考|使用|按照|针对|借助|\b(?:from|for|using|based on)\b/i.test(briefRequest[1])) return kind;
     if (kind === "design" && state.guideInputs && guideCreatesGDD(text)) {
       const brief = document.getElementById("guide-brief").value;
       if (!brief) {
-        notice.textContent = state.guideInputs.briefs.length ? "请先选定本次写作的来源文件。" : "还没有可用简报。请直接输入「创建简报」，沿用已讨论的想法。";
-        if (state.guideInputs.briefs.length) chooseGuideFile(document,state,active,"brief");
+        notice.textContent = "还没有可用简报。请直接输入「创建简报」，沿用已讨论的想法。";
         return;
       }
       if (state.guideInputs.drafts?.length) {
-        const same = state.threadId && projectChatPanels.get(document)?.project()?.design_inputs?.some(
-          item => !item.edit_blocked && item.thread_id === state.threadId);
-        const prompt = same ? "将根据简报重新生成当前会话的 GDD，原内容保留在修订历史中。确定继续吗？" :
-          "项目已有 GDD。继续将在本会话创建独立版本，原会话的工作稿不变。确认创建吗？";
+        const prompt = "将根据简报重新生成当前会话的 GDD，原核验和机制提取结果将失效，需重新核验。确定继续吗？";
         if (!document.defaultView?.confirm?.(prompt)) {
           notice.textContent = "已取消生成，未发送任务。";
           return;
@@ -411,9 +405,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
       const item = state.guideInputs.drafts?.find(i => i.version_id === draft);
       if (!item?.ready) {
         notice.textContent = item?.brief_verified === false ? "请先在成果目录中为这份 GDD 核对并确认复用简报。" :
-          !item && state.guideInputs.drafts?.length ? "请先选定本次创作使用的 GDD。" :
           "请先保存含核心循环、主要机制和目标体验的 GDD 初稿。目前可直接输入想法进行讨论。";
-        if (!item && state.guideInputs.drafts?.length) chooseGuideFile(document,state,active,"draft");
         return;
       }
       if (/叙事|narrative/i.test(text) && state.project.option_state?.choices?.narrative?.choice === "declined") {

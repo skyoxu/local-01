@@ -9,18 +9,18 @@ import type {DeliveryView} from './Delivery.tsx'
 
 declare function api<T>(route:string,body?:object):Promise<T>
 declare function bindArtifactCatalog(request:typeof api,project:()=>{name:string;id:string}|undefined,
-  epoch:()=>number,workspace:()=>string):Catalog
+  epoch:()=>number,workspace:()=>string,controls:{thread?:string}):Catalog
 declare function saveHandoffZip(document:Document,blob:Blob,id:string):void
 
 type Receipt=Owner['history'][number]
 const labels=new Map([['running','预审进行中'],['incomplete','预审未完成'],['conflict','预审存在矛盾'],['passed','预审通过']])
 
-export function ObserverDelivery({name,initial}:{name:string;initial:DeliveryView}){
+export function ObserverDelivery({name,initial,thread}:{name:string;initial:DeliveryView;thread?:string}){
   const [tree,show]=useState(initial),[busy,wait]=useState(false),[message,note]=useState('')
   const alive=useRef(false),pending=useRef(false)
   const project={name,id:initial.project_id}
   function catalog(){
-    return bindArtifactCatalog(api,()=>alive.current?project:undefined,()=>0,()=>initial.workspace_id)
+    return bindArtifactCatalog(api,()=>alive.current?project:undefined,()=>0,()=>initial.workspace_id,{thread})
   }
   const lostExport=useRef<{snapshot:string;operation:string}|undefined>(undefined)
   const unresolved=()=>pendingConfirmation(initial.workspace_id,initial.project_id)

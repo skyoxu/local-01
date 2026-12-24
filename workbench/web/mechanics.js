@@ -14,7 +14,7 @@ function gddChoiceOption(document, item, candidate = "生成候选 ") {
   option.value = item.id;
   option.dataset.choice = gddChoiceKey(item);
   option.textContent = "v" + item.revision + " · " + item.filename +
-    (item.kind === "generated" ? " · " + candidate + item.task_id.slice(0, 8) : "");
+    (item.kind === "generated" && item.task_id ? " · " + candidate + item.task_id.slice(0, 8) : "");
   return option;
 }
 
@@ -127,7 +127,7 @@ function bindMechanicsControls(document, api, selectedProject, currentRequest, i
       show();
     }
     const inputs = request?.mechanicsInputs || project?.design_inputs || [];
-    const current = currentGddSources(inputs);
+    const current = currentGddSources(inputs).filter(item=>!api.gddThread||api.gddThread()&&item.thread_id===api.gddThread()&&item.id===api.gddGuide?.()?.drafts?.[0]?.source_id);
     renderGddEditSources(document, request, current);
     const signature = JSON.stringify(current.map(gddChoiceKey));
     const changed = signature !== sourceSignature;
@@ -136,7 +136,7 @@ function bindMechanicsControls(document, api, selectedProject, currentRequest, i
       const selected = retainedGddChoice(source, current);
       sourceSignature = signature;
       source.replaceChildren(...current.map(item => gddChoiceOption(document, item, "")));
-      if (existing) source.value = selected;
+      if (existing&&!api.gddThread) source.value = selected;
     }
     form.hidden = !request || !current.length;
     submit.disabled = !source.value || Boolean(request?.submittingMechanics);
@@ -161,7 +161,7 @@ function bindMechanicsControls(document, api, selectedProject, currentRequest, i
       };
       sessionStorage.setItem(key, JSON.stringify(receipt));
       const task = await api("/api/projects/execution/extract-mechanics", {
-        name: request.name, project_id: request.projectId, ...selection, ...receipt,
+        name: request.name, project_id: request.projectId, ...selection, ...receipt, ...(api.gddThread&&{thread_id:api.gddThread()}),
       });
       if (task.project_id !== request.projectId || task.mechanics?.source_id !== selection.source_id
           || task.operation_id !== receipt.operation_id || task.base_revision !== receipt.base_revision) {

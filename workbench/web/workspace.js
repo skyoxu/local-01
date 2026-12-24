@@ -66,7 +66,7 @@ const handoffReview = bindHandoffReview(document, api, selectedProject, () => se
 const chat = bindProjectChat(document, api, selectedProject, execution.observedRevision,
   () => connectedWorkspace, (...args) => panels.reveal("tasks") && execution.openTask(...args),
   projectNavigation, refreshNavigation, () => rootBinding);
-api.gddThread = () => chat.selectedThread();
+if (chat.selectedThread) api.gddThread = () => chat.selectedThread();
 function setSidebar(open) {
   workspace.dataset.sidebar = open ? "expanded" : "collapsed";
   byId("toggle-sidebar").setAttribute("aria-expanded", String(open));

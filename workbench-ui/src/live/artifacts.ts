@@ -24,7 +24,7 @@ export type Catalog = {
   (action:'tree',body:{version_id:string;sha256:string;seen:string}):Promise<{
     version_id:string;filename:string;sha256:string;seen:string;markdown:string}>
   (action:'tree'):Promise<import('./Delivery.tsx').DeliveryView>
-  (action:'select',body:{action:string;generation:number;operation_id:string}):Promise<import('./Delivery.tsx').DeliveryView>
+  (action:'tree',body:{snapshot_id:string}):Promise<import('./Delivery.tsx').DeliveryView>
   (action:'list'):Promise<{artifacts:Artifact[];unverified_count:number;versions:import('./editions.ts').Edition[]}>
   (action:'revise',body:import('./editions.ts').Create):Promise<{thread_id:string;operation_id:string}>
   (action:'revise',body:import('./editions.ts').Save):Promise<{artifact:Artifact}>
@@ -61,7 +61,7 @@ export function guardArtifactCommands(){
       if(!needsArtifactTarget(input.value))return
       event.preventDefault()
       event.stopImmediatePropagation()
-      note.textContent='尚未发送。请在 Studio 摘要的「项目成果」中选择文件名和具体版本，再点「修订此版本」。'
+      note.textContent='尚未发送。请在摘要中打开本会话的简报或 GDD。其他文件请从「项目成果」修订。'
       input.before(note)
       input.focus()
     }

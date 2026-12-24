@@ -112,7 +112,7 @@ async function requestUx(flow, state, previous, valid, tell, submit) {
   if (!original || !flow.checkUx || original.busy) return tell("请核对当前设计稿与已有视觉与交互任务。");
   if (state.checkingUx) return;
   state.checkingUx = true;
-  const current = ()=>valid() && state.mode==="design" && !flow.delivery?.root_id &&
+  const current = ()=>valid() && state.mode==="design" && !flow.delivery?.owner?.current &&
     uxStage(flow,state)?.draft.version_id===original.draft.version_id;
   try {
     const pair = await flow.checkUx(state.project.id,original.draft);

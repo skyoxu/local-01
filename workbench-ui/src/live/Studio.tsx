@@ -11,7 +11,6 @@ import { id,chat,childTabs,ready,childrenOpen,keyboard,observe } from './native.
 import { PillarShortcut,PrototypeQuestions,ScopedEvidence,useEvidence,VersionInspection } from './Evidence.tsx'
 import { Observer } from './Observer.tsx'
 import { Finder } from './Search.tsx'
-import {GuideVersions} from './VersionDialog.tsx'
 import {OwnerDialog} from './OwnerDialog.tsx'
 import { Delivery,useDelivery } from './Delivery.tsx'
 import {EditionSummary} from './WorkingVersions.tsx'
@@ -116,10 +115,10 @@ function Summary({close,view,delivery,activity}:{activity:ReturnType<typeof useA
     <SummaryIcons/>
     {nav.active&&<ChildSessions key={nav.active+":"+nav.thread}/>}
     {nav.active&&<>
-      <Delivery controller={delivery} evidence={view} key={nav.active+nav.generation}/>
+      <Delivery controller={delivery} evidence={view} key={JSON.stringify([nav.active,nav.generation,nav.thread])}/>
       <ScopedEvidence tree={delivery.view} view={view}><Slot node={id("rule-checks")}/></ScopedEvidence>
-      <div hidden={!delivery.view||!!delivery.view.root_id}>
-        <ArtifactCatalog key={nav.active+nav.generation} thread={nav.thread} prepared={()=>{if(innerWidth<850)close()}}/>
+      <div>
+        <ArtifactCatalog key={JSON.stringify([nav.active,nav.generation,nav.thread])} thread={nav.thread} prepared={()=>{if(innerWidth<850)close()}}/>
       </div>
     </>}
     {activity.panel}
@@ -229,7 +228,7 @@ function Studio(){
   }}>
     <div className="ls-row">{!small&&<><Layers/><b>Local 01</b></>}
       <button aria-label={small?'展开侧栏':'收起侧栏'} title="切换侧栏" onClick={switchNav}><PanelLeft/></button></div>
-    <button onClick={navigation.start} title="新聊天" aria-label="新聊天"><SquarePen/>{!small&&'新聊天'}</button>
+    <button onClick={navigation.start} title="新建版本" aria-label="新建版本"><SquarePen/>{!small&&'新建版本'}</button>
     <button title="搜索 (Ctrl+K)" aria-label="搜索工作区" onClick={()=>{slide(false);find(true)}}><Search/>{!small&&<>搜索<kbd>Ctrl K</kbd></>}</button>
     <button title="新建项目" aria-label="新建项目" onClick={createProject}>
       <FolderPlus/>{!small&&'新建项目'}</button>
@@ -241,8 +240,7 @@ function Studio(){
   const detail=child?<Slot node={chat('-children')}/>:<Summary activity={activity} close={hideRight} view={evidence.view} delivery={delivery}/>
   return <SummaryTips.Provider value={tips.signal}><EvidenceRefresh.Provider value={refreshing}>
     {tips.layer}
-    <OwnerDialog key={current().active+":"+current().generation} controller={delivery}/>
-    <GuideVersions key={JSON.stringify([current().workspace,current().active,current().generation])} tree={delivery.view}/>
+    <OwnerDialog key={JSON.stringify([current().active,current().generation,current().thread])} controller={delivery}/>
     <MechanicsConfirmation/>
     <Group orientation="horizontal" className="ls-frame" onLayoutChanged={menu.save}>
       {!narrow&&<Panel id="nav" panelRef={left} collapsible defaultSize={menu.width} collapsedSize={54} minSize={menu.min}
@@ -277,7 +275,7 @@ function Studio(){
     {narrow&&<><div className="ls-drawer" hidden={!drawer}>{nav}</div>
       {drawer&&<button className="ls-dim" aria-label="收起导航" onClick={()=>slide(false)}/>}
       {right&&<div className="ls-drawer ls-full">{detail}</div>}</>}
-    <VersionInspection view={evidence.view} delivery={delivery}/>
+    <VersionInspection key={JSON.stringify([current().active,current().generation,current().thread])} view={evidence.view} delivery={delivery}/>
     {navigation.dialog}
     {search&&<Finder close={()=>find(false)}/>}
   </EvidenceRefresh.Provider></SummaryTips.Provider>

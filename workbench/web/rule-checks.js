@@ -100,7 +100,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       throw new Error("请核对当前版本的机制任务。");
     }
     return panel.runMechanics(request,source_id,async()=>{
-      const receipt = await api("/api/projects/execution/retry-evidence", {
+      const receipt = await api("/api/projects/execution/retry-evidence", { ...(api.gddThread&&{thread_id:thread}),
         name: request.name, project_id: request.projectId, source_id, version_id, event_id, attempt,
         task_id: task.task_id, operation_id: task.operation_id, generation: task.run.generation, confirm_new_extraction:true,
       });
@@ -156,7 +156,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
         job.source_id !== picker.value || !(job.retry || job.can_recheck || job.can_refresh)) throw new Error("重新核对所选版本。");
     const { source_id, version_id, event_id, attempt } = job;
     if (job.can_refresh && job.kind==="mechanics" && job.state==="completed") {
-      const receipt = await api("/api/projects/execution/retry-evidence", {
+      const receipt = await api("/api/projects/execution/retry-evidence", { ...(api.gddThread&&{thread_id:thread}),
         name:request.name,project_id:request.projectId,source_id,version_id,event_id,attempt,
         task_id:job.task_id,result_id:job.result_id,confirm_refresh:true,
       });
@@ -166,7 +166,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     }
     if (job.can_recheck) {
       const {task_id, operation_id, generation} = job;
-      const checked = await api("/api/projects/execution/retry-evidence", {
+      const checked = await api("/api/projects/execution/retry-evidence", { ...(api.gddThread&&{thread_id:thread}),
         name: request.name, project_id: request.projectId, source_id, version_id, event_id, attempt,
         task_id, operation_id, generation, confirm_recheck:true,
         ...(job.can_correct ? {confirm_correction:true} : {}),
@@ -181,7 +181,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       if (checked.project_id !== request.projectId || !(reused || correcting || exhausted)) throw new Error("原结果核验未确认。");
       return;
     }
-    const receipt = await api("/api/projects/execution/retry-evidence", {
+    const receipt = await api("/api/projects/execution/retry-evidence", { ...(api.gddThread&&{thread_id:thread}),
       name: request.name, project_id: request.projectId, source_id, version_id, event_id, attempt,
     });
     if (receipt.project_id !== request.projectId || receipt.event_id !== event_id) throw new Error("回执不匹配。");
@@ -227,7 +227,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
   }
   function payload(request) {
     const selected = options.get(picker.value);
-    return { name: request.name, project_id: request.projectId,
+    return { name: request.name, project_id: request.projectId, ...(api.gddThread&&{thread_id:thread}),
       source_id: selected?.id ?? null, source_revision: selected?.revision ?? null };
   }
   function matches(request, parameters, result) {
@@ -241,6 +241,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     const request = openRequest();
     if (!request || !isCurrent(request)) return;
     const parameters = payload(request);
+    if(api.gddThread&&(!parameters.source_id||thread!==api.gddThread()))return;
     const revision = Math.max(request.projectRevision, selectedProject().revision);
     const key = JSON.stringify([request.projectId, revision, parameters.source_id, activeInputs]);
     const changed = key !== fingerprint;
@@ -324,7 +325,17 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       summary();
     }
     if (!request || panel.hidden) return;
-    const all = request.mechanicsInputs || project.design_inputs || [];
+    const inputs = request.mechanicsInputs || project.design_inputs || [];
+    const all = api.gddThread ? currentGddSources(inputs).filter(item=>thread&&item.thread_id===thread&&
+      (!api.gddGuide||item.id===api.gddGuide()?.drafts?.[0]?.source_id)) : inputs;
+    if(api.gddThread){
+      panel.hidden=!all.length;
+      picker.hidden=true;
+      const label=document.querySelector?.('label[for="rule-check-source"]');
+      if(label)label.hidden=true;
+      if(!all.length&&activeInputs){controller=undefined;activeInputs=fingerprint=undefined;options.clear();picker.replaceChildren();output.replaceChildren();summary();}
+      if(!all.length)return;
+    }
     const active = new Set(currentGddSources(all).map(item => item.id));
     const signature = JSON.stringify(all.map(item => [item.id, active.has(item.id), item.thread_id]));
     const own = thread && all.findLast(item => item.thread_id === thread && active.has(item.id));
@@ -463,7 +474,7 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     }
   });
   api.syncGddThread = () => {
-    if (thread !== api.gddThread?.()) update();
+    update();
   };
   return { update, refresh: () => load({ refresh: true }) };
 }

@@ -329,7 +329,8 @@ function projectChatDrafts(input, setNote, views) {
     views.save(state);
     rememberLoadingInput(state, setNote);
     const prefix = base(state);
-    const id = !state.record && !state.navigation && state.isMain && !state.branch ? undefined : state.threadId;
+    const id = !state.record && !state.navigation && state.isMain && !state.branch &&
+      (!state.mainThreadId || state.threadId === state.mainThreadId) ? undefined : state.threadId;
     const key = prefix + "." + slot(id);
     const drafts = new Map(state.drafts).set(state.mode, input.value);
     const children = [];

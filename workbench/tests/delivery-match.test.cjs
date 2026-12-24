@@ -37,7 +37,7 @@ test("The same main composer explains exact missing material and the manual next
   page.chat.update();
   await page.response();
   const flow=page.element("project-flow");
-  flow.delivery={root_id:"root",project_id:"a",reason:"Missing UX pair"};
+  flow.delivery={root_id:"root",project_id:"a",thread_id:null,reason:"Missing UX pair"};
   flow.changedDelivery();
   assert.equal(page.get("-guide-text").textContent,flow.delivery.reason);
   for(const reason of ["Missing UX pair","Manual preflight"]){
@@ -53,10 +53,13 @@ test("The same main composer explains exact missing material and the manual next
 
 test("Only explicit missing-branch sends use the active root and selected brief",async()=>{
   const page=browser();
+  // ADR-0055. A declined branch stays closed even when the active edition has another missing pair.
+  page.change({option_state:{choices:{narrative:{choice:"declined"}}}});
   page.chat.update();
-  await page.response();
+  await page.response({thread_id:"owned",guide_inputs:{briefs:[{version_id:"second",filename:"Brief.md"}],
+    drafts:[{source_id:"source",version_id:"root",filename:"GDD.md",ready:true}]}});
   const flow=page.element("project-flow");
-  flow.delivery={root_id:"root",project_id:"a",reason:"Needs UX",pins:{brief:{id:"second"}},gaps:[{location:"ux"}]};
+  flow.delivery={root_id:"root",project_id:"a",thread_id:"owned",reason:"Needs UX",pins:{brief:{id:"second"}},gaps:[{location:"ux"}]};
   flow.changedDelivery();
   assert.ok(flow.prepareDelivery());
   assert.equal(page.calls.length,0);
@@ -74,7 +77,7 @@ test("A delivery query remains local and an explicit send supersedes a backgroun
   page.chat.update();
   await page.response();
   const flow=page.element("project-flow");
-  flow.delivery={root_id:"root",project_id:"a",reason:"Last group selected"};
+  flow.delivery={root_id:"root",project_id:"a",thread_id:null,reason:"Last group selected"};
   flow.changedDelivery();
   let reads=0;
   flow.refreshDelivery=async()=>{reads++;return {reason:"Manual preflight"}};

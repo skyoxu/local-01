@@ -5,8 +5,17 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     guide, childChat, branches, validate, blockedTask, openChild, refreshSoon, open, submit, focusMode}) {
   const links = bindChildLinks(document, active, openChild, closeChildren);
   const report = (state, task, turn) => mainReport(document, api, state, scope, task, active, turn, branches);
-  document.addEventListener?.("local01-artifacts", () => {
+  document.addEventListener?.("local01-artifacts", event => {
     const state = current();
+    if(state&&active(state)&&state.loaded){
+      if(event?.detail?.thread_id===state.threadId) {
+        state.guideInputs={briefs:[],drafts:[]};
+        state.guideSource=undefined;
+        api.syncGddThread?.();
+        render(state);
+      }
+      refreshSoon(state,0);
+    }
     if (!state?.reports?.size) return;
     state.reportEpoch = (state.reportEpoch || 0) + 1;
     state.reports.clear();
@@ -130,7 +139,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     const threads = JSON.stringify([state.threadId, state.mainThreadId, state.threads, state.navigation]);
     if (threads !== state.threadDisplay) {
       selector.replaceChildren(...chatThreadOptions(state));
-      selector.value = state.branch ? state.threadId : state.isMain ? state.mainThreadId || "main" : state.threadId || "";
+      selector.value = state.threadId || (state.isMain ? state.mainThreadId || "main" : "");
       state.threadDisplay = threads;
     }
     const branchName = state.branch && (state.navigation?.threads.find(item => item.thread_id === state.threadId)?.title ||
@@ -163,7 +172,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     state.progressOnly = modeBlocked && !(state.record?.restricted || blocked || unavailable || readingAttachment);
     const localExit = state.mode !== "chat" && /^(?:x|exit|退出|暂停)$/i.test(input.value.trim());
     const taskLocked = modeBlocked && !localExit && !canAskProgress(document, state, input);
-    composer.update(state.mode, state.isMain, state.loaded, Boolean(state.record?.restricted || blocked || taskLocked || unavailable || readingAttachment),
+    composer.update(state.mode, state.defaultResearch, state.loaded, Boolean(state.record?.restricted || blocked || taskLocked || unavailable || readingAttachment),
       Boolean(allowsAttachment && state.loaded && !pending && !readingAttachment));
     if (pausedResearch(mainSkillTurn(state))) input.placeholder = "当前研究已暂停。直接输入可讨论，输入「新研究 + 主题」另开研究";
     else if (mainPoint(state, mainSkillTurn(state))) input.placeholder = "给主会话发消息，步骤答复请用上方输入框";
@@ -193,7 +202,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
       state.before = result.before;
       return;
     }
-    state.guideInputs = result.guide_inputs;
+    state.guideInputs = state.threadId===null ? {briefs:[],drafts:[]} : result.guide_inputs;
     state.mainThreadId = result.main_thread_id;
     state.branch = state.threadId ? result.branch : null;
     if (state.branch) sessionStorage.setItem(branchKey(state), state.threadId);
@@ -281,7 +290,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
   selector.addEventListener("change", () => {
     if (!current() || !active(current()) || current().request || current().forking) return;
     const id = selector.value;
-    open(current().project, id === "main" || id === current().mainThreadId ? undefined : id || null);
+    open(current().project, id === "main" ? current().mainThreadId : id || null);
   });
   newButton.addEventListener("click", () => {
     if (!current() || !active(current()) || current().request) return;

@@ -144,7 +144,7 @@ export function DeliveryOwner({records,catalog,view,locked,confirm,open,download
     <legend>{records?"签认与导出记录":"创作者签认 H1"}</legend>
     {(!records||state.current)&&<InheritedMaterials view={view}/>}
     <Decisions items={state.decisions}/>
-    {view.snapshot_id?<p role="status">{state.current?'只读快照 · 输入 @ 仅引用这次冻结的文字原件。':'快照原件无法核实，请返回项目目录。'}</p>:
+    {view.snapshot_id?<p role="status">{state.current?'只读快照 · 仅用于核对和导出，不改变本会话的工作稿。':'快照原件无法核实，请重新读取签认记录。'}</p>:
       !records&&view.root_id&&<>
         {before&&<p role="alert">自上次预审变更 · {before}。请核实后手动复审。</p>}
         {previous&&<p>与上次签认不同 · {previous}</p>}

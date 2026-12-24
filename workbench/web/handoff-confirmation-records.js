@@ -162,6 +162,14 @@ function bindProjectProgress(document) {
   const labels = { available: "可开始", exportable: "可手动导出", signable: "可本人签认", ready: "可手动预审", done: "已完成", active: "进行中", answer: "待回复", waiting: "未开始", blocked: "受阻，待处理" };
   list.readProgress = id => id === selected?.id ? snapshot : undefined;
   list.observe = changes => {
+    // ADR-0055. A selection epoch covers a project, so reset the projection on thread changes as well.
+    if("thread" in changes&&state.thread!==changes.thread){
+      state={selection:state.selection,revision:state.revision,tasks:state.tasks};
+      snapshot=signature=observed=undefined;
+      if(timer)clearTimeout(timer);
+      if(list.delivery?.thread_id!==changes.thread)delete list.delivery;
+      else state.delivery=list.delivery;
+    }
     Object.assign(state, changes);
     if (!selected) return;
     const options = selected.option_state;
@@ -171,7 +179,7 @@ function bindProjectProgress(document) {
     // Inspection changes the read-only projection, never the next generation request.
     const inspected = state.inspection?.projectId === selected.id && state.inspection;
     const historical = inspected && (!inspected.current || inspected.revision !== state.revision);
-    const draft = valid && !historical && options.guide_inputs?.drafts?.find(d => inspected
+    const draft = valid && !historical && (state.guide??options.guide_inputs)?.drafts?.find(d => inspected
       ? d.source_id === inspected.id : d.source_id === state.designSource && d.version_id === state.draftVersion);
     const projection = inspected ? {...state, designSource:draft?.source_id ?? null,
       draftVersion:draft?.version_id, briefVersion:undefined} : state;
@@ -179,7 +187,7 @@ function bindProjectProgress(document) {
     const needsMechanics = !!draft && draft.source_id===state.designSource &&
       needsFullMechanics(state.delivery,selected.id,draft);
     if (needsMechanics && ["answer","done"].includes(progress.mechanics)) delete progress.mechanics;
-    const ux = !delivery && draft && list.uxFor?.(selected.id,state.revision,draft,state.tasks);
+    const ux = draft && list.uxFor?.(selected.id,state.revision,draft,state.tasks);
     const uxBusy = ["active","answer"].includes(progress.direction);
     if (ux && !uxBusy) progress.direction = "done";
     if (!delivery && !inspected && valid && state.designSource === null && options.guide_inputs?.drafts?.length) progress.draft = "active";
@@ -192,7 +200,7 @@ function bindProjectProgress(document) {
       progress.mechanics = ["ready","warning","waiting"].includes(analyzed.state) && analyzed.blockers===0 ? "done" : "answer";
     const review = (delivery || valid && roots) && list.reviewEntry?.(state.delivery, state.checks);
     const gate = delivery?.prototype || (roots?.length === 1 ? roots[0].prototype : null);
-    const inputs = JSON.stringify([state.checks?.active_evidence,state.checks?.save_evidence?.version_id,state.checks?.save_evidence?.prototype?.state,selected.id,state.revision,narrative,options?.guide_inputs?.drafts,
+    const inputs = JSON.stringify([state.checks?.active_evidence,state.checks?.save_evidence?.version_id,state.checks?.save_evidence?.prototype?.state,selected.id,state.thread,state.revision,narrative,(state.guide??options)?.drafts,
       state.checks?.save_evidence?.jobs?.map(j=>[j.kind,j.state,j.result_id]),state.tasks?.map(t=>[t.task_id,t.status])]);
     const check = state.checks?.save_evidence;
     const stale = delivery && !delivery.snapshot_id && check?.version_id === delivery.root_id &&
@@ -214,16 +222,17 @@ function bindProjectProgress(document) {
     const next = steps.find(([id]) => progress[id] !== "done");
     const source = delivery ? (delivery.root?.filename || "失效版本") + " · " + delivery.root_id.slice(0,12) : historical ? "历史核验 · " + inspected.id.slice(0,12) + " · 不计入当前进度" :
       draft ? draft.filename + " · " + draft.version_id.slice(0,12) +
-        (draft.source_id !== state.designSource ? " · 仅浏览，生成来源见设计流程" : "") : "尚未选定 GDD";
-    const baseline = state.review && state.review.project_id === selected.id && state.review.comparison?.baseline;
-    const receipt = state.delivery?.owner?.history?.find(r => r.status === "confirmed" && r.project_id === selected.id);
-    const h1 = receipt ? "项目最近签认 · v" + receipt.revision + " · " + receipt.confirmed_utc : savedProjectConfirmation(baseline) ? "项目最近签认 · v" + baseline.project_revision + " · " + baseline.confirmed_utc : "尚无 H1";
+        (draft.source_id !== state.designSource ? " · 仅浏览，生成来源见设计流程" : "") : "本会话暂无 GDD";
+    const baseline = !state.guide && state.review && state.review.project_id === selected.id && state.review.comparison?.baseline;
+    const receipt = state.delivery?.owner?.history?.find(r => r.status === "confirmed" && r.project_id === selected.id&&r.root_id===delivery?.root_id);
+    const h1 = receipt ? "本稿最近签认 · v" + receipt.revision + " · " + receipt.confirmed_utc : savedProjectConfirmation(baseline) ? "本稿最近签认 · v" + baseline.project_revision + " · " + baseline.confirmed_utc : "尚无 H1";
     const job = currentMechanicsJob(state, selected.id, draft);
     const stepLabel = id => id === "direction" && ux?.inherited && !uxBusy
       ? "已完成 · 沿用同一工作稿的早期修订成果，交付预审时核对一致性" : id === "mechanics" && progress[id] === "answer" && job?.state === "completed"
       ? "已提取，待核对" : labels[progress[id] || "waiting"];
     snapshot = valid && !historical || delivery ? { source, version:draft?.version_id, ux, uxBusy,
-      needsMechanics, mechanic:mechanicsProgress(job), reason:delivery?.reason, chooseDraft:!delivery && projection.designSource === null,
+      needsMechanics, mechanic:mechanicsProgress(job), reason:gate?.state==="waiting"&&!delivery?.options?.mechanics?.length?
+        "请重新核验当前 GDD，再提取本版机制。":delivery?.reason, chooseDraft:!delivery && projection.designSource === null,
       steps:steps.map(([id,title]) => ({id,title,status:progress[id] || "waiting",label:stepLabel(id)})) } : undefined;
     if (!delivery && draft && draft.version_id === state.draftVersion && draft.source_id === state.designSource &&
         !progress.direction && designStep(snapshot, draft)?.id === "direction") {
@@ -251,8 +260,8 @@ function bindProjectProgress(document) {
       row.setAttribute("aria-label", [index+1, title, description].join("，"));
       return row;
     }));
-    const reason = delivery ? delivery.reason : projection.designSource === null ? "请在设计流程选择 GDD 版本" :
-      !next ? "所选版本已有签认和导出记录" :
+    const reason = delivery ? delivery.reason : projection.designSource === null ? "请在本会话核对 GDD 工作稿" :
+      !next ? "本版已有签认和导出记录" :
       next[0] === "review" ? "交付预审尚未就绪，请先核对本版证据" :
       (progress[next[0]] === "active" ? "查看进度" : progress[next[0]] === "answer" ? "继续回复" : "待补") + " · " + next[1];
     const line = document.createElement("div");

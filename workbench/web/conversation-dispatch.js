@@ -206,7 +206,7 @@ function deliveryBranch(state, text, tree, notice) {
   const kind = command === "核对视觉与交互" ? "ux" : command === "创建叙事" ? "narrative" : null;
   if (!kind || !tree.pins?.brief || !tree.gaps?.some(g => g.location === kind) ||
       tree.gaps.some(g => ["brief", "gdd"].includes(g.location))) {
-    notice.textContent = "请先在摘要核对本稿缺项，或返回项目目录选择创作来源。当前输入已保留。";
+    notice.textContent = "请先在摘要核对本会话的交付缺项。当前输入已保留。";
     return;
   }
   state.designSelection = {draft:tree.root_id, delivery_brief:tree.pins.brief.id};

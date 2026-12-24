@@ -2,7 +2,7 @@ import {Identifier} from './Identifier.tsx'
 // AD-6/8/11, ADR-0031/32/35. The paired service owns selection and eligibility.
 import {InspectionHeader} from './InspectionTabs.tsx'
 import {useEffect,useLayoutEffect,useMemo,useState,useRef,useId} from 'react'
-import {ArrowLeft,RefreshCw} from 'lucide-react'
+import {RefreshCw} from 'lucide-react'
 import {ConfirmRefresh} from './ConfirmRefresh.tsx'
 import {current} from './navigation.ts'
 import {Preflight,nextStep,reviewGuide,type Change,type Report,type Interview} from './Preflight.tsx'
@@ -15,17 +15,16 @@ import {ReviewRevision} from './ReviewRevision.tsx'
 import type {Reference} from './artifacts.ts'
 import {ReviewItem,type EvidenceView} from './ReviewItem.tsx'
 import type {Gate} from './PrototypeCheck.tsx'
-import {hasUsableExtraction,rematchMechanics,reviewEntry} from './reviewEntry.ts'
+import {reviewEntry} from './reviewEntry.ts'
 import {useInspectionRoute} from './InspectionRoute.tsx'
-import {label,describe,layers,guidance} from './deliveryLabels.ts'
+import {label,layers,guidance} from './deliveryLabels.ts'
 import './delivery.css'
-import {VersionDialog} from './VersionDialog.tsx'
 
 type FileRef={prototype?:Gate;pending_stage?:string|null;filename:string;native_name:string;version_id:string;group_id?:string;revision:number}
 type Option={id:string;inheritance?:{origin:string;members:FileRef[]};files?:FileRef[];ids?:string[];task_id?:string;relation_id?:string}
 type Gap={location:string;expected:string;actual:string;action:string;files?:string[]
   detail?:{status?:string;mechanic_id?:string;fact_id?:string;reason?:string}}
-export type DeliveryView={prototype?:Gate;root_id:string|null;generation:number;workspace_id:string;project_id:string
+export type DeliveryView={thread_id?:string|null;prototype?:Gate;root_id:string|null;generation:number;workspace_id:string;project_id:string
   can_reselect_mechanics?:boolean;match_mechanics?:boolean;mechanics_auto?:boolean
   conflicts?:{id:string;codes:string[]}[]
   repair?:Repair;owner?:Owner;snapshot_id?:string;preflight?:Report;combination_id?:string;issue_interviews?:Record<string,Interview>
@@ -35,7 +34,6 @@ export type DeliveryView={prototype?:Gate;root_id:string|null;generation:number;
   source?:{id:string};operation_id?:string;applied_generation?:number}
 type Flow=HTMLElement&{openOwner?:(kind:"sign"|"records"|"export",generation:number)=>void;reviewEntry?:typeof reviewEntry;observe:(fields:{delivery?:DeliveryView})=>void;refreshDelivery?:()=>Promise<DeliveryView|undefined>
   openDelivery?:()=>void;preparePreflight?:(generation:number)=>void;changedDelivery?:()=>void;delivery?:DeliveryView;prepareDelivery?:()=>boolean}
-type Action={action:string;snapshot_id?:string;kind?:string;id?:string;version_id?:string}
 declare function saveHandoffZip(document:Document, blob:Blob, confirmationId:string):void
 function issues(view:DeliveryView){
   const groups=new Map<string,{gap:Gap;text:string}[]>()
@@ -65,7 +63,6 @@ function ReviewIssues({view,evidence}:{view:DeliveryView;evidence?:EvidenceView}
 const reason=(view:DeliveryView)=>view.owner?.current?'已签认修订 '+view.owner.current.revision+
   (view.owner.can_export?'。点击「导出交付包」即可下载这个版本。':'。请重新登录并核对签认快照。'):
   view.snapshot_id?'快照无法核实，请返回项目目录。':
-  view.prototype?.state==='choice'?'有多份可用的机制提取结果，请在关联材料中选择一份。':
   view.prototype?.state==='blocked'?'请在「查看核验」处理本版阻塞问题。':
   view.prototype?.state==='waiting'&&!view.options.mechanics?.length?'请先完成本版核验和机制提取。':view.eligible?nextStep(view.preflight):
   '交付预审 · 材料待补齐。'+issues(view).map(([title,list])=>title+' '+list.length+' 项').join('，')+'。'+
@@ -75,23 +72,25 @@ const reason=(view:DeliveryView)=>view.owner?.current?'已签认修订 '+view.ow
 // Keep the paired read available to the main composer while the right panel is closed or showing a child.
 export function useDelivery(visible:boolean){
   const nav=current()
-  const owner=useMemo(()=>({nav,alive:false,pending:false}),[nav.workspace,nav.active,nav.generation])
+  const owner=useMemo(()=>({nav,alive:false,pending:false,dirty:false}),[nav.workspace,nav.active,nav.generation,nav.thread])
   const [saved,show]=useState<DeliveryView>(),[busy,wait]=useState(false),[error,fail]=useState('')
   // ADR-0035. A submitted command can outlive its HTTP response and the review dialog.
   const [launch,track]=useState<typeof owner>()
   const [entry,enter]=useState<number>()
   const [recovery,report]=useState('')
   const [notice,notify]=useState<ExportNotice>()
-  const view=saved?.project_id===nav.active&&saved?.workspace_id===nav.workspace?saved:undefined
+  const view=saved?.project_id===nav.active&&saved?.workspace_id===nav.workspace&&saved.thread_id===(nav.thread??null)?saved:undefined
   const flow=document.getElementById('project-flow') as Flow
-  const active=()=>owner.alive&&owner.nav.active===current().active&&owner.nav.generation===current().generation
+  const active=()=>owner.alive&&owner.nav.active===current().active&&owner.nav.generation===current().generation&&owner.nav.thread===current().thread
   const readback=useDeliveryReadback(owner,()=>void update())
   const unresolved=()=>pendingConfirmation(nav.workspace,nav.active)
-  async function download(onFailure?:(text:string)=>void){
-    const signed=view?.owner?.current
+  async function download(onFailure?:(text:string)=>void,history?:DeliveryView){
+    const source=history??view
+    const signed=source?.owner?.current
     if(!active())return
     if(owner.pending)return onFailure?.('交付记录正在更新，请稍后再试。')
-    if(!view?.owner?.can_export||!signed||flow.delivery!==view||repairing(view))
+    if(!view||!source?.owner?.can_export||!signed||flow.delivery!==view||repairing(view)||
+       (history&&!view.owner?.history.some(h=>h.snapshot_id===signed.snapshot_id&&h.confirmation_id===signed.confirmation_id)))
       return onFailure?.('当前签认快照不可用，请刷新交付记录后核对。')
     owner.pending=true
     wait(true)
@@ -107,7 +106,7 @@ export function useDelivery(visible:boolean){
       const api=owner.nav.artifacts
       const blob=await api('export',{operation_id,generation:view.generation,signed})
       if(!active())return
-      const latest=await api('tree')
+      const latest=history?await api('tree',{snapshot_id:signed.snapshot_id}):await api('tree')
       if(!active())return
       if(latest.generation!==view.generation||latest.owner?.current?.snapshot_id!==signed.snapshot_id||
          !latest.owner.can_export||!latest.owner.exports.some(row=>row.operation_id===operation_id))throw new Error()
@@ -126,8 +125,8 @@ export function useDelivery(visible:boolean){
       if(active())await update()
     }
   }
-  async function update(fields?:Action,command?:Change|Confirmation){
-    if(!active()||owner.pending||!nav.active||(fields&&!view))return
+  async function update(command?:Change|Confirmation){
+    if(!active()||owner.pending||!nav.active||(command&&!view))return
     owner.pending=true
     wait(true)
     fail('')
@@ -152,15 +151,15 @@ export function useDelivery(visible:boolean){
         }
         if(!active())return
       }
-      const data=fields?await api('select',{...fields,generation:view!.generation,operation_id:op}):await api('tree')
+      const data=await api('tree')
       if(!active())return
-      if(fields&&(data.operation_id!==op||data.applied_generation!==view!.generation+1||
-          data.generation!==data.applied_generation))throw new Error()
+      if(data.thread_id!==(nav.thread??null))throw new Error()
       const recovered=await recoverConfirmation(api,data)
       if(!active())return
       readback.clear()
       track(undefined)
       report(recovered)
+      if(owner.dirty)return
       show(data)
       flow.delivery=Object.assign(data,{reason:data.root_id?reason(data):""})
       flow.observe({delivery:data})
@@ -172,7 +171,7 @@ export function useDelivery(visible:boolean){
         const review=command?.route==='preflight'&&['review','revise'].includes(String(command.body.action))
         const interrupted=(review||command?.route==='confirm')&&!refused(error)
         if(starting&&!interrupted)track(undefined)
-        if(pending||interrupted||(!command&&!fields))readback.failed(interrupted)
+        if(pending||interrupted||!command)readback.failed(interrupted)
         report('')
         fail(pending?'未核实签认回执。网络恢复后会自动核对，也可刷新选材。不会重复签认。':
           command?.route==='confirm'?'未核实签认回执。请刷新选材核对登录状态、版本差异和签认历史。未自动重发。':
@@ -182,11 +181,29 @@ export function useDelivery(visible:boolean){
         flow.observe({delivery:undefined})
         flow.changedDelivery?.()
       }
-    }finally{owner.pending=false;if(active())wait(false)}
+    }finally{
+      owner.pending=false
+      if(active()){
+        wait(false)
+        if(owner.dirty){owner.dirty=false;void update()}
+      }
+    }
   }
   useEffect(()=>{
     if(!nav.active)return
     owner.alive=true
+    show(undefined)
+    notify(undefined)
+    fail('')
+    const invalidate=()=>{
+      if(!active())return
+      show(undefined)
+      flow.delivery=undefined
+      flow.observe({delivery:undefined})
+      if(owner.pending)owner.dirty=true
+      else void update()
+    }
+    document.addEventListener('local01-artifacts',invalidate)
     report('')
     flow.reviewEntry=reviewEntry
     flow.refreshDelivery=()=>update()
@@ -197,7 +214,7 @@ export function useDelivery(visible:boolean){
       if(data&&!data.snapshot_id&&!data.owner?.current)enter(data.generation)
     }
     void update()
-    return ()=>{owner.alive=false;delete flow.refreshDelivery;delete flow.reviewEntry;delete flow.openDelivery;enter(undefined)}
+    return ()=>{document.removeEventListener('local01-artifacts',invalidate);owner.alive=false;delete flow.refreshDelivery;delete flow.reviewEntry;delete flow.openDelivery;enter(undefined)}
   },[owner])
   useEffect(()=>{if(visible)void update()},[visible])
   useEffect(()=>{
@@ -208,14 +225,11 @@ export function useDelivery(visible:boolean){
   const feedback=exportNotice(notice,nav,error?undefined:view?.owner?.current?.snapshot_id,error?undefined:view?.owner)
   const preflightProgress=launch===owner||view?.preflight?.status==='running'
     ? error?'正在核对交付预审结果…':'正在进行交付预审…' : ''
-  // The responsive summary remounts when changing between drawer and desktop.
-  const [choosingFor,markChoice]=useState<typeof owner>()
-  useEffect(()=>markChoice(undefined),[owner,view?.root_id,visible])
-  return {choosing:choosingFor===owner,choose:(open:boolean)=>markChoice(open?owner:undefined),openOwner:(kind:"sign"|"records",generation:number)=>flow.openOwner?.(kind,generation),view,busy,error,update,recovery,entry,enter,download,feedback,preflightProgress,catalog:()=>nav.artifacts}
+  return {openOwner:(kind:"sign"|"records",generation:number)=>flow.openOwner?.(kind,generation),view,busy,error,update,recovery,entry,enter,download,feedback,preflightProgress,catalog:()=>nav.artifacts}
 }
 
 export function Delivery({controller,evidence}:{controller:ReturnType<typeof useDelivery>;evidence?:EvidenceView}){
-  const {view,busy,error,update,recovery,entry,enter,choosing,choose}=controller
+  const {view,busy,error,update,recovery,entry,enter}=controller
   const exportStatus=controller.feedback.inline||controller.feedback.summary
   const review=useRef<HTMLDialogElement>(null)
   const [requested,requestReview]=useState('')
@@ -230,16 +244,6 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
   const guide=view&&reviewGuide(view)
   const [message,note]=useState('')
   const openIssues=useInspectionRoute(evidence,note)
-  function prepareRoot(file:FileRef){
-    if(!view||locked||file.pending_stage!==null)return
-    choose(false)
-    if(evidence?.project_id===view.project_id&&evidence.source_status==='current'&&evidence.save_evidence?.version_id===file.version_id&&
-        evidence.save_evidence.prototype?.state==='blocked'&&!hasUsableExtraction(file.prototype))return openIssues(view.project_id,file.version_id,evidence.source?.id)
-    if(file.prototype?.state==='blocked')return openIssues(view.project_id,file.version_id,file.prototype.source_id)
-    if(file.prototype?.state==='waiting')return
-    requestReview(file.version_id)
-    void update({action:'prepare',version_id:file.version_id})
-  }
   useLayoutEffect(()=>{
     const flow=document.getElementById('project-flow') as Flow
     flow.preparePreflight=enter
@@ -252,19 +256,11 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
     if(!view||view.snapshot_id||view.generation!==entry)return
     if(view.root_id){
       note('')
-      if(!locked&&rematchMechanics(view)){
-        requestReview(view.root_id)
-        void update({action:'match'})
-        return
-      }
       if(view.prototype?.state==='blocked')return openIssues(view.project_id,view.root_id,view.source?.id)
       if(view.prototype?.state==='waiting'&&!view.options.mechanics?.length)return
       requestReview(view.root_id)
       return
     }
-    if(error)return
-    if(view.roots.length===1)prepareRoot(view.roots[0])
-    else if(view.roots.length>1)choose(true)
   },[entry,busy,view,error])
   useLayoutEffect(()=>{
     const dialog=review.current
@@ -286,7 +282,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
       dialog.showModal()
       dialog.querySelector('.ls-inspection-body')?.scrollTo(0,0)
     }
-  },[choosing,requested,view,busy,error])
+  },[requested,view,busy,error])
   useLayoutEffect(()=>{
     if(review.current?.open)review.current.querySelector('.ls-inspection-body')?.scrollTo(0,0)
   },[view?.generation,view?.preflight?.status,error])
@@ -313,23 +309,15 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
     input.focus()
   }
   return <>
-    {choosing&&view&&!view.root_id&&<VersionDialog choices={view.roots}
-      heading={reviewEntry(view,evidence)?.gate==='blocked'?'查看哪份 GDD 的阻塞问题？':'本次预审使用哪份 GDD？'}
-      note="有阻塞的稿件将打开「查看核验」，不会启动预审。"
-      locked={f=>locked||f.pending_stage!==null||f.prototype?.state==='waiting'}
-      onPick={prepareRoot} close={()=>choose(false)}/>}
     <section className="ls-delivery" aria-label="交付记录"
       hidden={!message&&!requested&&!view?.root_id&&!view?.owner?.history.length&&!error&&!recovery&&!exportStatus} data-generation={view?.generation} data-root={view?.root_id||''}>
       <div className="ls-row"><b>交付记录</b>
         <ConfirmRefresh key={view?.root_id} label="刷新选材" hint={busy?'正在刷新选材':'刷新选材'} disabled={busy}
           description="重新读取交付选材和核验状态，不消耗模型额度。" onConfirm={()=>update()}/></div>
-      {view?.root_id&&!view.snapshot_id&&<button type="button" disabled={locked}
-        onClick={()=>void update({action:'directory'})}><ArrowLeft/>返回项目目录</button>}
       {message&&<small role="status">{message}</small>}
       {recovery&&<p role="status">{recovery}</p>}
       {error&&<p role="alert">{error}</p>}
       {exportStatus&&<p role="status" data-export-status>{exportStatus}</p>}
-      {view?.snapshot_id&&<button type="button" disabled={locked} onClick={()=>void update({action:'directory'})}>返回项目目录</button>}
       {!!view?.owner?.history.length&&<button type="button" aria-haspopup="dialog"
         onClick={()=>controller.openOwner('records',view.generation)}>查看签认与导出记录</button>}
       <dialog ref={review} className="ls-inspection ls-review-dialog" aria-label="交付预审" onClose={e=>{if(!e.currentTarget.open)requestReview('')}}>
@@ -341,12 +329,11 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
             <div className="ls-review-tools">
               <h3>{view.root?.filename||'原稿已失效'} <Identifier label="版本" value={view.root_id}/></h3>
               <button type="button" disabled={busy} data-hint="刷新选材" onClick={()=>void update()}><RefreshCw/>刷新选材</button>
-              <button type="button" disabled={locked} onClick={()=>void update({action:'directory'})}><ArrowLeft/>返回项目目录</button>
             </div>
             <div className="ls-review-next" data-review-next="" role="status">
               {repairing(view)?<strong>AI 修订进行中 · 可关闭窗口，稍后回来查看</strong>:
                 <><strong>{guide?.[0]}</strong><p>{guide?.[1]}</p></>}
-              <ReviewRepair key={view.root_id} view={view} disabled={locked} submit={()=>void update(undefined,
+              <ReviewRepair key={view.root_id} view={view} disabled={locked} submit={()=>void update(
                 {route:'preflight',body:{action:'revise',root_id:view.root_id,budget:true,interview:'skip'}})}/>
               {view.owner?.can_confirm&&view.preflight?.review_id&&!view.owner.current&&
                 <button type="button" className="primary ls-sign-next" disabled={locked} onClick={()=>{
@@ -362,11 +349,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
               {message&&<small>{message}</small>}
             </div>
             <ExtractionNotice view={view}/>
-            {view.prototype?.state==='choice'&&<button type="button" className="primary"
-              onClick={()=>selectPage(1)}>选择机制提取依据</button>}
             {!view.eligible&&<ReviewIssues view={view} evidence={evidence}/>}
-            {!view.eligible&&view.prototype?.state!=='choice'&&<button type="button" disabled={locked||!view.root}
-              onClick={()=>void update({action:'match'})}>重新匹配关联产物</button>}
             {view.eligible&&<div className="delivery-matched" data-eligible="true">
               <b>请核对本次材料</b><DeliveryScope view={view}/>
               {view.members.map(f=><small key={f.version_id}>{f.filename} <Identifier label="版本" value={f.version_id}/></small>)}
@@ -374,7 +357,7 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
             </div>}
             {(requested||view.preflight?.status!=='passed')&&
               <Preflight key={view.generation+'-'+view.combination_id+'-'+view.preflight?.operation_id}
-                view={view} locked={locked} submit={command=>void update(undefined,command)}/>}
+                view={view} locked={locked} submit={command=>void update(command)}/>}
             {view.pins.brief&&!view.gaps.some(g=>['gdd','brief'].includes(g.location))&&<>
               {view.gaps.some(g=>g.location==='ux'&&['prepare_ux','complete_stage','replace_or_clear'].includes(g.action))&&
                 <button type="button" disabled={locked} onClick={()=>prepare('核对视觉与交互')}>准备补齐本稿的视觉与交互</button>}
@@ -385,11 +368,11 @@ export function Delivery({controller,evidence}:{controller:ReturnType<typeof use
             <button type="button" className="ls-adjust" onClick={()=>{
               selectPage(1)
               document.getElementById(tabs+'-tab-1')?.focus()
-            }}>核对或调整关联材料</button>
+            }}>核对关联材料</button>
           </>:<p role="status">正在匹配这份 GDD 的关联材料…</p>}
         </div>
         {ready&&view?.root_id&&<div className="ls-inspection-body ls-review-materials" {...panel(1)}>
-          <ReviewMaterials key={view.root_id} {...{view,locked,update,label,describe}}/>
+          <ReviewMaterials key={view.root_id} view={view}/>
         </div>}
       </dialog>
     </section>

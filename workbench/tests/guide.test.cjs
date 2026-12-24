@@ -1,6 +1,6 @@
 "use strict";
 
-// AD-8, AD-9, ADR-0035. No model, network, or filesystem inputs.
+// AD-8, AD-9, ADR-0035/55. No model, network, or filesystem inputs.
 const assert = require("node:assert/strict");
 const {test} = require("node:test");
 const {browser,turn,tick} = require("./project-chat-fixture.cjs");
@@ -343,6 +343,7 @@ test("Saving the brief supersedes the first research offer while design stays ac
   const activity = {...turn("completed").task,gds:{workflow_id:"gds-create-game-brief"}};
   await page.poll();
   await page.response({thread_id:"thread-a",research,research_suggested:true,
+    guide_inputs:{briefs:[{filename:"Tide.md",version_id:"current"}]},
     turns:[turn("completed",{kind:"design",activity})]});
   assert.equal(page.get("-mode-name").textContent,"开始GDD创作");
   assert.equal(page.get("-next-action").textContent,"继续设计");
@@ -366,7 +367,7 @@ test("A non-main design composer cannot offer or acknowledge project research", 
   assert.equal(page.calls.length,0);
 });
 
-test("GDD input uses one exact brief and keeps an explicit choice across refresh", async () => {
+test("GDD input rejects ambiguous history until the owning thread supplies one exact brief", async () => {
   const page = browser(), a = {filename:"Tide.md",version_id:"a".repeat(64)}, b = {...a,version_id:"b".repeat(64)};
   page.chat.update();
   const respond = briefs => page.response({guide_inputs:{briefs}});
@@ -383,10 +384,9 @@ test("GDD input uses one exact brief and keeps an explicit choice across refresh
   page.get("-form").trigger("submit");
   assert.equal(page.calls.length,0);
   assert.equal(page.get("-text").value,"生成 GDD");
-  picker.value=b.version_id;
-  picker.trigger("change");
+  assert.equal(page.element("guide-brief-row").hidden,true);
   await page.poll();
-  await respond([b,a]);
+  await respond([b]);
   assert.equal(picker.value,b.version_id);
   page.get("-form").trigger("submit");
   assert.equal(page.calls[0].body.design_selection.brief,b.version_id);
@@ -407,7 +407,7 @@ test("a further GDD generation needs consent before sending and cancellation kee
   assert.equal(page.calls[0].body.design_selection.brief,item.version_id);
 });
 
-test("Withdrawn displayed brief never silently switches to a different default", async () => {
+test("A new verified head in the current thread supersedes its previous brief", async () => {
   const page=browser(), a={filename:"One.md",version_id:"a"}, b={filename:"Two.md",version_id:"b"};
   page.chat.update();
   await page.response({guide_inputs:{briefs:[a]}});
@@ -415,7 +415,8 @@ test("Withdrawn displayed brief never silently switches to a different default",
   assert.equal(page.element("guide-brief").value,"a");
   await page.poll();
   await page.response({guide_inputs:{briefs:[b]}});
-  assert.equal(page.element("guide-brief").value,"");
+  assert.equal(page.element("guide-brief").value,"b");
+  assert.equal(page.element("guide-brief-row").hidden,true);
 });
 
 test("A second GDD invalidates an automatic branch default and incomplete choices never dispatch", async () => {
@@ -431,12 +432,15 @@ test("A second GDD invalidates an automatic branch default and incomplete choice
   assert.equal(pick.value,"");
   write(page,"Create UX");
   for (const id of ["","b"]) {
-    pick.value=id;
+    if(id){await page.poll();await page.response({guide_inputs:{briefs:[],drafts:[b]}})}
+    assert.equal(pick.value,id);
     page.get("-form").trigger("submit");
     assert.equal(page.calls.length,0);
     assert.match(page.get("-guide-note").textContent,/GDD/);
   }
-  pick.value="a";
+  await page.poll();
+  await page.response({guide_inputs:{briefs:[],drafts:[a]}});
+  assert.equal(pick.value,"a");
   page.get("-form").trigger("submit");
   assert.equal(page.calls[0].body.design_selection.draft,"a");
 });
@@ -464,13 +468,13 @@ test("Switching GDD updates the next action without waiting for a project revisi
   const drafts=["A","B"].map(id=>({filename:id+".md",version_id:id,source_id:id,ready:true}));
   const activity={...turn("awaiting_answer").task,task_id:"ux-a",base_revision:4,
     gds:{workflow_id:"gds-ux",source_id:"A",checkpoint:{id:"first",question:"Action?",choices:[],branch_input:{source_id:"A"}}}};
-  await page.response({thread_id:"thread-a",guide_inputs:{briefs:[],drafts},
-    turns:[turn("completed",{kind:"design",activity})]});
-  choose(page,"design");
   const picker=page.element("guide-draft");
-  for (const id of ["A","B","A"]) {
-    picker.value=id;
-    picker.trigger("change");
+  for (const [i,id] of ["A","B","A"].entries()) {
+    if(i)await page.poll();
+    await page.response({thread_id:"thread-a",guide_inputs:{briefs:[],drafts:drafts.filter(d=>d.source_id===id)},
+      turns:[turn("completed",{kind:"design",activity})]});
+    if(!i)choose(page,"design");
+    assert.equal(picker.value,id);
     assert.equal(page.get("-next-action").textContent==="继续设计任务",id==="A");
   }
 });
@@ -505,7 +509,7 @@ test("Explicit game briefs ignore design terms with or without an available draf
   }
 });
 
-test("Saved inputs survive switching projects and reject a missing version or changed digest", async () => {
+test("Saved legacy pins never substitute for current thread heads after switching projects", async () => {
   const page=browser(new Map(),"workspace",null,true);
   const a={filename:"A.md",version_id:"a".repeat(64),sha256:"1".repeat(64),ready:true};
   const b={...a,filename:"B.md",version_id:"b".repeat(64)};
@@ -519,27 +523,21 @@ test("Saved inputs survive switching projects and reject a missing version or ch
       view:{mode:"design",discussion:false,right_open:false,panel:"summary",selected:null,
         hidden:[],reference:null,drafts:[],...(pins && {design_inputs:pins})}});
   }
-  const valid={briefs:[b,a],drafts:[b,a]};
-  for (const [project,pins,expected] of [["a",original,a.version_id],["b",null,""],["a",original,a.version_id]]) {
-    await load(project,valid,pins);
-    for (const id of ["brief","draft"]) assert.equal(page.element("guide-"+id).value,expected);
+  const current={briefs:[a],drafts:[a]};
+  const ambiguous={briefs:[b,a],drafts:[b,a]};
+  for (const [project,choices,expected] of [["a",current,a.version_id],["b",ambiguous,""],
+    ["a",current,a.version_id],["b",{briefs:[],drafts:[]},""]]) {
+    await load(project,choices,original);
+    for (const id of ["brief","draft"]) {
+      assert.equal(page.element("guide-"+id).value,expected);
+      assert.equal(page.element("guide-"+id+"-row").hidden,true);
+    }
     assert.equal(page.calls.length,0);
   }
-  await load("b",{briefs:[b],drafts:[{...a,sha256:"2".repeat(64)}]},original);
-  for (const [slot,request] of [["brief","Create GDD"],["draft","Create UX"]]) {
-    const picker=page.element("guide-"+slot);
-    assert.equal(picker.value,"");
-    assert.match(picker.children[0].textContent,/重选/);
-    write(page,request);
-    page.get("-form").trigger("submit");
-    await tick();
-    assert.match(page.get("-guide-note").textContent,/请先选/);
-    assert.equal(page.calls.length,1);
-    assert.equal(page.calls[0].route,"/api/projects/chat/view");
-    assert.deepEqual(structuredClone(page.calls[0].body.view.design_inputs),original);
-    await page.response({...page.calls[0].body, revision:slot==="brief"?4:5});
-    assert.equal(page.calls.length,0);
-  }
+  await load("a",{briefs:[b],drafts:[{...a,sha256:"2".repeat(64)}]},original);
+  assert.equal(page.element("guide-brief").value,b.version_id);
+  assert.equal(page.element("guide-draft").dataset.digest,"2".repeat(64));
+  assert.equal(page.calls.length,0);
 });
 
 test("The checks action refuses a missing source and reveals only the selected GDD", async () => {
@@ -551,14 +549,14 @@ test("The checks action refuses a missing source and reveals only the selected G
   choose(page,"design");
   checks.tagName="DETAILS";
   checks.selectSource=id=>{ requested.push(id); return id==="B"; };
-  assert.equal(page.get("-next-action").textContent,"查看 GDD 核验");
+  assert.notEqual(page.get("-next-action").textContent,"查看 GDD 核验");
   assert.equal(page.element("guide-draft-row").hidden,true);
   assert.equal(page.element("guide-draft").value,"");
   assert.deepEqual(requested,[]);
   for (const id of ["A","B"]) {
-    const picker=page.element("guide-draft");
-    picker.value="v"+id;
-    picker.trigger("change");
+    await page.poll();
+    await page.response({guide_inputs:{briefs:[],drafts:drafts.filter(d=>d.source_id===id)}});
+    assert.equal(page.element("guide-draft").value,"v"+id);
     assert.equal(page.get("-next-action").textContent,"查看 GDD 核验");
     page.get("-next-action").trigger("click");
     assert.equal(checks.open,id==="B");
@@ -569,22 +567,25 @@ test("The checks action refuses a missing source and reveals only the selected G
   assert.equal(page.calls.length,0);
 });
 
-test("only explicit guide choices replace the inspected source, including reselecting the same pin", async () => {
+test("Only a verified guide head sets flow progress without opening an inspection", async () => {
   const page=browser(), calls=[];
   const drafts=["A","B"].map(id=>({version_id:"v"+id,filename:id+".md",source_id:id,ready:true}));
-  page.element("project-flow").observe=()=>{};
+  const observed=[];
+  page.element("project-flow").observe=v=>observed.push(v);
   page.element("rule-checks").selectSource=id=>{calls.push(id);return true;};
   page.chat.update();
   await page.response({guide_inputs:{drafts,briefs:[]}});
   choose(page,"design");
-  const picker=page.element("guide-draft");
+  assert.equal(observed.at(-1).designSource,undefined);
   for (const id of ["A","A","B"]) {
-    picker.value="v"+id;
-    picker.trigger("change");
+    await page.poll();
+    await page.response({guide_inputs:{drafts:drafts.filter(d=>d.source_id===id),briefs:[]}});
     write(page,"Unsent");
-    assert.equal(picker.value,"v"+id);
+    assert.equal(observed.at(-1).designSource,id);
+    assert.equal(observed.at(-1).draftVersion,"v"+id);
+    assert.equal(page.get("-text").value,"Unsent");
   }
-  assert.deepEqual(calls,["A","A","B"]);
+  assert.deepEqual(calls,[]);
   assert.equal(page.calls.length,0);
 });
 

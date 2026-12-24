@@ -265,12 +265,12 @@ function deliveryProgress(view) {
   if (!result.sign && result.review === "done" && view.owner?.can_confirm && view.owner.seen) result.sign = "signable";
   return result;
 }
-function projectProgress(project, { revision, review, delivery, exported, checks, tasks = [], designSource, draftVersion, briefVersion }) {
+function projectProgress(project, { guide:ownedGuide, ownTasks, revision, review, delivery, exported, checks, tasks = [], designSource, draftVersion, briefVersion }) {
   const tree = delivery?.root_id && delivery.project_id === project?.id && delivery;
   const result = tree ? deliveryProgress(tree) : {};
   const options = project?.option_state;
   if (project?.status !== "ready" || !options || options.project_id !== project.id || options.revision !== revision) return result;
-  const guide = options.guide_inputs;
+  const guide = ownedGuide??options.guide_inputs;
   const draft = guide?.drafts?.find(d => tree ? d.version_id === tree.root_id :
     d.source_id === designSource && d.version_id === draftVersion);
   if (tree) {
@@ -314,6 +314,7 @@ function projectProgress(project, { revision, review, delivery, exported, checks
       projectSteps.find(([, , workflow]) => workflow && workflow === gds?.workflow_id)?.[0];
     if (!key || gds?.mode === "validate" || tree && result[key] === "done") continue;
     if (key === "brief" || key === "draft") {
+      if(ownTasks&&!ownTasks.includes(task.task_id))continue;
       if (draft || designSource === null || key === "draft" &&
           (!briefVersion || gds.checkpoint?.gdd_brief?.version_id !== briefVersion)) continue;
     } else if (!draft || (task.mechanics?.source_id || gds?.checkpoint?.branch_input?.source_id || gds?.source_id) !== designSource)

@@ -9,7 +9,7 @@ import {EvidenceRefresh,refreshing} from './EvidenceRefresh.tsx'
 import {ConfirmRefresh} from './ConfirmRefresh.tsx'
 import { current } from './navigation.ts'
 import { chat, id } from './native.ts'
-import {InspectionRepair,InspectionReselect} from './InspectionRoute.tsx'
+import {InspectionRepair} from './InspectionRoute.tsx'
 import type { useDelivery, DeliveryView } from './Delivery.tsx'
 import './evidence.css'
 import {type Job,states,reasons,stages,verdicts,canReadReceipt,oversized,inspectionJob} from './evidenceJob.ts'
@@ -31,7 +31,7 @@ const read=()=>panel()?.evidence
 // AD-10/11. Pin visible details to the same project, source and version as the delivery tree.
 function matches(tree:DeliveryView|undefined, view?:Snapshot){
   if(!tree||tree.snapshot_id)return false
-  if(!tree.root_id)return true
+  if(!tree.root_id)return false
   return !!tree.root&&tree.root.version_id===tree.root_id&&tree.project_id===view?.project_id&&
     !!tree.source&&tree.source.id===view?.source?.id&&
     (!view.save_evidence||view.save_evidence.version_id===tree.root_id)
@@ -276,7 +276,7 @@ export function VersionInspection({view:live,delivery}:{view?:Snapshot;delivery:
     <PrototypeCheck {...{project,version,sha,revision,message}} report={data?.mechanics} gate={data?.prototype}
       filename={view?.source?.filename??selected.filename??''} current={view?.source_status==='current'} layers={view?.layers}
       heading={title=>view?<CheckHeading view={view} inspection={title} dismiss={()=>dialog.current?.close()}/>:title}
-      recovery={data&&<InspectionReselect key={version} delivery={delivery} version={version} dismiss={()=>dialog.current?.close()}/>}
+
       checks={view&&<div key={version}><InspectionRepair delivery={delivery} version={version}/><StageDetails view={view} stage={stage}/></div>} guide={view&&<RuleHelp/>}
       empty={data&&<p>机制提取 · {states[data.jobs.find(j=>j.kind==='mechanics')?.state||'pending']}</p>}
       footer={data&&<EvidenceMeta key={version} version={version} hash={sha}/>}/>

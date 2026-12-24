@@ -246,7 +246,7 @@ function designResumePoint(state, source = state.guideSource) {
 function resumeCreation(state, focusMode) {
   const point = designResumePoint(state);
   if (point) return focusMainTurn(state,point,focusMode);
-  // A completed brief can be used in another conversation without borrowing any child session.
+  // Continue from this thread’s verified brief without borrowing another conversation.
   if (state.guideInputs?.briefs?.length && !state.guideInputs?.drafts?.length) {
     state.stageScreen = "draft";
     state.stageOperation = null;
@@ -254,50 +254,39 @@ function resumeCreation(state, focusMode) {
   return focusMode("design");
 }
 
-// Let the creator pick an exact file only at the point of use. Never dispatch from this dialog.
-function chooseGuideFile(document, state, active, slot, selected) {
-  const draft = slot === "draft", kind = draft ? "GDD" : "游戏简报";
-  const picker = document.getElementById("guide-" + slot);
-  const choices = state.guideInputs?.[slot+"s"];
-  if (!document.body || !choices?.length || picker.disabled || !active(state)) return;
-  if (document.querySelector("dialog.chat-guide-files[open]")) return;
-  const dialog = document.createElement("dialog");
-  dialog.className = "chat-previous chat-guide-files";
-  const heading = document.createElement("h3");
-  heading.textContent = "使用哪份" + (draft ? " GDD" : kind) + "？";
-  dialog.setAttribute("aria-label",heading.textContent);
-  const note = document.createElement("p");
-  note.setAttribute("role","status");
-  note.textContent = picker.dataset.withdrawn === "true" ? "原" + kind + "已变化，请重新核对。草稿已保留。" : "选定后保留草稿，不会立即发送。";
-  dialog.append(heading,note);
-  const original = picker.dataset.choices;
-  function pick(file) {
-    if (!active(state) || state.mode !== "design" || picker.disabled || picker.dataset.choices !== original ||
-        !state.guideInputs?.[slot+"s"]?.some(i => i.version_id === file.version_id && i.sha256 === file.sha256 &&
-          (!draft || i.source_id === file.source_id))) return kind + " 或会话已变化，请关闭后重新选择。";
-    picker.value = file.version_id;
-    picker.dispatchEvent(new Event("change",{bubbles:true}));
-    if (dialog.open) dialog.close();
-    if (active(state) && picker.value === file.version_id) selected?.(file);
+// ADR-0055. Reuse the existing confirmation, including its explicit model-usage warning.
+async function recheckDraft(document,state,active,tell){
+  const source=state.guideSource;
+  const panel=document.getElementById("rule-checks");
+  const draft=state.guideInputs?.drafts?.find(item=>item.source_id===source);
+  if(!draft||!panel?.confirmMechanics||panel.assessmentBusy?.())
+    return tell("当前核验尚未就绪，请稍后再试。");
+  if(state.confirmingDraft)return;
+  state.confirmingDraft=true;
+  try {
+    const confirmed=await panel.confirmMechanics("确认重新核验",
+      "将按本稿原文重新计算 G1–G4。核验依据未变时保留原回执。文档结构与引用通过后，AI 会使用模型额度更新原型三问，再用本版已有机制更新支柱评审。不会重新提取机制。","确认刷新");
+    if(!confirmed)return;
+    // The execution poll may not have received this new head yet. Only wait for the read.
+    for(let attempt=0;attempt<40;attempt++){
+      if(!active(state))return;
+      if(source!==state.guideSource||!state.guideInputs?.drafts?.some(
+          item=>item.source_id===source&&item.version_id===draft.version_id&&item.sha256===draft.sha256))
+        return tell("当前稿已变化，请重新核对。");
+      const view=panel.evidence;
+      if(view?.project_id===state.project.id&&view.source_status==="current"&&
+          view.source?.id===source&&view.source.sha256===draft.sha256&&panel.selectSource(source)){
+        if(panel.assessmentBusy?.())return tell("本稿正在核验中，请稍后查看结果。");
+        globalThis.studioNavigation?.().setRight(true);
+        document.getElementById("rule-check-form").requestSubmit();
+        return;
+      }
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    if(active(state))tell("正在读取本稿核验，请刷新后重试。");
+  } finally {
+    state.confirmingDraft=false;
   }
-  if (picker.openVersions) return picker.openVersions({slot, choices, selected:picker.value, heading:heading.textContent, note:note.textContent, pick});
-  for (const file of choices) {
-    const item = document.createElement("button");
-    item.type = "button";
-    item.dataset.version = file.version_id;
-    item.textContent = file.filename + " · " + file.version_id.slice(0,10);
-    item.setAttribute("aria-pressed",String(file.version_id === picker.value));
-    item.addEventListener("click",()=>{const error=pick(file); if(error) note.textContent=error;});
-    dialog.append(item);
-  }
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.textContent = "取消";
-  cancel.addEventListener("click",()=>dialog.close());
-  dialog.append(cancel);
-  dialog.addEventListener("close",()=>dialog.remove(),{once:true});
-  document.body.append(dialog);
-  dialog.showModal();
 }
 
 // ADR-0031/35. A completed extraction may still require a human check of facts on this exact draft.
@@ -361,10 +350,6 @@ function designStep(progress, draft) {
 function openMechanics(document,state,active,focusMode,notice,offer) {
   const draft = state.guideInputs?.drafts?.find(d=>d.source_id===state.guideSource);
   if (!draft) {
-    if (state.guideSource===null && state.guideInputs?.drafts?.length) {
-      if (state.mode!=="design") focusMode("design");
-      return chooseGuideFile(document,state,active,"draft",()=>openMechanics(document,state,active,focusMode,notice));
-    }
     notice.textContent = "请先保存设计稿。";
     return;
   }
@@ -386,13 +371,11 @@ function openGuideChecks(document, state, active, focusMode, source, notice) {
   const reveal = id => {
     if (id && !document.getElementById("rule-checks").selectSource?.(id))
       notice.textContent = "当前无法核对所选 GDD，请刷新后重选。";
-    else projectChatPanels.get(document)?.reveal("checks", "rule-checks", true);
+    else {
+      notice.textContent = "";
+      projectChatPanels.get(document)?.reveal("checks", "rule-checks", true);
+    }
   };
-  if (source !== null) return reveal(source);
-  if (!state.guideInputs?.drafts?.length) {
-    notice.textContent = "原设计稿已不可用，请先核对项目成果。";
-    return;
-  }
-  if (state.mode !== "design") focusMode("design");
-  chooseGuideFile(document,state,active,"draft",file=>reveal(file.source_id));
+  if (source) return reveal(source);
+  notice.textContent = "当前会话暂无可核验的 GDD。";
 }

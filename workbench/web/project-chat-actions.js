@@ -22,8 +22,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
   function deliver(state, text, slot) {
     if (!empty(state)) return tell("保留了输入框里的草稿或引用。请先处理，再点击操作。");
     if (slot && !byId("guide-"+slot).value) {
-      if (state.guideInputs?.[slot+"s"]?.length) return chooseGuideFile(document,state,active,slot);
-      return setNote(slot === "brief" ? "请先选择一份简报，再开始编写 GDD。" : "请先选择一份 GDD。");
+      return setNote(slot === "brief" ? "请先创建游戏简报。" : "请先生成 GDD。");
     }
     if (byId("project-chat-send").dataset.action === "stop" || byId("project-chat-send").disabled || state.request || state.mainSending || state.record?.dispatch)
       return tell("请先等待当前操作完成。");
@@ -40,9 +39,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
   const routes = {brief:"gds-create-game-brief",draft:"gds-gdd",direction:"gds-ux",narrative:"gds-create-narrative"};
   function inspect(state, id, slot) {
     const picker = slot && byId("guide-"+slot);
-    if (picker && !picker.value) {
-      return chooseGuideFile(document,state,active,slot,()=>inspect(state,id,slot));
-    }
+    if (picker && !picker.value)return tell("当前会话还没有对应稿件。");
     const version = picker?.value, digest = picker?.dataset.digest;
     globalThis.studioNavigation?.().setRight(true);
     requestAnimationFrame(() => {
@@ -66,10 +63,8 @@ function bindChatActions({document, api, current, active, form, input, timeline,
   }
   function visit(state, id, extract=false) {
     if (!active(state) || !state.loaded || state.request || state.mainSending || state.forking || state.record?.dispatch) return;
-    if (id==="mechanics" && (extract || !flow.delivery?.root_id)) return openMechanics(document,state,active,focusMode,byId("project-chat-guide-note"),extract && tell);
+    if (id==="mechanics") return openMechanics(document,state,active,focusMode,byId("project-chat-guide-note"),extract && tell);
     if (!Object.hasOwn(routes,id)) return inspect(state,id);
-    if (flow.delivery?.project_id === state.project.id && flow.delivery.root_id)
-      return tell("正在核对已选的交付版本。请先在摘要中结束选材，再切换创作流程。");
     if (state.mode === "design" && !empty(state)) return tell("已保留当前草稿。请先处理草稿或引用，再切换流程。");
     const version = byId("guide-brief").value;
     const source = state.guideInputs?.drafts?.find(x=>x.version_id === byId("guide-draft").value)?.source_id;
@@ -105,7 +100,8 @@ function bindChatActions({document, api, current, active, form, input, timeline,
     const ready = drafts.some(d=>draftStage(d)==='ready' && (!state.guideSource || d.source_id===state.guideSource));
     const ux = uxStage(flow,state);
     const waiting = designResumePoint(state), resume = Boolean(waiting || designStarted(state));
-    const signed = flow?.delivery?.project_id === state.project.id && flow.delivery.root_id;
+    const signed = flow?.delivery?.project_id === state.project.id && flow.delivery.owner?.current?.snapshot_id;
+    const recheck = state.designNext?.id==="check";
     const guide = byId("project-chat-guide");
     const answering = point && state.mode === "design" && (waiting === turn || !waiting);
     const interviewGuide = merged && state.mode === "design" && !busy(turn) &&
@@ -141,7 +137,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
       flow.delivery.generation === offer.generation && !busy(turn) && !answering && !raw && !source &&
       (state.mode === "chat" || state.mode === "design" && (signed || !stage || stage === "direction" && ux?.saved) && (!merged || session.status === "offered")) &&
       !(state.mode === "chat" && state.dismissedActions && state.dismissedActions === state.turns.at(-1)?.operation_id) && offer;
-    const quiet = !handoff && !raw && !source && state.mode === "chat" && (state.threadId === null || !state.turns.length ||
+    const quiet = !recheck && !handoff && !raw && !source && state.mode === "chat" && (state.threadId === null || !state.turns.length ||
       state.dismissedActions === state.turns.at(-1)?.operation_id);
     // Keep unique navigation shortcuts, including a pending task in another design stream.
     const shortcuts = !unavailable && state.mode !== "research" && !answering && !busy(turn) &&
@@ -251,14 +247,14 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         ()=>active(state)&&owner===state&&key===signature,tell,()=>runDesign(state,"核对视觉与交互","draft")),!previous,true);
       function existingDraft() {
         const next = state.designNext;
-        if (next?.id==="direction" && ux?.busy) action("查看视觉与交互任务",()=>visit(state,"direction"),true);
+        if(recheck)action("重新核验",()=>recheckDraft(document,state,active,tell),true);
+        else if (next?.id==="direction" && ux?.busy) action("查看视觉与交互任务",()=>visit(state,"direction"),true);
         else if (next?.id==="direction") startUx(next.label);
         else if (next?.id==="narrative") start(next.label,"创建叙事","draft");
         else if (next) action(next.label,()=>visit(state,next.id,next.extract),true);
         else action("查看 GDD 核验",()=>openGuideChecks(document,state,active,focusMode,state.guideSource,byId("project-chat-guide-note")),true);
         if (next?.reviewLater) action("查看待核对机制",()=>visit(state,"mechanics"));
         if (drafts.length) action("查看设计稿",()=>inspect(state,"catalog","draft"));
-        if (drafts.length > 1) action("切换设计稿",()=>chooseGuideFile(document,state,active,"draft"));
       }
       const leave = () => {
         state.dismissedActions = state.mode === "chat" ? state.turns.at(-1)?.operation_id : null;
@@ -271,7 +267,8 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         if (state.mode === "design" || state.turns.length) action(state.mode === "design" ? "退出流程" : "继续讨论",leave);
       } else if (state.mode === "chat") {
         title.textContent = stageQuestion(state,waiting) ? "深入访谈" : waiting ? publicDesignLabel(waiting.activity.gds.workflow_id) : resume ? "GDD 创作" : "把讨论带入游戏设计";
-        action(resume ? "继续上次工作" : "开始GDD创作",()=>resumeCreation(state,focusMode),true);
+        if(recheck)action("重新核验",()=>recheckDraft(document,state,active,tell),true);
+        action(resume ? "继续上次工作" : "开始GDD创作",()=>resumeCreation(state,focusMode),!recheck);
         action("继续讨论",leave);
       } else if (busy(turn)) {
         title.dataset.working = "true";
@@ -314,7 +311,7 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         action("返回设计流程",()=>focusMode("design"));
         action("退出流程",leave);
       } else if (signed) {
-        title.textContent = "已选择交付版本";
+        title.textContent = "本版已签认";
         if (state.designNext?.extract) action(state.designNext.label,()=>visit(state,"mechanics",true),true);
         action("查看交付材料",()=>flow.openDelivery?.(),!state.designNext?.extract);
         action("退出流程",leave);
@@ -326,15 +323,14 @@ function bindChatActions({document, api, current, active, form, input, timeline,
         if (stage === "brief") {
           if (briefs.length) {
             action("查看简报",()=>inspect(state,"catalog","brief"));
-            if (briefs.length > 1) action("切换简报",()=>chooseGuideFile(document,state,active,"brief"));
             action("返回设计稿",()=>visit(state,"draft"),true);
           }
-          start(briefs.length ? "另建简报" : "创建游戏简报","创建简报",null,!briefs.length);
+          if(!briefs.length&&!hasDraft)start("创建游戏简报","创建简报");
         } else if (stage === "draft") {
           if (hasDraft) {
             existingDraft();
             action("返回游戏简报",()=>visit(state,"brief"));
-            if (briefs.length) start("另建一版 GDD","生成 GDD","brief",false);
+            if (briefs.length) start("重新生成 GDD","生成 GDD","brief",false);
           } else if (!briefs.length) {
             title.textContent = "编写 GDD 之前需要采纳一份游戏简报";
             action("返回游戏简报",()=>visit(state,"brief"),true);

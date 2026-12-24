@@ -10,6 +10,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
   const setNote = composer.setNote;
   let view;
   let timer;
+  api.gddGuide=()=>view?.guideInputs;
   api.onClose?.(() => clearTimeout(timer));
   const active = state => !api.closed && view === state && selectedProject()?.id === state.project.id;
   const attachments = bindProjectChatAttachment(document, () => view, active, render);
@@ -104,7 +105,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     state.threadId = turn.thread_id;
     api.syncGddThread?.();
     if (state.receiptThread) restoreLoadingInput(state, api.cacheScope);
-    if (state.isMain && !state.branch) state.mainThreadId = turn.thread_id;
+    if (!state.mainThreadId && !state.branch) state.mainThreadId = turn.thread_id;
     if (!state.turns.some(item => item.operation_id === turn.operation_id)) state.turns.push(turn);
     if ((turn.kind || "chat") === "chat") state.nativeTask = turn.task;
     state.request = null;
@@ -148,9 +149,9 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
       read.background = false;
       if (!explicitNew) {
         if ((state.threadId && state.threadId !== result.thread_id) ||
-            (state.isMain && !result.branch && result.thread_id !== result.main_thread_id)) throw new Error("对话与所选会话不匹配。");
+            (state.threadId === undefined && !result.branch && result.thread_id !== result.main_thread_id)) throw new Error("对话与所选会话不匹配。");
         if (result.thread_id) state.threadId = result.thread_id;
-        state.isMain = Boolean(result.branch) || (result.main_thread_id === state.threadId) || state.isMain;
+        state.isMain = !!state.threadId || state.isMain;
       }
       applyHistory(state, result);
       api.syncGddThread?.();
@@ -270,8 +271,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     composer.close();
     drafts.save(view);
     const sameProject = view?.project.id === project.id && view.workspace === workspaceIdentity();
-    const main = sameProject && threadId && threadId === view.mainThreadId;
-    const pendingMain = request?.main && threadId !== sessionStorage.getItem(branchKey({ project, workspace: workspaceIdentity() }));
+    const previousMain = sameProject && threadId && threadId === view.mainThreadId;
     view = {
       project, workspace: workspaceIdentity(), threadId, request, turns: [], threads: [], mode: "chat",
       isMain: request?.main ?? threadId === undefined, activities: new Map(), drafts: new Map(), skills: [],
@@ -279,7 +279,8 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
       loaded: false, busy: false, scrollToEnd: true, attachment: request?.attachment || null,
       childReplies: new Map(), childSelection: 0, saveDraft: drafts.save, navigation: navigation(project),
     };
-    const owner = main || pendingMain || threadId === undefined ? view.navigation?.main_thread_id : threadId;
+    const owner = threadId === undefined || (!view.navigation && previousMain)
+      ? view.navigation?.main_thread_id : threadId;
     drafts.restore(view, owner);
     restoreLoadingInput(view, api.cacheScope);
     timeline.replaceChildren();
@@ -383,7 +384,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     if (thread && info && !info.threads.some(item => item.thread_id === thread)) return false;
     const main = info?.main_thread_id || view.mainThreadId;
     // Studio also passes null before this project's first conversation exists.
-    const target = (thread && thread === main) || (!main && thread === null && view.isMain) ? undefined : thread;
+    const target = !main && thread === null && view.isMain ? undefined : thread;
     if (target !== view.threadId && thread !== view.threadId) open(view.project, target);
     input.dataset.pointerFocus = "";
     input.focus({ preventScroll: true });

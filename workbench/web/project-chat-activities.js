@@ -120,14 +120,14 @@ function progressText(state, view, turn) {
   }
   const next = pending.find(step => step.status === "available") || pending[0];
   const hints = {
-    brief:state.guideInputs?.briefs?.length ? "选择简报版本后继续设计。" :
+    brief:state.guideInputs?.briefs?.length ? "沿用本会话的简报继续设计。" :
       (state.needsResearch ? "建议先做公开研究，也可直接输入「创建简报」。" : "在「开始GDD创作」中输入「创建简报」。"),
-    draft:"选择简报版本，输入「生成 GDD」。", mechanics:"查看本版 GDD 的机制提取和核对结果。",
+    draft:"输入「生成 GDD」。", mechanics:"查看本版 GDD 的机制提取和核对结果。",
     narrative:"输入「创建叙事」，或继续已有叙事任务。", direction:"输入「核对视觉与交互」。",
     review:"点击摘要里的「交付预审」，核对匹配的材料后手动启动。", sign:"在摘要核对预审结果后，由你确认 H1。",
     export:"在摘要核对已签认版本，再单独导出交付包。",
   };
-  const action = !next ? "当前版本已完成导出。" : reason || (chooseDraft ? "先选择要继续的 GDD 版本。" :
+  const action = !next ? "当前版本已完成导出。" : reason || (chooseDraft ? "先核对本会话的 GDD 工作稿。" :
     next.status === "answer" ? "在右侧子会话回复「" + next.title + "」的当前问题。" :
     next.status === "active" ? "查看「" + next.title + "」的运行进度，无需重复启动。" :
     next.status === "blocked" ? "查看「" + next.title + "」的阻塞原因。" : hints[next.id]);

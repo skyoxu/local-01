@@ -264,7 +264,10 @@ function bindWorkbenchRequest(session) {
 // ADR-0031, ADR-0035. Capture the paired selection, including its generation, before issuing any catalog request.
 function bindArtifactCatalog(api, selectedProject, selection, workspace, controls) {
   const project = selectedProject(), epoch = selection(), owner = workspace();
-  const current = () => !!project && selection() === epoch && workspace() === owner && selectedProject()?.id === project.id;
+  // ADR-0055. Pair every consumer with the view which opened it, including blank threads.
+  const selectedThread = () => controls?.thread ?? api.gddThread?.() ?? null;
+  const thread_id = selectedThread();
+  const current = () => !!project && selectedThread()===thread_id && selection() === epoch && workspace() === owner && selectedProject()?.id === project.id;
   return async (action, fields = {}, {signal} = {}) => {
     // ADR-0053. A lookup cannot use a previous selection, even on a round trip to the same project.
     if (action === "kb") {
@@ -283,12 +286,12 @@ function bindArtifactCatalog(api, selectedProject, selection, workspace, control
         throw stale();
       return {...result, valid};
     }
-    if (!["export", "confirm", "receipt", "preflight", "grill", "question", "grill-recovery", "reconcile", "tree", "select", "list", "read", "download", "revise", "reuse", "prepareValidation"].includes(action)) throw new Error("不支持的成果操作。");
+    if (!["export", "confirm", "receipt", "preflight", "grill", "question", "grill-recovery", "reconcile", "tree", "list", "read", "download", "revise", "reuse", "prepareValidation"].includes(action)) throw new Error("不支持的成果操作。");
     if (!current()) throw new Error("项目已切换，请重新打开摘要。");
     if (action === "export") {
       // AD-12. The separate generation receipt binds this operation to the immutable ZIP.
       const {signed, generation, operation_id} = fields;
-      const scope = {name:project.name, project_id:project.id, operation_id};
+      const scope = {name:project.name, project_id:project.id, operation_id, thread_id};
       const invalid = () => new Error("交付回执、所选版本或文件不一致。请刷新选材后核对导出记录。");
       if (signed?.status !== "confirmed" || signed.decision !== "H1" || signed.project_id !== project.id ||
           signed.workspace_id !== owner || !/^[a-f0-9]{32}$/.test(signed.snapshot_id)) throw invalid();
@@ -335,12 +338,13 @@ function bindArtifactCatalog(api, selectedProject, selection, workspace, control
     const routes = new Map([["preflight", "delivery/preflight"], ["grill", "interview"],
       ["grill-recovery", "execution/interview-recovery"], ["question", "execution/interview-next"], ["reconcile", "execution/control"]]);
     if (routes.has(action)) {
-      const result = await api("/api/projects/" + routes.get(action), {...fields, name:project.name, project_id:project.id});
+      const result = await api("/api/projects/" + routes.get(action), {...fields, ...(action!=="reconcile" && {thread_id}), name:project.name, project_id:project.id});
       if (!current() || (result.project_id && result.project_id !== project.id)) throw new Error("项目已切换，请重新核对。");
       return result;
     }
-    const prefix = ["tree","select","confirm","receipt"].includes(action) ? "/api/projects/delivery/" : "/api/projects/artifacts/";
-    const data = await api(prefix + action, { ...fields, name: project.name, project_id: project.id });
+    const delivery = ["tree","confirm","receipt"].includes(action);
+    const prefix = delivery ? "/api/projects/delivery/" : "/api/projects/artifacts/";
+    const data = await api(prefix + action, { ...fields, ...(delivery && {thread_id}), name: project.name, project_id: project.id });
     if (!current() || data.project_id !== project.id || data.workspace_id !== owner) {
       throw new Error("项目已切换，请重新打开摘要。");
     }

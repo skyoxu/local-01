@@ -250,10 +250,18 @@ test("project entry returns to the server-owned main thread after browsing older
   page.get("-threads").trigger("change");
   assert.equal(page.calls[0].body.thread_id, "newest");
   await page.response({ thread_id: "newest", main_thread_id: "main-a", threads });
-  assert.equal(page.get("-heading").textContent, "项目历史对话");
-  assert.equal(page.get("-guide").hidden, true);
+  // ADR-0055. A selected secondary conversation has its own working version.
+  assert.equal(page.get("-heading").textContent, "项目主对话");
+  assert.equal(page.get("-guide").hidden, false);
   assert.equal(page.get("-mode-label").hidden, true);
   assert.equal(page.get("-mode-research").hidden, true);
+
+  // ADR-0055. A request for the default conversation still has an exact owner while history loads.
+  assert.equal(page.chat.navigate("main-a"), true);
+  assert.equal(page.chat.selectedThread(), "main-a");
+  assert.equal(page.calls[0].body.thread_id, "main-a");
+  await page.response({ thread_id: "main-a", main_thread_id: "main-a", threads });
+  assert.equal(page.chat.selectedThread(), "main-a");
 
   page.select("b", "Clock");
   await page.response();
@@ -717,6 +725,11 @@ test("chat guides one next action based on the current scoped draft and explicit
   page.change({ design_inputs: [{ id: "current-draft", revision: 4 }] });
   await page.poll();
   await page.response({ research: { choice: "enabled", generation: 2 } });
+  assert.notEqual(page.get("-next-action").textContent, "查看 GDD 核验");
+  await page.poll();
+  await page.response({ research: { choice: "enabled", generation: 2 },
+    guide_inputs:{briefs:[],drafts:[{filename:"A.md",version_id:"vA",source_id:"current-draft",ready:true}]} });
+  page.element("rule-checks").selectSource = id => id === "current-draft";
   assert.equal(page.get("-next-action").textContent, "查看 GDD 核验");
   const checks = page.element("rule-checks");
   checks.tagName = "DETAILS";
