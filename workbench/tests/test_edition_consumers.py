@@ -76,6 +76,44 @@ class EditionConsumers(editions.CatalogFixture):
             self.assertTrue(editions.working_versions.fork(db, scope, project, owner, forked, anchor))
         self.assertFalse(self.guide(forked)["drafts"][0]["brief_verified"])
 
+    def test_summary_confirmation_only_accepts_both_current_heads_in_this_thread(self):
+        from workbench import artifact_lineage as links, operation_access
+        owner = self.seed()
+        self.assertFalse(self.version(owner)["needs_brief_confirmation"])
+        root = self.original({"version_id": self.source(owner)["gdd"]})
+        self.change("UPDATE executor_gds SET checkpoint=json_remove(checkpoint,'$.gdd_brief')")
+        self.change("UPDATE executor_event SET task=json_remove(task,'$.gds.checkpoint.gdd_brief')")
+        self.change("UPDATE artifact_group SET manifest=json_set(manifest,'$.sources',json('[]')) WHERE result_id=?",
+                    (root["result_id"],))
+        sibling = self.create("sibling", self.source(owner))
+        self.assertTrue(self.version(sibling)["needs_brief_confirmation"])
+
+        def ref(thread, kind):
+            return links.reference(self.original({"version_id": self.source(thread)[kind]}))
+
+        fields = dict(thread_id=sibling, verified=True, source=ref(sibling,"brief"),
+                      target=ref(sibling,"gdd"), operation_id="associate")
+        with patch.object(operation_access, "browser_action", return_value=True):
+            for wrong in (dict(thread_id=owner), dict(source=ref(owner,"brief")),
+                          dict(target=ref(owner,"gdd")), dict(thread_id=None)):
+                with self.assertRaises(ProjectError):
+                    self.request(links.REUSE_ROUTE, **(fields | wrong))
+            with self.assertRaises(ProjectError):
+                self.request(links.REUSE_ROUTE, **{k:v for k,v in fields.items() if k != "thread_id"})
+            current = self.original(fields["target"])
+            editions.WorkingVersions.edit(self, sibling, current, "edit", current["markdown"]+"\nChanged")
+            with self.assertRaises(ProjectError):
+                self.request(links.REUSE_ROUTE, **fields)
+            fields["target"] = ref(sibling,"gdd")
+            saved = self.request(links.REUSE_ROUTE, **fields)
+            self.assertEqual(saved, self.request(links.REUSE_ROUTE, **fields))
+            self.assertFalse(self.version(sibling)["needs_brief_confirmation"])
+            self.assertTrue(self.guide(sibling)["drafts"][0]["ready"])
+            self.assertEqual(self.tree(sibling)["pins"]["brief"]["id"], fields["source"]["version_id"])
+            self.assertTrue(self.version(owner)["needs_brief_confirmation"])
+            self.assertNotIn("brief", self.tree(owner)["pins"])
+            self.assertEqual(len(self.calls),2)
+
     def test_guide_and_delivery_follow_working_originals(self):
         owner = self.seed()
         blank = self.create("blank")

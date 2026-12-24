@@ -40,8 +40,14 @@ def heads(items, thread, *, available=None):
 
 def versions(db, scope, items):
     valid = _verified(items)
-    return [dict(thread_id=t["thread_id"], title=t["title"] or "", sequence=t["sequence"],
-                 **heads(items, t["thread_id"], available=valid)) for t in navigation.read(db, scope)["threads"]]
+    result = []
+    for entry in navigation.read(db, scope)["threads"]:
+        current = heads(items, entry["thread_id"], available=valid)
+        brief, draft = current["brief"], current["gdd"]
+        pending = bool(brief and draft and not _confirmed_pair(db, scope, items, items[draft], brief, None))
+        result.append(dict(thread_id=entry["thread_id"], title=entry["title"] or "", sequence=entry["sequence"],
+                           needs_brief_confirmation=pending, **current))
+    return result
 
 
 def guard(db, scope, items, parent, thread, restore_id):
@@ -91,7 +97,7 @@ def _confirmed_pair(db, scope, items, draft, brief_id, boundary):
     """A co-located Brief is not evidence of use. A fork also excludes later confirmations."""
     from .design_drafts import brief_lineage
 
-    link = brief_lineage(db, scope, items, draft)
+    link = brief_lineage(db, scope, items, draft, version_id=brief_id, current_pair=True)
     if not link or link["version_id"] != brief_id:
         return False
     if boundary is None or not link.get("relation_id"):

@@ -313,7 +313,10 @@ def reuse(store, body):
     from .artifact_catalog import require_visible
     from .artifact_revisions import history
 
-    _check_request(body, {"name", "project_id", "operation_id", "target", "source", "verified"})
+    from . import operation_access
+    from .conversation_state import _validate_thread
+
+    _check_request(body, {"name", "project_id", "operation_id", "target", "source", "verified"}, {"thread_id"})
     operation = _operation(body)
     if body["verified"] is not True:
         raise ProjectError("artifact_confirmation_required", "Verify applicability before adding a source.")
@@ -324,6 +327,15 @@ def reuse(store, body):
         target, source = (_selection(items, body[key]) for key in ("target", "source"))
         if not _target(target, items) or not _material(source, items):
             raise ProjectError("artifact_link_denied", "Choose a design and a verified brief or research version.")
+        # ADR-0055. Browser confirmation is scoped to both exact heads of the open conversation.
+        pair = "thread_id" in body or (operation_access.browser_action() and source["native_name"] == "brief.md")
+        if pair:
+            thread = body.get("thread_id")
+            if (not thread or target["native_name"] != "gdd.md" or source["native_name"] != "brief.md"
+                    or target.get("thread_id") != thread or source.get("thread_id") != thread
+                    or not _local_material(target, source, items)):
+                raise ProjectError("artifact_link_denied", "Reopen the current brief and GDD in this conversation.")
+            _validate_thread(db, scope, thread)
         response = {"workspace_id": scope[0], "project_id": scope[1]}
         prior = _previous(db, scope, operation)
         if prior is not None:
@@ -331,7 +343,11 @@ def reuse(store, body):
             if verified["target"] != body["target"] or verified["source"] != body["source"]:
                 raise ProjectError("operation_conflict", "This operation belongs to another association.")
             return {**response, "receipt": verified}
-        if not _local_material(target, source, items):
+        if pair:
+            from .working_versions import _confirmed_pair
+            if _confirmed_pair(db, scope, items, target, source["version_id"], None):
+                raise ProjectError("artifact_already_linked", "The exact association already exists.")
+        elif not _local_material(target, source, items):
             raise ProjectError("artifact_link_denied", "Choose current material from this conversation.")
         if _present(db, "artifact_reuse"):
             existing = db.execute(

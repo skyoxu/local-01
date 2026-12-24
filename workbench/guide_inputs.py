@@ -37,7 +37,8 @@ def choices(db, scope, project, *, thread=None, interview_worker=None):
             if not item or (external and design["revision"] != project["revision"]):
                 continue
             document = gds_sources.select_design_input(db, scope[1], design["revision"], design["id"], scope[0])[0]
-            brief = design_drafts.brief_lineage(db, scope, items, item)
+            brief = design_drafts.brief_lineage(db, scope, items, item, current_pair=not external,
+                                               version_id=None if external else active["brief"])
             verified = bool(brief and (external or brief["version_id"] == active["brief"]))
             # AD-6/9. A suggestion or an old task is not a published branch of this draft.
             editions = {design["id"], *filter(None, (_design(scope, old) for old in prior(items, item)))}

@@ -74,7 +74,7 @@ def evidence(text):
     return result
 
 
-def brief_lineage(db, scope, items, item, *, relation_id=None, version_id=None):
+def brief_lineage(db, scope, items, item, *, relation_id=None, version_id=None, current_pair=False):
     """Use only a verified publication or an exact creator-confirmed reuse on this draft chain."""
     from . import gds_execution_state, gds_sources
 
@@ -90,10 +90,12 @@ def brief_lineage(db, scope, items, item, *, relation_id=None, version_id=None):
             if pinned and (version_id is None or pinned["version_id"] == version_id):
                 return pinned
         # Only an already dispatched task may replay a historical ancestor reuse.
-        allow_reuse = relation_id is not None or (version_id is None and item is root)
+        allow_reuse = relation_id is not None or ((version_id is None or current_pair) and item is root)
         if allow_reuse and gds_sources._present(db, "artifact_reuse"):
             for row in db.execute("SELECT * FROM artifact_reuse WHERE workspace_id=? AND project_id=? "
                                   "AND target_id=? ORDER BY rowid", (*scope, item["version_id"])):
+                if current_pair and row["source_id"] != version_id:
+                    continue
                 source = items.get(row["source_id"])
                 if source and source["native_name"] == "brief.md":
                     try:
@@ -126,7 +128,7 @@ def binding(db, scope, revision, source, workflow, documents, *, dispatched=None
         active = heads(items, root["thread_id"])
         if active["gdd"] != root_id:
             raise ProjectError("design_draft_changed", "The current GDD changed before dispatch.")
-        brief = brief_lineage(db, scope, items, root)
+        brief = brief_lineage(db, scope, items, root, version_id=active["brief"], current_pair=True)
         if not brief or brief["version_id"] != active["brief"]:
             raise ProjectError("gdd_brief_changed", "Open the brief belonging to this GDD.")
     elif dispatched is not None:
