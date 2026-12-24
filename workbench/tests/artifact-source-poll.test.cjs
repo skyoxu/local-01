@@ -342,6 +342,15 @@ test("a late response after retirement retains the exact execution and intake op
       p.get("text-source-form").trigger("submit");
     } else {
       assert.equal(await p.select(generated.id), true);
+      let confirmations = 0;
+      p.context.document.defaultView = { confirm(message) {
+        assert.match(message, /已有 GDD/);
+        return ++confirmations === 2;
+      }};
+      await p.submit();
+      await tick();
+      assert.equal(confirmations, 1);
+      assert.equal(p.sent.length, 0);
       pending = p.submit();
     }
     await tick();
