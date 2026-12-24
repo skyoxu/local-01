@@ -45,6 +45,37 @@ class EditionConsumers(editions.CatalogFixture):
                 self.assertEqual(set(observed["layers"]), {"G1", "G2", "G3", "G4"})
                 self.assertNotIn("mechanics", saved)
 
+    def test_copy_cannot_confirm_an_unlinked_brief_or_borrow_a_later_confirmation(self):
+        owner = self.seed()
+        source = self.source(owner)
+        root = self.original({"version_id": source["gdd"]})
+        # Historical group predating verified briefs, as in test_guided_design.
+        self.change("UPDATE executor_gds SET checkpoint=json_remove(checkpoint,'$.gdd_brief')")
+        self.change("UPDATE executor_event SET task=json_remove(task,'$.gds.checkpoint.gdd_brief')")
+        self.change("UPDATE artifact_group SET manifest=json_set(manifest,'$.sources',json('[]')) WHERE result_id=?",
+                    (root["result_id"],))
+        copied = self.create("copy", source)
+        duplicate = self.create("duplicate", self.source(copied))
+        for thread in (owner, copied, duplicate):
+            self.assertFalse(self.guide(thread)["drafts"][0]["brief_verified"])
+            self.assertNotIn("brief", self.tree(thread)["pins"])
+            self.assertFalse(self.original({"version_id": self.source(thread)["gdd"]})["lineage"]["sources"])
+        from workbench import artifact_lineage
+        def ref(kind):
+            return artifact_lineage.reference(self.original({"version_id": source[kind]}))
+        self.request(artifact_lineage.REUSE_ROUTE, target=ref("gdd"), source=ref("brief"),
+                     operation_id="verified", verified=True)
+        self.assertTrue(self.guide(owner)["drafts"][0]["brief_verified"])
+        verified = self.create("verified-copy", source)
+        self.assertTrue(self.guide(verified)["drafts"][0]["brief_verified"])
+        self.assertFalse(self.guide(copied)["drafts"][0]["brief_verified"])
+        forked = self.create("early-fork")
+        scope = (self.workspace.id, self.harbor["id"])
+        with self.index.project_transaction("Harbor", scope[1]) as (db, project):
+            anchor = dict(task_id=self.calls[1], operation_id="design")
+            self.assertTrue(editions.working_versions.fork(db, scope, project, owner, forked, anchor))
+        self.assertFalse(self.guide(forked)["drafts"][0]["brief_verified"])
+
     def test_guide_and_delivery_follow_working_originals(self):
         owner = self.seed()
         blank = self.create("blank")

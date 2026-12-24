@@ -85,19 +85,42 @@ def _source(db, scope, project, supplied):
     return current
 
 
-def _copy(db, scope, project, thread, sources):
+def _confirmed_pair(db, scope, items, draft, brief_id, boundary):
+    """A co-located Brief is not evidence of use. A fork also excludes later confirmations."""
+    from .design_drafts import brief_lineage
+
+    link = brief_lineage(db, scope, items, draft)
+    if not link or link["version_id"] != brief_id:
+        return False
+    if boundary is None or not link.get("relation_id"):
+        return True
+    # brief_lineage has already checked the receipt against both originals.
+    row = db.execute("""SELECT verified_utc FROM artifact_reuse WHERE workspace_id=? AND project_id=?
+                        AND target_id=? AND source_id=?""", (*scope, draft["version_id"], brief_id)).fetchone()
+    try:
+        return bool(row and datetime.fromisoformat(row["verified_utc"]) < boundary)
+    except (TypeError, ValueError):
+        return False
+
+
+def _copy(db, scope, project, thread, sources, *, boundary=None):
     brief = None
+    unconfirmed = False
     for kind in KINDS:
         key = sources[kind]
         if key is None:
             continue
         items, _ = revisions.history(db, scope, project, key)
         parent = catalog.exact(items, key)
+        if kind == "gdd" and brief and not _confirmed_pair(db, scope, items, parent, sources["brief"], boundary):
+            brief = None
+            unconfirmed = True
         body = dict(revisions._ref(parent), operation_id="copy-" + thread + "-" + kind,
                     markdown=parent["markdown"], thread_id=thread)
         copied = revisions.append_revision(db, scope, project, body, copying=True, local_brief=brief)["artifact"]
         if kind == "brief":
             brief = copied["version_id"]
+    return unconfirmed
 
 
 def create(store, body):
@@ -164,5 +187,5 @@ def fork(db, scope, project, parent, thread, anchor):
         except (TypeError, ValueError, ProjectError):
             rejected += 1
     selected = heads(items, parent, available=available)
-    _copy(db, scope, project, thread, selected)
-    return bool(rejected or (owned and not any(selected[k] for k in KINDS)))
+    unconfirmed = _copy(db, scope, project, thread, selected, boundary=boundary)
+    return bool(unconfirmed or rejected or (owned and not any(selected[k] for k in KINDS)))
