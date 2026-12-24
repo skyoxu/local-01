@@ -11,13 +11,26 @@ from .paths import ProjectError
 KINDS = ("brief", "gdd")
 
 
-def heads(items, thread):
+def _verified(items):
+    # Catalog replay emits originals before their revisions. A manual row cannot promote a late root.
+    eligible = set()
+    for key, item in items.items():
+        if item.get("origin_status") == "unverified" or item["native_name"] not in ("brief.md", "gdd.md"):
+            continue
+        parent = (item.get("parent") or {}).get("version_id")
+        if item["publication"] == "current" or (item["publication"] == "manual"
+                and (item.get("detached") is True or parent in eligible)):
+            eligible.add(key)
+    return eligible
+
+
+def heads(items, thread, *, available=None):
     """Only verified, directly owned working files can become active. Preserve publication order on ties."""
+    valid = _verified(items) if available is None else available
     result = {}
     for kind in KINDS:
-        rows = [item for item in items.values() if thread and item.get("thread_id") == thread
-                and item["native_name"] == kind + ".md" and item["publication"] in ("current", "manual")
-                and item.get("origin_status") != "unverified"]
+        rows = [item for key, item in items.items() if key in valid and thread and item.get("thread_id") == thread
+                and item["native_name"] == kind + ".md"]
         rows.sort(key=lambda item: (item["base_revision"], item["saved_utc"] or ""))
         ids = [row["version_id"] for row in reversed(rows)]
         result[kind] = ids[0] if ids else None
@@ -26,8 +39,9 @@ def heads(items, thread):
 
 
 def versions(db, scope, items):
+    valid = _verified(items)
     return [dict(thread_id=t["thread_id"], title=t["title"] or "", sequence=t["sequence"],
-                 **heads(items, t["thread_id"])) for t in navigation.read(db, scope)["threads"]]
+                 **heads(items, t["thread_id"], available=valid)) for t in navigation.read(db, scope)["threads"]]
 
 
 def guard(db, scope, items, parent, thread, restore_id):
@@ -125,7 +139,7 @@ def fork(db, scope, project, parent, thread, anchor):
     owned = [i for i in items.values() if i.get("thread_id") == parent and i["native_name"] in ("brief.md", "gdd.md")]
     if not owned and not rejected:
         return False
-    available = {}
+    valid, available = _verified(items), set()
     try:
         cursor = _completed(db, scope, anchor)
         stamp = db.execute("SELECT json_extract(task, '$.updated_utc') FROM executor_event WHERE cursor=?",
@@ -143,12 +157,12 @@ def fork(db, scope, project, parent, thread, anchor):
                     continue
             elif _completed(db, scope, item) > cursor:
                 continue
-            if item.get("origin_status") == "unverified":
+            if item["version_id"] not in valid:
                 rejected += 1
                 continue
-            available[item["version_id"]] = item
+            available.add(item["version_id"])
         except (TypeError, ValueError, ProjectError):
             rejected += 1
-    selected = heads(available, parent)
+    selected = heads(items, parent, available=available)
     _copy(db, scope, project, thread, selected)
     return bool(rejected or (owned and not any(selected[k] for k in KINDS)))

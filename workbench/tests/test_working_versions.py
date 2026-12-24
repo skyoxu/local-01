@@ -38,6 +38,16 @@ class WorkingVersions(CatalogFixture):
                        operation_id,-1,'design' FROM executor_task""", (thread,))
         return thread
 
+    def test_manual_descendant_cannot_promote_a_late_publication(self):
+        owner = self.seed(gdd=False)
+        initial = self.original({"version_id": self.source(owner)["brief"]})
+        revised = self.edit(owner, initial, "next", "Earlier saved text")
+        catalog = {initial["version_id"]: dict(initial, publication="late"), revised["version_id"]: revised}
+        self.assertIsNone(working_versions.heads(catalog, owner)["brief"])
+        self.assertEqual(working_versions.heads(catalog, owner)["brief_history"], [])
+        catalog[initial["version_id"]] = initial
+        self.assertEqual(working_versions.heads(catalog, owner)["brief"], revised["version_id"])
+
     def test_numbered_blank_create_and_replay(self):
         first = self.create("a", title="Morning")
         second = self.create("b")
