@@ -254,6 +254,12 @@ def register_task(store, connection, project, thread_id, previous, intent):
     latest = _latest(connection, store.scope, thread_id)
     if latest is None and saved_branch:
         latest = {"operation_id": saved_branch["anchor_operation"]}
+    if latest is None and previous is None and native_task_id is None:
+        task_id = _new_task(store, connection, project, intent)
+        if not standalone:
+            connection.execute("UPDATE project_chat_thread SET task_id=? WHERE workspace_id=? AND project_id=? "
+                               "AND thread_id=?", (task_id, *store.scope, thread_id))
+        return thread_id, task_id
     if latest is None or latest["operation_id"] != previous:
         raise ProjectError("session_mismatch", "Refresh the conversation before continuing it.")
     previous_turn = _turn(connection, store.scope, previous)

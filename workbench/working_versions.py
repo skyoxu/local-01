@@ -1,0 +1,137 @@
+"""Thread identity, current verified documents and detached edition creation (ADR-0055)."""
+
+from datetime import datetime
+from uuid import uuid4
+
+from . import artifact_catalog as catalog, artifact_revisions as revisions, navigation, project_chat
+from .execution_intent import _check_request, _operation
+from .paths import ProjectError
+
+
+KINDS = ("brief", "gdd")
+
+
+def heads(items, thread):
+    """Only verified, directly owned working files can become active. Preserve publication order on ties."""
+    result = {}
+    for kind in KINDS:
+        rows = [item for item in items.values() if thread and item.get("thread_id") == thread
+                and item["native_name"] == kind + ".md" and item["publication"] in ("current", "manual")
+                and item.get("origin_status") != "unverified"]
+        rows.sort(key=lambda item: (item["base_revision"], item["saved_utc"] or ""))
+        ids = [row["version_id"] for row in reversed(rows)]
+        result[kind] = ids[0] if ids else None
+        result[kind + "_history"] = ids[1:11]
+    return result
+
+
+def versions(db, scope, items):
+    return [dict(thread_id=t["thread_id"], title=t["title"] or "", sequence=t["sequence"],
+                 **heads(items, t["thread_id"])) for t in navigation.read(db, scope)["threads"]]
+
+
+def _initialize(db):
+    project_chat._initialize(db)
+    db.execute("""CREATE TABLE IF NOT EXISTS working_version (
+        workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, thread_id TEXT NOT NULL,
+        operation_id TEXT NOT NULL, fingerprint TEXT NOT NULL, title TEXT NOT NULL,
+        PRIMARY KEY (workspace_id,project_id,thread_id), UNIQUE (workspace_id,project_id,operation_id))""")
+
+
+def _source(db, scope, project, supplied):
+    from .conversation_state import _validate_thread
+
+    if not isinstance(supplied, dict) or supplied.keys() != {"thread_id", *KINDS}:
+        raise ProjectError("invalid_request", "Select a complete working version.")
+    thread = supplied["thread_id"]
+    if not thread:
+        raise ProjectError("unknown_chat_thread", "Select a saved conversation.")
+    _validate_thread(db, scope, thread)
+    items, _ = revisions.history(db, scope, project)
+    current = heads(items, thread)
+    if any(current[k] != supplied[k] for k in KINDS) or not any(current[k] for k in KINDS):
+        raise ProjectError("artifact_changed", "Refresh this conversation before copying its documents.")
+    return current
+
+
+def _copy(db, scope, project, thread, sources):
+    brief = None
+    for kind in KINDS:
+        key = sources[kind]
+        if key is None:
+            continue
+        items, _ = revisions.history(db, scope, project, key)
+        parent = catalog.exact(items, key)
+        body = dict(revisions._ref(parent), operation_id="copy-" + thread + "-" + kind,
+                    markdown=parent["markdown"], thread_id=thread)
+        copied = revisions.append_revision(db, scope, project, body, copying=True, local_brief=brief)["artifact"]
+        if kind == "brief":
+            brief = copied["version_id"]
+
+
+def create(store, body):
+    _check_request(body, {"name", "project_id", "operation_id", "action", "source", "title"})
+    operation, title, scope = _operation(body), body["title"], store.scope
+    if not isinstance(title, str) or len(title) > 100 or not title.isprintable():
+        raise ProjectError("invalid_request", "Choose a short printable title.")
+    source = body["source"]
+    fingerprint = revisions._digest([*scope, title, source])
+    with store.index.project_transaction(store.name, scope[1], include_path=True) as (db, project, path):
+        catalog.require_visible(store.index, path)
+        _initialize(db)
+        prior = db.execute("""SELECT * FROM working_version WHERE workspace_id=? AND project_id=?
+                              AND operation_id=?""", (*scope, operation)).fetchone()
+        if prior:
+            if prior["fingerprint"] != fingerprint:
+                raise ProjectError("operation_conflict", "This request belongs to another working version.")
+            thread = prior["thread_id"]
+            project_chat._read_thread(db, scope, thread)
+        else:
+            if revisions._previous(db, scope, operation):
+                raise ProjectError("operation_conflict", "This operation already belongs to a revision.")
+            selected = _source(db, scope, project, source) if source is not None else None
+            thread = uuid4().hex
+            db.execute("INSERT INTO project_chat_thread (workspace_id,project_id,thread_id) VALUES (?,?,?)",
+                       (*scope, thread))
+            db.execute("INSERT INTO working_version VALUES (?,?,?,?,?,?)",
+                       (*scope, thread, operation, fingerprint, title.strip()))
+            if selected:
+                _copy(db, scope, project, thread, selected)
+        return dict(workspace_id=scope[0], project_id=scope[1], thread_id=thread, operation_id=operation)
+
+
+def fork(db, scope, project, parent, thread, anchor):
+    """Use execution order for native receipts, exact save time for manual revisions."""
+    from .project_chat_result import _completed
+
+    items, rejected = revisions.history(db, scope, project)
+    owned = [i for i in items.values() if i.get("thread_id") == parent and i["native_name"] in ("brief.md", "gdd.md")]
+    if not owned and not rejected:
+        return False
+    available = {}
+    try:
+        cursor = _completed(db, scope, anchor)
+        stamp = db.execute("SELECT json_extract(task, '$.updated_utc') FROM executor_event WHERE cursor=?",
+                           (cursor,)).fetchone()[0]
+        boundary = datetime.fromisoformat(stamp)
+    except (TypeError, ValueError, ProjectError):
+        return True
+    for item in owned:
+        try:
+            if item["publication"] == "manual":
+                saved = datetime.fromisoformat(item["saved_utc"])
+                if saved == boundary:
+                    rejected += 1
+                if saved >= boundary:
+                    continue
+            elif _completed(db, scope, item) > cursor:
+                continue
+            if item.get("origin_status") == "unverified":
+                rejected += 1
+                continue
+            available[item["version_id"]] = item
+        except (TypeError, ValueError, ProjectError):
+            rejected += 1
+    selected = heads(available, parent)
+    _copy(db, scope, project, thread, selected)
+    return bool(rejected or (owned and not any(selected[k] for k in KINDS)))

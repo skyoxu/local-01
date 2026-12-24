@@ -33,6 +33,9 @@ def _origins(db, scope):
                AND design.project_id=turn.project_id AND design.main_task_id=turn.task_id
                WHERE design.workspace_id=? AND design.project_id=? AND design.child_task_id IS NOT NULL""", scope,
         )))
+    for task, owner in list(direct.items()):
+        if owner.startswith("child:"):
+            direct[task] = direct.get(owner.removeprefix("child:"), owner)
     return direct
 
 
@@ -167,4 +170,6 @@ def query(store, body, route):
             item["lineage"] = artifact_lineage.inspect(db, store.scope, items, item)
             return {**result, "artifact": item}
         ordered = sorted(items.values(), key=lambda item: (item["saved_utc"] or "", item["version_id"]), reverse=True)
-        return {**result, "artifacts": ordered, "unverified_count": rejected}
+        from .working_versions import versions
+        return {**result, "artifacts": ordered, "unverified_count": rejected,
+                "versions": versions(db, store.scope, items)}

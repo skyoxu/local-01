@@ -31,6 +31,11 @@ def _conversations(connection, scope, tables):
            LEFT JOIN intake_source s ON s.id=u.source_id
            WHERE t.workspace_id=? AND t.project_id=? ORDER BY t.sequence""", scope)
     threads = {row["thread_id"]: dict(row) for row in rows}
+    if "working_version" in tables:
+        for key, title in connection.execute(
+                "SELECT thread_id,title FROM working_version WHERE workspace_id=? AND project_id=?", scope):
+            if key in threads and title:
+                threads[key]["title"] = title
     if "project_chat_branch" in tables:
         for row in connection.execute(
             "SELECT thread_id,title,parent_thread_id FROM project_chat_branch WHERE workspace_id=? AND project_id=?", scope

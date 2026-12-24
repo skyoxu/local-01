@@ -211,7 +211,7 @@ def _verified_base(item, items):
     # Revision history already validates each parent and publication in append order.
     while item["parent"]:
         item = items[item["parent"]["version_id"]]
-    return item["publication"] == "current" and item.get("origin_status") != "unverified"
+    return (item["publication"] == "current" or item.get("detached") is True) and item.get("origin_status") != "unverified"
 
 
 def _target(item, items):

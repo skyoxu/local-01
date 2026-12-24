@@ -55,6 +55,8 @@ def _inputs(db, scope, items, root, groups):
     briefs, reports, invalid = {}, {}, set()
     for ancestor in _ancestors(items, root):
         key = ancestor["version_id"]
+        if ancestor.get("copy_brief"):
+            briefs[ancestor["copy_brief"]] = {}
         lineage = groups.get(ancestor["result_id"], {})
         for ref in lineage.get("sources", []):
             if ref["native_name"] == "brief.md" and ref["version_id"] in items:

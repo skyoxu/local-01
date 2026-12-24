@@ -1,6 +1,7 @@
 """Append named manual drafts and their publication events in one project transaction (AD-6, ADR-0031, ADR-0035)."""
 
 from datetime import datetime, timezone
+import json
 from hashlib import sha256
 
 from . import artifact_catalog as catalog, artifact_lineage, artifact_names, gdd_editions
@@ -29,6 +30,8 @@ def _initialize(db):
         db.execute("ALTER TABLE artifact_revision ADD COLUMN save_revision INTEGER")
     if not any(row[1] == "working_thread" for row in db.execute("PRAGMA table_info(artifact_revision)")):
         db.execute("ALTER TABLE artifact_revision ADD COLUMN working_thread TEXT")
+    if not any(row[1] == "copy_binding" for row in db.execute("PRAGMA table_info(artifact_revision)")):
+        db.execute("ALTER TABLE artifact_revision ADD COLUMN copy_binding TEXT")
     db.execute(
         """CREATE TABLE IF NOT EXISTS artifact_publication (
            workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, operation_id TEXT NOT NULL,
@@ -64,6 +67,30 @@ def _fingerprint(scope, parent, name, digest, working=None):
 
 def _working(row):
     return row["working_thread"] if "working_thread" in row.keys() else None
+
+
+def _copy_root(scope, row, items):
+    # ADR-0055. Detached bytes are independently replayable even when a source later disappears.
+    native, brief = json.loads(row["copy_binding"])
+    thread = _working(row)
+    if not thread or native not in ("brief.md", "gdd.md") or row["parent_id"]:
+        raise ValueError("Invalid copy owner.")
+    if brief is not None:
+        linked = catalog.exact(items, brief)
+        if (native != "gdd.md" or linked["native_name"] != "brief.md" or linked["thread_id"] != thread
+                or not linked.get("detached")):
+            raise ValueError("Invalid local copy binding.")
+    fingerprint = _digest(["copy", *scope, thread, native, brief, _text_digest(row["markdown"])])
+    draft = {k: row[k] for k in ("operation_id", "version_id", "saved_utc", "sha256")}
+    draft.update(artifact_id=_digest(["edition", row["version_id"]]), native_name=native,
+                 workflow_id="gds-gdd" if native == "gdd.md" else "gds-create-game-brief",
+                 filename=catalog.timestamped(native, row["saved_utc"]).removesuffix(".md") + "-" + thread[:8] + ".md",
+                 thread_id=thread, task_id=None, executor=None, result_id=None, source_id=None, parent=None,
+                 base_revision=row["save_revision"], publication="manual", status="draft", detached=True,
+                 copy_brief=brief)
+    if draft["sha256"] != _text_digest(row["markdown"]):
+        raise ValueError("Invalid copy digest.")
+    return fingerprint, draft
 
 
 def _metadata(parent, row):
@@ -121,23 +148,32 @@ def extend(db, scope, items, rejected, requested=None, roots=None, reports=None)
     )
     for row in rows:
         try:
-            parent = catalog.exact(items, row["parent_id"])
-            fingerprint = _fingerprint(scope, parent, row["requested_name"], _text_digest(row["markdown"]),
-                                       _working(row))
+            if "copy_binding" in row.keys() and row["copy_binding"] is not None:
+                fingerprint, draft = _copy_root(scope, row, items)
+                parent = None
+            else:
+                parent = catalog.exact(items, row["parent_id"])
+                fingerprint = _fingerprint(scope, parent, row["requested_name"], _text_digest(row["markdown"]),
+                                           _working(row))
+                draft = _metadata(parent, row)
             version = _digest([*scope, row["operation_id"], fingerprint])
-            draft = _metadata(parent, row)
             if (fingerprint != row["fingerprint"] or version != row["version_id"] or version in items
                     or _digest(draft) != row["digest"]):
                 raise ValueError("Invalid revision or publication receipt.")
         except (ProjectError, ValueError, TypeError):
             rejected += 1
             continue
-        draft = _project(draft, parent, reports, row["markdown"])
+        if parent:
+            draft = _project(draft, parent, reports, row["markdown"])
         if roots is not None:
-            roots[version] = version if draft["native_name"] == "gdd.md" else roots.get(parent["version_id"])
+            roots[version] = version if draft["native_name"] == "gdd.md" else roots.get(parent["version_id"]) if parent else None
         if requested == version:
             draft.update(markdown=row["markdown"], project_id=scope[1],
-                         lineage=artifact_lineage.revision_lineage(draft, parent, roots[version]))
+                         lineage=artifact_lineage.revision_lineage(draft, parent or draft, roots[version]))
+            if not parent:
+                from .gds_sources import brief_reference
+                brief = draft["copy_brief"]
+                draft["lineage"]["sources"] = [brief_reference(items[brief])] if brief else []
         items[version] = draft
     return items, rejected
 
@@ -164,6 +200,9 @@ def _previous(db, scope, operation):
 
 
 def save(store, body):
+    if body.get("action") == "create":
+        from .working_versions import create
+        return create(store, body)
     _check_request(body, {"name", "project_id", "operation_id", "markdown"}, _TARGET | {"new_filename", "thread_id", "confirm_new_version"})
     if not all(isinstance(body.get(field), str) and body[field].strip() for field in _TARGET):
         raise ProjectError("artifact_target_required", "Select the filename and exact version to revise.")
@@ -175,7 +214,7 @@ def save(store, body):
         return append_revision(db, store.scope, project, body)
 
 
-def append_revision(db, scope, project, body, *, repairing=False):
+def append_revision(db, scope, project, body, *, repairing=False, copying=False, local_brief=None):
     """The caller owns the project transaction, including any dependent decision."""
     operation = _operation(body)
     digest = _text_digest(body["markdown"])
@@ -190,21 +229,27 @@ def append_revision(db, scope, project, body, *, repairing=False):
     response = {"workspace_id": scope[0], "project_id": scope[1]}
     earlier = _previous(db, scope, operation)
     working = None
-    if "thread_id" in body and (parent["native_name"] != "gdd.md" or name is not None
+    if not copying and "thread_id" in body and (parent["native_name"] != "gdd.md" or name is not None
                                 or not isinstance(body["thread_id"], str) or not body["thread_id"]):
         raise ProjectError("invalid_request", "Select a saved conversation for this GDD.")
     if parent["native_name"] == "gdd.md" and name is None:
         working = body.get("thread_id") or parent["thread_id"] or ""
         if earlier and _working(earlier) is None and "thread_id" not in body:
             working = None  # Replay old receipts without changing their fingerprint.
-    fingerprint = _fingerprint(scope, parent, name, digest, working)
+    binding = None
+    if copying:
+        working = body["thread_id"]
+        binding = _json([parent["native_name"], local_brief])
+        fingerprint = _digest(["copy", *scope, working, parent["native_name"], local_brief, digest])
+    else:
+        fingerprint = _fingerprint(scope, parent, name, digest, working)
     if earlier is not None:
         if earlier["fingerprint"] != fingerprint:
             raise ProjectError("operation_conflict", "This operation already belongs to another revision.")
         return {**response, "artifact": catalog.exact(items, earlier["version_id"])}
     if parent["native_name"] == "gdd.md" and name is not None:
         raise ProjectError("invalid_request", "A GDD can only branch into a different conversation.")
-    if working is not None:
+    if working is not None and not copying:
         gdd_editions.require_current(db, scope, items, parent, working)
         fork = bool(parent["thread_id"] and working != parent["thread_id"])
         if fork and body.get("confirm_new_version") is not True:
@@ -216,13 +261,14 @@ def append_revision(db, scope, project, body, *, repairing=False):
     version = _digest([*scope, operation, fingerprint])
     saved = datetime.now(timezone.utc).isoformat()
     _initialize(db)
-    revision = project["revision"] if parent["native_name"] == "gdd.md" else None
+    revision = project["revision"] if copying or parent["native_name"] == "gdd.md" else None
+    parent_id = "" if copying else parent["version_id"]
     db.execute(
         """INSERT INTO artifact_revision
            (workspace_id, project_id, operation_id, fingerprint, version_id, parent_id,
-            saved_utc, requested_name, sha256, markdown, save_revision, working_thread)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (*scope, operation, fingerprint, version, parent["version_id"], saved, name, digest, body["markdown"], revision, working),
+            saved_utc, requested_name, sha256, markdown, save_revision, working_thread, copy_binding)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (*scope, operation, fingerprint, version, parent_id, saved, name, digest, body["markdown"], revision, working, binding),
     )
     staged = db.execute(
         "SELECT * FROM artifact_revision WHERE workspace_id=? AND project_id=? AND operation_id=?",
@@ -230,16 +276,18 @@ def append_revision(db, scope, project, body, *, repairing=False):
     ).fetchone()
     if (staged is None or _text_digest(staged["markdown"]) != digest or staged["sha256"] != digest
             or staged["save_revision"] != revision or _working(staged) != working
-            or staged["parent_id"] != parent["version_id"] or staged["version_id"] != version
+            or staged["parent_id"] != parent_id or staged["version_id"] != version or staged["copy_binding"] != binding
             or staged["requested_name"] != name or staged["fingerprint"] != fingerprint or staged["saved_utc"] != saved):
         raise ProjectError("artifact_unavailable", "The staged revision could not be verified.")
-    draft = _metadata(parent, staged)
+    draft = _copy_root(scope, staged, items)[1] if copying else _metadata(parent, staged)
     _publish(db, scope, draft)
     if not db.execute(
         """SELECT 1 FROM artifact_publication WHERE workspace_id=? AND project_id=? AND operation_id=?
            AND version_id=? AND digest=?""", (*scope, operation, version, _digest(draft)),
     ).fetchone():
         raise ProjectError("artifact_unavailable", "The revision publication could not be verified.")
+    if copying:
+        return {**response, "artifact": draft}
     from .save_evidence import manual
     manual(db, scope, draft, staged["markdown"])
     if working is not None and not repairing:

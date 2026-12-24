@@ -35,12 +35,24 @@ def branch(connection, scope, thread):
 
 def allowed(connection, scope, thread):
     from .project_chat import _main_thread
-    return thread == _main_thread(connection, scope) or bool(thread and branch(connection, scope, thread))
+    if thread == _main_thread(connection, scope):
+        return True
+    from .conversation_state import _validate_thread
+    if thread:
+        _validate_thread(connection, scope, thread)
+        return True
+    return False
+
+
+def _warning(row):
+    if "edition_warning" in row.keys() and row["edition_warning"]:
+        return {"edition_warning": "Some documents could not be verified at the selected reply."}
+    return {}
 
 
 def _receipt(store, saved):
     return {"workspace_id": store.workspace_id, "project_id": store.project_id,
-            **{k: saved[k] for k in ("thread_id", "parent_thread_id", "anchor_operation", "operation_id", "title")}}
+            **_warning(saved), **{k: saved[k] for k in ("thread_id", "parent_thread_id", "anchor_operation", "operation_id", "title")}}
 
 
 def metadata(db, scope, row):
@@ -48,7 +60,7 @@ def metadata(db, scope, row):
     snapshots = results.read(db, scope, row["thread_id"])
     if snapshots:
         data["results"] = snapshots
-    return data
+    return {**data, **_warning(row)}
 
 
 def _existing(store, connection, operation, parent, anchor, expected):
@@ -144,8 +156,12 @@ def create(store, body, stop):
                 model = opencode_receipts.binding(connection, store.scope, task["task_id"], task["session_id"])
                 if model:
                     opencode_receipts.remember(connection, store.scope, thread, session, model)
-            connection.execute("INSERT INTO project_chat_branch VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                               (*store.scope, thread, parent, anchor, operation, session, title))
+            from .working_versions import fork
+            warning = fork(connection, store.scope, project, parent, thread, value or task)
+            if not any(r[1] == "edition_warning" for r in connection.execute("PRAGMA table_info(project_chat_branch)")):
+                connection.execute("ALTER TABLE project_chat_branch ADD COLUMN edition_warning INTEGER")
+            connection.execute("INSERT INTO project_chat_branch VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                               (*store.scope, thread, parent, anchor, operation, session, title, int(warning)))
             connection.execute(
                 """INSERT INTO project_chat_inherited
                    SELECT t.workspace_id, t.project_id, ?, t.sequence FROM project_chat_turn t

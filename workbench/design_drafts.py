@@ -80,6 +80,9 @@ def brief_lineage(db, scope, items, item, *, relation_id=None, version_id=None):
 
     root = item
     while item:
+        if (relation_id is None and item.get("copy_brief")
+                and version_id in (None, item["copy_brief"])):
+            return gds_sources.brief_reference(items[item["copy_brief"]])
         if relation_id is None and item["publication"] == "current" and item.get("design_id"):
             # The catalog replays the original dispatch, pinned brief and group manifest.
             state = gds_execution_state.read(db, scope, item["task_id"])
