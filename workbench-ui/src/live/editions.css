@@ -2,6 +2,9 @@
 .ls-edition-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding-block:10px;border-bottom:1px solid var(--line)}
 .ls-edition-summary strong,.ls-edition-summary p{width:100%;overflow-wrap:anywhere;font-size:14px}
 .ls-edition-summary button{display:inline-flex;align-items:center;gap:6px;background:#f2f5f8}
+.ls-edition-summary button.ls-brief-link{width:100%;justify-content:center;background:#244e85;color:white;padding:9px 12px}
+.ls-edition-summary button.ls-brief-link:hover{background:#1a3d70;color:white}
+.ls-edition-summary button.ls-brief-link:disabled{opacity:.7;cursor:wait}
 .ls-edition label{display:block;margin-bottom:12px;font-size:14px}
 .ls-edition label :is(input,select){display:block;margin-top:6px;width:100%;background:white;color:var(--ink);border:1px solid #bec5ce;border-radius:9px;padding:9px}
 .ls-edition .ls-row{justify-content:flex-end}

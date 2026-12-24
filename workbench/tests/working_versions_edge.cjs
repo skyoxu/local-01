@@ -25,7 +25,7 @@ async function run({bootstrap,original,other,note,legacy}){
     }
     if(/delivery|gdd-check|check-gdd|rule-check/.test(r.url())&&r.method()==="POST")
       observed.push([r.url().split("/").pop(),r.postDataJSON()?.thread_id?.slice(0,7)]);
-    if(/\/(send|resume|run|revise|preflight|confirm|export|fork|select)$/.test(r.url()))
+    if(/\/(send|resume|run|revise|reuse|preflight|confirm|export|fork|select)$/.test(r.url()))
       writes.push(r.url().split("/").pop());
   });
   const at=s=>page.locator(s);
@@ -113,6 +113,7 @@ async function run({bootstrap,original,other,note,legacy}){
     if(legacy){
       stage="legacy archive and unrelated Brief";
       await open(other);
+      assert.equal(await btn(panel(other),"确认简报关联").count(),0);
       assert.ok((await field(other,"gdd")).length>12);
       await page.keyboard.press("Escape");
       await editor.waitFor({state:"hidden"});
@@ -132,10 +133,48 @@ async function run({bootstrap,original,other,note,legacy}){
       await panel(copied).waitFor();
       await doc(copied,"brief").waitFor();
       await doc(copied,"gdd").waitFor();
+      const link=id=>btn(panel(id),"确认简报关联");
+      stage="review current pair before linking";
+      await link(copied).waitFor();
+      const brief=await doc(copied,"brief").getAttribute("data-head");
+      const draft=await doc(copied,"gdd").getAttribute("data-head");
+      if(process.env.EDITION_QA_DIR)await page.screenshot({path:process.env.EDITION_QA_DIR+"/brief-before.png"});
+      const post=page.waitForResponse(r=>r.url().endsWith("/artifacts/reuse"));
+      const ready=page.waitForResponse(async r=>{
+        if(!r.url().endsWith("/history")||r.request().postDataJSON()?.thread_id!==copied)return false;
+        const guide=(await r.json()).guide_inputs;
+        return guide?.drafts?.some(d=>d.version_id===draft&&d.brief_verified&&d.ready);
+      });
+      await link(copied).click();
+      const receipt=await post;
+      assert.equal(receipt.status(),200);
+      const request=receipt.request().postDataJSON();
+      assert.equal(request.thread_id,copied);
+      assert.equal(request.target.version_id,draft);
+      assert.equal(request.source.version_id,brief);
+      await panel(copied).getByText("已确认本版简报与 GDD 的关联。").waitFor();
+      await ready;
+      await link(copied).waitFor({state:"hidden"});
+      await at('#project-flow [data-step="brief"][data-status="done"]').waitFor();
+      if(process.env.EDITION_QA_DIR)await page.screenshot({path:process.env.EDITION_QA_DIR+"/brief-after.png"});
+      stage="sibling remains unlinked";
+      await open(original);
+      await link(original).waitFor();
+      await open(copied);
+      await doc(copied,"gdd").waitFor();
+      assert.equal(await link(copied).count(),0);
+      stage="reopen confirmed copy";
+      await page.reload();
+      await summary();
+      await doc(copied,"gdd").waitFor();
+      assert.equal(await link(copied).count(),0);
+      assert.equal(await doc(copied,"gdd").getAttribute("data-head"),draft);
+      assert.equal(await doc(copied,"brief").getAttribute("data-head"),brief);
       assert.deepEqual(errors,[]);
       assert.deepEqual(failed,[]);
-      assert.deepEqual(writes,["revise"]);
-      console.log(JSON.stringify({...await report(),copied,missing_brief_disabled:true,archive_readable:true}));
+      assert.deepEqual(writes,["revise","reuse"]);
+      console.log(JSON.stringify({...await report(),copied,missing_brief_disabled:true,archive_readable:true,
+        sibling_unlinked:true,confirmed_after_reload:true,guide_ready:true}));
       return;
     }
     const step=name=>at('#project-flow [data-step="'+name+'"]');
@@ -147,6 +186,7 @@ async function run({bootstrap,original,other,note,legacy}){
       assert.equal(await btn(page,"查看核验").isVisible(),false);
     };
     const checkSelectors=async()=>{
+      assert.equal(await btn(page,"确认简报关联").count(),0);
       for(const label of ["切换简报","切换设计稿","选择其他 GDD","选择预审 GDD","调整选材","另存到本会话"])
         assert.equal(await btn(page,label).isVisible(),false,label);
     };

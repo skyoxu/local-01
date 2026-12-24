@@ -1,9 +1,9 @@
 // ADR-0031/35/55. Project and editor bindings are captured before reading any original.
 import {useEffect,useRef,useState} from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
-import {X,FileText,LockKeyhole} from 'lucide-react'
+import {X,FileText,LockKeyhole,Link2} from 'lucide-react'
 import {current,label,type Project} from './navigation.ts'
-import {verifyOriginal,verifyRevision,type Artifact} from './artifacts.ts'
+import {ref,verifyReuse,verifyOriginal,verifyRevision,type Artifact} from './artifacts.ts'
 import {copySource,documents,editionLabel,type Directory,type Edition,type Kind,type Save} from './editions.ts'
 import './editions.css'
 
@@ -162,6 +162,41 @@ export function EditionSummary({thread}:{thread:string}){
   const [nav]=useState(current)
   const [directory,load]=useState<Directory>(),[target,open]=useState<DocumentSet>(),[error,fail]=useState('')
   const [notice,report]=useState('')
+  const [linking,setLinking]=useState(false)
+  const sending=useRef(false)
+  async function linkBrief(version:Edition){
+    if(sending.current||!sameView(nav)||nav.thread!==thread||!directory||!version.needs_brief_confirmation)return
+    const brief=documents(directory,thread,'brief')?.head
+    const draft=documents(directory,thread,'gdd')?.head
+    if(!brief||!draft||brief.thread_id!==thread||draft.thread_id!==thread||
+        brief.native_name!=='brief.md'||draft.native_name!=='gdd.md')return
+    sending.current=true
+    setLinking(true)
+    report('')
+    const request={thread_id:thread,operation_id:crypto.randomUUID(),verified:true as const,
+      source:ref(brief),target:ref(draft)}
+    try{
+      const {receipt}=await nav.artifacts('reuse',request)
+      verifyReuse(request,receipt)
+      const data=await nav.artifacts('list')
+      if(!sameView(nav))return
+      const saved=data.versions.find(v=>v.thread_id===thread)
+      if(!saved||saved.brief!==version.brief||saved.gdd!==version.gdd||saved.needs_brief_confirmation!==false){
+        report('工作稿已变化，请重新核对当前简报和 GDD。')
+      }else report('已确认本版简报与 GDD 的关联。')
+      load(data)
+    }catch(error){
+      if(!sameView(nav))return
+      const code=(error as {code?:string}).code
+      report(code==='artifact_already_linked'?'这两份稿件已关联。':
+        code==='artifact_link_denied'||code==='artifact_changed'?'稿件已变化，请重新核对当前简报和 GDD。':
+        '暂时无法核对关联结果，请刷新摘要查看。')
+    }finally{
+      sending.current=false
+      setLinking(false)
+      if(sameView(nav))document.dispatchEvent(new CustomEvent('local01-artifacts',{detail:{thread_id:thread,kind:'brief-link'}}))
+    }
+  }
   useEffect(()=>{
     let sequence=0
     function refresh(){
@@ -181,10 +216,16 @@ export function EditionSummary({thread}:{thread:string}){
       ?.navigation?.threads.find(t=>t.thread_id===thread)?.title||version.title})}</strong>
       {(['brief','gdd'] as Kind[]).map(kind=>{
         const entry=documents(directory!,thread,kind)
-        return entry?<button key={kind} data-document={kind} data-head={entry.head.version_id}
+        return entry?<button disabled={linking} key={kind} data-document={kind} data-head={entry.head.version_id}
           onClick={()=>{report('');open(entry)}}><FileText/>{names[kind]}{entry.locked&&<LockKeyhole aria-label="只读"/>}</button>:null
       })}
       {!version.brief&&!version.gdd&&<small>本会话暂无工作稿</small>}
+      {version.needs_brief_confirmation&&version.brief&&version.gdd&&<>
+        <p>请核对上方两份稿件。确认后，本会话的简报将作为当前 GDD 的依据。</p>
+        <button type="button" className="ls-brief-link" disabled={linking} onClick={()=>void linkBrief(version)}>
+          <Link2 aria-hidden="true"/>{linking?'正在确认…':'确认简报关联'}
+        </button>
+      </>}
     </>}
     {notice&&<p role="status">{notice}</p>}
     {target&&<Editor target={target} close={saved=>{

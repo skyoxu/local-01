@@ -491,6 +491,19 @@ test("Switching GDD updates the next action without waiting for a project revisi
   }
 });
 
+test("An unlinked working GDD directs the creator to its own summary without sending", async () => {
+  const page=browser();
+  page.chat.update();
+  const draft={filename:"gdd.md",version_id:"a",ready:false,brief_verified:false};
+  const brief={filename:"brief.md",version_id:"b"};
+  await page.response({guide_inputs:{briefs:[brief],drafts:[draft]}});
+  choose(page,"design");
+  write(page,"Create UX");
+  page.get("-form").trigger("submit");
+  assert.match(page.get("-guide-note").textContent,/摘要.*确认简报关联/);
+  assert.equal(page.calls.length,0);
+});
+
 test("An unlinked TXT asks for a verified brief instead of rewriting the original", async () => {
   const page=browser();
   page.chat.update();

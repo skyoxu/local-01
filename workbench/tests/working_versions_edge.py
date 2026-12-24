@@ -110,8 +110,17 @@ def legacy_case(server, post, root, original, counts):
     copy = report.pop("copied")
     for thread in (unlinked, copy):
         draft, = post(project_chat.HISTORY_ROUTE, thread_id=thread)["guide_inputs"]["drafts"]
-        assert not draft["brief_verified"] and draft["stage_status"] == "needs_brief"
-        assert "brief" not in post(delivery_selection.READ, thread_id=thread)["pins"]
+        pins = post(delivery_selection.READ, thread_id=thread)["pins"]
+        if thread == unlinked:
+            assert not draft["brief_verified"] and draft["stage_status"] == "needs_brief"
+            assert "brief" not in pins
+        else:
+            assert draft["brief_verified"] and draft["stage_status"] == "ready"
+            row = next(i for i in post(artifact_catalog.LIST_ROUTE)["versions"] if i["thread_id"] == copy)
+            assert pins["brief"]["id"] == row["brief"]
+            saved = post(artifact_catalog.READ_ROUTE, version_id=row["gdd"])["artifact"]["lineage"]
+            assert not saved["sources"] and len(saved["reuses"]) == 1
+            assert saved["reuses"][0]["source"]["version_id"] == row["brief"]
     assert counts["dispatches"] == idle
     print(json.dumps(dict(report, verified_link_invented=False, copy_dispatches=0), ensure_ascii=False))
 

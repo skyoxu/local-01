@@ -49,3 +49,9 @@
 - Windows 定向回归 41 项通过，涉及 test_edition_consumers、test_working_versions、test_project_chat_branch、test_rule_checks、test_version_observer、test_artifact_revisions。Studio 构建、类型检查及 73 项测试通过。
 - 真实 Microsoft Edge 158.0.4370.45，运行 workbench.tests.working_versions_edge 及 --legacy。原稿手改后从建议栏核验，副本回滚后从摘要核验。分别验证请求线程和来源、打开对应详情、确认 G1–G4 并展开 G1、刷新后再次打开，再从副本切回原稿核对。两条路径的截图为 checked-edition.png 和 checked-copy.png。旧稿场景核实仅有 GDD 的选项禁用且原文可读，复制未确认的两份文档后读取服务状态，仍为 needs_brief 且交付未绑定简报。
 - 真实配对、工作台服务及 SQLite，隔离临时材料与受控模型适配器。浏览器脚本错误和失败 API 响应均为零，刷新时本机服务记录一次已断开连接。未修改正式项目，未执行正式签认、重启或公网切换。
+
+## 当前简报关联确认 · FR1、FR2、FR4 / ADR-0055
+
+- 复查补充项。若同一会话的两份当前稿件尚未确认关联，摘要显示「确认简报关联」。用户自行核对后明确提交，复用已验证的原件引用、追加回执和权限校验。确认只作用于该对稿件，不更改正文，不跨版本选材。缺少简报时不提供确认。
+- 服务变更 4c6f29d。定向 Python 35 项、Studio 73 项、引导与浏览器脚本 76 项通过。覆盖错线程、错来源、旧修订、重复确认请求、确认后工作流与交付读取。
+- 同机真实 Edge 158.0.4370.45 在隔离工作区执行 working_versions_edge --legacy 和默认场景。复用测试数据，模型由受控适配器提供。副本只提交一次关联，正文标识未变，简报步骤完成，指导状态就绪，交付只绑定本版简报。刷新后按钮消失，来源会话仍待确认。无新增模型派工、脚本错误或失败 API 响应。正常复制、回滚及核验详情重开复测通过。截图保存在 logs/local01/edition-qa/brief-before.png 和 brief-after.png。

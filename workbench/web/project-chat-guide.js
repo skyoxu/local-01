@@ -227,7 +227,7 @@ function projectChatNextAction(state, project, revision, designSource) {
     reason: "在主会话查看已保存的内容，再决定是否激活公开研究。",
   };
   const draft = state.guideInputs?.drafts?.find(d => designSource && d.source_id === designSource);
-  if (draft && draftStage(draft) !== "ready") return {key:"checks", designSource, label:"查看 GDD 核验", reason:draftAdvice(draft)};
+  if (draft && draftStage(draft) !== "ready") return {key:"checks", designSource, label:"查看 GDD 核验", reason:draftAdvice(draft,!!state.guideInputs.briefs?.length)};
   if (designSource) return { key: "checks", designSource, label: "查看 GDD 核验",
     reason: "当前修订已有 GDD。先查看原稿核验结果，再处理需要修改的地方。" };
   const brief = state.guideInputs?.briefs?.length;
@@ -412,7 +412,7 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
       const draft = document.getElementById("guide-draft").value;
       const item = state.guideInputs.drafts?.find(i => i.version_id === draft);
       if (!item?.ready) {
-        notice.textContent = item?.brief_verified === false ? "请先在成果目录中为这份 GDD 核对并确认复用简报。" :
+        notice.textContent = item?.brief_verified === false ? draftAdvice(item,!!state.guideInputs.briefs?.length) :
           "请先保存含核心循环、主要机制和目标体验的 GDD 初稿。目前可直接输入想法进行讨论。";
         return;
       }

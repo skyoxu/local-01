@@ -205,10 +205,12 @@ function draftStage(draft) {
   return draft?.stage_status ?? (!draft ? "absent" : draft.ready ? "ready" :
     draft.brief_verified === false ? "needs_brief" : "needs_content");
 }
-function draftAdvice(draft) {
+function draftAdvice(draft, hasBrief = true) {
   const fields = {loop:"核心玩法循环", mechanics:"主要机制", experience:"目标体验"};
   const missing = draft?.missing_fields?.map(key=>fields[key]).filter(Boolean).join("、");
-  return draftStage(draft) === "needs_brief" ? "GDD 已保存，请先在项目成果中核对关联的游戏简报。" :
+  return draftStage(draft) === "needs_brief" ? (hasBrief ?
+    "请在摘要中核对本会话的简报和 GDD，再点击「确认简报关联」。" :
+    "本会话缺少简报，无法复用简报。请新建版本，从游戏简报开始。") :
     "GDD 已保存，请核对并补齐" + (missing || "核心玩法循环、主要机制和目标体验") + "。";
 }
 function designStarted(state) {

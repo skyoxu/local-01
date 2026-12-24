@@ -3,6 +3,7 @@ import type {Artifact,Target} from './artifacts.ts'
 
 export type Edition={
   thread_id:string;sequence:number;title?:string|null
+  needs_brief_confirmation?:boolean
   brief:string|null;gdd:string|null;brief_history:string[];gdd_history:string[]
 }
 export type Create={action:'create';operation_id:string;title:string;source:Pick<Edition,'thread_id'|'brief'|'gdd'>|null}
