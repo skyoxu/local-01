@@ -238,11 +238,32 @@ async function run({bootstrap,original,other,note}){
     assert.equal(checked.status(),200,JSON.stringify(await checked.json()).slice(0,220));
     assert.equal(checked.request().postDataJSON().thread_id,original);
     assert.equal(checked.request().postDataJSON().source_id,await at("#rule-check-source").inputValue());
+    const inspect=async (thread,version)=>{
+      await panel(thread).locator('[data-head="'+version+'"]').waitFor();
+      const section=at('.ls-evidence[data-version="'+version+'"]');
+      await btn(section,"查看核验").click();
+      const dialog=page.getByRole("dialog",{name:"本版核验"});
+      await dialog.waitFor();
+      const layers=dialog.locator('[data-stage-details] details[data-layer]');
+      await layers.first().waitFor();
+      assert.deepEqual(await layers.evaluateAll(rows=>rows.map(n=>n.dataset.layer).sort()),["G1","G2","G3","G4"]);
+      await layers.first().locator("summary").click();
+      assert.equal(await layers.first().evaluate(n=>n.open),true);
+      if(process.env.EDITION_QA_DIR)await page.screenshot({path:process.env.EDITION_QA_DIR+"/checked-edition.png"});
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({state:"hidden"});
+    };
+    stage="inspect explicitly checked revision";
+    await inspect(original,invalidated.artifact.version_id);
+    stage="inspect explicitly checked revision after refresh";
+    await page.reload();
+    await summary();
+    await inspect(original,invalidated.artifact.version_id);
     assert.deepEqual(errors,[]);
     assert.deepEqual(failed,[]);
     assert.equal(writes.filter(x=>x==="revise").length,6);
     assert.equal(writes.some(x=>!["revise","select"].includes(x)),false);
-    console.log(JSON.stringify({edge:browser.version(),copied,blank,writes,edited,afterInvalidation,locked:true,refresh:true,confirmed_recheck:true}));
+    console.log(JSON.stringify({edge:browser.version(),copied,blank,writes,edited,afterInvalidation,locked:true,refresh:true,confirmed_recheck:true,opened_four_layers:true,reopened_after_reload:true}));
   }catch(error){
     console.error(await report(), observed.slice(-6),
       (await at("dialog[open], [role=dialog], .ls-summary").allInnerTexts()).join(" ").slice(0,460));

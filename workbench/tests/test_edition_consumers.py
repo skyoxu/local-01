@@ -24,6 +24,27 @@ class EditionConsumers(editions.CatalogFixture):
     def tree(self, thread):
         return self.request(selection.READ, thread_id=thread)
 
+    def test_explicit_checks_open_only_on_the_checked_edition_without_scheduling_save_jobs(self):
+        owner = self.seed()
+        copied = self.create("copy", self.source(owner))
+        for index, thread in enumerate((copied, owner, copied)):
+            if index:
+                original = self.original({"version_id": self.source(thread)["gdd"]})
+                editions.WorkingVersions.edit(self, thread, original, "edit"+str(index),
+                                              original["markdown"] + "\nNew revision.")
+            draft, = self.guide(thread)["drafts"]
+            key = dict(thread_id=thread, source_id=draft["source_id"], source_revision=draft["source_revision"])
+            self.assertFalse(self.request(rule_checks.CHECK_VIEW_ROUTE, **key)["save_evidence"])
+            receipt = self.request(rule_checks.CHECK_ROUTE, operation_id="check"+str(index), base_revision=0, **key)
+            for _ in range(2):
+                observed = self.request(rule_checks.CHECK_VIEW_ROUTE, **key)
+                self.assertEqual(observed["history"][0]["result_id"], receipt["result_id"])
+                saved = observed["save_evidence"]
+                self.assertEqual(saved["version_id"], draft["version_id"])
+                self.assertEqual(saved["jobs"], [])
+                self.assertEqual(set(observed["layers"]), {"G1", "G2", "G3", "G4"})
+                self.assertNotIn("mechanics", saved)
+
     def test_guide_and_delivery_follow_working_originals(self):
         owner = self.seed()
         blank = self.create("blank")

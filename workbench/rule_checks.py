@@ -223,6 +223,12 @@ def view(index, scope, body, *, worker=None, interrupted=()):
             evidence["prototype_focus"] = gdd_focus.summary(connection, scope, history[0]["result_id"], worker)
         from .prototype_gate import describe
         saved = saved_report(connection, scope, source, document_inputs, current, prior, worker, interrupted)
+        # ADR-0055. Copy/edit/restore deliberately queue no automatic jobs. An explicit
+        # receipt still belongs to the exact current GDD checked by observe() in this transaction.
+        if not saved and current and history and history[0]["source"] == source:
+            from . import edition_scope
+            if edition_scope.scoped():
+                saved = {"version_id": edition_scope.current(connection, scope)["gdd"], "jobs": []}
         if saved and current:
             saved["prototype"] = describe(evidence["layers"], prior, saved.pop("analysis", None))
         return {"workspace_id": scope[0], "project_id": scope[1], "project_revision": project["revision"],
