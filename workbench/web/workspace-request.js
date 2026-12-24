@@ -344,7 +344,12 @@ function bindArtifactCatalog(api, selectedProject, selection, workspace, control
     }
     const delivery = ["tree","confirm","receipt"].includes(action);
     const prefix = delivery ? "/api/projects/delivery/" : "/api/projects/artifacts/";
-    const data = await api(prefix + action, { ...fields, ...(delivery && {thread_id}), name: project.name, project_id: project.id });
+    const send = () => {
+      if (!current()) throw new Error("会话已切换，请重新打开摘要。");
+      return api(prefix + action, { ...fields, ...(delivery && {thread_id}), name: project.name, project_id: project.id });
+    };
+    const data = action === "revise" && fields.version_id && api.withDraftSave
+      ? await api.withDraftSave(project.id, thread_id, fields.version_id, send) : await send();
     if (!current() || data.project_id !== project.id || data.workspace_id !== owner) {
       throw new Error("项目已切换，请重新打开摘要。");
     }

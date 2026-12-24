@@ -43,6 +43,40 @@ async function panel(view, inputs=[source], storage=new Map()) {
   return {...h,button,submit:()=>form.trigger("submit"),last,storage,controller};
 }
 
+
+test("saving waits for earlier reads, suppresses stale polls and releases a failed save",async()=>{
+  const a={...source,id:"A",thread_id:"one"}, b={...source,id:"B",thread_id:"one"};
+  const h=await panel({...current,source:b},[a,b]);
+  let draft={version_id:"v1",source_id:"A"};
+  h.api.gddThread=()=>"one";
+  h.api.gddGuide=()=>({drafts:[draft]});
+  h.api.syncGddThread();
+  assert.equal(h.last().body.source_id,"A");
+  const started=h.requests.length;
+  let attempts=0;
+  const save=fn=>h.api.withDraftSave("one","one","v1",fn);
+  const failure=save(()=>{attempts++;throw new Error("conflict")});
+  await next();
+  assert.equal(attempts,0);
+  h.last().resolve({...current,source:a});
+  await assert.rejects(failure,/conflict/);
+  const readAgain=h.controller.refresh();
+  assert.equal(h.requests.length,started+1);
+  h.last().resolve({...current,source:a});
+  await readAgain;
+  const writing=save(()=>{attempts++;return "saved"});
+  await h.controller.refresh();
+  assert.equal(await writing,"saved");
+  await h.controller.refresh();
+  assert.equal(h.requests.length,started+1);
+  assert.equal(attempts,2);
+  draft={version_id:"v2",source_id:"B"};
+  h.api.syncGddThread();
+  assert.equal(h.last().body.source_id,"B");
+  h.last().resolve({...current,source:b});
+  await next();
+});
+
 test("a synchronous assessment lock blocks another submission before the first read",async()=>{
   const h=await panel(current);
   h.get("rule-checks").beginRefresh=()=>false;

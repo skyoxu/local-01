@@ -38,6 +38,25 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
   let options = new Map();
   let displayed, fingerprint, activeInputs, controller, chosen, thread;
   const awaiting = new Set();
+  // ADR-0055. Finish existing reads before replacing the head. Never poll the retired source again.
+  api.withDraftSave = async (projectId, owner, version, save) => {
+    const draft = api.gddGuide?.()?.drafts?.[0];
+    const loading = controller;
+    if (!loading || displayed?.projectId !== projectId || thread !== owner ||
+        !draft || draft.version_id !== version || picker.value !== draft.source_id) return save();
+    if (loading.saving) throw new Error("正在保存，请先核对本稿。");
+    loading.saving = true;
+    try {
+      await Promise.allSettled([...loading.reads]);
+      if (loading !== controller || api.gddGuide?.()?.drafts?.[0]?.version_id !== version)
+        throw new Error("工作稿已变化，请重新核对。");
+      const saved = await save();
+      loading.retired = true;
+      return saved;
+    } finally {
+      loading.saving = false;
+    }
+  };
   // Earlier caches mixed automatic defaults with explicit choices. Only pin deliberate selections.
   const key = () => "local01.evidenceChoice." + displayed.projectId + (api.cacheScope || "") +
     (thread ? "." + thread : "");
@@ -248,12 +267,13 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
     if (!force && !refresh && !changed) return;
     if (changed) {
       fingerprint = key;
-      controller = { turn: 0, pending: false, view: undefined };
+      controller = { turn: 0, pending: false, view: undefined, reads: new Set() };
       output.replaceChildren();
       status("正在读取核验记录");
       summary(undefined, options.get(picker.value));
     }
     const loading = controller;
+    if (!loading || loading.saving || loading.retired) return;
     if (!force && (loading.pending || (request.checkingGdd===picker.value && !changed))) return;
     const turn = ++loading.turn;
     loading.pending = true;
@@ -261,7 +281,10 @@ function bindRuleChecks(document, api, selectedProject, openRequest, isCurrent) 
       picker.value === (parameters.source_id ?? "");
     const current = () => selected() && turn === loading.turn;
     try {
-      const result = await api("/api/projects/execution/gdd-checks", parameters);
+      const read = api("/api/projects/execution/gdd-checks", parameters);
+      loading.reads.add(read);
+      let result;
+      try { result = await read; } finally { loading.reads.delete(read); }
       if (!current()) return;
       if (!matches(request, parameters, result) || result.project_revision < revision) {
         throw new Error("所选修订与核验记录不匹配。");

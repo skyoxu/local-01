@@ -9,9 +9,20 @@ async function run({bootstrap,original,other,note}){
   let stage="open Harbor";
   const errors=[],writes=[],failed=[];
   page.on("pageerror",e=>errors.push((e.stack||e.message).slice(0,240)));
-  page.on("response",r=>{if(!r.ok()&&r.url().includes("/api/"))failed.push([r.url().split("/").pop(),r.status()])});
+  const initial=new WeakMap();
+  page.on("response",async r=>{
+    if(!r.ok()&&r.url().includes("/api/")){
+      const record=[r.url().split("/").pop(),r.status(),initial.get(r.request()),stage];
+      failed.push(record);
+      record.push((await r.json().catch(()=>null))?.error?.code);
+    }
+  });
   const observed=[];
   page.on("request",r=>{
+    if(r.url().endsWith("/gdd-checks")){
+      const {thread_id,source_id}=r.postDataJSON();
+      initial.set(r,[stage,thread_id?.slice(0,7),source_id?.slice(0,7)]);
+    }
     if(/delivery|gdd-check|check-gdd|rule-check/.test(r.url())&&r.method()==="POST")
       observed.push([r.url().split("/").pop(),r.postDataJSON()?.thread_id?.slice(0,7)]);
     if(/\/(send|resume|run|revise|preflight|confirm|export|fork|select)$/.test(r.url()))
