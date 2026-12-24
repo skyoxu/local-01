@@ -395,7 +395,8 @@ test("GDD input rejects ambiguous history until the owning thread supplies one e
 test("a further GDD generation needs consent before sending and cancellation keeps the prompt",async()=>{
   const page=browser(), item={filename:"Tide.md",version_id:"a".repeat(64),ready:true};
   page.chat.update();
-  await page.response({guide_inputs:{briefs:[item],drafts:[item]}});
+  const draft = {...item,version_id:"b".repeat(64)};
+  await page.response({guide_inputs:{briefs:[item],drafts:[draft]}});
   choose(page,"design");
   write(page,"生成 GDD");
   page.get("-form").trigger("submit");
@@ -405,6 +406,17 @@ test("a further GDD generation needs consent before sending and cancellation kee
   page.get("-form").trigger("submit");
   assert.equal(page.calls.length,1);
   assert.equal(page.calls[0].body.design_selection.brief,item.version_id);
+  assert.equal(page.calls[0].body.design_selection.replace_gdd,draft.version_id);
+});
+
+test("a new brief request pins the visible previous brief",async()=>{
+  const page=browser(), item={filename:"Brief.md",version_id:"c".repeat(64)};
+  page.chat.update();
+  await page.response({guide_inputs:{briefs:[item],drafts:[]}});
+  choose(page,"design");
+  write(page,"创建游戏简报");
+  page.get("-form").trigger("submit");
+  assert.equal(page.calls[0].body.design_selection.replace_brief,item.version_id);
 });
 
 test("A new verified head in the current thread supersedes its previous brief", async () => {

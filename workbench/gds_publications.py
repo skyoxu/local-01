@@ -40,11 +40,27 @@ def timestamped(name, saved):
     return f"{stem}-{utc_stamp(saved)}.{extension}"
 
 
+def _generation_current(db, scope, task_id):
+    """Compare in the publication transaction, before this result enters catalog replay."""
+    from . import artifact_catalog, guide_inputs, project_chat_context
+    owner = artifact_names.initial_task(artifact_names.replacement_parents(db, scope), task_id)
+    context = project_chat_context.read(db, scope, owner)
+    if context is None:
+        return True  # Standalone generation has no chat context.
+    thread = artifact_catalog._origins(db, scope).get(owner)
+    expected = context.get("accepted_heads")
+    return bool(thread and guide_inputs._heads(db, scope, thread) == expected)
+
+
 def publish(db, scope, task_id, projection):
     """Keep the task receipt, group and every member in the caller's single write transaction."""
     staged = "candidate_refs" in projection and "source_contract" in projection
     if staged:
         projection = {**projection, "lineage_version": 2}
+        generates = any(ref["name"] in ("brief.md", "gdd.md") for ref in projection["candidate_refs"])
+        if generates and projection["current_revision"] and not _generation_current(db, scope, task_id):
+            # Preserve the late native receipt, without adopting it or dispatching evidence.
+            projection["current_revision"] = False
     identity = projection["result_id"]
     db.execute(
         """INSERT INTO executor_parent_result (workspace_id, project_id, task_id, result_id, payload)

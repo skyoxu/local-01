@@ -384,7 +384,14 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
         delivery(state).gaps?.some(g=>g.location===(text.trim()==="创建叙事"?"narrative":"ux")))
       return deliveryBranch(state, text, delivery(state), notice);
     const briefRequest = /(?:新建|创建|生成|编写|制作|整理|起草|撰写|写|\b(?:create|draft|write|generate|prepare)\b)([^，。！？,;；!?\n]*?)(?:简报|\bbrief\b)(?!中的|里的|的)/i.exec(text);
-    if (briefRequest && !/根据|基于|利用|参考|使用|按照|针对|借助|\b(?:from|for|using|based on)\b/i.test(briefRequest[1])) return kind;
+    if (briefRequest && !/根据|基于|利用|参考|使用|按照|针对|借助|\b(?:from|for|using|based on)\b/i.test(briefRequest[1])) {
+      const current = state.guideInputs?.briefs;
+      if (kind === "design" && current?.length === 1) {
+        state.designSelection = {replace_brief:current[0].version_id};
+        if (state.useOriginal) state.useOriginal.replace_brief = current[0].version_id;
+      }
+      return kind;
+    }
     if (kind === "design" && state.guideInputs && guideCreatesGDD(text)) {
       const brief = document.getElementById("guide-brief").value;
       if (!brief) {
@@ -398,7 +405,8 @@ function bindProjectChatGuide(document, api, active, getScope, refresh, recallRe
           return;
         }
       }
-      state.designSelection = {brief};
+      const existing = state.guideInputs.drafts?.[0];
+      state.designSelection = existing ? {brief, replace_gdd:existing.version_id} : {brief};
     } else if (kind === "design" && state.guideInputs && /叙事|视觉|交互|\bnarrative\b|\bux\b/i.test(text) &&
         !/头脑风暴|brainstorm|validate|\bprd\b/i.test(text)) {
       const draft = document.getElementById("guide-draft").value;

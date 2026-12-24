@@ -73,12 +73,15 @@ def selection(body, kind):
     if "design_selection" not in body:
         return None
     item = body["design_selection"]
-    if kind == "design" and isinstance(item, dict) and item.keys() == {"original_gdd"}:
-        from .execution_intent import _operation
-        return {"original_gdd": _operation({"operation_id": item["original_gdd"]})}
-    if (kind != "design" or not isinstance(item, dict) or item.keys() not in ({"brief"}, {"draft"}, {"draft", "delivery_brief"})
-            or any(not isinstance(v, str) or not re.fullmatch("[a-f0-9]{64}", v) for v in item.values())):
+    allowed = ({"brief"}, {"brief", "replace_gdd"}, {"replace_brief"}, {"original_gdd"}, {"original_gdd", "replace_brief"},
+               {"draft"}, {"draft", "delivery_brief"})
+    if (kind != "design" or not isinstance(item, dict) or item.keys() not in allowed
+            or any(not isinstance(v, str) or not re.fullmatch("[a-f0-9]{64}", v)
+                   for k, v in item.items() if k != "original_gdd")):
         raise ProjectError("invalid_request", "Choose a design input in the design workflow.")
+    if "original_gdd" in item:
+        from .execution_intent import _operation
+        return {**item, "original_gdd": _operation({"operation_id": item["original_gdd"]})}
     return item
 
 
@@ -169,13 +172,12 @@ def _delivery_branch(db, scope, project, selected, thread):
 
 def prepare(db, scope, turn, context, guided, selected):
     thread = turn["thread_id"] if "thread_id" in turn.keys() else None
-    if brief_progress.creates_brief(turn["text"]) or selected and "original_gdd" in selected:
-        _check_brief_lock(db, scope, thread)
     if selected and "original_gdd" in selected:
         from .original_gdd import first_source
         if _target(turn["text"], guided) != brief_progress.ID:
             raise ProjectError("design_target_required", "Use original draft analysis only for a brief.")
         context["guide"] = {"target": brief_progress.ID, "selection": selected}
+        context["accepted_heads"] = _accept(db, scope, thread, brief_progress.ID, selected)
         context["original_gdd_analysis"] = first_source(db, scope, turn, selected["original_gdd"])
         return
     if public_check(turn["text"], selected):
@@ -185,9 +187,15 @@ def prepare(db, scope, turn, context, guided, selected):
     if guided or target:
         context["guide"] = {"target": target}
     if selected:
-        if not (target == "gds-gdd" and "brief" in selected or target in design_drafts.BRANCHES and "draft" in selected):
+        if not (target == "gds-gdd" and "brief" in selected or target in design_drafts.BRANCHES and "draft" in selected
+                or target == brief_progress.ID and "replace_brief" in selected):
             raise ProjectError("design_target_required", "Select a brief only when requesting a GDD.")
         context["guide"]["selection"] = selected
+    if target in (brief_progress.ID, "gds-gdd"):
+        context["accepted_heads"] = _accept(db, scope, thread, target, selected)
+    elif target is None:
+        # The model may propose generation later. Do not turn an unguided request into guided mode.
+        context["accepted_heads"] = _heads(db, scope, thread)
     if target == "gds-gdd":
         context["guide"]["gdd_brief"] = _brief(db, scope, thread, (selected or {}).get("brief"))
     elif target in design_drafts.BRANCHES:
@@ -216,11 +224,21 @@ def matches(db, scope, turn, selected):
     return saved.get("guide", {}).get("selection") == selected
 
 
-def _check_brief_lock(db, scope, thread):
+def _heads(db, scope, thread):
     from .edition_scope import bind, current
     with bind(thread):
-        if current(db, scope)["gdd"]:
-            raise ProjectError("brief_locked", "A GDD already locks this conversation's brief.")
+        active = current(db, scope)
+    return {key: active[key] for key in ("brief", "gdd")}
+
+
+def _accept(db, scope, thread, target, selected):
+    heads = _heads(db, scope, thread)
+    if target == brief_progress.ID and heads["gdd"]:
+        raise ProjectError("brief_locked", "A GDD already locks this conversation's brief.")
+    kind = "brief" if target == brief_progress.ID else "gdd"
+    if heads[kind] != (selected or {}).get("replace_" + kind):
+        raise ProjectError("design_draft_changed", "Reopen the current document before regenerating it.")
+    return heads
 
 
 def _external(db, scope):
@@ -249,8 +267,8 @@ def _brief(db, scope, thread, supplied=None):
 def verify_saved(db, scope, turn, guide):
     """A pending design request cannot use a superseded input after editing or restoring."""
     thread = turn["thread_id"]
-    if guide.get("target") == brief_progress.ID:
-        _check_brief_lock(db, scope, thread)
+    if guide.get("target") in (brief_progress.ID, "gds-gdd"):
+        _accept(db, scope, thread, guide["target"], guide.get("selection"))
     if guide.get("gdd_brief") and _brief(db, scope, thread, guide["gdd_brief"]["version_id"]) != guide["gdd_brief"]:
         raise ProjectError("gdd_brief_changed", "The brief changed since this request.")
     if guide.get("draft") and not _external(db, scope):
@@ -274,8 +292,10 @@ def delegated_brief(db, scope, main_task_id, request):
     project = db.execute("SELECT * FROM project WHERE singleton=1").fetchone()
     if request.source_id and not _external(db, scope) and request.source_id != source_id(db, scope, project, thread):
         raise ProjectError("design_draft_changed", "Choose this conversation's current GDD.")
-    if request.id == brief_progress.ID:
-        _check_brief_lock(db, scope, thread)
+    if request.id in (brief_progress.ID, "gds-gdd") and request.mode != "validate" and request.id != guide.get("target"):
+        active = _accept(db, scope, thread, request.id, guide.get("selection"))
+        if context.get("accepted_heads") != active:
+            raise ProjectError("design_draft_changed", "The working version changed before delegation.")
     if request.id == "gds-gdd" and request.mode != "validate" and not guide.get("gdd_brief"):
         return _brief(db, scope, thread)["version_id"]
     if guide.get("draft"):
