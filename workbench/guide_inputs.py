@@ -14,13 +14,16 @@ def choices(db, scope, project, *, thread=None, interview_worker=None):
 
     items, _ = history(db, scope, project)
     from .working_versions import heads
-    from .edition_scope import materials
+    from .edition_scope import materials, standalone
+    from .gdd_editions import archived
     from .delivery_inheritance import prior
     from .artifact_mentions import _design
     active = heads(items, thread)
+    external = standalone(db, scope, items)
+    hidden = archived(items) if external else set()
     rows = {}
     for i in items.values():
-        if i["version_id"] != active["gdd"]:
+        if i["version_id"] in hidden or (not external and i["version_id"] != active["gdd"]):
             continue
         key = i.get("design_id")
         if i["native_name"] == "gdd.md" and i["publication"] == "manual":
@@ -35,7 +38,7 @@ def choices(db, scope, project, *, thread=None, interview_worker=None):
                 continue
             document = gds_sources.select_design_input(db, scope[1], design["revision"], design["id"], scope[0])[0]
             brief = design_drafts.brief_lineage(db, scope, items, item)
-            verified = bool(brief and brief["version_id"] == active["brief"])
+            verified = bool(brief and (external or brief["version_id"] == active["brief"]))
             # AD-6/9. A suggestion or an old task is not a published branch of this draft.
             editions = {design["id"], *filter(None, (_design(scope, old) for old in prior(items, item)))}
             narrative = any(i.get("thread_id") == thread and i["native_name"] == "narrative-design.md" and i.get("source_id") in editions
@@ -51,7 +54,7 @@ def choices(db, scope, project, *, thread=None, interview_worker=None):
                            "sha256": document.sha256, "brief_verified": verified,
                            "ready": status == "ready"})
     result = {"briefs": [gds_sources.brief_reference(i) for i in gds_sources.brief_choices(items)
-                         if i["version_id"] == active["brief"]], "drafts": drafts}
+                         if external or i["version_id"] == active["brief"]], "drafts": drafts}
     if interview_worker is not None:
         from .guided_grill import views
         owned = materials(scope, items, thread)
@@ -142,6 +145,17 @@ def _delivery_branch(db, scope, project, selected, thread):
         return
     from . import artifact_revisions, delivery_tree, working_versions
     items, _ = artifact_revisions.history(db, scope, project)
+    from .edition_scope import standalone
+    if standalone(db, scope, items):
+        from .delivery_selection import active
+        state = active(db, scope)
+        pin = state["pins"].get("brief")
+        root = delivery_tree.roots(scope, items).get(state["root_id"])
+        if (not root or state["root_id"] != selected["draft"] or not pin
+                or pin["id"] != selected["delivery_brief"]
+                or delivery_tree.brief_choices(db, scope, items, root).get(pin["id"]) != pin):
+            raise ProjectError("design_draft_changed", "Recheck the standalone delivery selection.")
+        return
     head = working_versions.heads(items, thread)
     root = delivery_tree.roots(scope, items).get(head["gdd"])
     if (not root or head["gdd"] != selected["draft"] or head["brief"] != selected["delivery_brief"]
@@ -205,7 +219,19 @@ def _check_brief_lock(db, scope, thread):
             raise ProjectError("brief_locked", "A GDD already locks this conversation's brief.")
 
 
+def _external(db, scope):
+    # ADR-0055. Standalone import tools have no Studio thread. Never infer one from an imported file.
+    from . import artifact_revisions, edition_scope, operation_access
+    if operation_access.browser_action():
+        return False
+    project = db.execute("SELECT * FROM project WHERE singleton=1").fetchone()
+    items, _ = artifact_revisions.history(db, scope, project)
+    return edition_scope.standalone(db, scope, items)
+
+
 def _brief(db, scope, thread, supplied=None):
+    if _external(db, scope):
+        return gds_sources.select_brief(db, scope, supplied)[0]
     from .edition_scope import bind, current
     with bind(thread):
         key = current(db, scope)["brief"]
@@ -221,9 +247,9 @@ def verify_saved(db, scope, turn, guide):
     thread = turn["thread_id"]
     if guide.get("target") == brief_progress.ID:
         _check_brief_lock(db, scope, thread)
-    if guide.get("gdd_brief") and _brief(db, scope, thread) != guide["gdd_brief"]:
+    if guide.get("gdd_brief") and _brief(db, scope, thread, guide["gdd_brief"]["version_id"]) != guide["gdd_brief"]:
         raise ProjectError("gdd_brief_changed", "The brief changed since this request.")
-    if guide.get("draft"):
+    if guide.get("draft") and not _external(db, scope):
         from .edition_scope import bind, current
         with bind(thread):
             if current(db, scope)["gdd"] != guide["draft"]["version_id"]:
@@ -242,7 +268,7 @@ def delegated_brief(db, scope, main_task_id, request):
     guide = context.get("guide", {})
     verify_saved(db, scope, {"thread_id": thread}, guide)
     project = db.execute("SELECT * FROM project WHERE singleton=1").fetchone()
-    if request.source_id and request.source_id != source_id(db, scope, project, thread):
+    if request.source_id and not _external(db, scope) and request.source_id != source_id(db, scope, project, thread):
         raise ProjectError("design_draft_changed", "Choose this conversation's current GDD.")
     if request.id == brief_progress.ID:
         _check_brief_lock(db, scope, thread)
