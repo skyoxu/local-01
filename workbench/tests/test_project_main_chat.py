@@ -103,12 +103,23 @@ class ProjectMainConversationTests(unittest.TestCase):
             with self.assertRaises(ProjectError) as stale:
                 self.send(instance, harbor, "wrong", "Stale empty default.", main=True)
             self.assertEqual(stale.exception.code, "session_mismatch")
+            # ADR-0055. Each selected conversation can now send as main. Only its own turn can resume.
             with self.assertRaises(ProjectError) as foreign:
-                self.send(instance, harbor, "wrong", "Selected the archive.", second["thread_id"],
-                          previous_operation="archive", main=True)
-            self.assertEqual(foreign.exception.code, "session_mismatch")
+                self.send(instance, self.project(instance, "Other"), "wrong", "Different project.",
+                          second["thread_id"], previous_operation="archive", main=True)
+            self.assertEqual(foreign.exception.code, "unknown_chat_thread")
+            with self.assertRaises(ProjectError) as mixed:
+                self.send(instance, harbor, "mixed", "Different thread.", second["thread_id"],
+                          previous_operation="original", main=True)
+            self.assertEqual(mixed.exception.code, "session_mismatch")
+            continued = self.send(instance, harbor, "resume", "Continue here.", second["thread_id"],
+                                  previous_operation="archive", main=True)
+            self.assertEqual(continued["task"]["task_id"], second["task"]["task_id"])
+            self.assertEqual(self.finished(instance, harbor, "resume")["task"]["status"], "completed")
+            replay = self.send(instance, harbor, "archive", "Another conversation.", main=True)
+            self.assertEqual(replay["thread_id"], second["thread_id"])
             with self.assertRaises(ProjectError) as reused:
-                self.send(instance, harbor, "archive", "Another conversation.", main=True)
+                self.send(instance, harbor, "archive", "Different content.", main=True)
             self.assertEqual(reused.exception.code, "operation_conflict")
         with self.service(adapter) as instance:
             active = self.post(instance, HISTORY_ROUTE, **harbor)
@@ -117,7 +128,7 @@ class ProjectMainConversationTests(unittest.TestCase):
             self.assertEqual([turn["operation_id"] for turn in active["turns"]], ["original"])
             self.assertEqual({row["thread_id"] for row in active["threads"]}, {first["thread_id"], second["thread_id"]})
             archive = self.post(instance, HISTORY_ROUTE, **harbor, thread_id=second["thread_id"])
-            self.assertEqual([turn["operation_id"] for turn in archive["turns"]], ["archive"])
+            self.assertEqual([turn["operation_id"] for turn in archive["turns"]], ["archive", "resume"])
 
     def test_fresh_http_service_delivers_the_chat_scripts_linked_by_the_workbench(self):
         with self.service(None) as instance, closing(HTTPConnection("127.0.0.1", instance.port, timeout=5)) as http:
