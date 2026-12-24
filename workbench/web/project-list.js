@@ -273,14 +273,15 @@ function projectProgress(project, { guide:ownedGuide, ownTasks, revision, review
   const guide = ownedGuide??options.guide_inputs;
   const draft = guide?.drafts?.find(d => tree ? d.version_id === tree.root_id :
     d.source_id === designSource && d.version_id === draftVersion);
+  const sourceRevision = draft?.source_revision ?? revision;
   if (tree) {
     if (!draft || !result.draft || tree.snapshot_id || result.sign || tree.source &&
-        (tree.source.id !== draft.source_id || tree.source.sha256 !== draft.sha256 || tree.source.revision !== revision)) return result;
+        (tree.source.id !== draft.source_id || tree.source.sha256 !== draft.sha256 || tree.source.revision !== sourceRevision)) return result;
     designSource = draft.source_id;
     draftVersion = draft.version_id;
   }
   const current = view => draft && view?.project_id === project.id && view.project_revision === revision &&
-    view.source?.id === designSource && view.source.revision === revision && view.source.sha256 === draft.sha256;
+    view.source?.id === designSource && view.source.revision === sourceRevision && view.source.sha256 === draft.sha256;
   const evidence = current(checks) && checks.source_status === "current" &&
     checks.save_evidence?.version_id === draftVersion ? checks.save_evidence : null;
   if (!tree) {
@@ -306,7 +307,10 @@ function projectProgress(project, { guide:ownedGuide, ownTasks, revision, review
   }
   const active = ["starting", "session_ready", "running", "stopping"];
   for (const task of tasks) {
-    if (task.project_id !== project.id || task.base_revision !== revision || task.option_current === false) continue;
+    if (task.project_id !== project.id || task.option_current === false) continue;
+    const taskSource = task.mechanics?.source_id || task.gds?.checkpoint?.branch_input?.source_id || task.gds?.source_id;
+    if (task.base_revision !== revision &&
+        !(taskSource && taskSource === draft?.source_id && task.base_revision === sourceRevision)) continue;
     const window = task.choice_window;
     if (window && (window.revision !== revision || options.choices[window.scope]?.generation !== window.generation)) continue;
     const gds = task.gds;
@@ -317,8 +321,7 @@ function projectProgress(project, { guide:ownedGuide, ownTasks, revision, review
       if(ownTasks&&!ownTasks.includes(task.task_id))continue;
       if (draft || designSource === null || key === "draft" &&
           (!briefVersion || gds.checkpoint?.gdd_brief?.version_id !== briefVersion)) continue;
-    } else if (!draft || (task.mechanics?.source_id || gds?.checkpoint?.branch_input?.source_id || gds?.source_id) !== designSource)
-      continue;
+    } else if (!draft || taskSource !== designSource) continue;
     if (active.includes(task.status)) result[key] = "active";
     else if (task.status === "awaiting_answer" && !result[key]) result[key] = "answer";
   }

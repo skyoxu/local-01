@@ -294,7 +294,7 @@ function currentMechanicsJob(state, projectId, draft) {
   const check = state.checks;
   return draft && check?.project_id === projectId && check.project_revision === state.revision &&
     check.source_status === "current" && check.source?.id === draft.source_id && check.source.sha256 === draft.sha256 &&
-    check.source.revision === state.revision && check.save_evidence?.version_id === draft.version_id ?
+    check.source.revision === (draft.source_revision ?? state.revision) && check.save_evidence?.version_id === draft.version_id ?
     check.save_evidence.jobs.find(j=>j.kind==="mechanics") : undefined;
 }
 

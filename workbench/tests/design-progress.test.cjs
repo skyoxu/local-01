@@ -38,6 +38,39 @@ function flow(){
   return {list,view,row,next,progress,draft,checks,narrative,job,needs:ctx.needsFullMechanics};
 }
 
+test("a project note keeps current draft progress without accepting another revision",()=>{
+  const {list,view,row,checks,draft}=flow();
+  draft.source_revision=0;
+  checks.source.revision=0;
+  const inspection={projectId:"one",id:"A",current:true,revision:0};
+  const uxReads=[];
+  list.uxFor=(project,revision)=>{uxReads.push([project,revision]);};
+  list.observe({inspection});
+  assert.equal(view().version,"first");
+  assert.deepEqual(uxReads.at(-1),["one",0]);
+  assert.equal(row("mechanics").dataset.status,"answer");
+  assert.equal(view().mechanic.state,"completed");
+  const task={project_id:"one",base_revision:0,status:"running",mechanics:{source_id:"A"}};
+  list.observe({tasks:[task]});
+  assert.equal(row("mechanics").dataset.status,"active");
+  list.observe({tasks:[{...task,mechanics:{source_id:"B"}}]});
+  assert.equal(row("mechanics").dataset.status,"answer");
+  const delivery={project_id:"one",root_id:"first",root:{filename:"a.md"},source:{...checks.source},
+    pins:{brief:{}},gaps:[{location:"ux"}],direction:{},eligible:false};
+  list.observe({delivery});
+  assert.equal(row("mechanics").dataset.status,"answer");
+  for(const invalid of [{revision:3},{id:"B"},{sha256:"different"}]){
+    list.observe({checks:{...checks,source:{...checks.source,...invalid}}});
+    assert.equal(row("mechanics").dataset.status,"waiting");
+    assert.equal(view().mechanic,undefined);
+  }
+  list.observe({checks,inspection:{...inspection,revision:3},delivery:null});
+  assert.equal(view(),undefined);
+  list.observe({checks:{...checks,project_revision:2},inspection});
+  assert.equal(row("mechanics").dataset.status,"waiting");
+  assert.equal(view().mechanic,undefined);
+});
+
 test("oversized mechanics explains the saved source instead of offering a retry",()=>{
   const {list,job,next}=flow();
   Object.assign(job,{state:"failed",diagnostic:"mechanics_input_too_large",retry:true,task_id:null});

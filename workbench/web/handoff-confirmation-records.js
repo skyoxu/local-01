@@ -178,16 +178,18 @@ function bindProjectProgress(document) {
     const narrative = delivery ? delivery.narrative?.choice === "enabled" : valid && options.choices?.narrative?.choice === "enabled";
     // Inspection changes the read-only projection, never the next generation request.
     const inspected = state.inspection?.projectId === selected.id && state.inspection;
-    const historical = inspected && (!inspected.current || inspected.revision !== state.revision);
-    const draft = valid && !historical && (state.guide??options.guide_inputs)?.drafts?.find(d => inspected
+    const selectedDraft = valid && (state.guide??options.guide_inputs)?.drafts?.find(d => inspected
       ? d.source_id === inspected.id : d.source_id === state.designSource && d.version_id === state.draftVersion);
+    const historical = inspected && (!inspected.current ||
+      inspected.revision !== (selectedDraft?.source_revision ?? state.revision));
+    const draft = !historical && selectedDraft;
     const projection = inspected ? {...state, designSource:draft?.source_id ?? null,
       draftVersion:draft?.version_id, briefVersion:undefined} : state;
     const progress = projectProgress(selected, projection);
     const needsMechanics = !!draft && draft.source_id===state.designSource &&
       needsFullMechanics(state.delivery,selected.id,draft);
     if (needsMechanics && ["answer","done"].includes(progress.mechanics)) delete progress.mechanics;
-    const ux = draft && list.uxFor?.(selected.id,state.revision,draft,state.tasks);
+    const ux = draft && list.uxFor?.(selected.id,draft.source_revision ?? state.revision,draft,state.tasks);
     const uxBusy = ["active","answer"].includes(progress.direction);
     if (ux && !uxBusy) progress.direction = "done";
     if (!delivery && !inspected && valid && state.designSource === null && options.guide_inputs?.drafts?.length) progress.draft = "active";
