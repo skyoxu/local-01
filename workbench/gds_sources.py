@@ -232,9 +232,7 @@ def list_design_inputs(connection: Connection, project_id: str, workspace_id: st
     history = {_source_id(project_id, "generated", key) for key in archived(catalog)}
     owners = {_source_id(project_id, "generated", key): item["thread_id"]
               for key, item in catalog.items() if item["native_name"] == "gdd.md" and item["thread_id"]}
-    # Keep every readable original. Send the same edit decision used by intake, mechanics and pillars.
-    accepted, generated = eligible_edits(connection, inputs, None)
-    eligible = {item["id"] for item in (*accepted, *generated)}
+    eligible = {item["id"] for item in _current_sources(connection, project_id, inputs, catalog)}
     for item in inputs:
         if item["id"] in owners:
             item["thread_id"] = owners[item["id"]]
@@ -244,8 +242,27 @@ def list_design_inputs(connection: Connection, project_id: str, workspace_id: st
 
 
 def current_design_inputs(connection: Connection, project_id: str, workspace_id: str | None) -> list[dict]:
-    accepted, candidates = design_edit_inputs(connection, project_id, workspace_id)
-    return [*accepted, *candidates]
+    catalog = {}
+    inputs = _verified_inputs(connection, project_id, workspace_id, catalog=catalog)
+    return _current_sources(connection, project_id, inputs, catalog)
+
+
+def _current_sources(connection, project_id, inputs, catalog):
+    """ADR-0055. A note or another conversation's save cannot supersede a verified working head."""
+    from .working_versions import _verified, heads
+
+    accepted, candidates = eligible_edits(connection, inputs, None)
+    owners = {_source_id(project_id, "generated", key): item["thread_id"]
+              for key, item in catalog.items() if item["native_name"] == "gdd.md" and item.get("thread_id")}
+    if not owners:
+        return [*accepted, *candidates]
+    valid = _verified(catalog)
+    current = {_source_id(project_id, "generated", key) for owner in set(owners.values())
+               if (key := heads(catalog, owner, available=valid)["gdd"])}
+    # Retain the accepted TXT boundary and standalone import rules. Never promote archived siblings.
+    boundary = _txt_boundary(connection, None)
+    current.update(i["id"] for i in candidates if i["id"] not in owners)
+    return [*accepted, *(i for i in inputs if i["id"] in current and i["revision"] >= boundary)]
 
 
 def design_edit_inputs(connection, project_id, workspace_id, revision=None):

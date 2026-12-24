@@ -49,6 +49,40 @@ class EditionConsumers(editions.CatalogFixture):
             self.assertFalse(view["eligible"])
         self.assertEqual(len(self.calls), 2)
 
+    def test_note_then_copy_and_edit_do_not_demote_another_thread(self):
+        from workbench import gds_sources
+        from workbench.intake import IntakeContent, IntakeSubmission
+
+        owner = self.seed()
+        original, = self.guide(owner)["drafts"]
+        source = dict(thread_id=owner, source_id=original["source_id"], source_revision=0)
+        self.request(rule_checks.CHECK_ROUTE, operation_id="first", base_revision=0, **source)
+        self.index.submit_intake("Harbor", self.harbor["id"], IntakeSubmission("note", 0, IntakeContent.chat("Note.")))
+        copy = self.create("copy", self.source(owner))
+        self.assertEqual(self.guide(owner)["drafts"], [original])
+        self.assertEqual(original["source_revision"], 0)
+        copied, = self.guide(copy)["drafts"]
+        self.assertEqual(copied["source_revision"], 1)
+        self.assertNotEqual(copied["source_id"], original["source_id"])
+        before = self.original(copied)
+        editions.WorkingVersions.edit(self, copy, before, "edit", before["markdown"] + "\nLocal addition.")
+        updated, = self.guide(copy)["drafts"]
+        self.assertEqual(self.guide(owner)["drafts"], [original])
+        tree = self.tree(owner)
+        self.assertEqual(tree["root_id"], original["version_id"])
+        self.assertFalse(any(g["actual"] == "historical" for g in tree["gaps"]))
+        current = self.request(rule_checks.CHECK_VIEW_ROUTE, **source)
+        self.assertEqual((current["project_revision"], current["source_status"], len(current["history"])),
+                         (1, "current", 1))
+        self.request(rule_checks.CHECK_ROUTE, operation_id="again", base_revision=1, **source)
+        archived = dict(thread_id=copy, source_id=copied["source_id"], source_revision=1)
+        with self.assertRaises(ProjectError):
+            self.request(rule_checks.CHECK_ROUTE, operation_id="old", base_revision=1, **archived)
+        with self.index.project_observation("Harbor", self.harbor["id"]) as (db, project, path, _):
+            available = gds_sources.current_design_inputs(db, self.harbor["id"], self.workspace.id)
+            self.assertEqual({i["id"] for i in available}, {original["source_id"], updated["source_id"]})
+        self.assertEqual(len(self.calls), 2)
+
     def test_mismatched_heads_rejected_before_conversation_and_review(self):
         owner = self.seed()
         copied = self.create("copy", self.source(owner))

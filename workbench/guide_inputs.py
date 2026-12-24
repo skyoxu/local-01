@@ -34,7 +34,7 @@ def choices(db, scope, project, *, thread=None, interview_worker=None):
     if rows:
         for design in gds_sources.current_design_inputs(db, scope[1], scope[0]):
             item = rows.get(design["id"])
-            if not item or design["revision"] != project["revision"]:
+            if not item or (external and design["revision"] != project["revision"]):
                 continue
             document = gds_sources.select_design_input(db, scope[1], design["revision"], design["id"], scope[0])[0]
             brief = design_drafts.brief_lineage(db, scope, items, item)
@@ -50,7 +50,8 @@ def choices(db, scope, project, *, thread=None, interview_worker=None):
             status = "needs_brief" if not verified else "needs_content" if missing else "ready"
             drafts.append({"stage_status": status, "missing_fields": missing,
                            "direction_ready": not _direction_blockers(visual, None), "narrative_ready": narrative,
-                           "source_id": design["id"], "version_id": item["version_id"], "filename": item["filename"],
+                           "source_id": design["id"], "source_revision": design["revision"],
+                           "version_id": item["version_id"], "filename": item["filename"],
                            "sha256": document.sha256, "brief_verified": verified,
                            "ready": status == "ready"})
     result = {"briefs": [gds_sources.brief_reference(i) for i in gds_sources.brief_choices(items)
