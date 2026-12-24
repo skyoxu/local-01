@@ -2,7 +2,7 @@
 const {chromium}=require(process.cwd()+"/logs/local01/tooling/browser-test/node_modules/playwright-core");
 const assert=require("node:assert/strict");
 const input=require("node:readline").createInterface({input:process.stdin});
-async function run({bootstrap,original,other}){
+async function run({bootstrap,original,other,note}){
   const browser=await chromium.launch({channel:"msedge",headless:true,chromiumSandbox:true});
   const page=await browser.newPage({viewport:{width:1530,height:960}});
   page.setDefaultTimeout(9000);
@@ -43,6 +43,31 @@ async function run({bootstrap,original,other}){
       await summary();
       await panel(id).waitFor();
     };
+    if(note){
+      const done=at('#project-flow [data-step="mechanics"][data-status="done"]');
+      const source=at('#rule-check-source');
+      stage="original after unrelated note and copy";
+      await open(original);
+      await done.waitFor();
+      const ownerSource=await source.inputValue();
+      assert.ok(ownerSource);
+      stage="check detached copy";
+      await open(other);
+      await page.waitForFunction(key=>{
+        const current=document.querySelector("#rule-check-source")?.value;
+        const state=document.querySelector('#project-flow [data-step="mechanics"]')?.dataset.status;
+        return current&&current!==key&&state&&state!=="done";
+      },ownerSource);
+      stage="return to original after unrelated note";
+      await open(original);
+      await done.waitFor();
+      assert.equal(await source.inputValue(),ownerSource);
+      assert.deepEqual(writes,[]);
+      assert.deepEqual(errors,[]);
+      assert.deepEqual(failed,[]);
+      console.log(JSON.stringify(await report()));
+      return;
+    }
     const doc=(id,kind)=>panel(id).locator('[data-document="'+kind+'"]');
     const editor=at(".ls-edition-editor");
     const text=editor.locator('textarea[aria-label="正文"]');

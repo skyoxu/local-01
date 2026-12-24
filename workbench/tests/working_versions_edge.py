@@ -63,17 +63,41 @@ def prepare(server, counts):
     return post, original, other, send
 
 
-def run():
+def note_case(server, post, root, original):
+    from workbench import artifact_revisions, delivery_selection
+    from workbench.intake import INTAKE_ROUTE
+
+    directory = post(artifact_catalog.LIST_ROUTE)
+    snapshot = next(i for i in directory["versions"] if i["thread_id"] == original)
+    post(INTAKE_ROUTE, operation_id="note", base_revision=0, kind="chat", text="Unrelated project note.")
+    source = {k: snapshot[k] for k in ("thread_id", "brief", "gdd")}
+    copy = post(artifact_revisions.ROUTE, action="create", operation_id="copy",
+                title="Copy after note", source=source)["thread_id"]
+    for owner in (original, copy):
+        drafts = post(project_chat.HISTORY_ROUTE, thread_id=owner)["guide_inputs"]["drafts"]
+        tree = post(delivery_selection.READ, thread_id=owner)
+        assert len(drafts) == 1 and drafts[0]["version_id"] == tree["root_id"]
+        assert all(g["actual"] != "historical" for g in tree["gaps"])
+        assert ("mechanics" in tree["pins"]) == (owner == original)
+    report = harness(server, "versions-note", root/"profile", lambda *_: None,
+                     script=Path(__file__).with_suffix(".cjs"), original=original, other=copy, note=True)
+    print(json.dumps(report, ensure_ascii=False))
+
+
+def run(*, note=False):
     with TemporaryDirectory(dir=ROOT/"logs", prefix="working-versions-") as folder:
         root = Path(folder).resolve()
         (root/"private").mkdir()
         counts = Counter()
         with service(Workspace(root, uuid4().hex, root/"private/service.json"), counts) as server:
             post, original, other, send = prepare(server, counts)
+            if note:
+                return note_case(server, post, root, original)
             before = post(artifact_catalog.LIST_ROUTE)
             seed = {i["thread_id"]: i for i in before["versions"]}
             assert seed[other]["brief"] and seed[other]["gdd"] is None and seed[original]["gdd"]
             idle = counts["dispatches"]
+
             def checkpoint(expect, acknowledge):
                 expect("before-recheck", check_pairing=True)
                 assert idle == counts["dispatches"], (idle, counts)
@@ -111,4 +135,5 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    import sys
+    run(note=sys.argv[1:] == ["--note"])
