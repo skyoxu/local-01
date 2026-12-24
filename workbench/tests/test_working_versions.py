@@ -5,7 +5,7 @@ from hashlib import sha256
 from unittest.mock import patch
 
 from workbench import artifact_catalog, artifact_revisions as revisions, delivery_tree, design_drafts
-from workbench import project_chat, working_versions
+from workbench import artifact_lineage, operation_access, project_chat, save_evidence, working_versions
 from workbench.paths import ProjectError
 from workbench.tests.test_artifact_catalog import CatalogFixture
 from workbench.tests import test_project_chat_branch as branch
@@ -74,6 +74,89 @@ class WorkingVersions(CatalogFixture):
             root = records[version["gdd"]]
             self.assertEqual(list(delivery_tree.brief_choices(db, scope, records, root)), [version["brief"]])
             self.assertEqual(design_drafts.brief_lineage(db, scope, records, root)["version_id"], version["brief"])
+        self.assertEqual(len(self.calls), 2)
+
+    def edit(self, thread, target, op, text=None, restore=None):
+        fields = dict(action="restore", restore_id=restore) if restore else dict(action="edit", markdown=text)
+        return self.request(revisions.ROUTE, **revisions._ref(target), operation_id=op,
+                            thread_id=thread, **fields)["artifact"]
+
+    def test_brief_only_edit_restore_and_stale_copy(self):
+        owner = self.seed(gdd=False)
+        source = self.source(owner)
+        before = self.original({"version_id": source["brief"]})
+        edited = self.edit(owner, before, "brief-1", "New Brief")
+        with self.assertRaises(ProjectError):
+            self.create("stale", source)
+        restored = self.edit(owner, edited, "brief-2", restore=before["version_id"])
+        self.assertEqual(self.original(restored)["markdown"], before["markdown"])
+        self.assertEqual(self.version(owner)["brief_history"], [edited["version_id"], before["version_id"]])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_locked_brief_cross_thread_and_stale_writes(self):
+        owner = self.seed()
+        source = self.source(owner)
+        copy = self.create("copy", source)
+        before = self.original({"version_id": source["gdd"]})
+        brief = self.original({"version_id": source["brief"]})
+        for target, thread in ((before, copy), (brief, owner)):
+            with self.assertRaises(ProjectError):
+                self.edit(thread, target, "wrong", "Stale")
+            with self.assertRaises(ProjectError):
+                self.request(revisions.ROUTE, **revisions._ref(target), operation_id="legacy", markdown="Old path")
+        with self.assertRaises(ProjectError):
+            self.edit(owner, brief, "locked", restore=self.source(copy)["brief"])
+        other = self.original({"version_id": self.source(copy)["brief"]})
+        with self.assertRaises(ProjectError):
+            self.request(artifact_lineage.REUSE_ROUTE, target=artifact_lineage.reference(before),
+                         source=artifact_lineage.reference(other), verified=True, operation_id="borrow")
+        edited = self.edit(owner, before, "new", "New version")
+        for target in (before, dict(edited, filename="wrong.md"), dict(edited, sha256="0"*64)):
+            with self.assertRaises(ProjectError):
+                self.edit(owner, target, "stale", "Old tab")
+        with self.assertRaises(ProjectError):
+            self.edit(owner, edited, "foreign", restore=self.source(copy)["gdd"])
+        self.assertEqual(self.version(owner)["gdd"], edited["version_id"])
+
+    def test_browser_cannot_claim_or_modify_unassigned_documents(self):
+        self.release("legacy")
+        thread = self.create("blank")
+        item, = self.items()
+        with patch.object(operation_access, "browser_action", return_value=True):
+            for extra in ({}, {"thread_id": thread}, {"thread_id": thread, "action": "edit"}):
+                with self.assertRaises(ProjectError):
+                    self.request(revisions.ROUTE, operation_id="claim", markdown="Wrong", **revisions._ref(item), **extra)
+        self.assertFalse(self.version(thread)["brief"])
+
+    def test_ten_prior_saves_restore_as_a_fresh_head_and_keep_source_independent(self):
+        owner = self.seed()
+        source = self.source(owner)
+        copy = self.create("copy", source)
+        scope = self.workspace.id, self.harbor["id"]
+        first = self.original({"version_id": self.source(copy)["gdd"]})
+        drafts = [first]
+        for index in range(11):
+            drafts.append(self.edit(copy, drafts[-1], f"write-{index}", f"Working copy {index}"))
+        self.assertEqual(self.version(copy)["gdd_history"], [d["version_id"] for d in drafts[-2:0:-1]])
+        with self.assertRaises(ProjectError):
+            self.edit(copy, drafts[-1], "old", restore=first["version_id"])
+        chosen = drafts[1]["version_id"]
+        restored = self.edit(copy, drafts[-1], "recover", restore=chosen)
+        self.assertEqual(self.original(restored)["markdown"], "Working copy 0")
+        self.assertEqual(restored["parent"]["version_id"], drafts[-1]["version_id"])
+        self.assertEqual(self.edit(copy, drafts[-1], "recover", restore=chosen), restored)
+        with self.assertRaises(ProjectError):
+            self.edit(copy, drafts[-1], "recover", "Working copy 0")
+        self.assertNotEqual(restored["version_id"], chosen)
+        self.assertEqual(self.source(owner), source)
+        self.assertEqual(self.version(copy)["gdd"], restored["version_id"])
+        self.assertEqual(self.original(first)["markdown"], first["markdown"])
+        with self.index.project_transaction("Harbor", scope[1]) as (db, _):
+            events = save_evidence.rows(db, scope)
+            self.assertFalse(any(e["version_id"] == first["version_id"] for e in events))
+            fresh = [e for e in events if e["version_id"] == restored["version_id"]]
+            self.assertEqual(fresh, [])
+            self.assertFalse(any(e["version_id"] in {d["version_id"] for d in drafts} for e in events))
         self.assertEqual(len(self.calls), 2)
 
     def test_message_anchor_keeps_only_prior_material_and_reports_unknown_boundary(self):

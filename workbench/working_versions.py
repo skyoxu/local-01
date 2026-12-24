@@ -30,6 +30,23 @@ def versions(db, scope, items):
                  **heads(items, t["thread_id"])) for t in navigation.read(db, scope)["threads"]]
 
 
+def guard(db, scope, items, parent, thread, restore_id):
+    from .conversation_state import _validate_thread
+
+    if thread:
+        _validate_thread(db, scope, thread)
+    if not thread or parent.get("thread_id") != thread:
+        raise ProjectError("artifact_read_only", "Open the conversation that owns this document.")
+    current = heads(items, thread)
+    kind = parent["native_name"].removesuffix(".md")
+    if kind not in KINDS or current[kind] != parent["version_id"]:
+        raise ProjectError("artifact_changed", "Reopen the current document in its conversation.")
+    if kind == "brief" and current["gdd"]:
+        raise ProjectError("artifact_read_only", "The brief is locked after GDD creation.")
+    if restore_id is not None and restore_id not in current[kind + "_history"]:
+        raise ProjectError("artifact_changed", "Select one of the last ten saves of this document.")
+
+
 def _initialize(db):
     project_chat._initialize(db)
     db.execute("""CREATE TABLE IF NOT EXISTS working_version (

@@ -205,12 +205,19 @@ class RevisionTests(CatalogFixture):
                            (*scope, thread))
             delivery_selection.record(db, scope, delivery_selection.active(db, scope), "pin", "test",
                                       {"root_id": root["version_id"], "pins": {}})
+            # ADR-0055. Only an actual thread publication may be edited. Legacy adoption is forbidden.
+            db.execute("""INSERT INTO project_chat_turn(workspace_id,project_id,thread_id,task_id,
+                       operation_id,source_id,kind) VALUES(?,?,?,?,?,-1,'design')""",
+                       (*scope, first, root["task_id"], root["operation_id"]))
         one = dict(self.edit(root), thread_id=first)
         saved = self.save(**one)
         self.assertEqual(saved["filename"], root["filename"])
         self.assertEqual(saved["thread_id"], first)
+        version = next(v for v in self.request()["versions"] if v["thread_id"] == first)
+        self.assertEqual(version["gdd"], saved["version_id"])
         with self.index.project_observation("Harbor", scope[1]) as (db, *_):
-            self.assertIsNone(delivery_selection.active(db, scope)["root_id"])
+            old = delivery_selection._read(db, scope, operation="pin")
+            self.assertEqual(old["root_id"], root["version_id"])
         with self.assertRaises(ProjectError) as stale:
             self.save(**dict(one, operation_id="stale"))
         self.assertEqual(stale.exception.code, "artifact_changed")
@@ -218,20 +225,25 @@ class RevisionTests(CatalogFixture):
             self.save(**self.edit(saved, "other"), thread_id="f" * 32)
         self.assertEqual(foreign.exception.code, "unknown_chat_thread")
         create = dict(self.edit(saved, "branch"), thread_id=second, markdown="Independent design")
-        for choice in ({}, {"confirm_new_version": False}, {"confirm_new_version": 1}):
-            with self.assertRaises(ProjectError) as unconfirmed:
+        for choice in ({}, {"confirm_new_version": False}, {"confirm_new_version": 1}, {"confirm_new_version": True}):
+            with self.assertRaises(ProjectError):
                 self.save(**create, **choice)
-            self.assertEqual(unconfirmed.exception.code, "version_confirmation_required")
         with self.assertRaises(ProjectError):
             self.save(**self.edit(saved, "rename"), new_filename="Other.md")
         self.assertEqual(len([i for i in self.items() if i["native_name"] == "gdd.md"]), 2)
-        branch = self.save(**create, confirm_new_version=True)
-        self.assertEqual(self.save(**create, confirm_new_version=True), branch)
+        copy = dict(action="create", title="New branch", operation_id="copy",
+                    source=dict(thread_id=first, brief=None, gdd=saved["version_id"]))
+        second = self.request(revisions.ROUTE, **copy)["thread_id"]
+        self.assertEqual(self.request(revisions.ROUTE, **copy)["thread_id"], second)
+        detached = next(i for i in self.items() if i["thread_id"] == second)
+        revise = dict(self.edit(detached, "branch"), thread_id=second, markdown="Independent design")
+        branch = self.save(**revise)
+        self.assertEqual(self.save(**revise), branch)
         self.assertEqual(branch["thread_id"], second)
         self.assertNotEqual(branch["filename"], saved["filename"])
         with self.assertRaises(ProjectError) as occupied:
             self.save(**self.edit(saved, "conflict"), thread_id=second)
-        self.assertEqual(occupied.exception.code, "gdd_thread_occupied")
+        self.assertEqual(occupied.exception.code, "artifact_read_only")
         latest = self.save(**dict(self.edit(saved, "again"), thread_id=first, markdown="Updated original"))
         self.assertEqual(latest["filename"], root["filename"])
         self.api.close()
@@ -242,7 +254,7 @@ class RevisionTests(CatalogFixture):
         self.assertEqual(self.original(latest)["markdown"], "Updated original")
         entries = [i for i in self.items() if i["native_name"] == "gdd.md"]
         heads = {i["edition_id"]: i["edition_head"] for i in entries}
-        self.assertEqual(heads, {root["version_id"]: latest["version_id"], branch["version_id"]: branch["version_id"]})
+        self.assertEqual(heads, {root["version_id"]: latest["version_id"], detached["version_id"]: branch["version_id"]})
         with self.index.project_observation("Harbor", scope[1]) as (db, project, path, _):
             view, _ = delivery_match.evaluate(db, scope, project, path, None, {})
             self.assertCountEqual([i["version_id"] for i in view["roots"]], heads.values())

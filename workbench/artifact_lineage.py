@@ -257,9 +257,21 @@ def inspect(db, scope, items, item):
                 rejected += 1
     eligible = _target(item, items)
     choices = [other["version_id"] for other in items.values()
-               if eligible and other["version_id"] not in occupied and _material(other, items)]
+               if eligible and other["version_id"] not in occupied and _material(other, items)
+               and _local_material(item, other, items)]
     return {**item["lineage"], "reuses": links, "unverified_count": rejected,
             "can_reuse": eligible, "choices": choices}
+
+
+def _local_material(target, source, items):
+    from .working_versions import heads
+
+    owner = target.get("thread_id")
+    if not owner:
+        return source["native_name"] == "domain-research.md" or not source.get("thread_id")
+    current = heads(items, owner)
+    return (target["version_id"] == current["gdd"]
+            and (source["native_name"] == "domain-research.md" or source["version_id"] == current["brief"]))
 
 
 def _selection(items, supplied):
@@ -319,6 +331,8 @@ def reuse(store, body):
             if verified["target"] != body["target"] or verified["source"] != body["source"]:
                 raise ProjectError("operation_conflict", "This operation belongs to another association.")
             return {**response, "receipt": verified}
+        if not _local_material(target, source, items):
+            raise ProjectError("artifact_link_denied", "Choose current material from this conversation.")
         if _present(db, "artifact_reuse"):
             existing = db.execute(
                 "SELECT * FROM artifact_reuse WHERE workspace_id=? AND project_id=? AND target_id=? AND source_id=?",

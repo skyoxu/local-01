@@ -32,6 +32,8 @@ def _initialize(db):
         db.execute("ALTER TABLE artifact_revision ADD COLUMN working_thread TEXT")
     if not any(row[1] == "copy_binding" for row in db.execute("PRAGMA table_info(artifact_revision)")):
         db.execute("ALTER TABLE artifact_revision ADD COLUMN copy_binding TEXT")
+    if not any(row[1] == "restore_id" for row in db.execute("PRAGMA table_info(artifact_revision)")):
+        db.execute("ALTER TABLE artifact_revision ADD COLUMN restore_id TEXT")
     db.execute(
         """CREATE TABLE IF NOT EXISTS artifact_publication (
            workspace_id TEXT NOT NULL, project_id TEXT NOT NULL, operation_id TEXT NOT NULL,
@@ -60,8 +62,10 @@ def _ref(item):
     return {key: item[key] for key in _TARGET}
 
 
-def _fingerprint(scope, parent, name, digest, working=None):
+def _fingerprint(scope, parent, name, digest, working=None, restore_id=None):
     parts = ["revision", *scope, _ref(parent), name, digest]
+    if restore_id is not None:
+        parts.extend(["restore", restore_id])
     return _digest(parts if working is None else [*parts, "working-gdd", working])
 
 
@@ -154,7 +158,7 @@ def extend(db, scope, items, rejected, requested=None, roots=None, reports=None)
             else:
                 parent = catalog.exact(items, row["parent_id"])
                 fingerprint = _fingerprint(scope, parent, row["requested_name"], _text_digest(row["markdown"]),
-                                           _working(row))
+                                           _working(row), row["restore_id"] if "restore_id" in row.keys() else None)
                 draft = _metadata(parent, row)
             version = _digest([*scope, row["operation_id"], fingerprint])
             if (fingerprint != row["fingerprint"] or version != row["version_id"] or version in items
@@ -203,7 +207,15 @@ def save(store, body):
     if body.get("action") == "create":
         from .working_versions import create
         return create(store, body)
-    _check_request(body, {"name", "project_id", "operation_id", "markdown"}, _TARGET | {"new_filename", "thread_id", "confirm_new_version"})
+    if "action" in body:
+        if body["action"] not in ("edit", "restore"):
+            raise ProjectError("invalid_request", "Choose edit or restore.")
+        value = "restore_id" if body["action"] == "restore" else "markdown"
+        _check_request(body, _TARGET | {"name", "project_id", "operation_id", "thread_id", "action", value})
+        if not isinstance(body[value], str) or not isinstance(body["thread_id"], str) or not body["thread_id"]:
+            raise ProjectError("invalid_request", "Choose a saved document in this conversation.")
+    else:
+        _check_request(body, {"name", "project_id", "operation_id", "markdown"}, _TARGET | {"new_filename", "thread_id"})
     if not all(isinstance(body.get(field), str) and body[field].strip() for field in _TARGET):
         raise ProjectError("artifact_target_required", "Select the filename and exact version to revise.")
     name = body.get("new_filename")
@@ -211,12 +223,22 @@ def save(store, body):
         validate_name(name)
     with store.index.project_transaction(store.name, store.project_id, include_path=True) as (db, project, path):
         catalog.require_visible(store.index, path)
-        return append_revision(db, store.scope, project, body)
+        return append_revision(db, store.scope, project, body, public=True)
 
 
-def append_revision(db, scope, project, body, *, repairing=False, copying=False, local_brief=None):
+def append_revision(db, scope, project, body, *, repairing=False, copying=False, local_brief=None, public=False):
     """The caller owns the project transaction, including any dependent decision."""
     operation = _operation(body)
+    from . import operation_access, working_versions
+
+    if _present(db, "working_version") and db.execute(
+            "SELECT 1 FROM working_version WHERE workspace_id=? AND project_id=? AND operation_id=?",
+            (*scope, operation)).fetchone():
+        raise ProjectError("operation_conflict", "This request already created a working version.")
+    restore_id = body.get("restore_id")
+    if restore_id is not None:
+        restored, _ = history(db, scope, project, restore_id)
+        body = dict(body, markdown=catalog.exact(restored, restore_id)["markdown"])
     digest = _text_digest(body["markdown"])
     name = body.get("new_filename")
     reports = {}
@@ -228,47 +250,48 @@ def append_revision(db, scope, project, body, *, repairing=False, copying=False,
         raise ProjectError("artifact_changed", "Reload the original filename and exact version before revising.")
     response = {"workspace_id": scope[0], "project_id": scope[1]}
     earlier = _previous(db, scope, operation)
-    working = None
-    if not copying and "thread_id" in body and (parent["native_name"] != "gdd.md" or name is not None
-                                or not isinstance(body["thread_id"], str) or not body["thread_id"]):
-        raise ProjectError("invalid_request", "Select a saved conversation for this GDD.")
-    if parent["native_name"] == "gdd.md" and name is None:
-        working = body.get("thread_id") or parent["thread_id"] or ""
-        if earlier and _working(earlier) is None and "thread_id" not in body:
-            working = None  # Replay old receipts without changing their fingerprint.
+    owner = parent.get("thread_id")
+    managed = parent["native_name"] in ("brief.md", "gdd.md")
+    scoped = managed and (owner or "thread_id" in body or operation_access.browser_action())
+    if "thread_id" in body and not managed:
+        raise ProjectError("invalid_request", "Select a working brief or GDD.")
+    working = body.get("thread_id") if public else owner
+    if not scoped:
+        # An unowned standalone API revision stays unowned. Browser saves always require an owner.
+        working = "" if parent["native_name"] == "gdd.md" and name is None else None
+    if earlier and _working(earlier) is None and "thread_id" not in body:
+        working = None
     binding = None
     if copying:
         working = body["thread_id"]
         binding = _json([parent["native_name"], local_brief])
         fingerprint = _digest(["copy", *scope, working, parent["native_name"], local_brief, digest])
     else:
-        fingerprint = _fingerprint(scope, parent, name, digest, working)
+        fingerprint = _fingerprint(scope, parent, name, digest, working, restore_id)
     if earlier is not None:
         if earlier["fingerprint"] != fingerprint:
             raise ProjectError("operation_conflict", "This operation already belongs to another revision.")
         return {**response, "artifact": catalog.exact(items, earlier["version_id"])}
-    if parent["native_name"] == "gdd.md" and name is not None:
-        raise ProjectError("invalid_request", "A GDD can only branch into a different conversation.")
-    if working is not None and not copying:
-        gdd_editions.require_current(db, scope, items, parent, working)
-        fork = bool(parent["thread_id"] and working != parent["thread_id"])
-        if fork and body.get("confirm_new_version") is not True:
-            raise ProjectError("version_confirmation_required", "Confirm creation of an independent GDD.")
-        if not fork and "confirm_new_version" in body:
-            raise ProjectError("invalid_request", "This conversation updates its current GDD.")
+    if name is not None and (scoped or parent["native_name"] == "gdd.md"):
+        raise ProjectError("invalid_request", "Create a conversation to branch a working document.")
+    if not copying:
+        if scoped:
+            working_versions.guard(db, scope, items, parent, working, restore_id)
+        elif managed and parent["version_id"] in gdd_editions.archived(items):
+            raise ProjectError("artifact_changed", "Open the current GDD before saving changes.")
     if name is not None:
         artifact_names.available(db, scope, name, items)
     version = _digest([*scope, operation, fingerprint])
     saved = datetime.now(timezone.utc).isoformat()
     _initialize(db)
-    revision = project["revision"] if copying or parent["native_name"] == "gdd.md" else None
+    revision = project["revision"] if working is not None else None
     parent_id = "" if copying else parent["version_id"]
     db.execute(
         """INSERT INTO artifact_revision
            (workspace_id, project_id, operation_id, fingerprint, version_id, parent_id,
-            saved_utc, requested_name, sha256, markdown, save_revision, working_thread, copy_binding)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (*scope, operation, fingerprint, version, parent_id, saved, name, digest, body["markdown"], revision, working, binding),
+            saved_utc, requested_name, sha256, markdown, save_revision, working_thread, copy_binding, restore_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (*scope, operation, fingerprint, version, parent_id, saved, name, digest, body["markdown"], revision, working, binding, restore_id),
     )
     staged = db.execute(
         "SELECT * FROM artifact_revision WHERE workspace_id=? AND project_id=? AND operation_id=?",
@@ -277,7 +300,7 @@ def append_revision(db, scope, project, body, *, repairing=False, copying=False,
     if (staged is None or _text_digest(staged["markdown"]) != digest or staged["sha256"] != digest
             or staged["save_revision"] != revision or _working(staged) != working
             or staged["parent_id"] != parent_id or staged["version_id"] != version or staged["copy_binding"] != binding
-            or staged["requested_name"] != name or staged["fingerprint"] != fingerprint or staged["saved_utc"] != saved):
+            or staged["restore_id"] != restore_id or staged["requested_name"] != name or staged["fingerprint"] != fingerprint or staged["saved_utc"] != saved):
         raise ProjectError("artifact_unavailable", "The staged revision could not be verified.")
     draft = _copy_root(scope, staged, items)[1] if copying else _metadata(parent, staged)
     _publish(db, scope, draft)
@@ -289,7 +312,9 @@ def append_revision(db, scope, project, body, *, repairing=False, copying=False,
     if copying:
         return {**response, "artifact": draft}
     from .save_evidence import manual
-    manual(db, scope, draft, staged["markdown"])
-    if working is not None and not repairing:
+    # ADR-0055. The editor invalidates prior checks. Reverification requires an explicit action.
+    if not (public and scoped):
+        manual(db, scope, draft, staged["markdown"])
+    if working is not None and not repairing and parent["native_name"] == "gdd.md":
         gdd_editions.release_selection(db, scope, parent, draft)
     return {**response, "artifact": _project(draft, parent, reports, staged["markdown"])}
