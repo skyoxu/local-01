@@ -58,10 +58,13 @@ def choices(db, scope, project, *, thread=None, interview_worker=None):
                          if external or i["version_id"] == active["brief"]], "drafts": drafts}
     if interview_worker is not None:
         from .guided_grill import views
-        owned = materials(scope, items, thread)
-        tasks = {i["task_id"] for i in owned.values() if i.get("thread_id") == thread and i["task_id"]}
-        result["interviews"] = {k: v for k, v in views(db, scope, project, owned, interview_worker).items()
-                                if k in tasks}
+        if external:
+            result["interviews"] = views(db, scope, project, items, interview_worker)
+        else:
+            owned = materials(scope, items, thread)
+            tasks = {i["task_id"] for i in owned.values() if i.get("thread_id") == thread and i["task_id"]}
+            result["interviews"] = {k: v for k, v in views(db, scope, project, owned, interview_worker).items()
+                                    if k in tasks}
         result["original_gdd"] = True
     return result
 
