@@ -2,7 +2,7 @@
 const {chromium}=require(process.cwd()+"/logs/local01/tooling/browser-test/node_modules/playwright-core");
 const assert=require("node:assert/strict");
 const input=require("node:readline").createInterface({input:process.stdin});
-async function run({bootstrap,original,other,note}){
+async function run({bootstrap,original,other,note,legacy}){
   const browser=await chromium.launch({channel:"msedge",headless:true,chromiumSandbox:true});
   const page=await browser.newPage({viewport:{width:1530,height:960}});
   page.setDefaultTimeout(9000);
@@ -109,6 +109,34 @@ async function run({bootstrap,original,other,note}){
       await summary();
       await panel(thread_id).waitFor();
       return thread_id;
+    }
+    if(legacy){
+      stage="legacy archive and unrelated Brief";
+      await open(other);
+      assert.ok((await field(other,"gdd")).length>12);
+      await page.keyboard.press("Escape");
+      await editor.waitFor({state:"hidden"});
+      await btn(page,"新建版本 · Harbor").click();
+      const modal=page.getByRole("dialog",{name:"新建版本"});
+      const select=modal.getByLabel("复制来源");
+      const archive=select.locator('option[value="'+other+'"]');
+      await archive.waitFor({state:"attached"});
+      assert.equal(await select.inputValue(),"");
+      assert.equal(await archive.isDisabled(),true);
+      assert.match(await archive.textContent(),/缺少简报，仅供参考/);
+      await select.selectOption(original);
+      await modal.getByText(/保留原有的关联核对状态/).waitFor();
+      const {thread_id:copied}=await submit(btn(modal,"创建版本"));
+      await modal.waitFor({state:"hidden"});
+      await summary();
+      await panel(copied).waitFor();
+      await doc(copied,"brief").waitFor();
+      await doc(copied,"gdd").waitFor();
+      assert.deepEqual(errors,[]);
+      assert.deepEqual(failed,[]);
+      assert.deepEqual(writes,["revise"]);
+      console.log(JSON.stringify({...await report(),copied,missing_brief_disabled:true,archive_readable:true}));
+      return;
     }
     const step=name=>at('#project-flow [data-step="'+name+'"]');
     const noGdd=async()=>{
@@ -249,7 +277,7 @@ async function run({bootstrap,original,other,note}){
       assert.deepEqual(await layers.evaluateAll(rows=>rows.map(n=>n.dataset.layer).sort()),["G1","G2","G3","G4"]);
       await layers.first().locator("summary").click();
       assert.equal(await layers.first().evaluate(n=>n.open),true);
-      if(process.env.EDITION_QA_DIR)await page.screenshot({path:process.env.EDITION_QA_DIR+"/checked-edition.png"});
+      if(process.env.EDITION_QA_DIR)await page.screenshot({path:process.env.EDITION_QA_DIR+(thread===original?"/checked-edition.png":"/checked-copy.png")});
       await page.keyboard.press("Escape");
       await dialog.waitFor({state:"hidden"});
     };
@@ -259,11 +287,31 @@ async function run({bootstrap,original,other,note}){
     await page.reload();
     await summary();
     await inspect(original,invalidated.artifact.version_id);
+    stage="inspect restored copy after explicit recheck";
+    await open(copied);
+    const restoredID=restored.artifact.version_id;
+    const restoredView=at('[data-bound-evidence="'+restoredID+'"]');
+    await btn(restoredView,"重新核验").click();
+    await prompt.waitFor();
+    const copyCheck=page.waitForResponse(r=>r.url().endsWith("/execution/check-gdd"));
+    await btn(prompt,"确认刷新").click();
+    const copyReceipt=await copyCheck;
+    assert.equal(copyReceipt.status(),200);
+    assert.equal(copyReceipt.request().postDataJSON().thread_id,copied);
+    assert.notEqual(copyReceipt.request().postDataJSON().source_id,checked.request().postDataJSON().source_id);
+    await inspect(copied,restoredID);
+    stage="restore copy inspection after refresh";
+    await page.reload();
+    await summary();
+    await inspect(copied,restoredID);
+    stage="return to checked original";
+    await open(original);
+    await inspect(original,invalidated.artifact.version_id);
     assert.deepEqual(errors,[]);
     assert.deepEqual(failed,[]);
     assert.equal(writes.filter(x=>x==="revise").length,6);
     assert.equal(writes.some(x=>!["revise","select"].includes(x)),false);
-    console.log(JSON.stringify({edge:browser.version(),copied,blank,writes,edited,afterInvalidation,locked:true,refresh:true,confirmed_recheck:true,opened_four_layers:true,reopened_after_reload:true}));
+    console.log(JSON.stringify({edge:browser.version(),copied,blank,writes,edited,afterInvalidation,locked:true,refresh:true,confirmed_recheck:true,opened_four_layers:true,reopened_after_reload:true,restored_copy_checked:true,original_reopened_after_switch:true}));
   }catch(error){
     console.error(await report(), observed.slice(-6),
       (await at("dialog[open], [role=dialog], .ls-summary").allInnerTexts()).join(" ").slice(0,460));

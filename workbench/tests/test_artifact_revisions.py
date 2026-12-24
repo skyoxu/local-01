@@ -206,9 +206,10 @@ class RevisionTests(CatalogFixture):
             delivery_selection.record(db, scope, delivery_selection.active(db, scope), "pin", "test",
                                       {"root_id": root["version_id"], "pins": {}})
             # ADR-0055. Only an actual thread publication may be edited. Legacy adoption is forbidden.
-            db.execute("""INSERT INTO project_chat_turn(workspace_id,project_id,thread_id,task_id,
-                       operation_id,source_id,kind) VALUES(?,?,?,?,?,-1,'design')""",
-                       (*scope, first, root["task_id"], root["operation_id"]))
+            for item in (self.left, root):
+                db.execute("""INSERT INTO project_chat_turn(workspace_id,project_id,thread_id,task_id,
+                           operation_id,source_id,kind) VALUES(?,?,?,?,?,-1,'design')""",
+                           (*scope, first, item["task_id"], item["operation_id"]))
         one = dict(self.edit(root), thread_id=first)
         saved = self.save(**one)
         self.assertEqual(saved["filename"], root["filename"])
@@ -232,10 +233,12 @@ class RevisionTests(CatalogFixture):
             self.save(**self.edit(saved, "rename"), new_filename="Other.md")
         self.assertEqual(len([i for i in self.items() if i["native_name"] == "gdd.md"]), 2)
         copy = dict(action="create", title="New branch", operation_id="copy",
-                    source=dict(thread_id=first, brief=None, gdd=saved["version_id"]))
+                    source=dict(thread_id=first, brief=self.left["version_id"], gdd=saved["version_id"]))
         second = self.request(revisions.ROUTE, **copy)["thread_id"]
         self.assertEqual(self.request(revisions.ROUTE, **copy)["thread_id"], second)
-        detached = next(i for i in self.items() if i["thread_id"] == second)
+        detached = next(i for i in self.items() if i["thread_id"] == second and i["native_name"] == "gdd.md")
+        self.assertEqual(detached["copy_brief"], next(i["version_id"] for i in self.items()
+                         if i["thread_id"] == second and i["native_name"] == "brief.md"))
         revise = dict(self.edit(detached, "branch"), thread_id=second, markdown="Independent design")
         branch = self.save(**revise)
         self.assertEqual(self.save(**revise), branch)

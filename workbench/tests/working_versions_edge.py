@@ -84,13 +84,47 @@ def note_case(server, post, root, original):
     print(json.dumps(report, ensure_ascii=False))
 
 
-def run(*, note=False):
+def legacy_case(server, post, root, original, counts):
+    """Seed independent historical originals with no verified relationship, only in the test DB."""
+    from workbench import artifact_revisions as revisions, delivery_selection
+
+    directory = post(artifact_catalog.LIST_ROUTE)
+    owner = next(i for i in directory["versions"] if i["thread_id"] == original)
+    scope = (server.workspace.id, directory["project_id"])
+    idle = counts["dispatches"]
+
+    def archived(label, kinds):
+        target = post(revisions.ROUTE, action="create", operation_id=label, title=label, source=None)["thread_id"]
+        for kind in kinds:
+            source = post(artifact_catalog.READ_ROUTE, version_id=owner[kind])["artifact"]
+            with server.project_index().project_transaction("Harbor", scope[1]) as (db, project):
+                body = dict(revisions._ref(source), operation_id=label+"-"+kind,
+                            thread_id=target, markdown=source["markdown"])
+                revisions.append_revision(db, scope, project, body, copying=True, local_brief=None)
+        return target
+
+    unlinked = archived("Unlinked", ("brief", "gdd"))
+    orphan = archived("Archive", ("gdd",))
+    report = harness(server, "legacy-editions", root/"profile", lambda *_: None,
+                     script=Path(__file__).with_suffix(".cjs"), original=unlinked, other=orphan, legacy=True)
+    copy = report.pop("copied")
+    for thread in (unlinked, copy):
+        draft, = post(project_chat.HISTORY_ROUTE, thread_id=thread)["guide_inputs"]["drafts"]
+        assert not draft["brief_verified"] and draft["stage_status"] == "needs_brief"
+        assert "brief" not in post(delivery_selection.READ, thread_id=thread)["pins"]
+    assert counts["dispatches"] == idle
+    print(json.dumps(dict(report, verified_link_invented=False, copy_dispatches=0), ensure_ascii=False))
+
+
+def run(*, note=False, legacy=False):
     with TemporaryDirectory(dir=ROOT/"logs", prefix="working-versions-") as folder:
         root = Path(folder).resolve()
         (root/"private").mkdir()
         counts = Counter()
         with service(Workspace(root, uuid4().hex, root/"private/service.json"), counts) as server:
             post, original, other, send = prepare(server, counts)
+            if legacy:
+                return legacy_case(server, post, root, original, counts)
             if note:
                 return note_case(server, post, root, original)
             before = post(artifact_catalog.LIST_ROUTE)
@@ -136,4 +170,4 @@ def run(*, note=False):
 
 if __name__ == "__main__":
     import sys
-    run(note=sys.argv[1:] == ["--note"])
+    run(note=sys.argv[1:] == ["--note"], legacy=sys.argv[1:] == ["--legacy"])

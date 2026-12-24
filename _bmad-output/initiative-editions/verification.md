@@ -39,4 +39,13 @@
 
 最终 Python 定向批次 53 项通过，模块为 `test_working_versions`、`test_edition_consumers`、`test_standalone_version_inputs`、`test_version_observer`、`test_project_chat_branch`、`test_project_main_chat`、`test_project_chat_result`、`test_edition_interviews`、`test_generation_heads`、`test_artifact_revisions`。Studio 运行 `npm.cmd --prefix workbench-ui run build` 与 `npm.cmd --prefix workbench-ui test`。Node 定向脚本为 guide、project-chat-browser、delivery-match、delivery-export、artifact-source-poll、design-progress、ux-progress、interview-recovery-browser 和 rule-check-refresh。各批次有重叠，不合并计数。
 
-没有遗留已证实的本次 P0、P1 或重要 P2。此记录仅用于工程交接。测试截图位于本机 `logs/local01/edition-qa/`，不入库。
+以上为初次工程交接记录。此后七阶段复查发现的两个 P1 和一个重要 P2 见下文。测试截图位于本机 `logs/local01/edition-qa/`，不入库。
+
+## 七阶段复查后的修复与复验
+
+- FR1、FR3 / ca9c997。复制、手改、回滚不自动派工。显式核验成功后从当前稿匹配的回执展示 G1–G4，不要求预先存在后台任务，不继承旧版机制。未核验的副本不展示来源核验。
+- FR1、FR2、FR4 / 8ecc1ee。同会话有两份正文不构成已核对的来源关系。只复制能证实的关联，消息分支排除锚点之后的确认。覆盖连续复制、显式关联及复制后的独立性。
+- FR2、FR4 / 5dad39b。仅有 GDD 的历史来源可查看，复制下拉项注明缺少简报并禁用。服务拒绝直接复制且不写入空版本，消息分支保留对话并提示未带稿。原修订测试改用同会话的简报及 GDD，另有仅 GDD 拒绝用例。
+- Windows 定向回归 41 项通过，涉及 test_edition_consumers、test_working_versions、test_project_chat_branch、test_rule_checks、test_version_observer、test_artifact_revisions。Studio 构建、类型检查及 73 项测试通过。
+- 真实 Microsoft Edge 158.0.4370.45，运行 workbench.tests.working_versions_edge 及 --legacy。原稿手改后从建议栏核验，副本回滚后从摘要核验。分别验证请求线程和来源、打开对应详情、确认 G1–G4 并展开 G1、刷新后再次打开，再从副本切回原稿核对。两条路径的截图为 checked-edition.png 和 checked-copy.png。旧稿场景核实仅有 GDD 的选项禁用且原文可读，复制未确认的两份文档后读取服务状态，仍为 needs_brief 且交付未绑定简报。
+- 真实配对、工作台服务及 SQLite，隔离临时材料与受控模型适配器。浏览器脚本错误和失败 API 响应均为零，刷新时本机服务记录一次已断开连接。未修改正式项目，未执行正式签认、重启或公网切换。
