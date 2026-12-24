@@ -82,6 +82,8 @@ def _source(db, scope, project, supplied):
     current = heads(items, thread)
     if any(current[k] != supplied[k] for k in KINDS) or not any(current[k] for k in KINDS):
         raise ProjectError("artifact_changed", "Refresh this conversation before copying its documents.")
+    if current["gdd"] and not current["brief"]:
+        raise ProjectError("gdd_brief_required", "A GDD without a local brief is for reference only.")
     return current
 
 
@@ -187,5 +189,8 @@ def fork(db, scope, project, parent, thread, anchor):
         except (TypeError, ValueError, ProjectError):
             rejected += 1
     selected = heads(items, parent, available=available)
+    if selected["gdd"] and not selected["brief"]:
+        # Preserve the chat branch and warn that the archive could not seed an editable edition.
+        return True
     unconfirmed = _copy(db, scope, project, thread, selected, boundary=boundary)
     return bool(unconfirmed or rejected or (owned and not any(selected[k] for k in KINDS)))

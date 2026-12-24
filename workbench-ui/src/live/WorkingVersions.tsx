@@ -9,6 +9,7 @@ import './editions.css'
 
 const names={brief:'游戏简报',gdd:'GDD'}
 const errors:Record<string,string>={
+  gdd_brief_required:'此版本缺少游戏简报，请查看原稿或选择其他版本。',
   unknown_chat_thread:'会话不可用，请重新选择项目和会话。',
   artifact_changed:'原稿已变化。请保留未保存文字，关闭弹窗并刷新摘要后核对。',
   artifact_unavailable:'无法核实原件，请刷新摘要后重新核对。',
@@ -40,7 +41,7 @@ export function NewEdition({project,close}:{project:Project;close:(created?:bool
     return ()=>{active=false}
   },[nav,project])
   async function create(title:string){
-    if(pending.current||!items||source&&!selected)return
+    if(pending.current||!items||source&&!selected?.brief)return
     if(!sameView(nav)){fail('会话已切换，请重新打开新建窗口。');return}
     pending.current=true
     wait(true);fail('')
@@ -72,13 +73,15 @@ export function NewEdition({project,close}:{project:Project;close:(created?:bool
         <label>版本名称<input aria-label="版本名称" name="title" maxLength={100} placeholder="可选，稍后可重命名" disabled={busy}/></label>
         <label>复制来源<select aria-label="复制来源" value={source} disabled={busy||!items} onChange={e=>choose(e.target.value)}>
           <option value="">空白版本</option>
-          {items?.map(v=><option value={v.thread_id} key={v.thread_id}>{editionLabel(v)}</option>)}
+          {items?.map(v=><option value={v.thread_id} key={v.thread_id} disabled={!v.brief}>
+            {editionLabel(v)}{!v.brief?' · 缺少简报，仅供参考':''}
+          </option>)}
         </select></label>
-        <p role="status">{selected?<>{selected.gdd?selected.brief?'复制游戏简报和 GDD。':'仅复制 GDD。':'此版本尚无 GDD，仅复制游戏简报。'}
+        <p role="status">{selected?<>{selected.gdd?'复制游戏简报和 GDD，保留原有的关联核对状态。':'此版本尚无 GDD，仅复制游戏简报。'}
           不带入对话、修订历史、核验和签认记录。</>:'从空白会话开始，不会调用模型。'}</p>
         {error&&<p role="alert">{error}</p>}
         <div className="ls-row"><Dialog.Close type="button" disabled={busy}>取消</Dialog.Close>
-          <button type="submit" className="primary" disabled={busy||!items}>{busy?'正在创建…':'创建版本'}</button></div>
+          <button type="submit" className="primary" disabled={busy||!items||!!source&&!selected?.brief}>{busy?'正在创建…':'创建版本'}</button></div>
       </form>
     </Dialog.Content>
   </Dialog.Portal></Dialog.Root>

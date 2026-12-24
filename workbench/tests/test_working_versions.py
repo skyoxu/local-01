@@ -192,6 +192,24 @@ class WorkingVersions(CatalogFixture):
         self.assertIsNone(self.version(copied)["brief"])
         self.assertIsNone(self.version(copied)["gdd"])
 
+    def test_gdd_only_archive_stays_readable_without_creating_a_dead_end(self):
+        thread = self.seed()
+        self.change("DELETE FROM project_chat_turn WHERE operation_id='brief'")
+        source = self.source(thread)
+        self.assertIsNone(source["brief"])
+        self.assertTrue(self.original({"version_id": source["gdd"]})["markdown"])
+        with self.assertRaises(ProjectError) as error:
+            self.create("blocked", source)
+        self.assertEqual(error.exception.code, "gdd_brief_required")
+        self.assertEqual(len(self.request()["versions"]), 1)
+        branch_thread = self.create("branch")
+        scope = (self.workspace.id, self.harbor["id"])
+        with self.index.project_transaction("Harbor", scope[1]) as (db, project):
+            anchor = dict(task_id=self.calls[1], operation_id="design")
+            self.assertTrue(working_versions.fork(db, scope, project, thread, branch_thread, anchor))
+        self.assertIsNone(self.source(branch_thread)["gdd"])
+        self.assertEqual(self.source(thread), source)
+
     def test_brief_only_wrong_owner_and_atomic_copy(self):
         thread = self.seed(gdd=False)
         source = self.source(thread)
