@@ -58,7 +58,7 @@ test("stage recovery binds a confirmed retry or explicit closure to the observed
   const document = {createElement:make,getElementById:()=>({cloneNode:()=>panel})};
   const session = {id:"stage",status:"active",source:{filename:"brief.md",version_id:"original"},version:2,
     offer:{task_id:"brief"},project_revision:3,in_flight:{task_id:"attempt",generation:7,status:"paused",retry_allowed:true}};
-  const state = {project:{id:"harbor"}};
+  const state = {project:{id:"harbor"},threadId:"harbor-original"};
   const context = vm.createContext({projectChatMessage:()=>{
     const card = new Element();
     card.append(new Element("p"),new Element("p"));
@@ -81,6 +81,7 @@ test("stage recovery binds a confirmed retry or explicit closure to the observed
   await elements[2].trigger("click");
   assert.equal(calls.length,1);
   assert.equal(calls[0].route,"/api/projects/execution/interview-recovery");
+  assert.equal(calls[0].body.thread_id,"harbor-original");
   assert.equal(calls[0].body.generation,7);
   assert.equal(calls[0].body.task_id,"attempt");
   assert.equal(calls[0].body.interview_id,"stage");
@@ -94,9 +95,34 @@ test("stage recovery binds a confirmed retry or explicit closure to the observed
   // The form dispatches asynchronously without returning the change promise.
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(redraws,2);
+  assert.equal(calls[1].body.thread_id,"harbor-original");
   assert.equal(calls[1].body.action,"close_attempt");
   assert.equal(calls[1].body.reason,elements[1].value);
   assert.equal(calls[1].body.generation,7);
+});
+
+// ADR-0055. The publication and first question use the same captured thread.
+test("a stage acceptance and next question keep the current owner", async () => {
+  const offer = {task_id:"stage",stage:"gds-gdd",materials:[{version_id:"gdd",native_name:"gdd.md"}]};
+  const session = {id:"interview",version:0,status:"offered",project_revision:2,offer};
+  const state = {threadId:"owner",project:{id:"project"},guideInputs:{interviews:{stage:session}}};
+  const context = vm.createContext({crypto:require("node:crypto"),projectChatSkillTurn:()=>null,
+    stageInterview:()=>state.guideInputs.interviews.stage});
+  for (const file of ["research-resume","project-chat-grill"])
+    vm.runInContext(readFileSync(path.join(__dirname,"../web/"+file+".js"),"utf8"),context);
+  const calls = [], actions = [];
+  const api = async (path,body) => {
+    calls.push({path,body});
+    if(path.endsWith("interview-next"))return {interview_id:session.id,project_id:"project"};
+    return {...session,operation_id:body.operation_id,version:1,status:"active",project_id:"project"};
+  };
+  const view = context.bindStageInterview({},api,()=>true,()=>({project_id:"project"}),()=>{},()=>{},()=>{});
+  view.controls(state,session,{},(_,run)=>{actions.push(run);return {};});
+  await actions[0]();
+  assert.deepEqual(calls.map(c=>c.body.thread_id),["owner","owner"]);
+  assert.equal(calls[0].body.version_id,"gdd");
+  assert.equal(calls[1].path,"/api/projects/execution/interview-next");
+  assert.equal(calls[1].body.interview_id,session.id);
 });
 
 // ADR-0035. Keep the selected publication bound to its topic even if presentation order changes.
@@ -108,7 +134,8 @@ test("UX interview labels follow material identity, including after skipping", a
   const session = {id:"ux", version:1, status:"offered", offer:{stage:"gds-ux", task_id:"task", materials}};
   const context = vm.createContext({crypto:require("node:crypto"), stageInterview:()=>session,
     projectChatSkillTurn:()=>null, projectChatMessage:()=>new Element()});
-  vm.runInContext(readFileSync(path.join(__dirname,"../web/project-chat-grill.js"),"utf8"),context);
+  for (const file of ["research-resume","project-chat-grill"])
+    vm.runInContext(readFileSync(path.join(__dirname,"../web/"+file+".js"),"utf8"),context);
   const calls = [], buttons = [];
   const view = context.bindStageInterview({createElement:tag=>new Element(tag)}, async (_,body)=>{
     calls.push([body.action, body.version_id]);

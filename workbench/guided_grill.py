@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 import json
 
-from . import artifact_revisions, interviews, project_options
+from . import artifact_revisions, edition_scope, interviews, project_options
 from .execution_intent import _check_request, _operation
 from .paths import ProjectError
 
@@ -38,6 +38,20 @@ def _offers(db, scope, project, items):
                    input_id=item["source_id"], materials=materials)
         identity = sha256(interviews.pack([*scope, key]).encode("utf-8")).hexdigest()[:32]
         yield {**key, "id": identity}
+
+
+def _stage_items(db, scope, items):
+    """ADR-0055. Only current publications can invite. Manual drafts inherit the same task ID."""
+    if not edition_scope.scoped():
+        if edition_scope.versioned(db, scope):
+            raise ProjectError("interview_source_changed", "Reopen this stage in its original conversation.")
+        return items
+    owner = edition_scope.thread()
+    heads = edition_scope.current(db, scope, items=items)
+    owned = edition_scope.materials(scope, items, owner)
+    return {key: item for key, item in owned.items()
+            if owner and item.get("thread_id") == owner and item["publication"] == "current"
+            and (item["native_name"] not in ("brief.md", "gdd.md") or key in (heads["brief"], heads["gdd"]))}
 
 
 def pending(db, scope, task):
@@ -80,7 +94,7 @@ def material(db, scope, session, *, ancestry=None):
         item = items.get(version)
         valid = item and all(item[k] == source[k] for k in ("filename", "native_name", "sha256"))
     else:
-        valid = session["offer"] in _offers(db, scope, project, items)
+        valid = session["offer"] in _offers(db, scope, project, _stage_items(db, scope, items))
     if source != _source(session["offer"], version, project) or not valid:
         raise ProjectError("interview_source_changed", "The original stage or its selected material changed.")
     if ancestry is not None:
@@ -243,7 +257,10 @@ def _change(db, scope, path, project, session, body):
 
 def request(db, project, path, scope, body, worker_id):
     keys = {"name", "project_id", "stage_task"}
+    if not isinstance(body["stage_task"], str):
+        raise ProjectError("invalid_request", "Select an original stage task.")
     focused = body["stage_task"] == "mechanic"
+    stage = not focused and not body["stage_task"].startswith("delivery-")
     if focused:
         keys.add("focus")
     reading = set(body) == keys
@@ -263,7 +280,8 @@ def request(db, project, path, scope, body, worker_id):
                     keys.add("question_view")
         _check_request(body, keys)
         operation = _operation(body)
-        fingerprint = interviews.pack(body)
+        fingerprint = interviews.pack({**body, "thread_id": edition_scope.thread()}
+                                      if stage and edition_scope.scoped() else body)
         if interviews._exists(db):
             row = db.execute("SELECT input, receipt FROM interview_operation WHERE workspace_id=? AND project_id=? AND id=?",
                              (*scope, operation)).fetchone()
@@ -272,18 +290,11 @@ def request(db, project, path, scope, body, worker_id):
                     raise ProjectError("operation_conflict", "This operation already belongs to another action.")
                 return json.loads(row["receipt"])
     items, _ = artifact_revisions.history(db, scope, project)
-    if not isinstance(body["stage_task"], str):
-        raise ProjectError("invalid_request", "Select an original stage task.")
-    from . import edition_scope
-    if edition_scope.scoped() and not body["stage_task"].startswith("delivery-"):
+    if focused and edition_scope.scoped():
         edition_scope.current(db, scope, items=items)
         owned = edition_scope.materials(scope, items, edition_scope.thread())
-        if focused:
-            if not isinstance(body["focus"], dict) or body["focus"].get("version_id") not in owned:
-                raise ProjectError("interview_source_changed", "Reopen the current GDD in this conversation.")
-        elif not any(i["task_id"] == body["stage_task"] and i.get("thread_id") == edition_scope.thread()
-                     for i in owned.values()):
-            raise ProjectError("interview_source_changed", "Review this conversation's current publication.")
+        if not isinstance(body["focus"], dict) or body["focus"].get("version_id") not in owned:
+            raise ProjectError("interview_source_changed", "Reopen the current GDD in this conversation.")
     if focused:
         from .mechanic_grill import offer as focused_offer
         if "view_guard" in body or body.get("action") not in (None, "accept", "pause", "resume", "answer", "end"):
@@ -296,7 +307,13 @@ def request(db, project, path, scope, body, worker_id):
                 or "view_guard" in body or body.get("action") == "adopt"):
             raise ProjectError("interview_source_changed", "Return to preflight without modifying the selected originals.")
     else:
-        observed = views(db, scope, project, items, worker_id).get(body["stage_task"])
+        publications = _stage_items(db, scope, items)
+        observed = views(db, scope, project, publications, worker_id).get(body["stage_task"])
+        if edition_scope.scoped():
+            guard = body.get("view_guard")
+            if ((isinstance(guard, dict) and guard.get("thread_id") != edition_scope.thread())
+                    or not observed or observed["offer"] not in _offers(db, scope, project, publications)):
+                raise ProjectError("interview_source_changed", "Review this conversation's current publication.")
     if not observed or (not reading and observed.get("stale_reason")):
         raise ProjectError("interview_source_changed", "Choose a completed, eligible stage in this project.")
     if reading:

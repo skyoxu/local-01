@@ -233,14 +233,15 @@ def request(index, body, *, worker_id=None):
     scope = (index.workspace_id or "", body["project_id"])
     with index.project_transaction(body["name"], scope[1], include_path=True) as (connection, project, project_path):
         if "stage_task" in body:
-            from . import artifact_catalog, guided_grill
+            from . import artifact_catalog, edition_scope, guided_grill
 
             artifact_catalog.require_visible(index, project_path)
             if "thread_id" in body:
-                from . import edition_scope
                 body = dict(body)
                 with edition_scope.bind(body.pop("thread_id")):
                     return guided_grill.request(connection, project, project_path, scope, body, worker_id)
+            if edition_scope.versioned(connection, scope):
+                raise ProjectError("unknown_chat_thread", "Reopen the conversation that published this interview stage.")
             return guided_grill.request(connection, project, project_path, scope, body, worker_id)
         if body.keys() == keys:
             return view(connection, project, scope, worker_id)

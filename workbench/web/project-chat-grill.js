@@ -17,7 +17,8 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
   async function change(state, session, action, fields={}, entry, input) {
     if (!isCurrent(state, session) || state.grillBusy || api.operation?.role === "observer") return;
     const task = session.offer.task_id;
-    const request = {...scope(state), stage_task:task, interview_id:session.id, revision:session.project_revision,
+    const owner = {...scope(state), thread_id:state.threadId ?? null};
+    const request = {...owner, stage_task:task, interview_id:session.id, revision:session.project_revision,
       operation_id:crypto.randomUUID(), version:session.version, action, ...fields};
     state.grillBusy = session.id;
     state.grillNote = null;
@@ -46,7 +47,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       if (action === "close_attempt" || action === "retry_dispatch") {
         const flight = session.in_flight;
         const receipt = await api("/api/projects/execution/interview-recovery", {
-          ...scope(state), ...fields, operation_id:request.operation_id, base_revision:session.project_revision,
+          ...owner, ...fields, operation_id:request.operation_id, base_revision:session.project_revision,
           version:session.version, generation:flight.generation, action,
         });
         const retry = action === "retry_dispatch";
@@ -70,7 +71,7 @@ function bindStageInterview(document, api, active, scope, render, refresh, redra
       }
       if (action === "next" || action === "accept" || ((action === "defer" || (action === "answer" && session.dialogue)) && session.status === "active" &&
           !session.in_flight && !session.asked.some(q=>q.status === "awaiting_answer") && session.frontier?.length)) {
-        const receipt = await api("/api/projects/execution/interview-next", {...scope(state), operation_id:crypto.randomUUID(),
+        const receipt = await api("/api/projects/execution/interview-next", {...owner, operation_id:crypto.randomUUID(),
           interview_id:session.id, base_revision:session.project_revision, version:session.version});
         if (receipt.interview_id !== session.id || receipt.project_id !== state.project.id)
           throw new Error("请核对原追问任务。");
