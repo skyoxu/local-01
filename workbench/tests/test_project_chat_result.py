@@ -4,6 +4,7 @@ from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
 
+from workbench import artifact_catalog as catalog, artifact_revisions as revisions
 from workbench.execution import PARENT_RESULT_ROUTE
 from workbench.paths import ProjectError
 from workbench.project_chat import HISTORY_ROUTE
@@ -94,6 +95,28 @@ class ResultForkTests(unittest.TestCase):
                                    anchor_operation=anchor)
                 page = self.post(api, HISTORY_ROUTE, **scope, thread_id=branch["thread_id"])
                 self.assertEqual(bool(page["branch"].get("results")), anchor == "answer")
+
+    def test_result_fork_copies_only_the_verified_brief_as_of_completion(self):
+        # ADR-0055. A later edit in a parent cannot leak into an earlier message fork.
+        with self.service(self.adapter) as api:
+            scope, args = self.sample(api, False)
+            original, = self.post(api, catalog.LIST_ROUTE, **scope)["artifacts"]
+            changed = self.post(api, revisions.ROUTE, **scope, action="edit", operation_id="later",
+                                thread_id=args["thread_id"], markdown="Later changes", **revisions._ref(original))
+            receipt = self.post(api, ROUTE, **scope, **args)
+            self.assertNotIn("edition_warning", receipt)
+            self.assertEqual(receipt, self.post(api, ROUTE, **scope, **args))
+            result = self.post(api, catalog.LIST_ROUTE, **scope)
+            versions = {v["thread_id"]: v for v in result["versions"]}
+            self.assertEqual(versions[args["thread_id"]]["brief"], changed["artifact"]["version_id"])
+            detached = versions[receipt["thread_id"]]
+            self.assertFalse(detached["brief_history"])
+            self.assertNotEqual(detached["brief"], original["version_id"])
+            self.assertIsNone(detached["gdd"])
+            copy = self.post(api, catalog.READ_ROUTE, **scope, version_id=detached["brief"])["artifact"]
+            self.assertIsNone(copy["parent"])
+            self.assertEqual(copy["markdown"], "# Brief\nFrozen tide")
+            self.assertEqual(len(self.calls), 2)
 
     def test_no_chat_first_send_after_reopen(self):
         with self.service(self.adapter) as api, patch("workbench.opencode_fork.fork") as fork:
