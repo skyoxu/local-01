@@ -29,7 +29,7 @@ test("require both distinct members of a single current UX result for this GDD",
 test("only inherit a complete UX pair from the nearest verified ancestor and prefer this revision",()=>{
   const {publishedUx}=load();
   const edited={source_id:"edit",version_id:"current"};
-  const match=items=>publishedUx(items,"p",3,edited,["middle","s"]);
+  const match=items=>publishedUx(items,"p",3,edited,["middle","s"].map(id=>({id,revision:3})));
   const forSource=id=>pair.map(i=>({...i,source_id:id,result_id:id}));
   assert.equal(match(pair).source,"s");
   assert.equal(match(pair).inherited,true);
@@ -46,7 +46,7 @@ test("walk only verified parents inside the active edition, including manual rev
   const root={...base,publication:"current",version_id:"a",design_id:"s",sha256:"1"};
   const mid={...base,publication:"manual",version_id:"b",sha256:"2",parent:{version_id:"a",sha256:"1"}};
   const head={...base,publication:"manual",version_id:"d",sha256:"3",parent:{version_id:"b",sha256:"2"}};
-  const from=async list=>Array.from(await priorUxSources(list,"p",3,head));
+  const from=async list=>Array.from(await priorUxSources(list,"p",3,head),item=>item.id);
   const middle=require("node:crypto").createHash("sha256").update("p/generated/b").digest("hex");
   assert.deepEqual(await from([head,root,mid]),[middle,"s"]);
   for(const patch of [{edition_id:"other"},{edition_head:"b"},{base_revision:2},{sha256:"wrong"},
@@ -126,5 +126,18 @@ test("same-thread regeneration can reuse the preceding manual UX origin, never a
   const head={...common,publication:"current",version_id:"d",sha256:"3",saved_utc:"2026-01-02"};
   const expected=require("node:crypto").createHash("sha256").update("p/generated/b").digest("hex");
   const list=[head,old,{...old,version_id:"sibling",thread_id:"other"},{...old,version_id:"bad",origin_status:"unverified"}];
-  assert.deepEqual(Array.from(await priorUxSources(list,"p",3,head)),[expected]);
+  assert.deepEqual(Array.from(await priorUxSources(list,"p",3,head),item=>item.id),[expected]);
+});
+
+test("same edition UX survives unrelated notes and uses its own verified source revision", async()=>{
+  const {priorUxSources,publishedUx}=load();
+  const common={native_name:"gdd.md",thread_id:"one",edition_id:"same",edition_head:"d"};
+  const head={...common,publication:"manual",version_id:"d",base_revision:4,sha256:"4",
+    source_id:"new",parent:{version_id:"a",sha256:"1"}};
+  const old={...common,publication:"current",version_id:"a",base_revision:3,design_id:"s",sha256:"1"};
+  const prior=await priorUxSources([head,old],"p",4,head);
+  assert.equal(publishedUx(pair,"p",4,head,prior)?.source,"s");
+  assert.equal(publishedUx(pair.map(i=>({...i,base_revision:4})),"p",4,head,prior),undefined);
+  const other=await priorUxSources([head,{...old,thread_id:"other"}],"p",4,head);
+  assert.equal(publishedUx(pair,"p",4,head,other),undefined);
 });

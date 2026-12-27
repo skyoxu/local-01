@@ -12,25 +12,28 @@ function newerOptionState(previous, incoming) {
 // Prefer verified parents. Regeneration may start a new chain in the same working edition.
 async function priorUxSources(items, project, revision, draft) {
   const revisions = new Map(items.filter(i=>i.native_name==="gdd.md" && i.edition_id &&
-    i.edition_head===draft.version_id && i.base_revision===revision && i.origin_status!=="unverified" &&
+    i.edition_head===draft.version_id && Number.isInteger(i.base_revision) && i.base_revision<=revision &&
+    i.origin_status!=="unverified" &&
     (!i.project_id || i.project_id===project)).map(i=>[i.version_id,i]));
   let child = revisions.get(draft.version_id);
-  if (!child || !draft.sha256 || child.sha256!==draft.sha256) return [];
+  if (!child || child.base_revision!==revision || !draft.sha256 || child.sha256!==draft.sha256) return [];
   const head = child;
   const sources = [];
   async function add(source) {
+    const revision = source.base_revision;
     if (source.publication==="current") {
-      if (source.design_id) sources.push(source.design_id);
+      if (source.design_id) sources.push({id:source.design_id,revision});
       return;
     }
     const key = new TextEncoder().encode(project+"/generated/"+source.version_id);
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",key));
-    sources.push(Array.from(hash,b=>b.toString(16).padStart(2,"0")).join(""));
+    sources.push({id:Array.from(hash,b=>b.toString(16).padStart(2,"0")).join(""),revision});
   }
   while (child.publication==="manual" && child.parent) {
     revisions.delete(child.version_id);
     const parent = revisions.get(child.parent.version_id);
-    if (!parent || parent.edition_id!==child.edition_id || parent.sha256!==child.parent.sha256) break;
+    if (!parent || parent.thread_id!==child.thread_id || (!child.thread_id && parent.base_revision!==revision) ||
+        parent.edition_id!==child.edition_id || parent.sha256!==child.parent.sha256) break;
     await add(parent);
     child = parent;
   }
@@ -46,11 +49,12 @@ async function priorUxSources(items, project, revision, draft) {
 
 // Prefer this exact revision, then the nearest earlier complete pair.
 function publishedUx(items, projectId, revision, draft, prior=[]) {
-  const sources = new Set([draft.source_id, ...prior]);
+  const sources = new Map([[draft.source_id,revision]]);
+  for (const {id,revision:base} of prior) if (!sources.has(id)) sources.set(id,base);
   const groups = new Map();
   for (const item of items) {
     if (item.project_id !== projectId || item.workflow_id !== "gds-ux" || !sources.has(item.source_id) ||
-        item.base_revision !== revision || item.publication !== "current" || item.origin_status === "unverified" ||
+        item.base_revision !== sources.get(item.source_id) || item.publication !== "current" || item.origin_status === "unverified" ||
         !["candidate","adopted","signed"].includes(item.status) || !item.result_id || !item.task_id || !item.operation_id) continue;
     const key = JSON.stringify([item.source_id,item.result_id,item.task_id,item.operation_id]);
     if (!groups.has(key)) groups.set(key,[]);
@@ -63,7 +67,7 @@ function publishedUx(items, projectId, revision, draft, prior=[]) {
     const {source_id, result_id} = group[0];
     if (!pairs.has(source_id)) pairs.set(source_id,result_id);
   }
-  for (const source of sources) {
+  for (const source of sources.keys()) {
     if (pairs.has(source)) return {source,version:draft.version_id,result:pairs.get(source),
       inherited:source!==draft.source_id};
   }
