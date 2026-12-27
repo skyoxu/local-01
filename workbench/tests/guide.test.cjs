@@ -458,8 +458,9 @@ test("A second GDD invalidates an automatic branch default and incomplete choice
 });
 
 test("The requested document takes priority over descriptive branch terms", async () => {
-  for (const [text,key] of [["生成一份包含视觉反馈的 GDD","brief"],["创建带有叙事选择的设计稿","brief"],
-    ["Create a GDD with UX","brief"],["基于 GDD 创建叙事","draft"],["核对 GDD 的视觉与交互","draft"],
+  for (const [text,key] of [["基于已采纳的《单键信标》简报创建精简完整的 GDD 草稿。无需叙事或额外功能。","brief"],
+    ["生成一份包含视觉反馈的 GDD","brief"],["创建带有叙事选择的设计稿","brief"],
+    ["Create a GDD with UX","brief"],["请参考刚创建的 GDD。核对视觉与交互。","draft"],["基于 GDD 创建叙事","draft"],["核对 GDD 的视觉与交互","draft"],
     ["核对视觉与交互规范","draft"],["核对项目交互标准","draft"],["Check UX standard","draft"],
     ["Create UX for the GDD","draft"],["根据简报生成 GDD","brief"],["基于简报创建叙事","draft"],
     ["Create UX from the brief","draft"],["根据简报核对视觉","draft"]]) {

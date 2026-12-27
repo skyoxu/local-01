@@ -34,9 +34,9 @@ class GuidedDesignTests(fixture.CatalogFixture):
 
     def test_requested_object_wins_over_descriptive_branch_terms(self):
         from workbench.guide_inputs import creates_gdd
-        for text in ("生成一份包含视觉反馈的 GDD", "创建带有叙事选择的设计稿", "Create a GDD with UX"):
+        for text in ("基于已采纳的《单键信标》简报创建精简完整的 GDD 草稿。无需叙事或额外功能。", "生成一份包含视觉反馈的 GDD", "创建带有叙事选择的设计稿", "Create a GDD with UX"):
             self.assertTrue(creates_gdd(text))
-        for text in ("基于 GDD 创建叙事", "核对 GDD 的视觉与交互", "Create UX for the GDD"):
+        for text in ("请参考刚创建的 GDD。核对视觉与交互。", "基于 GDD 创建叙事", "核对 GDD 的视觉与交互", "Create UX for the GDD"):
             self.assertFalse(creates_gdd(text))
 
     def test_explicit_game_brief_does_not_opt_into_a_descriptive_branch(self):

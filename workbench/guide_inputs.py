@@ -110,6 +110,10 @@ def creates_gdd(text):
     if not branch:
         return True
     prefix = text[:target.start()].strip()
+    # ADR-0031. A later sentence about a branch does not change the requested document.
+    if (target.end() <= branch.start() and re.search(r"[。！？.!?;；\n]", text[target.end():branch.start()])
+            and re.search(r"(?:^|简报|[，,。；;！!?\n])\s*(?:请|帮我|请帮我)?(?:新建|创建|生成|编写|制作|起草|撰写)(?:一份|一个)?(?:[\u4e00-\u9fff]{1,12})的$", prefix)):
+        return True
     return bool(re.search(r"(?:新建|创建|生成|编写|制作|修改|完善|create|draft|write|generate)\s*(?:一份|一个|a|the)?$", prefix, re.I)
                 or (branch.start() < target.start() and not re.search(
                     r"(?:基于|根据|参考|针对|使用|围绕|for|from|based on|using)\s*(?:这份|该|the|a)?$", prefix, re.I)

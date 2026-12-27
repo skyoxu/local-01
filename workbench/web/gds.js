@@ -90,6 +90,8 @@ function guideCreatesGDD(text) {
   const branch = text.search(/叙事|视觉|交互|\bnarrative\b|\bux\b/i);
   if (branch < 0) return true;
   const prefix = text.slice(0, target).trim();
+  if (target < branch && /[。！？.!?;；\n]/.test(text.slice(target, branch)) &&
+      /(?:^|简报|[，,。；;！!?\n])\s*(?:请|帮我|请帮我)?(?:新建|创建|生成|编写|制作|起草|撰写)(?:一份|一个)?(?:[\u4e00-\u9fff]{1,12})的$/.test(prefix)) return true;
   return /(?:新建|创建|生成|编写|制作|修改|完善|create|draft|write|generate)\s*(?:一份|一个|a|the)?$/i.test(prefix) ||
     (branch < target && !/(?:基于|根据|参考|针对|使用|围绕|for|from|based on|using)\s*(?:这份|该|the|a)?$/i.test(prefix) &&
       /包含|包括|带有|加入|含有|涵盖|with|including|containing|的\s*$/i.test(prefix));
