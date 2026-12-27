@@ -261,8 +261,8 @@ def _current_sources(connection, project_id, inputs, catalog):
                if (key := heads(catalog, owner, available=valid)["gdd"])}
     # Retain the accepted TXT boundary and standalone import rules. Never promote archived siblings.
     boundary = _txt_boundary(connection, None)
-    current.update(i["id"] for i in candidates if i["id"] not in owners)
-    return [*accepted, *(i for i in inputs if i["id"] in current and i["revision"] >= boundary)]
+    return [*accepted, *(i for i in inputs if i["id"] in current),
+            *(i for i in candidates if i["id"] not in owners and i["revision"] >= boundary)]
 
 
 def design_edit_inputs(connection, project_id, workspace_id, revision=None):

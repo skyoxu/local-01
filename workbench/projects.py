@@ -183,6 +183,9 @@ class ProjectIndex:
 
     def submit_intake(self, name: str, project_id: str, submission: IntakeSubmission,
                       *, include_design_inputs: bool = False) -> dict:
+        if submission.thread_id is not None:
+            from .working_versions import revise_txt
+            return revise_txt(self, name, project_id, submission)
         with self._project(name) as (project, _):
             database = project / DATABASE
             if not plain_file(database, single_link=True):
@@ -206,6 +209,9 @@ class ProjectIndex:
                     from .artifact_lineage import edit_manifest
 
                     nonlocal previous
+                    if any(item.get("thread_id") and item["id"] == submission.edit_source_id
+                           for item in list_design_inputs(connection, project_id, self.workspace_id)):
+                        raise ProjectError("gdd_edit_source_mismatch", "Name the owning conversation.")
                     previous = mechanics_revisions.predecessor(connection, scope, submission.base_revision,
                                                               submission.edit_source_id)
                     return edit_manifest(connection, scope, previous)

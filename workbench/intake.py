@@ -116,6 +116,7 @@ class IntakeSubmission:
     base_revision: int
     content: IntakeContent
     edit_source_id: str | None = None
+    thread_id: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.operation_id, str) or not _OPERATION_ID.fullmatch(self.operation_id):
@@ -136,6 +137,8 @@ class IntakeSubmission:
         }
         if self.edit_source_id is not None:
             result["edit_source_id"] = self.edit_source_id
+        if self.thread_id is not None:
+            result["thread_id"] = self.thread_id
         return result
 
     @classmethod
@@ -145,7 +148,10 @@ class IntakeSubmission:
         if not isinstance(kind, str) or kind not in _ENVELOPES:
             raise ProjectError("invalid_request", "Choose chat or TXT input.")
         required = shared | _ENVELOPES[kind]
-        optional = {"edit_source_id"} if kind == "txt" else set()
+        optional = {"edit_source_id", "thread_id"} if kind == "txt" else set()
+        if "thread_id" in body and (not isinstance(body["thread_id"], str) or not body["thread_id"]
+                                    or not body.get("edit_source_id")):
+            raise ProjectError("invalid_request", "Choose a working document and its thread.")
         if not required <= body.keys() <= required | optional:
             raise ProjectError("invalid_request", "Send a project, operation ID, base revision and chat or TXT input.")
         if not isinstance(body["project_id"], str):
@@ -154,7 +160,7 @@ class IntakeSubmission:
             content = IntakeContent.chat(body["text"])
         else:
             content = IntakeContent.from_txt_payload(body["filename"], body["content_base64"])
-        return cls(body["operation_id"], body["base_revision"], content, body.get("edit_source_id"))
+        return cls(body["operation_id"], body["base_revision"], content, body.get("edit_source_id"), body.get("thread_id"))
 
 
 def _check_filename(filename: object) -> None:

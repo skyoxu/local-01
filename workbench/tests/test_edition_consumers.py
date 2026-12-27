@@ -139,6 +139,32 @@ class EditionConsumers(editions.CatalogFixture):
             self.assertFalse(view["eligible"])
         self.assertEqual(len(self.calls), 2)
 
+    def test_txt_boundaries_do_not_retire_other_working_heads(self):
+        from workbench.intake import IntakeContent, IntakeSubmission
+        owner = self.seed()
+        copy = self.create("txt-copy", self.source(owner))
+        original, = self.guide(owner)["drafts"]
+        other, = self.guide(copy)["drafts"]
+        # ProjectIndex created by the HTTP service carries the active workspace identity.
+        self.index.workspace_id = self.workspace.id
+        text = IntakeContent.txt("update.txt", b"Standalone text.")
+        self.index.submit_intake("Harbor", self.harbor["id"], IntakeSubmission("independent", 0, text))
+        self.assertEqual(self.guide(copy)["drafts"], [other])
+        edit = IntakeSubmission("revise", 1, text, original["source_id"])
+        def upload(thread):
+            payload = dict(edit.payload("Harbor", self.harbor["id"]), thread_id=thread)
+            return self.index.submit_intake("Harbor", self.harbor["id"], IntakeSubmission.from_payload(payload))
+        with self.assertRaises(ProjectError):
+            upload(copy)
+        result = upload(owner)
+        self.assertEqual(result["status"], "revised")
+        self.assertEqual(result, upload(owner))
+        self.assertNotEqual(original["version_id"], self.source(owner)["gdd"])
+        self.assertEqual(self.guide(copy)["drafts"], [other])
+        self.assertFalse(any(g["actual"] == "historical" for g in self.tree(copy)["gaps"]))
+        self.request(rule_checks.CHECK_ROUTE, thread_id=copy, operation_id="check-copy", base_revision=1,
+                     source_id=other["source_id"], source_revision=other["source_revision"])
+
     def test_note_then_copy_and_edit_do_not_demote_another_thread(self):
         from workbench import gds_sources
         from workbench.intake import IntakeContent, IntakeSubmission

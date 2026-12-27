@@ -142,6 +142,14 @@ async function submitIntake(form, readPayload) {
   try {
     const editChoice = form === txtForm && byId("gdd-edit-source").selectedOptions[0]?.dataset.choice;
     const payload = await readPayload();
+    if (payload.edit_source_id && api.gddThread) {
+      const item = project.design_inputs.find(i=>i.id===payload.edit_source_id);
+      if (item?.thread_id) {
+        if (item.thread_id!==api.gddThread()) throw new Error(intakeErrors.gdd_edit_source_mismatch);
+        if (!confirm("将用 TXT 修订本会话的 GDD。原核验和机制提取将失效，保存后需重新核验。继续吗？")) return;
+        payload.thread_id=item.thread_id;
+      }
+    }
     retryKey = await intakeRetryKey(project.id, payload);
     if (!isActive()) return;
     if (payload.edit_source_id && (byId("gdd-edit-source").value !== payload.edit_source_id ||
@@ -156,6 +164,18 @@ async function submitIntake(form, readPayload) {
     receiptIdentity = metadata;
     const read = beginDesignRead();
     const result = await api("/api/projects/intake", { name: project.name, project_id: project.id, ...metadata, ...payload });
+    if (payload.thread_id) {
+      if (result.status!=="revised" || result.project_id!==project.id || result.thread_id!==payload.thread_id ||
+          result.operation_id!==metadata.operation_id || !result.version_id) throw new Error("修订回执不匹配。");
+      sessionStorage.removeItem(retryKey);
+      if (!isActive() || api.gddThread()!==payload.thread_id) return;
+      form.reset();
+      showIntake("已修订当前 GDD，请重新核验。");
+      document.dispatchEvent(new CustomEvent("local01-artifacts",{detail:{thread_id:payload.thread_id,kind:"gdd"}}));
+      const latest = await api("/api/projects/open", projectRequest(project.name, project.id)).catch(()=>null);
+      if (latest && isActive() && latest.project.id===project.id) renderProject(latest.project,read);
+      return;
+    }
     if (result.project_id !== project.id || result.source?.operation_id !== metadata.operation_id
         || result.source.base_revision !== metadata.base_revision || result.source.edit_source_id !== payload.edit_source_id) {
       throw new Error("保存收据与本次提交不匹配。");

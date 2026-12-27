@@ -200,3 +200,23 @@ def fork(db, scope, project, parent, thread, anchor):
         return True
     unconfirmed = _copy(db, scope, project, thread, selected, boundary=boundary)
     return bool(unconfirmed or rejected or (owned and not any(selected[k] for k in KINDS)))
+
+
+def revise_txt(index, name, project_id, submission):
+    """Use the same immutable revision and replay contract as the summary editor (ADR-0055)."""
+    from .gds_sources import _source_id
+    scope = index.workspace_id, project_id
+    with index.project_transaction(name, project_id, include_path=True) as (db, project, path):
+        catalog.require_visible(index, path)
+        items, _ = revisions.history(db, scope, project)
+        parent = next((i for i in items.values() if i["native_name"] == "gdd.md" and i.get("thread_id")
+                       and i["thread_id"] == submission.thread_id and _source_id(project_id, "generated", i["version_id"]) == submission.edit_source_id), None)
+        if not parent or not submission.edit_source_id or submission.content.kind != "txt":
+            raise ProjectError("gdd_edit_source_mismatch", "Select the current document in this conversation.")
+        if submission.base_revision != project["revision"] and not revisions._previous(db, scope, submission.operation_id):
+            raise ProjectError("invalid_revision", "Reopen the document before revising.")
+        body = dict(revisions._ref(parent), operation_id=submission.operation_id, thread_id=submission.thread_id,
+                    markdown=submission.content.text)
+        receipt = revisions.append_revision(db, scope, project, body, public=True)
+        return dict(status="revised", project_id=project_id, operation_id=submission.operation_id,
+                    thread_id=submission.thread_id, version_id=receipt["artifact"]["version_id"])
