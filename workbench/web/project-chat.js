@@ -112,7 +112,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     state.check = false;
     state.scrollToEnd = true;
     sessionStorage.removeItem(key(state));
-    clearSentDraft(state, request, input);
+    if (request !== state.queuedRequest) clearSentDraft(state, request, input);
     if (request.attachment && state.attachment === request.attachment) state.attachment = null;
     if (request.skill_reference && state.referenceChoice?.operation_id === request.skill_reference) state.referenceChoice = null;
     if (turn.kind === "research" || turn.kind === "design") {
@@ -218,7 +218,7 @@ function bindProjectChat(document, api, selectedProject, revision, workspaceIden
     render(state);
     try {
       drafts.hold(state, request);
-      if (state.freshRequest === request && !request.view_guard && !request.kind && !request.discussionSlot &&
+      if (request !== state.queuedRequest && state.freshRequest === request && !request.view_guard && !request.kind && !request.discussionSlot &&
           !request.attachment && !request.skill_reference && !state.pins.get("chat")?.length && input.value === request.text) {
         state.clearedRequest = request;
         input.value = "";

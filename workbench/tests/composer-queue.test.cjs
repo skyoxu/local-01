@@ -130,3 +130,22 @@ test("typing changes stop to send, never stops on a stale press and returns to s
   assert.equal(button.dataset.action,"stop");
   assert.equal(page.calls.length,0);
 });
+
+test("a queued design discussion cannot overwrite later typing",async()=>{
+  const page=browser();
+  install(page);
+  await feed(page);
+  page.get("-mode-toggle").trigger("click");
+  page.get("-mode-design").trigger("click");
+  push(page,"Discuss combat options");
+  write(page,"Independent draft");
+  await page.poll();
+  await feed(page,{status:"completed"});
+  await tick();
+  assert.equal(page.calls[0]?.body.text,"Discuss combat options");
+  assert.equal(page.get("-text").value,"Independent draft");
+  page.calls.shift().reject({status:400,code:"restricted_request",message:"Rejected"});
+  await tick();
+  assert.equal(page.get("-text").value,"Independent draft");
+  assert.equal(page.get("-queue-list").children.length,1);
+});

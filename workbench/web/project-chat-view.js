@@ -234,16 +234,17 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     event.preventDefault();
     const state = current();
     if (!state || !active(state) || queue.intercept(state) || sendButton.disabled) return;
-    const intent = mainComposerIntent(state, input, {document, active, render, focusMode, setNote, guide, childChat, visibleTask});
+    const queued = state.outbox?.current;
+    const intent = queued ? {kind:"chat",prompt:queued.text} : mainComposerIntent(state, input, {document, active, render, focusMode, setNote, guide, childChat, visibleTask});
     if (!intent?.kind) return;
     const {kind, prompt, attachment} = intent;
     const tail = latest(state);
     if (attachment && !prompt.trim()) input.value = "";
     state.recall = null;
     state.request = {
-      _model: state.queuedModel || api.modelChoice?.(state.project.id),
+      _model: queued?.model || api.modelChoice?.(state.project.id),
       thread_id: state.threadId || null, previous_operation: !tail || tail.inherited ? state.branch?.anchor_operation ?? tail?.operation_id : tail.operation_id,
-      base_revision: revision(selectedProject()), operation_id: crypto.randomUUID(), text: input.value,
+      base_revision: revision(selectedProject()), operation_id: crypto.randomUUID(), text: queued?.text ?? input.value,
       ...(state.isMain && { main: true }), ...(kind !== "chat" && { kind }),
       ...(kind !== state.mode && { discussionSlot: state.mode }),
       ...(kind === "design" && (state.useOriginal || state.designSelection) && {design_selection:state.useOriginal || state.designSelection}),
@@ -262,6 +263,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     state.attachmentNote = "";
     state.scrollToEnd = true;
     state.freshRequest = state.request;
+    state.queuedRequest = queued ? state.request : null;
     const child = kind === "chat" && globalThis.bindCheckpointCard && mainSkillTurn(state);
     state.lastMainQuestion = child && stageQuestion(state,child) ?
       {operation:state.request.operation_id,point:mainPoint(state,child)} : null;

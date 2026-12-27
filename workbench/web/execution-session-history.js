@@ -181,7 +181,9 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
       state.outbox = {key:address,items,paused:items.length>0};
       state.pauseQueue = rejected => {
         const q = state.outbox;
-        if (rejected && rejected === state.clearedRequest && (state.mode !== "chat" || input.value)) {
+        if (rejected && rejected === state.queuedRequest) {
+          remember(state,[{mode:"chat",slot:rejected.discussionSlot||"chat",text:rejected.text,model:rejected._model},...q.items]);
+        } else if (rejected && rejected === state.clearedRequest && (state.mode !== "chat" || input.value)) {
           remember(state,[{mode:"chat",text:rejected.text,model:rejected._model},...q.items]);
         }
         if (q.items.length) { q.paused = true; draw(state); }
@@ -274,28 +276,19 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
       state.pauseQueue();
       return;
     }
-    const item = q.items[0], draft = input.value;
+    const item = q.items[0];
     if (!remember(state,q.items.slice(1))) return;
     q.sending = true;
     try {
-      input.value = item.text;
-      state.saveDraft(state);
-      state.queuedModel = item.model;
-      try { form.requestSubmit(); } finally { delete state.queuedModel; }
-      const request = state.request;
-      if (request) {
-        q.after = request.operation_id;
+      // Dispatch the frozen item without borrowing the live composer (ADR-0035).
+      q.current = item;
+      try { form.requestSubmit(); } finally { delete q.current; }
+      if (state.request) {
+        q.after = state.request.operation_id;
         q.attempt = null;
       } else {
         q.paused = true;
-        if (input.value === item.text && draft) {
-          remember(state,[item,...q.items]);
-          input.value = "";
-        }
-      }
-      if (draft && !input.value) {
-        input.value = draft;
-        state.saveDraft(state);
+        remember(state,[item,...q.items]);
       }
     } finally {
       q.sending = false;
