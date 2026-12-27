@@ -50,6 +50,7 @@ def main() -> int:
     chat.add_argument("text", help="Original chat text.")
     text_import.add_argument("path", type=Path, help="Path to a local TXT file.")
     text_import.add_argument("--edit-source-id", help="Exact selected GDD being edited.")
+    text_import.add_argument("--thread-id", help="Main conversation owning that GDD. Requires --edit-source-id.")
     commands.add_parser("status", help="Show the verified local service address.")
     commands.add_parser("stop", help="Stop the selected workspace's local service.")
     add_execution_commands(commands)
@@ -90,7 +91,10 @@ def main() -> int:
             operation_id = args.operation_id if args.operation_id is not None else uuid4().hex
             base = args.base_revision
             edit_source_id = getattr(args, "edit_source_id", None)
-            submission = IntakeSubmission(operation_id, 0 if base is None else base, content, edit_source_id)
+            thread = getattr(args, "thread_id", None)
+            if thread is not None and (not thread or not edit_source_id):
+                raise ProjectError("invalid_request", "Use --thread-id with --edit-source-id.")
+            submission = IntakeSubmission(operation_id, 0 if base is None else base, content, edit_source_id, thread)
             instance = ensure_instance(args.workspace).command()
             project = instance.request("POST", OPEN_ROUTE, {"name": args.name})["project"]
             if project["status"] != "ready":
@@ -100,10 +104,15 @@ def main() -> int:
                     (source["base_revision"] for source in project["sources"] if source["operation_id"] == operation_id),
                     project["revision"],
                 )
-                submission = IntakeSubmission(operation_id, base, content, edit_source_id)
+                submission = IntakeSubmission(operation_id, base, content, edit_source_id, thread)
             pending_intake = submission
             result = instance.request("POST", INTAKE_ROUTE, submission.payload(project["name"], project["id"]))
-            if (result["project_id"] != project["id"]
+            if thread is not None:
+                if (result.get("status") != "revised" or result.get("project_id") != project["id"]
+                        or result.get("operation_id") != operation_id or result.get("thread_id") != thread
+                        or not result.get("version_id")):
+                    raise ValueError("The revision receipt did not match this working document.")
+            elif (result["project_id"] != project["id"]
                     or result["source"]["operation_id"] != submission.operation_id
                     or result["source"]["base_revision"] != submission.base_revision
                     or result["source"].get("edit_source_id") != submission.edit_source_id):

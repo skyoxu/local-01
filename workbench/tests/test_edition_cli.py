@@ -44,3 +44,34 @@ class EditionCLI(unittest.TestCase):
                 until(lambda: not server.execution.running)
                 if name == "local01-extract-mechanics":
                     self.assertEqual(cli(name, *flags)["task_id"], result["task_id"])
+
+    def test_txt_cli_revises_the_named_thread_only(self):
+        import contextlib
+        import io
+        import json
+        from unittest.mock import patch
+        from workbench import __main__ as cli
+        folder = Path(self.enterContext(TemporaryDirectory(dir=ROOT / "logs")))
+        (folder / "private").mkdir()
+        path = folder / "input.txt"
+        path.write_text("This game needs a single player.", encoding="utf8")
+        counts = Counter()
+        workspace = Workspace(folder, uuid4().hex, folder / "private/service.json")
+        with service(workspace, counts) as server:
+            post, owner, other, _ = prepare(server, counts)
+            draft, = post(project_chat.HISTORY_ROUTE, thread_id=owner)["guide_inputs"]["drafts"]
+            def revise(thread):
+                args = ["local01", "import-txt", "Harbor", str(path), "--edit-source-id", draft["source_id"],
+                        "--thread-id", thread, "--operation-id", "revise-from-terminal"]
+                out, err = io.StringIO(), io.StringIO()
+                with patch.object(cli, "ensure_instance", return_value=server.instance), patch("sys.argv", args), \
+                     contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    status = cli.main()
+                return status, json.loads(out.getvalue() or err.getvalue())
+            self.assertNotEqual(revise(other)[0], 0)
+            code, receipt = revise(owner)
+            self.assertEqual(code, 0, receipt)
+            self.assertEqual(receipt["status"], "revised")
+            self.assertEqual(revise(owner), (code, receipt))
+            self.assertEqual(receipt["thread_id"], owner)
+            self.assertNotEqual(receipt["version_id"], draft["version_id"])
