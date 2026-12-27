@@ -201,6 +201,12 @@ async function run({bootstrap,original,other,note,legacy}){
     const brief=await field(other,"brief");
     assert.ok(brief.length>10&&await text.isEditable());
     await text.fill(brief+"\nBrief only");
+    for (const width of [810,1530]) {
+      await page.setViewportSize({width,height:960});
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))));
+      assert.ok(await editor.isVisible(),"Draft lost during resize");
+      assert.equal(await text.inputValue(),brief+"\nBrief only");
+    }
     await btn(editor,"保存修订").click();
     await submit(btn(editor,"确认保存"));
     await editor.waitFor({state:"hidden"});

@@ -185,9 +185,17 @@ function Studio(){
   }
   useLayoutEffect(()=>observe(()=>redraw(old=>old+1)),[])
   useEffect(()=>{
+    let delayed:MutationObserver|undefined
     function resize(){
       // Changing the summary host unmounts its open review and loses selection.
       if(document.querySelector('dialog.ls-review-dialog[open]'))return
+      if(narrow!==(innerWidth<850)&&document.querySelector('.ls-edition-editor,.ls-artifact-edit')){
+        // Preserve the summary component and its unsaved editor until close.
+        delayed??=new MutationObserver(resize)
+        delayed.observe(document.body,{childList:true,subtree:true})
+        return
+      }
+      delayed?.disconnect()
       mobile(innerWidth<850);slide(false)
     }
     function afterReview(e:Event){
@@ -205,7 +213,9 @@ function Studio(){
     window.addEventListener('keydown',key)
     window.addEventListener('resize',resize)
     document.addEventListener('close',afterReview,true)
+    if(narrow!==(innerWidth<850))resize()
     return ()=>{
+      delayed?.disconnect()
       document.removeEventListener('close',afterReview,true)
       window.removeEventListener('keydown',key);window.removeEventListener('resize',resize)
     }
