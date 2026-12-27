@@ -80,6 +80,19 @@ class CandidateTests(TestCase):
         view["edges"].clear()
         self.assertEqual(match("抽牌"), [])
 
+    def test_localized_hints_respect_line_boundaries(self):
+        hints = graph.localized.hints
+        draw = ("definition.g:card-draw-hand-management@0.1.0", "抽一张牌")
+        for boundary in ("\n", "\r", "\r\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"):
+            with self.subTest(boundary=repr(boundary)):
+                self.assertEqual(list(hints("玩家抽" + boundary + "一张牌。")), [])
+                self.assertEqual(list(hints("奖励" + boundary + "三选一")), [])
+                self.assertEqual(list(hints("不能抽一张牌" + boundary + "玩家抽一张牌。")), [draw])
+                self.assertEqual(list(hints("玩家抽一张牌" + boundary + "不能抽一张牌。")), [draw])
+        self.assertEqual(list(hints("玩家抽\u2028\u2028一张牌。")), [])
+        self.assertEqual(list(hints("玩家 **抽**\t_一_　张牌。")), [draw])
+        self.assertEqual(list(hints("玩家不 **能** 抽一张牌。")), [])
+
     def test_catalog_disagreement_and_shared_block_alias(self):
         texts = ["每次防御获得4点格挡", "在完美格挡窗口内招架"]
         self.assertEqual([graph.localized.ambiguous("Parry", "格挡", text) for text in texts], [True, False])

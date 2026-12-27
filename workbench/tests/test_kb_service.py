@@ -219,3 +219,45 @@ class GroupBoundaryService(TestCase):
             self.assertEqual(result.get("snapshot_id"), kb.SNAPSHOT, result.get("status"))
             self.assertEqual("definition.o:damage_over_time@0.1.0" in
                              {item["ref"] for item in result["candidates"]}, expected)
+
+
+class GraphBoundaryService(TestCase):
+    """ADR-0053. A Unicode line break inside one saved quote is not inline spacing."""
+
+    state = OperatorReview.state
+    read = OperatorReview.read
+    cli = OperatorReview.cli
+
+    def test_graph_preserves_localized_evidence_across_http_and_cli(self):
+        from workbench import kb_capabilities as kb
+        if not (ROOT / kb.PACK / "bundle.zip").is_file():
+            self.skipTest("requires v2.6 author")
+        cases = [("joined", "玩家抽一张牌。"), ("break", "玩家抽\u2028\u2028一张牌。"), ("neutral", "天空下雨。")]
+        base = fixture.SOURCE.rstrip("\r\n") + "\n## Action\n"
+        start = base.count("\n") + 1
+        source = base + "\n".join(quote for _, quote in cases)
+        original = fixture.extraction
+
+        def extract(source_id, **options):
+            result = original(source_id, **options)
+            for line, (key, quote) in enumerate(cases, start):
+                fact = dict(id="hit_"+key, kind="trigger", status="explicit", detail=None, quantity_id=None,
+                            depends_on=[], source_refs=[dict(source_id=source_id, line=line, quote=quote)])
+                result["mechanisms"].append(dict(id="case_"+key, title="Example "+key, facts=[fact]))
+            return result
+
+        with patch.object(fixture, "SOURCE", source), patch.object(fixture, "extraction", extract):
+            OperatorReview.setUp(self)
+        self.addCleanup(OperatorReview.tearDown, self)
+        self.focus.update(group="case_joined", fact="hit_joined", kind="trigger", line=start)
+        with patch.dict(os.environ, LOCAL01_KB_ROOT=str(ROOT)):
+            result = self.read(action="graph", offset=0)["result"]
+            self.assertEqual(result, self.cli("--action", "graph")["result"])
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["snapshot_id"], kb.SNAPSHOT)
+        hints = [edge for edge in result["edges"] if edge["basis"] == "localized" and edge["group"].startswith("case_")]
+        self.assertEqual([edge["group"] for edge in hints], ["case_joined"])
+        edge, = hints
+        self.assertEqual(edge["ref"], "definition.g:card-draw-hand-management@0.1.0")
+        self.assertEqual((edge["matched"], edge["lines"], edge["facts"]), ("抽一张牌", [start], ["hit_joined"]))
+        self.assertTrue(edge["candidate_only"])

@@ -36,12 +36,14 @@ def ambiguous(title, matched, text):
 
 
 def hints(text):
-    for clause in re.split(r"[。；！\n;]", text):
-        if not clause or _NEGATIVE.search(clause):
-            continue
-        clean = re.sub(r"[\s*_]", "", clause.lower())
-        for key, patterns in _HINTS.items():
-            for pattern in patterns:
-                if match := re.search(pattern, clean):
-                    yield key+"@0.1.0", match.group()
-                    break
+    # Split hard breaks before stripping inline whitespace and Markdown emphasis.
+    for line in text.splitlines():
+        for clause in re.split(r"[。；！;]", line):
+            clean = re.sub(r"[\s*_]", "", clause.lower())
+            if not clean or _NEGATIVE.search(clean):
+                continue
+            for key, patterns in _HINTS.items():
+                for pattern in patterns:
+                    if match := re.search(pattern, clean):
+                        yield key+"@0.1.0", match.group()
+                        break
