@@ -256,8 +256,11 @@ def _passages(rows, pending):
                 chosen.add(n)  # Keep table structure for _fields, never as a passage.
             continue
         if re.fullmatch(r"(?:(?:see|source|参见|来源)[:： ]*)?(?:\[link\]|\[[^\]]+\]\([^)]+\))[.。]?",
-                        _PREFIX.sub("", line), re.I) or "[link]" == bare:
-            section = None
+                        _PREFIX.sub("", line), re.I) or re.fullmatch(
+                            r"(?:(?:see|source|参见|来源)[:： ]*)?\[link\][.。]?", bare, re.I):
+            # A standalone citation is not a new section. Only implicit paragraph scopes end here.
+            if not depth:
+                section = None
             continue
         if section is not None:
             if not _UNRESOLVED.fullmatch(bare):

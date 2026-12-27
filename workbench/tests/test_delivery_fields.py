@@ -83,6 +83,14 @@ class FieldTests(unittest.TestCase):
         self.assertEqual(review._excerpts("游玩方式：固定1人 <!-- hidden -->"), {1:"游玩方式：固定1人"})
         self.assertEqual(review._excerpts("<!-- 固定2人 -->\n<!-- hidden\n-->连线：无需网络"), {3:"连线：无需网络"})
 
+    def test_source_link_does_not_end_a_markdown_decision_section(self):
+        for link in ("[调研来源](https://example.org)", "来源：https://example.org", "https://example.org"):
+            body = ["## 设计要求", "开局一艘船。", link, "", "游玩人数：1 人", "## Sources", "游玩人数：2 人"]
+            issues = []
+            self.assertEqual(review._excerpts("\n".join(body), "domain-research.md", issues=issues, ref={}),
+                             {n:body[n-1] for n in (1,2,5)})
+            self.assertEqual(issues, [])
+
     def test_heading_with_a_colon_keeps_short_values(self):
         issues = []
         self.assertEqual(review._excerpts("## 人数：\n1 人", issues=issues, ref={}), {1: "## 人数：", 2: "1 人"})
