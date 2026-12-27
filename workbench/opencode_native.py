@@ -355,7 +355,11 @@ def run_opencode(work, directory):
                 limit = mechanics_segments.capacity(getattr(work, "mechanics_model", None), opencode_api.model_limits())
                 parts = mechanics_segments.prepare(work, limit)
                 if parts:
-                    if existing or selected or skill_body:
+                    attempt = work.task.get("run") or {}
+                    # ADR-0047: an empty session may be left by a stop before segment one.
+                    if selected or skill_body or (existing and (
+                            existing != session_id or not attempt.get("generation")
+                            or attempt.get("dispatch_state") != "not_sent" or _messages(api, existing))):
                         raise NativeOutcome("paused", "executor_scope_unverified")
                     phase = "prompt"
                     return mechanics_native.opencode(work, directory, api, session_id, endpoint, parts)

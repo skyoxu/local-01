@@ -105,6 +105,32 @@ class Segments(TestCase):
             self.assertEqual(len(list(Path(directory).glob("*.ack.json"))),len(self.parts))
             self.assertEqual(self.source.project(TASK,data["text"])["record_count"],len(self.parts)*2)
 
+    def test_segmented_retry_requires_verified_unsent_empty_session(self):
+        from contextlib import nullcontext
+        work = MagicMock()
+        work.workflow = None
+        work.mechanics = self.source
+        work.task = dict(session_id="old", run=dict(generation=1, dispatch_state="not_sent"))
+        api = MagicMock()
+        with TemporaryDirectory() as tmp, patch.object(native, "_selected_skill",return_value=None), \
+                patch.object(native.opencode_api,"resolve",return_value=(None,{})), \
+                patch.object(native,"_server",return_value=nullcontext(api)), \
+                patch.object(native,"_native_session",return_value="old"), \
+                patch.object(native.opencode_research,"select_chatgpt",return_value="old"), \
+                patch.object(native,"_ready_scope",return_value=None), \
+                patch.object(plan,"capacity",return_value=40000), patch.object(plan,"prepare",return_value=self.parts), \
+                patch.object(transport,"opencode",return_value="sent") as dispatch:
+            api.request.return_value = []
+            self.assertEqual(native.run_opencode(work,Path(tmp)), "sent")
+            api.request.return_value = [{"id":"prior"}]
+            with self.assertRaises(native.NativeOutcome):
+                native.run_opencode(work, Path(tmp))
+            api.request.return_value = []
+            work.task["run"]["dispatch_state"] = "uncertain"
+            with self.assertRaises(native.NativeOutcome):
+                native.run_opencode(work, Path(tmp))
+            dispatch.assert_called_once()
+
     def test_codex_stop_does_not_send_next_segment(self):
         work = task(self.source)
         work.task["operation_id"] = "a"*32
