@@ -118,3 +118,13 @@ test("never submit a stale, unverified, busy, cancelled or double-clicked UX sug
   await Promise.all([launch(),launch()]);
   assert.equal(tasks,2);
 });
+
+test("same-thread regeneration can reuse the preceding manual UX origin, never a sibling",async()=>{
+  const {priorUxSources}=load();
+  const common={native_name:"gdd.md",base_revision:3,edition_id:"e",edition_head:"d",thread_id:"owner"};
+  const old={...common,publication:"manual",version_id:"b",sha256:"2",saved_utc:"2026-01-01"};
+  const head={...common,publication:"current",version_id:"d",sha256:"3",saved_utc:"2026-01-02"};
+  const expected=require("node:crypto").createHash("sha256").update("p/generated/b").digest("hex");
+  const list=[head,old,{...old,version_id:"sibling",thread_id:"other"},{...old,version_id:"bad",origin_status:"unverified"}];
+  assert.deepEqual(Array.from(await priorUxSources(list,"p",3,head)),[expected]);
+});

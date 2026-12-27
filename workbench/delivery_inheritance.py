@@ -24,7 +24,8 @@ def prior(items, root):
         seen.add(parent)
     # A native re-publication in the same conversation may have no manual parent edge.
     for item in candidates:
-        if item["version_id"] not in seen and item["publication"] == "current":
+        same_thread = root.get("thread_id") and item.get("thread_id") == root["thread_id"]
+        if item["version_id"] not in seen and (item["publication"] == "current" or same_thread):
             ordered.append(item)
     return ordered
 

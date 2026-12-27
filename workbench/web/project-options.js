@@ -9,25 +9,37 @@ function newerOptionState(previous, incoming) {
 }
 
 // AD-6/8, ADR-0031/35. Authored UX and delivery evidence have different completion criteria.
-// Only follow verified parent edges inside the server's current edition. No delivery pins change.
+// Prefer verified parents. Regeneration may start a new chain in the same working edition.
 async function priorUxSources(items, project, revision, draft) {
   const revisions = new Map(items.filter(i=>i.native_name==="gdd.md" && i.edition_id &&
     i.edition_head===draft.version_id && i.base_revision===revision && i.origin_status!=="unverified" &&
     (!i.project_id || i.project_id===project)).map(i=>[i.version_id,i]));
   let child = revisions.get(draft.version_id);
   if (!child || !draft.sha256 || child.sha256!==draft.sha256) return [];
+  const head = child;
   const sources = [];
+  async function add(source) {
+    if (source.publication==="current") {
+      if (source.design_id) sources.push(source.design_id);
+      return;
+    }
+    const key = new TextEncoder().encode(project+"/generated/"+source.version_id);
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",key));
+    sources.push(Array.from(hash,b=>b.toString(16).padStart(2,"0")).join(""));
+  }
   while (child.publication==="manual" && child.parent) {
     revisions.delete(child.version_id);
     const parent = revisions.get(child.parent.version_id);
     if (!parent || parent.edition_id!==child.edition_id || parent.sha256!==child.parent.sha256) break;
-    if (parent.publication==="current" && parent.design_id) sources.push(parent.design_id);
-    if (parent.publication!=="manual") break;
-    // Manual revisions use gds_sources._source_id(project, "generated", version).
-    const key = new TextEncoder().encode(project+"/generated/"+parent.version_id);
-    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256",key));
-    sources.push(Array.from(hash,b=>b.toString(16).padStart(2,"0")).join(""));
+    await add(parent);
     child = parent;
+  }
+  if (child.publication==="current" && head.thread_id) {
+    revisions.delete(child.version_id);
+    const earlier = [...revisions.values()].filter(i=>i.thread_id===head.thread_id &&
+      i.edition_id===head.edition_id && ["manual","current"].includes(i.publication));
+    earlier.sort((a,b)=>(b.saved_utc||"").localeCompare(a.saved_utc||""));
+    for (const origin of earlier) await add(origin);
   }
   return sources;
 }

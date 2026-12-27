@@ -74,6 +74,12 @@ class GenerationHeads(fixture.CatalogFixture):
         else:
             self.assertNotEqual(initial["gdd"], current["gdd"])
             self.assertEqual(published["version_id"], current["gdd"])
+            if existing:
+                from workbench.delivery_inheritance import prior
+                items = {i["version_id"]: i for i in self.items()}
+                previous = [i["version_id"] for i in prior(items, items[current["gdd"]])]
+                self.assertIn(initial["gdd"], previous)
+                self.assertNotIn(self.source(origin)["gdd"], previous)
 
     def test_edited_brief_is_not_locked_by_late_gdd(self):
         self.exercise(edit="brief")
