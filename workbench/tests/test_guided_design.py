@@ -137,6 +137,21 @@ class GuidedDesignTests(fixture.CatalogFixture):
             self.assertFalse(design_drafts.evidence("### 目标体验（Target Experience）\n" + text))
         self.assertFalse(design_drafts.evidence("### 目标体验（Primary Mechanics）\n操作开关。"))
 
+    def test_rule_table_under_mechanics_requires_a_real_decision(self):
+        # ADR-0031. Preserve the line of the actual rule in a generated GDD.
+        heading = "### 主要机制（Primary Mechanics）\n"
+        grid = "| 环节 | 已知规则 | 草案补足 |\n|---|:---|---:|\n"
+        row = "| 计分 | 每次命中计一分。 | 待定 |"
+        self.assertEqual(design_drafts.evidence(heading + grid + row), {"mechanics": 4})
+        english = "## Game Mechanics\nAction | Rule\n--- | ---\nJump | Clear the obstacle."
+        self.assertEqual(design_drafts.evidence(english), {"mechanics": 4})
+        for text in (grid + row, heading + grid, heading + grid + row.replace("每次命中计一分。", "待定"),
+                     heading + grid.replace("已知规则", "备注") + row, heading + grid + "## Notes\n" + row,
+                     heading + grid + "\n" + row, heading + grid + row.replace("每次命中计一分。", "是否计分？"),
+                     heading + grid + row.replace("每次命中计一分。", "[ASSUMPTION: 命中加分]"),
+                     heading + "<!--\n" + grid + row + "\n-->", heading + "~~~\n" + grid + row + "\n~~~"):
+            self.assertNotIn("mechanics", design_drafts.evidence(text), text)
+
     def test_headings_only_are_not_decisions_but_labelled_table_rows_are(self):
         headings = "## Core Loop Overview\n## Main Mechanics Overview\n## Target Experience Overview"
         self.assertEqual(design_drafts.evidence(headings), {})

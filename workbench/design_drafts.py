@@ -26,9 +26,17 @@ def _decision(value):
     return re.search(r"[^\W\d_]", first) and not _EMPTY.search(first) and not first.endswith(("?", "？"))
 
 
+def _table_row(line):
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+_RULE_COLUMN = re.compile(r"(?:(?:已知|核心|具体|机制|玩法)?规则|(?:known |gameplay )?rules?)", re.I)
+
+
 def evidence(text):
     """Read labelled body lines, excluding headings without content, examples, comments and code."""
     result, section, excluded = {}, None, None
+    table_end, rules, width = 0, (), 0
     lines = text.splitlines()
     start = 0
     if lines and lines[0].strip() == "---":
@@ -47,8 +55,23 @@ def evidence(text):
             continue
         value = re.sub(r"^[#\s*+\-\d.、)）]+", "", line).replace("**", "").strip()
         if "|" in value:
-            cells = [cell.strip() for cell in value.strip("|").split("|")]
-            if len(cells) < 2 or not _LABEL.fullmatch(cells[0]):
+            cells = _table_row(value)
+            if len(cells) < 2:
+                continue
+            # ADR-0031. A header names the columns. Only a contiguous data row
+            # in a mechanics section can supply a decision from a rule column.
+            separator = _table_row(lines[number]) if number < len(lines) else []
+            if len(separator) == len(cells) and all(re.fullmatch(r":?-{3,}:?", c) for c in separator):
+                table_end, width = number + 1, len(cells)
+                rules = tuple(i for i, c in enumerate(cells) if _RULE_COLUMN.fullmatch(c))
+                continue
+            if section == "mechanics" and rules and number == table_end + 1 and len(cells) == width:
+                table_end = number
+                if any(_decision(cells[i]) and not re.search(r"假设|草案|待采纳|\bassumption\b", cells[i], re.I)
+                       for i in rules):
+                    result.setdefault(section, number)
+                continue
+            if not _LABEL.fullmatch(cells[0]):
                 continue
             value = cells[0] + ": " + cells[1]
         match = _LABEL.match(value)
