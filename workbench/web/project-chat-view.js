@@ -30,7 +30,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
   });
   const sendButton = get("-send"), newButton = get("-new");
   const drawStop = bindComposerStop(document, api, current, active, sendButton, refreshSoon, setNote);
-  const queue = bindComposerQueue({document, api, active, current, input, form, get, setNote, drawStop});
+  const queue = bindComposerQueue({document, api, active, current, input, submitQueued:submitMain, get, setNote, drawStop});
   const more = get("-more"), moreThreads = get("-more-threads");
   const referenceLabel = get("-reference"), referenceTitle = get("-reference-title");
   const checkButton = get("-check"), replaceButton = get("-replace");
@@ -232,9 +232,11 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
   }
   form.addEventListener("submit", event => {
     event.preventDefault();
+    submitMain();
+  });
+  function submitMain(queued) {
     const state = current();
     if (!state || !active(state) || queue.intercept(state) || sendButton.disabled) return;
-    const queued = state.outbox?.current;
     const intent = queued ? {kind:"chat",prompt:queued.text} : mainComposerIntent(state, input, {document, active, render, focusMode, setNote, guide, childChat, visibleTask});
     if (!intent?.kind) return;
     const {kind, prompt, attachment} = intent;
@@ -268,7 +270,7 @@ function bindChatView({current, document, api, selectedProject, revision, naviga
     state.lastMainQuestion = child && stageQuestion(state,child) ?
       {operation:state.request.operation_id,point:mainPoint(state,child)} : null;
     submit(state);
-  });
+  }
   checkButton.addEventListener("click", () => { if (current()?.check && current().request) submit(current()); });
   replaceButton.addEventListener("click", async () => {
     const state = current();

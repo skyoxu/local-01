@@ -18,7 +18,10 @@ function push(page,text) {
 }
 function install(page) {
   const form=page.get("-form");
-  form.requestSubmit=()=>form.trigger("submit");
+  form.requestSubmit=()=>{
+    const input=page.get("-text");
+    if (!input.required || input.value) form.trigger("submit");
+  };
   page.chat.update();
 }
 test("restored queue waits for explicit resume and stays in the original tab scope and thread",async()=>{

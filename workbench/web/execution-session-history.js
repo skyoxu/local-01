@@ -149,7 +149,7 @@ async function replaceProjectChatHistory(api, scope, workspaceId, task) {
 
 // ADR-0031 / ADR-0035. Only the active tab may advance a queue it explicitly started.
 // A restored queue contains text, never an executable request or a saved credential.
-function bindComposerQueue({document, api, active, current, input, form, get, setNote, drawStop}) {
+function bindComposerQueue({document, api, active, current, input, submitQueued, get, setNote, drawStop}) {
   const panel = get("-queue"), list = get("-queue-list"), status = get("-queue-status");
   const toggle = get("-queue-pause"), send = get("-send");
   let owner, last, disabled;
@@ -281,8 +281,7 @@ function bindComposerQueue({document, api, active, current, input, form, get, se
     q.sending = true;
     try {
       // Dispatch the frozen item without borrowing the live composer (ADR-0035).
-      q.current = item;
-      try { form.requestSubmit(); } finally { delete q.current; }
+      submitQueued(item);
       if (state.request) {
         q.after = state.request.operation_id;
         q.attempt = null;

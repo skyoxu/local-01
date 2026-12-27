@@ -8,13 +8,21 @@ function interviewEditPoint(drafts, child, operation) {
 }
 
 // AD-8, ADR-0035. Private copies held only until the corresponding receipt is reconciled.
-function conversationDispatch(api, root, pointer, keyFor, capture, canonical, supported) {
+function conversationDispatch(api, root, pointer, keyFor, capture, canonical, supported, save) {
   // Hold a private copy between saving the sent revision and receiving its new address.
   const transitKey = (state, request) => pointer(state) + ".sending." + request.operation_id;
   function hold(state, request) {
     if (!state.record || request.view_guard || state.freshRequest !== request) return;
     const base = capture(state);
-    state.transit = {base, view:base, revision:state.record.revision};
+    if (state.queuedRequest === request) {
+      // Registration consumes the queued draft. Keep the live slot separate even if text matches.
+      const slot = request.discussionSlot || "chat";
+      const drafts = base.drafts.filter(d=>d.slot!==slot);
+      drafts.push({slot,child:null,checkpoint:null,text:request.text,versions:[]});
+      const outgoing = {...base,drafts};
+      save(state,outgoing);
+      state.transit = {base:outgoing, view:base, revision:state.record.revision, queued:true};
+    } else state.transit = {base, view:base, revision:state.record.revision};
     sessionStorage.setItem(state.record.key + ".preparing", JSON.stringify(state.transit));
   }
   function transit(state, request) {
@@ -32,10 +40,10 @@ function conversationDispatch(api, root, pointer, keyFor, capture, canonical, su
       sessionStorage.setItem(pointer(state), JSON.stringify(turn.thread_id));
     }
     let changed = false;
-    if (copy && guard && turn && canonical(copy.base) !== canonical(copy.view)) {
+    if (copy && guard && turn && (copy.queued || canonical(copy.base) !== canonical(copy.view))) {
       const {base, view} = copy;
       const kind = request.kind || "chat";
-      view.drafts = view.drafts.filter(d => d.slot !== (request.discussionSlot || kind) || d.text !== request.text ||
+      if (!copy.queued) view.drafts = view.drafts.filter(d => d.slot !== (request.discussionSlot || kind) || d.text !== request.text ||
         !sameVersions(d.versions,guard));
       if (request.skill_reference === view.reference) view.reference = null;
       const address = {name:state.project.name, project_id:state.project.id, root_id:root(), thread_id:turn.thread_id};

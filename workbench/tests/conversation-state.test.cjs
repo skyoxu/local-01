@@ -399,3 +399,30 @@ test("Reload before a pin save binds the recovered digest without reselecting", 
   assert.deepEqual({...request.view_guard.mentions[0]}, {version_id,sha256});
   assert.equal(state.versions.size,1);
 });
+
+test("paired queue saves B under its own view revision and leaves C in the composer",async()=>{
+  for (const typed of ["", "C", "B"]) {
+    context.sessionStorage.clear();
+    const {views,state,calls,input}=setup();
+    const loaded=views.load(state);
+    calls.shift().finish();
+    await loaded;
+    input.value=typed;
+    const request={text:"B",operation_id:"send-b"};
+    state.request=state.freshRequest=state.queuedRequest=request;
+    views.hold(state,request);
+    assert.equal(calls.length,1,"queue needs a saved dispatch view");
+    const save=calls.shift();
+    assert.equal(save.body.view.drafts[0].text,"B");
+    assert.equal(input.value,typed);
+    save.finish({revision:1});
+    await state.record.saving;
+    views.bind(state,request,()=>"sending");
+    assert.equal(request.view_guard.revision,1);
+    const staged=views.release(state,request,{thread_id:"a"});
+    assert.equal(staged,true);
+    const next=JSON.parse(context.sessionStorage.getItem(state.record.key));
+    assert.equal(next.view.drafts[0]?.text || "",typed);
+    assert.equal(next.revision,2);
+  }
+});

@@ -127,7 +127,7 @@ function conversationViews(api, root, input, active, note) {
   }
 
   const {hold, transit, transitKey, release, stageChild, recoverChild, bind} =
-    conversationDispatch(api, root, pointer, keyFor, capture, canonical, supported);
+    conversationDispatch(api, root, pointer, keyFor, capture, canonical, supported, save);
 
   async function load(state) {
     if (!supported()) return;
@@ -255,7 +255,7 @@ function conversationViews(api, root, input, active, note) {
     if (restored) state.refreshDraftStatus?.();
   }
 
-  function save(state) {
+  function save(state, outgoing) {
     const record = state?.record;
     if (!record || !state.loaded || api.closed || record.address.thread_id !== (state.threadId === undefined ? "" : state.threadId)) return;
     // A newer read does not authorize rebasing a private conflict copy.
@@ -281,7 +281,7 @@ function conversationViews(api, root, input, active, note) {
       delete record.childBase;
       sessionStorage.removeItem(record.key);
     }
-    const view = capture(state);
+    const view = outgoing || capture(state);
     const raw = canonical(view);
     if (raw === record.last || raw === record.queued) return;
     record.last = raw;
