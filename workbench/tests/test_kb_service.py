@@ -176,3 +176,46 @@ class OperatorReview(TestCase):
                         self.assertEqual(data["result"].pop("id"), data["request_id"])
                     data.pop("request_id")
                 self.assertEqual(web, cli)
+
+
+class GroupBoundaryService(TestCase):
+    """Exercise saved extractions through the group endpoint and the pinned author bundle."""
+
+    state = OperatorReview.state
+    read = OperatorReview.read
+
+    def test_blank_line_does_not_create_a_match(self):
+        self.check_group(2, False)
+
+    def test_contiguous_lines_still_match(self):
+        self.check_group(1, True)
+
+    def check_group(self, gap, expected):
+        from workbench import kb_capabilities as kb
+        if not (ROOT / kb.PACK / "bundle.zip").is_file():
+            self.skipTest("requires v2.6 author")
+        first, second = "Toxin damages the guard.", "This effect repeats every 250 ms."
+        source = fixture.SOURCE.rstrip("\r\n") + "\n## Toxin\n" + first + "\n"*gap + second
+        start = source.splitlines().index(first) + 1
+        original = fixture.extraction
+
+        def extract(source_id, **options):
+            result = original(source_id, **options)
+            facts = []
+            for label, kind, n, quote in (("hit", "trigger", start, first),
+                                          ("tick", "result", start+gap, second)):
+                facts.append(dict(id=label, kind=kind, status="explicit", detail=None,
+                                  quantity_id=None, depends_on=[],
+                                  source_refs=[dict(source_id=source_id, line=n, quote=quote)]))
+            result["mechanisms"].append(dict(id="poison", title="Effect", facts=facts))
+            return result
+
+        with patch.object(fixture, "SOURCE", source), patch.object(fixture, "extraction", extract):
+            OperatorReview.setUp(self)
+        self.addCleanup(OperatorReview.tearDown, self)
+        with patch.dict(os.environ, LOCAL01_KB_ROOT=str(ROOT)):
+            point = dict(self.focus, group="poison", fact="hit", line=start)
+            result = self.read(action="group", focus=point)["result"]
+            self.assertEqual(result.get("snapshot_id"), kb.SNAPSHOT, result.get("status"))
+            self.assertEqual("definition.o:damage_over_time@0.1.0" in
+                             {item["ref"] for item in result["candidates"]}, expected)

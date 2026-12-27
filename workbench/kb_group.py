@@ -5,42 +5,78 @@ from itertools import zip_longest
 from .kb_reader_io import require
 
 
+def _adjacent(left, right):
+    if left is None or right["line"] - left["line"] not in (0, 1):
+        return False
+    if right.get("start") is None or left.get("end") is None:
+        return True
+    if left["line"] == right["line"]:
+        gap = right["start"] - left["end"]
+        return gap == 0 or (gap == 1 and "line_text" in right
+                            and right["line_text"][right["start"]-1] in " \t，,。.;；:：、")
+    return (("line_text" not in left or left["line_text"].rstrip().endswith(left["excerpt"].rstrip()))
+            and ("line_text" not in right or right["line_text"].lstrip().startswith(right["excerpt"].lstrip())))
+
+
+def _append(part, line, quote):
+    same = part["lines"][-1] == line
+    part["text"] += (" " if same else "\n") + quote
+    if not same:
+        part["lines"].append(line)
+
+
+def _units(rows):
+    """Form contiguous units with a shared fact before budgeting an entire segment."""
+    previous = unit = None
+    connected = False
+    owners = set()
+    for key in sorted(rows, key=lambda k: (k[0], k[1] or 0)):
+        line, _, quote = key
+        ref, facts = rows[key]
+        adjacent = _adjacent(previous, ref)
+        if adjacent and owners & facts and len(unit["text"]) + 1 + len(quote) <= 1024:
+            _append(unit, line, quote)
+            owners = owners & facts
+        else:
+            if unit is not None:
+                yield connected, unit
+            connected, unit = adjacent, dict(text=quote, lines=[line])
+            owners = facts
+        previous = ref
+    if unit is not None:
+        yield connected, unit
+
+
 def chunks(title, citations):
-    """Round-robin citation order. Repeated quotes keep all their original line numbers."""
-    sources = {}
-    for batch in zip_longest(*citations):
-        for ref in batch:
-            if ref is None:
-                continue
+    """ADR-0053. A missing source interval is never a budget-driven line break."""
+    spans = []
+    for owner, refs in enumerate(citations):
+        for ref in refs:
+            line = ref["line"]
             text = ref["excerpt"].strip()
-            require(0 < len(text) <= 1024, "invalid_request")
-            sources.setdefault(text, set()).add(ref["line"])
-    require(sources, "invalid_request")
+            require(type(line) is int and line > 0 and 0 < len(text) <= 1024, "invalid_request")
+            scope = tuple(ref.get(k) for k in ("source_id", "revision", "sha256", "paragraph", "scope", "range"))
+            key = line, ref.get("start"), text
+            bucket = next((rows for identity, rows in spans if identity == scope), None)
+            if bucket is None:
+                bucket = {}
+                spans.append((scope, bucket))
+            bucket.setdefault(key, (ref, set()))[1].add(owner)
+    require(spans, "invalid_request")
     title = title.strip()
-    # Never look up a generated title without at least one verbatim passage.
-    prefix = title if title and title not in sources and len(title)+1+len(next(iter(sources))) <= 1024 else ""
+    if any(key[2] == title for _, rows in spans for key in rows):
+        title = ""
     output = []
-    pending = [title] + [s for s in sources if s != title] if title in sources else list(sources)
-    while pending:
-        parts = [prefix] if prefix else []
-        size = len(prefix)
-        lines, rest = set(), []
-        separators = []
-        previous = set()
-        for quote in pending:
-            length = size + bool(parts) + len(quote)
-            if length > 1024:
-                rest.append(quote)
-                continue
-            if parts:
-                separators.append("\n" if previous and previous.isdisjoint(sources[quote]) else " ")
-            previous = sources[quote]
-            parts.append(quote)
-            size = length
-            lines.update(sources[quote])
-        query = parts[0] + "".join(sep+part for sep,part in zip(separators,parts[1:],strict=True))
-        output.append(dict(text=query, lines=sorted(lines)))
-        pending, prefix = rest, ""
+    for _, rows in spans:
+        for adjacent, unit in _units(rows):
+            if adjacent and len(output[-1]["text"]) + 1 + len(unit["text"]) <= 1024:
+                _append(output[-1], unit["lines"][0], unit["text"])
+                output[-1]["lines"].extend(unit["lines"][1:])
+            else:
+                if title and len(title) + 1 + len(unit["text"]) <= 1024:
+                    unit["text"] = title + " " + unit["text"]
+                output.append(unit)
+                title = ""
     return output
 
 
@@ -50,11 +86,16 @@ def verified(group, text):
     for fact in group["facts"]:
         if fact["evidence_status"] != "verified" or fact["status"] != "explicit":
             continue
+        rows = []
         for ref in fact["sources"]:
             n = ref["line"]
             require(type(n) is int and 1 <= n <= len(original) and ref["excerpt"] in original[n-1],
                     "invalid_request")
-        citations.append(fact["sources"])
+            # Do not let a partial quote jump over unquoted text at a line boundary.
+            source = original[n-1]
+            offset = source.index(ref["excerpt"])
+            rows.append(dict(ref, line_text=source, start=offset, end=offset+len(ref["excerpt"])))
+        citations.append(rows)
     return chunks(group["title"], citations)
 
 
