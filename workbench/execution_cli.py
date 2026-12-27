@@ -335,7 +335,7 @@ def run_execution_command(instance, args, pending):
     if args.command == PORTFOLIO_COMMAND:
         return instance.request("POST", PORTFOLIO_ROUTE, {**scope, "source_id": args.source_id,
                                                            "source_revision": args.source_revision})
-    if args.command in (CHECK_COMMAND, CHECK_VIEW_COMMAND, MECHANICS_COMMAND) and getattr(args, "thread_id", None) is not None:
+    if args.command in (CHECK_COMMAND, CHECK_VIEW_COMMAND) and getattr(args, "thread_id", None) is not None:
         scope["thread_id"] = args.thread_id
     if args.command in (CHECK_COMMAND, CHECK_VIEW_COMMAND):
         return _gdd_checks(instance, args, scope, project, pending)
@@ -344,6 +344,8 @@ def run_execution_command(instance, args, pending):
         revision = _execution_base(instance, args, scope, project["revision"])
         pending.update(operation_id=operation_id, base_revision=revision)
         fields = {"review_task_id": args.review_task_id} if args.review_task_id else {"focus": args.focus}
+        if getattr(args, "thread_id", None) is not None:
+            fields["thread_id"] = args.thread_id
         result = instance.request("POST", MECHANICS_ROUTE, {**scope, **fields, "operation_id": operation_id,
                                                             "base_revision": revision, "source_id": args.source_id})
         if result["project_id"] != project["id"] or result["mechanics"]["source_id"] != args.source_id:

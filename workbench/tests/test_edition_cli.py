@@ -33,9 +33,14 @@ class EditionCLI(unittest.TestCase):
                     cli(name)
                 with self.assertRaises(ProjectError):
                     cli(name, "--thread-id", other)
-                result = cli(name, "--thread-id", owner)
+                flags = ["--thread-id", owner]
+                if name == "local01-extract-mechanics":
+                    flags.extend(["--operation-id", "replay-extraction"])
+                result = cli(name, *flags)
                 if name == "local01-extract-mechanics":
                     self.assertEqual(result["mechanics"]["source_id"], source)
                 else:
                     self.assertEqual(result["source"]["id"], source)
                 until(lambda: not server.execution.running)
+                if name == "local01-extract-mechanics":
+                    self.assertEqual(cli(name, *flags)["task_id"], result["task_id"])
