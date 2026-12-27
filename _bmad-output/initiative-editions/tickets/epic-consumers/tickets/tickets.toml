@@ -1,0 +1,38 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Guide, delivery, branches and workflow consumers"
+description = "Guide, delivery, branches and workflow consumers. Isolate current sources and selection, keep read-only signed history. Targeted service tests and branch navigation."
+verify = "Isolate current sources and selection, keep read-only signed history. Targeted service tests and branch navigation."
+covers = ["V2-REQ-01"]
+context = ["_bmad-output/initiative-editions/initiative-editions.md", "_bmad-output/initiative-editions/tickets/plan.md", "_bmad-output/initiative-editions/verification.md"]
+after = []
+hitl = false
+risk = "high"
+refine = false
+
+[[entry]]
+id = 2
+type = "story"
+title = "Studio navigation and summary"
+description = "Studio navigation and summary. Window, copy, editor, warning, history and refresh. Compile Studio."
+verify = "Window, copy, editor, warning, history and refresh. Compile Studio."
+covers = ["V2-REQ-02"]
+context = ["_bmad-output/initiative-editions/initiative-editions.md", "_bmad-output/initiative-editions/tickets/plan.md", "_bmad-output/initiative-editions/verification.md"]
+after = ["2.1"]
+hitl = false
+risk = "high"
+refine = false
+
+[[entry]]
+id = 3
+type = "story"
+title = "Remove selectors and update progress, next actions and delivery"
+description = "Remove selectors and update progress, next actions and delivery. Build and run affected suites, inspect conflicting old expectations."
+verify = "Build and run affected suites, inspect conflicting old expectations."
+covers = ["V2-REQ-03"]
+context = ["_bmad-output/initiative-editions/initiative-editions.md", "_bmad-output/initiative-editions/tickets/plan.md", "_bmad-output/initiative-editions/verification.md"]
+after = ["2.2"]
+hitl = false
+risk = "high"
+refine = false

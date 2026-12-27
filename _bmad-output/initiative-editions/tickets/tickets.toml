@@ -1,0 +1,22 @@
+[[epic]]
+id = 1
+slug = "epic-publication"
+title = "工作稿与修订"
+description = "对应 tickets/plan.md E1，验收记录见 verification.md。"
+covers = ["CAP-V2", "CAP-V3", "CAP-V4"]
+
+[[epic]]
+id = 2
+slug = "epic-consumers"
+title = "会话和界面"
+description = "对应 tickets/plan.md E2，验收记录见 verification.md。"
+covers = ["CAP-V1", "CAP-V2", "CAP-V3", "CAP-V4"]
+after = [{ epic = 1, needs = "前一阶段交付物" }]
+
+[[epic]]
+id = 3
+slug = "epic-acceptance"
+title = "入口验收"
+description = "对应 tickets/plan.md E3，验收记录见 verification.md。"
+covers = ["CAP-V1", "CAP-V2", "CAP-V3", "CAP-V4"]
+after = [{ epic = 2, needs = "前一阶段交付物" }]

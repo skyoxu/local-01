@@ -1,0 +1,25 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Project chat, navigation, editions and artifact publication"
+description = "Project chat, navigation, editions and artifact publication. Create empty, send first turn, copy exact heads, replay, reject stale/wrong origins. Tests in workbench.tests.test_working_versions."
+verify = "Create empty, send first turn, copy exact heads, replay, reject stale/wrong origins. Tests in workbench.tests.test_working_versions."
+covers = ["V1-REQ-01"]
+context = ["_bmad-output/initiative-editions/initiative-editions.md", "_bmad-output/initiative-editions/tickets/plan.md", "_bmad-output/initiative-editions/verification.md"]
+after = []
+hitl = false
+risk = "high"
+refine = false
+
+[[entry]]
+id = 2
+type = "story"
+title = "Revisions, history and evidence"
+description = "Revisions, history and evidence. Verify locked Brief, stale saves, restore inside and outside window, no borrowed checks. Same service suite."
+verify = "Verify locked Brief, stale saves, restore inside and outside window, no borrowed checks. Same service suite."
+covers = ["V1-REQ-02"]
+context = ["_bmad-output/initiative-editions/initiative-editions.md", "_bmad-output/initiative-editions/tickets/plan.md", "_bmad-output/initiative-editions/verification.md"]
+after = ["1.1"]
+hitl = false
+risk = "high"
+refine = false
