@@ -67,6 +67,7 @@ def add_execution_commands(commands):
     commands.add_parser("gds-catalog", help="Check the seven pinned GDS workflows.")
     extraction = commands.add_parser(MECHANICS_COMMAND, help="Extract source-linked facts from the selected GDD.")
     extraction.add_argument("name")
+    extraction.add_argument("--thread-id", help="Main conversation owning the working GDD.")
     extraction.add_argument("--source-id", required=True)
     selection = extraction.add_mutually_exclusive_group()
     selection.add_argument("--focus", default="", help="Documented row ID, exact ID@line, or topic.")
@@ -96,6 +97,7 @@ def add_execution_commands(commands):
                              (CHECK_VIEW_COMMAND, "Read current or historical GDD evidence.")):
         checks = commands.add_parser(command, help=message)
         checks.add_argument("name")
+        checks.add_argument("--thread-id", help="Main conversation owning the working GDD.")
         checks.add_argument("--source-id")
         checks.add_argument("--source-revision", type=int)
         if command == CHECK_COMMAND:
@@ -333,6 +335,8 @@ def run_execution_command(instance, args, pending):
     if args.command == PORTFOLIO_COMMAND:
         return instance.request("POST", PORTFOLIO_ROUTE, {**scope, "source_id": args.source_id,
                                                            "source_revision": args.source_revision})
+    if args.command in (CHECK_COMMAND, CHECK_VIEW_COMMAND, MECHANICS_COMMAND) and getattr(args, "thread_id", None) is not None:
+        scope["thread_id"] = args.thread_id
     if args.command in (CHECK_COMMAND, CHECK_VIEW_COMMAND):
         return _gdd_checks(instance, args, scope, project, pending)
     operation_id = args.operation_id if args.operation_id is not None else uuid4().hex
