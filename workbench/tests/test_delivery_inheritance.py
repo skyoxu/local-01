@@ -46,6 +46,9 @@ class EditionFixture(OwnerFixture):
             for thread in (self.thread, "b"*32):
                 db.execute("INSERT OR IGNORE INTO project_chat_thread (workspace_id, project_id, thread_id) VALUES (?,?,?)",
                            (*self.store.scope, thread))
+            db.execute("""INSERT INTO project_chat_turn(workspace_id,project_id,thread_id,task_id,
+                       operation_id,source_id,kind) SELECT workspace_id,project_id,?,task_id,
+                       operation_id,-1,'design' FROM executor_task""", (self.thread,))
         self.current = self.revise(self.origin, "same", self.thread)
 
     def revise(self, parent, op, thread, **options):
@@ -56,7 +59,7 @@ class EditionFixture(OwnerFixture):
         return result["artifact"]
 
     def check_current(self):
-        self.selected("local01-check-gdd", "--operation-id", "new-rules")
+        self.selected("local01-check-gdd", "--operation-id", "new-rules", "--thread-id", self.thread)
         self.save_mechanics()
         self.save_pillars()
 
@@ -65,20 +68,25 @@ class InheritedDelivery(EditionFixture, unittest.TestCase):
     def test_current_materials_review_and_frozen_reopen(self):
         self.seed()
         self.check_current()
-        view = self.change(0, "prepare", version_id=self.root_id)
+        from unittest.mock import patch
+        with patch.dict(self.address, thread_id=self.thread):
+            view = self.get()
         self.assertTrue(view["eligible"], view["gaps"])
         for kind, group in (("ux", self.ux), ("narrative", self.story), ("supporting", self.origin["result_id"])):
             pin = view["pins"][kind]
             self.assertEqual(pin["id"], group)
             self.assertEqual(pin["inheritance"]["origin"], self.origin["version_id"])
-        issues, plan = self.local()
+        from workbench import edition_scope
+        with edition_scope.bind(self.thread):
+            issues, plan = self.local()
         self.assertFalse(issues)
         for kind in ("ux", "narrative", "supporting"):
             for ref in view["pins"][kind]["files"]:
                 self.assertTrue(any({pair["left"], pair["right"]} == {ref["version_id"], self.root_id}
                                     for pair in plan["pairs"].values()))
-        self.assertEqual(self.run_review("check-head")["status"], "passed")
-        signed = self.submit(self.body())
+        with patch.dict(self.address, thread_id=self.thread):
+            self.assertEqual(self.run_review("check-head")["status"], "passed")
+            signed = self.submit(self.body())
         with self.index.project_observation(**self.address) as (db, *_):
             snapshot, raw = delivery_frozen.read(db, self.store.scope, signed["snapshot_id"])
         packet = delivery_package.build(snapshot, raw)
@@ -89,7 +97,8 @@ class InheritedDelivery(EditionFixture, unittest.TestCase):
             for key, content in raw.items():
                 self.assertEqual(archive.read(data["source_members"][key]), content)
         self.revise(self.current, "later", self.thread)
-        self.assertFalse(self.get()["owner"]["current"])
+        with patch.dict(self.address, thread_id=self.thread):
+            self.assertFalse(self.get()["owner"]["current"])
         with self.index.project_observation(**self.address) as (db, *_):
             self.assertEqual(packet, delivery_package.build(*delivery_frozen.read(db, self.store.scope, signed["snapshot_id"])))
         design = next(f for f in snapshot["files"] if f["native_name"] == "DESIGN.md")
@@ -100,9 +109,15 @@ class InheritedDelivery(EditionFixture, unittest.TestCase):
     def test_repeated_edits_follow_the_last_selected_group(self):
         self.seed(multiple=True)
         self.check_current()
-        first = self.change(0, "prepare", version_id=self.root_id)
+        first = self.evaluate()[0]
         second = next(o["id"] for o in first["options"]["ux"] if o["id"] != self.ux)
-        self.change(1, "select", kind="ux", id=second)
+        # Pre-lock historical selection, retained without reintroducing a selector.
+        from workbench import delivery_selection
+        option = next(o for o in first["options"]["ux"] if o["id"] == second)
+        view = self.evaluate(dict(first["pins"], ux=option))[0]
+        self.assertTrue(view["eligible"], view["gaps"])
+        with self.index.project_transaction(**self.address) as (db, _):
+            delivery_selection.record(db, self.store.scope, {"generation": 0}, "legacy", "prior", view)
         self.revise(self.current, "later", self.thread)
         view, _ = self.evaluate()
         self.assertEqual(view["pins"]["ux"]["id"], second)
@@ -112,18 +127,31 @@ class InheritedDelivery(EditionFixture, unittest.TestCase):
     def test_damaged_selected_group_cannot_be_silently_swapped(self):
         self.seed(multiple=True)
         self.check_current()
-        first = self.change(0, "prepare", version_id=self.root_id)
+        first = self.evaluate()[0]
         self.assertFalse(first["eligible"])
-        chosen = self.change(1, "select", kind="ux", id=self.ux)
+        option = next(o for o in first["options"]["ux"] if o["id"] == self.ux)
+        chosen = self.evaluate(dict(first["pins"], ux=option))[0]
         self.assertTrue(chosen["eligible"])
         self.damage(self.ux)
-        self.assertFalse(self.get()["eligible"])
+        self.assertFalse(self.evaluate(chosen["pins"], match=False)[0]["eligible"])
 
     def test_fork_does_not_inherit(self):
         self.seed()
         first = self.evaluate()[0]
         self.assertIn("ux", first["pins"])
-        self.revise(self.current, "fork", "b"*32, confirm_new_version=True)
+        with self.assertRaises(ProjectError):
+            self.revise(self.current, "fork", "b"*32, confirm_new_version=True)
+        from workbench import working_versions
+        with self.index.project_observation(**self.address) as (db, project, *_):
+            items, _ = artifact_revisions.history(db, self.store.scope, project)
+            heads = working_versions.heads(items, self.thread)
+        source = dict(thread_id=self.thread, brief=heads["brief"], gdd=heads["gdd"])
+        copied = working_versions.create(self.store, dict(self.address, action="create", operation_id="copy",
+                                                         title="Copy", source=source))
+        with self.index.project_observation(**self.address) as (db, project, *_):
+            items, _ = artifact_revisions.history(db, self.store.scope, project)
+            self.root_id = working_versions.heads(items, copied["thread_id"])["gdd"]
+        self.assertTrue(self.root_id)
         foreign = self.evaluate()[0]
         for kind in ("ux", "narrative", "supporting"):
             self.assertFalse(foreign["options"].get(kind))
@@ -132,8 +160,13 @@ class InheritedDelivery(EditionFixture, unittest.TestCase):
     def test_ambiguous_needs_explicit_choice(self):
         self.seed(multiple=True)
         self.check_current()
-        picked = self.change(0, "prepare", version_id=self.root_id)
+        picked = self.evaluate()[0]
         self.assertNotIn("ux", picked["pins"])
-        self.assertFalse(self.get()["eligible"])
+        self.assertFalse(picked["eligible"])
         self.assertEqual(len(picked["options"]["ux"]), 2)
-        self.assertTrue(self.change(1, "select", kind="ux", id=self.ux)["eligible"])
+        option = next(o for o in picked["options"]["ux"] if o["id"] == self.ux)
+        self.assertTrue(self.evaluate(dict(picked["pins"], ux=option))[0]["eligible"])
+        self.address["thread_id"] = self.thread
+        current = self.get()
+        self.assertTrue(current["eligible"], current["gaps"])
+        self.assertEqual(len(current["options"]["ux"]), 1)
