@@ -377,6 +377,44 @@ class ServiceTests(ServiceFixture, unittest.TestCase):
         self.assertTrue(any(i.get("line") == 15 for i in state["issues"]), state)
         self.assertFalse(self.calls)
 
+    def test_recover_scoped_receipt_without_project_selection(self):
+        from unittest.mock import patch
+        from workbench import delivery_receipts, execution_runs, project_chat
+        from workbench.native import NativeOutcome
+        from workbench.tests.gds_publication_fixture import publish_brief, publish_draft
+        from workbench.tests.test_delivery_inheritance import ExecutionIntent, WorkflowRequest
+        self.index.set_executor(self.store.name, self.store.project_id, "codex")
+        publish_brief(self.store, 1)
+        task, _ = self.store.register(ExecutionIntent("parent", "Draft", 1, None, WorkflowRequest("gds-gdd", "draft", None)))
+        task = self.store.transition(task, "running", session_id="fixture-parent")
+        publish_draft(self.store, task, (("gdd.md", self.gdd), ("epics.md", "Players must reach the harbor."),
+                                        ("decision-log.md", "Players must inspect the weather.")))
+        root = next(i for i in self.catalog() if i["operation_id"] == "parent" and i["native_name"] == "gdd.md")
+        self.source = dict(id=root["design_id"], revision=1)
+        self.selected("local01-check-gdd", "--operation-id", "rules")
+        self.save_mechanics()
+        self.save_pillars()
+        self.index.set_executor(self.store.name, self.store.project_id, "opencode")
+        address = self.address.copy()
+        thread = "a"*32
+        with self.index.project_transaction(**address) as (db, project):
+            project_chat._initialize(db)
+            db.execute("INSERT INTO project_chat_thread (workspace_id,project_id,thread_id) VALUES (?,?,?)",
+                       (*self.store.scope, thread))
+            db.execute("""INSERT INTO project_chat_turn(workspace_id,project_id,thread_id,task_id,
+                       operation_id,source_id,kind) SELECT workspace_id,project_id,?,task_id,
+                       operation_id,-1,'design' FROM executor_task""", (thread,))
+        self.address["thread_id"] = thread
+        tree = self.get()
+        self.assertTrue(tree["eligible"], tree["gaps"])
+        with patch.object(delivery_receipts, "publish", side_effect=NativeOutcome("paused", "outcome_unknown")):
+            pending = self.run_review("interrupted-edition")
+        self.assertEqual(pending["reason"], "outcome_unknown")
+        self.instance.request("POST", execution_runs.CONTROL_ROUTE,
+            dict(address, task_id=pending["task_id"], operation_id="interrupted-edition", generation=0, action="reconcile"))
+        self.assertEqual(self.get()["preflight"]["status"], "passed")
+        self.assertEqual(len(self.calls), 1)
+
     def test_large_interrupted_receipt_reconciled_without_second_dispatch(self):
         from unittest.mock import patch
         from workbench import delivery_receipts, execution_runs

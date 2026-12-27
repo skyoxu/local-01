@@ -285,8 +285,19 @@ def request(runtime, store, body):
 def _validate(store, db, project, path, row, run, pins, *, recovering=False):
     scope = store.scope
     artifact_catalog.require_visible(store.index, path)
-    view, issues, plan = _load(db, scope, project, path, pins)
     item = next((r for r in _records(db, scope) if r.get("task") == row["task_id"]), None)
+    if recovering and item:
+        # ADR-0055: recover the original verified owner from the sealed root,
+        # never from a new caller selection. The complete plan must still match.
+        from . import artifact_revisions, edition_scope
+        items, _ = artifact_revisions.history(db, scope, project)
+        root = item.get("sections", {}).get("root")
+        owner = items.get(root, {}).get("thread_id")
+        if owner:
+            pins.enter_context(edition_scope.bind(owner))
+            if edition_scope.current(db, scope, items=items)["gdd"] != root:
+                raise NativeOutcome("invalid_result", "delivery_changed")
+    view, issues, plan = _load(db, scope, project, path, pins)
     # A verified staged reply can return to the original operation after a selection
     # round trip. Its original generation never becomes the current generation.
     # Explicit recovery may verify the original staged evidence under the current
