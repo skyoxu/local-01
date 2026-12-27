@@ -11,7 +11,10 @@ _GROUP = {
     "pillar": r"(?:(?:core|game) )?(?:design )?pillars?|(?:核心)?(?:游戏|设计|玩法)?支柱(?:清单)?",
     "premise": (
         r"(?:(?:game |design |core )?(?:premise|vision|concept)|goals and context|(?:project|design) goals|"
-        r"(?:游戏|设计)?(?:前提|愿景|概念|目标)|核心(?:体验|概念)|目标与背景)"
+        r"(?:游戏|设计)?(?:前提|愿景|概念|目标)|核心(?:体验|概念)|目标与背景|"
+        r"(?:游戏|设计)?(?:概要|概述)与目标|(?:game |design )?overview (?:and|&) goals|"
+        r"目标(?:玩家)?体验(?:\s*(?:（target (?:player )?experience）|\(target (?:player )?experience\)))?|"
+        r"target (?:player )?experience)"
     ),
     "mechanic": (
         r"(?:(?:game(?:play)? |core |primary )?mechanics?|(?:core )?(?:gameplay )?loop|"

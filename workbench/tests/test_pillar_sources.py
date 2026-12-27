@@ -40,6 +40,20 @@ class PillarSourceEntriesTests(unittest.TestCase):
         self.assertEqual({evidence[line].identifier for line in (9, 10)}, {"pillar:9"})
         self.assertTrue({12, 13}.isdisjoint(evidence))
 
+    def test_explicit_goal_sections_are_premises_and_not_pillar_adoptions(self):
+        # ADR-0044. Only titled sections with body evidence can supply a premise.
+        from workbench.pillar_evidence import substantive_roles
+        for title in ("概要与目标", "游戏概述与目标", "Overview and Goals", "目标体验（Target Experience）",
+                      "目标体验", "Target Player Experience"):
+            with self.subTest(title=title):
+                header = "## " + title + "\n"
+                body = "玩家依据风向判断何时驶离港口。"
+                self.assertEqual(substantive_roles(header + body), {"premise"})
+                for empty in ("", "## 目标受众\n成人。", "~~~\n" + body + "\n~~~", "<!-- " + body + " -->"):
+                    self.assertFalse(substantive_roles(header + empty))
+        for title in ("目标受众", "项目概要", "概要与目标（Mechanics）", "策划备注", "目标体验测试记录"):
+            self.assertNotIn("premise", substantive_roles("## " + title + "\n一般信息。"))
+
     def test_native_gds_headings_and_plain_sections_keep_roles_local(self):
         lines = [
             "## Executive Summary",
