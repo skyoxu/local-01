@@ -317,6 +317,7 @@ test("only an exact current review, matching saved H1 and its export finish deli
   check(0,{comparison:{status:"unchanged",baseline:{...baseline,source_revision:3}}});
   check(2,{},"e".repeat(32));
   check(3);
+  assert.match(summary.children[0].textContent,/本稿最近签认/);
   assert.match(summary.children[1].title,/已有签认和导出记录/);
   assert.ok(summary.children.slice(-3).every(item=>item.title.includes("已有记录") && !item.textContent.includes("已有记录")));
   check(0,null);
@@ -328,6 +329,7 @@ test("only an exact current review, matching saved H1 and its export finish deli
   pick("B");
   check(0);
   assert.match(summary.children[0].textContent,/项目最近签认/);
+  assert.doesNotMatch(summary.children[0].textContent,/本稿最近签认/);
 });
 
 // AD-8/10/11, ADR-0031/32. Live feedback cannot confer eligibility.

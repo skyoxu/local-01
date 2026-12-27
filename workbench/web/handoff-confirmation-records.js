@@ -227,7 +227,9 @@ function bindProjectProgress(document) {
         (draft.source_id !== state.designSource ? " · 仅浏览，生成来源见设计流程" : "") : "本会话暂无 GDD";
     const baseline = !state.guide && state.review && state.review.project_id === selected.id && state.review.comparison?.baseline;
     const receipt = state.delivery?.owner?.history?.find(r => r.status === "confirmed" && r.project_id === selected.id&&r.root_id===delivery?.root_id);
-    const h1 = receipt ? "本稿最近签认 · v" + receipt.revision + " · " + receipt.confirmed_utc : savedProjectConfirmation(baseline) ? "本稿最近签认 · v" + baseline.project_revision + " · " + baseline.confirmed_utc : "尚无 H1";
+    // ADR-0032. A legacy project baseline is not proof for a different draft.
+    const legacyScope = progress.sign === "done" && !delivery ? "本稿" : "项目";
+    const h1 = receipt ? "本稿最近签认 · v" + receipt.revision + " · " + receipt.confirmed_utc : savedProjectConfirmation(baseline) ? legacyScope + "最近签认 · v" + baseline.project_revision + " · " + baseline.confirmed_utc : "尚无 H1";
     const job = currentMechanicsJob(state, selected.id, draft);
     const stepLabel = id => id === "direction" && ux?.inherited && !uxBusy
       ? "已完成 · 沿用同一工作稿的早期修订成果，交付预审时核对一致性" : id === "mechanics" && progress[id] === "answer" && job?.state === "completed"
