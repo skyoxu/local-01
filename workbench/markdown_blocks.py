@@ -17,7 +17,7 @@ def _quote_body(line):
     return depth, line[offset:]
 
 
-def narrative_lines(lines, *, start=1):
+def narrative_lines(lines, *, start=1, visible_fragments=False):
     """Keep original numbers and text, respecting list-relative indentation."""
     containers = []
     fence = None
@@ -55,11 +55,21 @@ def narrative_lines(lines, *, start=1):
                 fence = (marker[1], column, depth)
                 continue
 
+        start_at = 0
+        fragments = []
         commented = comment
         for marker in _COMMENT.finditer(line):
-            if marker[0] == "<!--":
+            if marker[0] == "<!--" and not comment:
+                fragments.append(line[start_at:marker.start()])
                 commented = comment = True
-            else:
+            elif marker[0] == "-->" and comment:
+                start_at = marker.end()
                 comment = False
         if not commented:
             yield number, line
+        elif visible_fragments:
+            if not comment:
+                fragments.append(line[start_at:])
+            visible = "".join(fragments)
+            if visible.strip():
+                yield number, visible

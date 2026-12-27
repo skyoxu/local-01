@@ -65,6 +65,16 @@ class FieldTests(unittest.TestCase):
             review._excerpts(raw, "domain-research.md", issues=issues, ref={})
             self.assertTrue(any(i["actual"] == "missing_design_value" for i in issues))
 
+    def test_decision_section_scope_and_visible_comment_text(self):
+        report = "domain-research.md"
+        lines = ["## 设计要求", "开局一艘船。", "", "游玩人数：1 人", "连线：无需网络", "## Sources", "人数：10 人"]
+        self.assertEqual(review._excerpts("\n".join(lines), report), {i:lines[i-1] for i in (1,2,4,5)})
+        issues = []
+        review._excerpts("## 设计要求\n### 联机方式\n单人离线", issues=issues, ref={})
+        self.assertEqual(issues, [])
+        self.assertEqual(review._excerpts("游玩方式：固定1人 <!-- hidden -->"), {1:"游玩方式：固定1人"})
+        self.assertEqual(review._excerpts("<!-- 固定2人 -->\n<!-- hidden\n-->连线：无需网络"), {3:"连线：无需网络"})
+
     def test_heading_with_a_colon_keeps_short_values(self):
         issues = []
         self.assertEqual(review._excerpts("## 人数：\n1 人", issues=issues, ref={}), {1: "## 人数：", 2: "1 人"})

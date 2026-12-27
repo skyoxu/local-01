@@ -34,13 +34,13 @@ _MAX_ATTACHMENTS = 64
 _TEXT = {".md", ".markdown", ".txt", ".csv", ".tsv"}
 
 
-def document_lines(text):
+def document_lines(text, *, visible_fragments=False):
     lines = text.splitlines()
     if lines and lines[0] == "---":
         closing = next((i for i, item in enumerate(lines[1:], 1) if item in ("---", "...")), None)
         if closing is not None:
-            return list(narrative_lines(lines[closing + 1:], start=closing + 2))
-    return list(narrative_lines(lines))
+            return list(narrative_lines(lines[closing + 1:], start=closing + 2, visible_fragments=visible_fragments))
+    return list(narrative_lines(lines, visible_fragments=visible_fragments))
 
 
 def evidence(document, line, *, span=None):

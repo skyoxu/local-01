@@ -223,20 +223,25 @@ _SECTION = re.compile(
 def _passages(rows, pending):
     """Keep a decision heading with its supporting paragraph, table or list."""
     chosen = set()
-    section = None
+    section = depth = None
     for n, line, clean in rows:
         heading = re.match(r"^#{1,6}\s", clean)
         bare = _PREFIX.sub("", clean).strip(" #")
         label = bare.rstrip(":：").strip()
-        if heading or (bare.endswith((":", "：")) and not _FIELD.fullmatch(label)):
-            section = None
+        level = len(heading[0].strip()) if heading else 0
+        nested = bool(depth and level > depth and _FIELD.fullmatch(label))
+        if not nested and (heading or (bare.endswith((":", "：")) and not _FIELD.fullmatch(label))):
+            section = depth = None
+        if nested:
+            chosen.add(n)
+            continue
         if _SECTION.fullmatch(label) or (_TARGET.fullmatch(label) and (heading or label != bare)):
-            section = n
+            section, depth = n, level
             pending[n] = line
             chosen.add(n)
             continue
         if not bare:
-            if section not in pending:
+            if not depth and section not in pending:
                 section = None
             continue
         if re.fullmatch(r"[| :_=-]+", bare):
@@ -262,7 +267,7 @@ def _excerpts(text, native_name="", required=(), *, issues=None, ref=None):
     # Exclude metadata, code examples and opaque link destinations before field matching.
     excerpts, pending = {}, {}
     research = native_name == "domain-research.md"
-    rows = [(n, line.strip(), _visible(line.strip())) for n, line in document_lines(text)]
+    rows = [(n, line.strip(), _visible(line.strip())) for n, line in document_lines(text, visible_fragments=True)]
     chosen = _passages(rows, pending)
     _fields([row for row in rows if row[0] in chosen] if research else rows, excerpts, pending)
     for n, line, clean in rows:
