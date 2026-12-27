@@ -33,7 +33,11 @@ test("A newer research question cannot steal the brief checkpoint", async()=>{
   choose(page,"research");
   page.get("-mode-exit").trigger("click");
   resume(page,"继续上一份工作");
-  assert.match(page.get("-text").placeholder,/回复当前问题/);
+  // ADR-0035. Step replies stay on the card. Resuming must leave the main composer available.
+  assert.match(page.get("-text").placeholder,/给主会话发消息.*步骤答复/);
+  assert.match(page.get("-guide-text").textContent,/在步骤卡里答复/);
+  assert.equal(page.get("-next-action").textContent,"继续设计任务");
+  assert.ok(!page.get("-text").disabled && !page.get("-text").readOnly);
   assert.doesNotMatch(page.get("-guide-text").textContent,/公开研究/);
   choose(page,"research");
   assert.equal(page.get("-mode-name").textContent,"公开研究");
