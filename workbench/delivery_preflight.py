@@ -161,6 +161,11 @@ def _cells(line):
     return [v.strip(" *~_\x60") for v in re.split(r"(?<!\\)\|", line.removeprefix("|").removesuffix("|"))]
 
 
+def _field_parts(bare):
+    parts = re.split("[:：=]", bare, maxsplit=1)
+    return parts[0].strip(" *~_`"), parts[1].strip() if len(parts) == 2 else ""
+
+
 def _fields(rows, excerpts, pending):
     """Keep field/value relationships and their original line numbers (AD-11)."""
     columns, header, heading = [], None, None
@@ -180,8 +185,7 @@ def _fields(rows, excerpts, pending):
         if not clean or re.fullmatch(r"[| :_=-]+", clean):
             continue
         bare = _PREFIX.sub("", clean).strip(" #*~_\x60")
-        parts = re.split("[:：=]", bare, maxsplit=1)
-        key = parts[0].strip(" *~_\x60")
+        key, value = _field_parts(bare)
         values = []
         if columns:
             values = [cells[j] if j < len(cells) else "" for j in columns]
@@ -190,10 +194,10 @@ def _fields(rows, excerpts, pending):
         elif cells and _FIELD.fullmatch(cells[0]):
             values = [cells[1] if len(cells) > 1 else ""]
         elif _FIELD.fullmatch(key):
-            if (len(parts) == 1 or not parts[1].strip()) and re.match(r"^#{1,6}\s", clean):
+            if not value and re.match(r"^#{1,6}\s", clean):
                 pending[n], heading = line, n
                 continue
-            values = [parts[-1] if len(parts) == 2 else ""]
+            values = [value]
         elif heading is not None and not re.match(r"^#{1,6}\s", clean):
             if not _UNRESOLVED.fullmatch(bare):
                 excerpts[heading] = pending.pop(heading)
@@ -229,12 +233,12 @@ def _passages(rows, pending):
         bare = _PREFIX.sub("", clean).strip(" #")
         label = bare.rstrip(":：").strip()
         level = len(heading[0].strip()) if heading else 0
-        field, separator, value = bare.replace("：", ":").partition(":")
+        field, value = _field_parts(bare)
         nested = bool(depth and level > depth and _FIELD.fullmatch(field.strip()))
         if not nested and (heading or (bare.endswith((":", "：")) and not _FIELD.fullmatch(label))):
             section = depth = None
         if nested:
-            if separator and value.strip() and not _UNRESOLVED.fullmatch(value.strip()):
+            if value and not _UNRESOLVED.fullmatch(value):
                 pending.pop(section, None)
             chosen.add(n)
             continue

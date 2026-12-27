@@ -67,7 +67,7 @@ class FieldTests(unittest.TestCase):
 
     def test_decision_section_scope_and_visible_comment_text(self):
         report = "domain-research.md"
-        for decision in ("### 联机方式：单人离线", "### Players: 1", "### 连线:无需网络"):
+        for decision in ("### 联机方式：单人离线", "### Players: 1", "### 连线:无需网络", "### 游玩人数 = 1 人"):
             lines = ["## 设计要求", "开局一艘船。", decision, "## 来源", "### 联机方式：联网双人"]
             issues = []
             self.assertEqual(review._excerpts("\n".join(lines), report, issues=issues, ref={}),
