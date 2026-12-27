@@ -229,10 +229,13 @@ def _passages(rows, pending):
         bare = _PREFIX.sub("", clean).strip(" #")
         label = bare.rstrip(":：").strip()
         level = len(heading[0].strip()) if heading else 0
-        nested = bool(depth and level > depth and _FIELD.fullmatch(label))
+        field, separator, value = bare.replace("：", ":").partition(":")
+        nested = bool(depth and level > depth and _FIELD.fullmatch(field.strip()))
         if not nested and (heading or (bare.endswith((":", "：")) and not _FIELD.fullmatch(label))):
             section = depth = None
         if nested:
+            if separator and value.strip() and not _UNRESOLVED.fullmatch(value.strip()):
+                pending.pop(section, None)
             chosen.add(n)
             continue
         if _SECTION.fullmatch(label) or (_TARGET.fullmatch(label) and (heading or label != bare)):
