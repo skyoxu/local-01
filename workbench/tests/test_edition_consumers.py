@@ -165,6 +165,24 @@ class EditionConsumers(editions.CatalogFixture):
         self.request(rule_checks.CHECK_ROUTE, thread_id=copy, operation_id="check-copy", base_revision=1,
                      source_id=other["source_id"], source_revision=other["source_revision"])
 
+    def test_baselines_are_scoped_without_removing_signed_history(self):
+        from workbench import delivery_owner as owner
+        thread = self.seed()
+        other = self.create("comparison-copy", self.source(thread))
+        current, sibling = (self.source(t)["gdd"] for t in (thread, other))
+        def compare(root):
+            record = dict(receipt={"combination_id": "previous"}, evidence={"binding": {"root": sibling}})
+            with patch.object(owner.frozen, "history", return_value=[record]), \
+                 patch.object(owner.delivery_receipts, "_records", return_value=[{"sections": {"root": root, "choices": "old"}}]), \
+                 patch.object(owner.operation_access, "verified_owner", side_effect=ProjectError("observer_only", "Read")):
+                with self.index.project_observation("Harbor", self.harbor["id"]) as (db, *_):
+                    view = dict(thread_id=thread, root_id=current, pins={})
+                    return owner.attach(db, (self.workspace.id, self.harbor["id"]), view, None)["owner"]
+        state = compare(sibling)
+        self.assertEqual(state["since_preflight"], [])
+        self.assertEqual(len(state["history"]), 1)
+        self.assertEqual(compare(current)["since_preflight"], ["choices"])
+
     def test_note_then_copy_and_edit_do_not_demote_another_thread(self):
         from workbench import gds_sources
         from workbench.intake import IntakeContent, IntakeSubmission

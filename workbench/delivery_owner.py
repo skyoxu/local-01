@@ -52,10 +52,18 @@ def _seen(owner, view):
 def attach(db, scope, view, composition):
     """Use the original preflight and last signature as separate comparison baselines."""
     records = list(frozen.history(db, scope))
-    previous = next((item for item in records if "evidence" in item), None)
-    prior = previous["evidence"]["binding"] if previous else None
+    roots = None
+    if "thread_id" in view:
+        from . import artifact_revisions
+        project = db.execute("SELECT * FROM project WHERE singleton=1").fetchone()
+        items, _ = artifact_revisions.history(db, scope, project)
+        roots = {key for key, item in items.items() if view["thread_id"] and item.get("thread_id") == view["thread_id"]
+                 and item["native_name"] == "gdd.md" and item.get("origin_status") != "unverified"}
+    prior = next((item["evidence"]["binding"] for item in records if "evidence" in item
+                  and (roots is None or item["evidence"]["binding"]["root"] in roots)), None)
     attempts = delivery_receipts._records(db, scope)
-    reviewed = next((row for row in reversed(attempts) if "sections" in row), {})
+    reviewed = next((row for row in reversed(attempts) if "sections" in row
+                     and (roots is None or row["sections"].get("root") in roots)), {})
     binding = composition["binding"] if composition else None
     current = sections(binding) if binding else {}
     if not binding and view.get("root_id"):
