@@ -408,6 +408,28 @@ class Delivery(ReviewCases, EvidenceService, unittest.TestCase):
         self.assertEqual(self.rows(), jobs)
         self.assertEqual(self.counts["dispatches"], 1)
 
+    def test_expired_before_claim_allows_explicit_recovery_only(self):
+        from workbench import evidence_runtime
+        from threading import Event
+        interrupted = Event()
+        claim = evidence_runtime._claim
+        def expire(runtime, store, key, retry):
+            if key == self.rows()[-1]["event_id"]:
+                interrupted.set()
+                raise ProjectError("round_ended", "Remote reservation expired.")
+            return claim(runtime, store, key, retry)
+        with patch.object(evidence_runtime, "_claim", expire):
+            self.save()
+            self.assertTrue(interrupted.wait(10))
+        job = self.rows()[-1]
+        card = next(j for j in self.report(job)["save_evidence"]["jobs"] if j["kind"] == "mechanics")
+        self.assertEqual(card["state"], "unsent")
+        self.assertTrue(card["retry"])
+        self.assertFalse(self.sent)
+        self.retry(job)
+        self.finish()
+        self.assertEqual(self.sent, [job["source_id"]])
+
     def test_interrupted_save_does_not_acquire_fresh_authority(self):
         from workbench.operation_rounds import END
         from workbench.tests.resume_edge import service

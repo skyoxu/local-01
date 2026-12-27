@@ -319,7 +319,12 @@ def consume(runtime, store, key, retry=None):
             return resumed
     except (ProjectError, OSError, ValueError, TimeoutError) as error:
         reason = getattr(error, "code", "assessment_failed")
-        if reason not in ("access_expired", "round_ended", "observer_only", "operation_conflict", "project_changed"):
+        # ADR-0035: reservation may expire before the follow-up is claimed.
+        # Only pending events without a task can use this marker. Grant, input
+        # and attempt checks still run on every explicit retry.
+        if retry is None and reason in ("access_expired", "round_ended", "observer_only"):
+            runtime.interrupted_evidence[key] = "interrupted"
+        elif reason not in ("access_expired", "round_ended", "observer_only", "operation_conflict", "project_changed"):
             with operation_access.commit(), store.index.project_transaction(store.name, store.project_id) as (db, _):
                 job = _find(db, store, key)
                 require_grant(store.scope, job)
