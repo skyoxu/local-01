@@ -155,10 +155,12 @@ def check_write():
 
 def before_command(handler):
     # Never wait for a native probe or the login queue with the round lock held.
-    from . import execution_runs, kb_service, opencode_research_login as login, project_chat_branch
+    from . import evidence_runtime, execution_runs, kb_service, opencode_research_login as login, project_chat_branch
     if getattr(handler, "observing", False) or getattr(_decision, "delivery", False):
         participation().check()
-    elif handler.path in {kb_service.ROUTE, execution_runs.CONTROL_ROUTE, project_chat_branch.ROUTE, login.ROUTE, login.CHAT_ROUTE, login.WORKSPACE_ROUTE}:
+    # Retry acquires recovery_lock before its own write boundary, like control.
+    elif handler.path in {kb_service.ROUTE, execution_runs.CONTROL_ROUTE, evidence_runtime.RETRY,
+                          project_chat_branch.ROUTE, login.ROUTE, login.CHAT_ROUTE, login.WORKSPACE_ROUTE}:
         check_write()
     elif participation() is not None:
         handler.boundaries.enter_context(commit())

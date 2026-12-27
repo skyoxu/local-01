@@ -164,3 +164,20 @@ class OperationTests(unittest.TestCase):
         self.assertEqual(OperationRounds(self.ws).operator, GUEST)
         self.rounds.path.write_text("{}", encoding="utf-8")
         self.denied("round_unavailable", lambda: OperationRounds(self.ws))
+
+    def test_evidence_retry_does_not_hold_round_while_waiting_for_recovery(self):
+        from contextlib import ExitStack
+        from types import SimpleNamespace
+        from workbench import operation_access as auth, evidence_runtime
+        access = self.rounds.enter(self.rounds.epoch)
+        with ThreadPoolExecutor(1) as pool, patch.object(auth, "participation", return_value=access), ExitStack() as stack:
+            handler = SimpleNamespace(path=evidence_runtime.RETRY, boundaries=stack)
+            auth.before_command(handler)
+            def publish():
+                with access.commit():
+                    return True
+            self.assertTrue(pool.submit(publish).result(timeout=2))
+        remote = self.rounds.enter(self.rounds.epoch, GUEST, page=RemotePage())
+        observer = self.rounds.enter(self.rounds.epoch, SECOND, page=RemotePage())
+        with patch.object(auth, "participation", return_value=observer):
+            self.denied("observer_only", lambda: auth.before_command(handler))
