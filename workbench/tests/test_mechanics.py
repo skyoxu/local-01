@@ -90,6 +90,21 @@ class MechanicsExecutionTests(unittest.TestCase):
         result = source.project(task, json.dumps(native_result(self.source_id)))
         return self.store.complete(task, result)
 
+    def test_manual_retry_after_note_preserves_pinned_source(self):
+        from workbench import execution_runs as runs
+        task, _ = self.store.register(self.intent())
+        control = self.body(task_id=task["task_id"], operation_id="extract", action="stop", generation=0)
+        self.assertTrue(runs.can_retry_unsent(runs.control(self.store, control)[0]))
+        self.index.submit_intake("Harbor", self.harbor["id"], IntakeSubmission("memo", 1, IntakeContent.chat("Note.")))
+        retry, _ = runs.control(self.store, dict(control, action="retry_unsent"))
+        self.assertEqual(retry["run"]["generation"], 1)
+        self.assertEqual(retry["mechanics"]["source_id"], self.source_id)
+        runs.control(self.store, dict(control, generation=1))
+        self.import_txt(self.harbor, "replace", GDD+"Updated.", 2)
+        with self.assertRaises(ProjectError) as rejected:
+            runs.control(self.store, dict(control, generation=1, action="retry_unsent"))
+        self.assertEqual(rejected.exception.code, "invalid_revision")
+
     def test_only_selected_executor_is_called_with_primary_source(self):
         observed = []
 

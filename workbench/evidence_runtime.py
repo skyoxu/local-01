@@ -89,6 +89,22 @@ def retry_revision(db, scope, project, task, run):
     if not kind or task["base_revision"] > project["revision"] or run["uncertain"]:
         return False
     job = bound(db, scope, task)
+    if not job and kind == "mechanics":
+        # ADR-0035. A manual extraction has no automatic grant. Check its
+        # immutable input and original executor at retry and first handoff.
+        from .mechanics_state import load
+        try:
+            before_send(db, scope, project, task)
+            source = load(db, scope, task["task_id"])
+            ref = dict(id=source.source_id, revision=source.revision)
+            rule = db.execute("SELECT rule_hash FROM executor_mechanics WHERE workspace_id=? AND project_id=? AND task_id=?",
+                              (*scope, task["task_id"])).fetchone()
+            return (task["executor"] == json.loads(project["options"]).get("executor", DEFAULT_EXECUTOR)
+                    and rule[0] == ledger.rules("mechanics") and rule_checks._current(db, scope, ref)
+                    and source.document == gds_sources.select_design_input(
+                        db, scope[1], source.revision, source.source_id, scope[0])[0])
+        except (NativeOutcome, ProjectError):
+            return False
     if (not job or job["kind"] != kind or job["state"] not in ("unsent", "cancelled", "running")
             or job["last_sent"] or job["last_generation"] != run["generation"] or job["result_id"]):
         return False
